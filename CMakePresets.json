@@ -40,11 +40,10 @@
       "name": "default-rc",
       "displayName": "Default (Ninja)",
       "description": "TSLANG custom language requires the Ninja generator (the Visual Studio generator ignores custom languages).",
-      "inherits": "base",
+      "inherits": "default",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-rc",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
         "TSLANG_MEMORY_MODEL": "rc"
       }
     },
@@ -52,10 +51,9 @@
       "name": "release-rc",
       "displayName": "Release (Ninja)",
       "description": "Ninja is a single-config generator, so Release builds use their own binary directory.",
-      "inherits": "default",
+      "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-rc",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
         "TSLANG_MEMORY_MODEL": "rc"
       }
     },
@@ -63,16 +61,26 @@
       "name": "default-own",
       "displayName": "Default, -mm=own (Ninja)",
       "description": "The single-owner memory model (tslang -mm=own): ownership errors are compile errors.",
-      "inherits": "base",
+      "inherits": "default",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-own",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
         "TSLANG_MEMORY_MODEL": "own"
       }
     },
     {
-      "name": "dlss",
+      "name": "release-own",
+      "displayName": "Release (Ninja)",
+      "description": "Ninja is a single-config generator, so Release builds use their own binary directory.",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-release-own",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TSLANG_MEMORY_MODEL": "own"
+      }
+    },
+    {
+      "name": "default-dlss",
       "displayName": "Default with DLSS (Ninja)",
       "description": "Debug with NVIDIA DLSS (DONUT_WITH_DLSS): Donut fetches the DLSS SDK from GitHub at configure time, and this project the DLSS-NR (DLSS 5) SDK (DONUT_WITH_DLSS_NR, ~370 MB).",
       "inherits": "default",
@@ -92,7 +100,7 @@
       }
     },
     {
-      "name": "streamline",
+      "name": "default-streamline",
       "displayName": "Default with Streamline (Ninja)",
       "description": "Debug with the NVIDIA Streamline SDK (WITH_STREAMLINE, ~232 MB fetched from GitHub at configure time) for the streamline_demo example.",
       "inherits": "default",
@@ -112,7 +120,7 @@
       }
     },
     {
-      "name": "dlss-nr",
+      "name": "default-dlss-nr",
       "displayName": "Default with DLSS-NR (Ninja)",
       "description": "Debug with NVIDIA DLSS-NR (DONUT_WITH_DLSS_NR, which needs DONUT_WITH_DLSS): Donut fetches the DLSS-NR SDK from GitHub at configure time.",
       "inherits": "default",
@@ -137,7 +145,7 @@
       "name": "default-rtxcr",
       "displayName": "Default with RTXCR (Ninja)",
       "description": "Debug with DLSS-NR and the rtxcr_pathtracer and rtxcr_raster examples (RTXCR_DIR: a checkout of github.com/NVIDIA-RTX/RTXCR with submodules and assets). Override the path with -DRTXCR_DIR=<path>.",
-      "inherits": "dlss-nr",
+      "inherits": "default-dlss-nr",
       "binaryDir": "${sourceDir}/build-rtxcr",
       "cacheVariables": {
         "RTXCR_DIR": "E:/Gits/RTXCR"
@@ -157,7 +165,7 @@
       "name": "default-rtxpt",
       "displayName": "Default with RTXPT (Ninja)",
       "description": "Debug with DLSS-NR and the rtxpt example (RTXPT_DIR: a checkout of github.com/NVIDIA-RTX/RTXPT with submodules and assets, configured once by its own CMake). Override the path with -DRTXPT_DIR=<path>.",
-      "inherits": "dlss-nr",
+      "inherits": "default-dlss-nr",
       "binaryDir": "${sourceDir}/build-rtxpt",
       "cacheVariables": {
         "RTXPT_DIR": "E:/Gits/RTXPT"
@@ -275,24 +283,28 @@
       "configurePreset": "default-own"
     },
     {
-      "name": "dlss",
-      "configurePreset": "dlss"
+      "name": "release-own",
+      "configurePreset": "release-own"
+    },
+    {
+      "name": "default-dlss",
+      "configurePreset": "default-dlss"
     },
     {
       "name": "release-dlss",
       "configurePreset": "release-dlss"
     },
     {
-      "name": "streamline",
-      "configurePreset": "streamline"
+      "name": "default-streamline",
+      "configurePreset": "default-streamline"
     },
     {
       "name": "release-streamline",
       "configurePreset": "release-streamline"
     },
     {
-      "name": "dlss-nr",
-      "configurePreset": "dlss-nr"
+      "name": "default-dlss-nr",
+      "configurePreset": "default-dlss-nr"
     },
     {
       "name": "release-dlss-nr",
