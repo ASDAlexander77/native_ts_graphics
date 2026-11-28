@@ -106,7 +106,8 @@
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-streamline",
       "cacheVariables": {
-        "WITH_STREAMLINE": "ON"
+        "WITH_STREAMLINE": "ON",
+	"STREAMLINE_SAMPLE_DIR": "E:/Gits/Streamline_Sample"
       }
     },
     {
@@ -116,7 +117,50 @@
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-streamline",
       "cacheVariables": {
-        "WITH_STREAMLINE": "ON"
+        "WITH_STREAMLINE": "ON",
+	"STREAMLINE_SAMPLE_DIR": "E:/Gits/Streamline_Sample"
+      }
+    },
+    {
+      "name": "default-streamline-rc",
+      "displayName": "Default with Streamline (Ninja)",
+      "description": "Debug with the NVIDIA Streamline SDK (WITH_STREAMLINE, ~232 MB fetched from GitHub at configure time) for the streamline_demo example.",
+      "inherits": "default-streamline",
+      "binaryDir": "${sourceDir}/build-streamline-rc",
+      "cacheVariables": {
+        "TSLANG_MEMORY_MODEL": "rc"
+      }
+    },
+    {
+      "name": "release-streamline-rc",
+      "displayName": "Release with Streamline (Ninja)",
+      "description": "Release with the NVIDIA Streamline SDK (WITH_STREAMLINE).",
+      "inherits": "release-streamline",
+      "binaryDir": "${sourceDir}/build-release-streamline-rc",
+      "cacheVariables": {
+        "TSLANG_MEMORY_MODEL": "rc"
+      }
+    },
+    {
+      "name": "default-streamline-own",
+      "displayName": "Default with Streamline (Ninja)",
+      "description": "Debug with the NVIDIA Streamline SDK (WITH_STREAMLINE, ~232 MB fetched from GitHub at configure time) for the streamline_demo example.",
+      "inherits": "default-streamline",
+      "binaryDir": "${sourceDir}/build-streamline-own",
+      "cacheVariables": {
+        "TSLANG_MEMORY_MODEL": "own",
+	"TSLANG_OWN_MEMORY_MODEL_FALLBACK": "count"
+      }
+    },
+    {
+      "name": "release-streamline-own",
+      "displayName": "Release with Streamline (Ninja)",
+      "description": "Release with the NVIDIA Streamline SDK (WITH_STREAMLINE).",
+      "inherits": "release-streamline",
+      "binaryDir": "${sourceDir}/build-release-streamline-own",
+      "cacheVariables": {
+        "TSLANG_MEMORY_MODEL": "own",
+	"TSLANG_OWN_MEMORY_MODEL_FALLBACK": "count"
       }
     },
     {
@@ -301,6 +345,22 @@
     {
       "name": "release-streamline",
       "configurePreset": "release-streamline"
+    },
+    {
+      "name": "default-streamline-rc",
+      "configurePreset": "default-streamline-rc"
+    },
+    {
+      "name": "release-streamline-rc",
+      "configurePreset": "release-streamline-rc"
+    },
+    {
+      "name": "default-streamline-own",
+      "configurePreset": "default-streamline-own"
+    },
+    {
+      "name": "release-streamline-own",
+      "configurePreset": "release-streamline-own"
     },
     {
       "name": "default-dlss-nr",
