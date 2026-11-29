@@ -735,7 +735,7 @@ namespace Hologram {
         }
 
         // Hologram::on_key (Escape is the input pass').
-        onKey(key: Key, scancode: ScanCode, action: Action, mods: KeyMods) {
+        onKey(key: Key, scancode: ScanCode, action: Action, mods: KeyMods): int {
             if (action != Action.Press && action != Action.Repeat) {
                 return 1;
             }
