@@ -492,9 +492,9 @@ namespace MsaaNri {
             this.renderPassResolve = graphicsAPI == NriGraphicsAPI.VK;
             this.depthResolveModes = device.getDepthResolveModes();
             this.sampleCount = 1;
-            for (let i = 0; i < SAMPLE_COUNTS.length; i++) {
-                if ((this.supportedSampleCounts & SAMPLE_COUNTS[i]) != 0) {
-                    this.sampleCount = SAMPLE_COUNTS[i];
+            for (const count of SAMPLE_COUNTS) {
+                if ((this.supportedSampleCounts & count) != 0) {
+                    this.sampleCount = count;
                     break;
                 }
             }

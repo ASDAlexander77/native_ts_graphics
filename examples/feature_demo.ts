@@ -701,11 +701,11 @@ namespace FeatureDemoExample {
             // Cameras without the settings leave the exposure alone (Donut's defaults), as RTXPT's glTF cameras;
             // RTXPT resets its scene file's cameras without them to its tone mapper's defaults instead.
             const types = ["PerspectiveCamera", "PerspectiveCameraEx"];
-            for (let t = 0; t < types.length; t++) {
-                const cameras = nodesOfType(json, types[t]);
-                for (let i = 0; i < cameras.length; i++) {
-                    if (hasExposureSettings(json, cameras[i])) {
-                        this.cameraExposures.push(new CameraExposure(json, cameras[i]));
+            for (const cameraType of types) {
+                const cameras = nodesOfType(json, cameraType);
+                for (const camera of cameras) {
+                    if (hasExposureSettings(json, camera)) {
+                        this.cameraExposures.push(new CameraExposure(json, camera));
                     }
                 }
             }
@@ -734,8 +734,7 @@ namespace FeatureDemoExample {
                 return false;
             }
             this.exposureCameraName = name;
-            for (let i = 0; i < this.cameraExposures.length; i++) {
-                const exposure = this.cameraExposures[i];
+            for (const exposure of this.cameraExposures) {
                 if (exposure.cameraName == name) {
                     this.exposureBias = exposure.bias;
                     this.minAdaptedLuminance = exposure.minAdaptedLuminance;

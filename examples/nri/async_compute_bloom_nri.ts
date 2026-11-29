@@ -176,8 +176,7 @@ namespace AsyncComputeBloomNri {
     // The pixels of the frame (0xAABBGGRR) whose channels are in the ranges.
     function countInRange(pixels: int[], rMin: int, rMax: int, gMin: int, gMax: int, bMin: int, bMax: int) {
         let count = 0;
-        for (let i = 0; i < pixels.length; i++) {
-            const p = pixels[i];
+        for (const p of pixels) {
             const r = p & 0xFF;
             const g = (p >> 8) & 0xFF;
             const b = (p >> 16) & 0xFF;

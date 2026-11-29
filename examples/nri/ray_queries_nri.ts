@@ -75,8 +75,7 @@ namespace RayQueriesNri {
     // The pixels whose red, green and blue are each within their range (inclusive).
     function countInRange(pixels: int[], rMin: int, rMax: int, gMin: int, gMax: int, bMin: int, bMax: int): int {
         let count = 0;
-        for (let i = 0; i < pixels.length; i++) {
-            const p = pixels[i];
+        for (const p of pixels) {
             const r = p & 0xFF;
             const g = (p >> 8) & 0xFF;
             const b = (p >> 16) & 0xFF;
@@ -90,8 +89,7 @@ namespace RayQueriesNri {
     // The pixels whose largest and smallest channels are at least spread apart (colors, not grays).
     function countColored(pixels: int[], spread: int): int {
         let count = 0;
-        for (let i = 0; i < pixels.length; i++) {
-            const p = pixels[i];
+        for (const p of pixels) {
             const r = p & 0xFF;
             const g = (p >> 8) & 0xFF;
             const b = (p >> 16) & 0xFF;

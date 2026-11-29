@@ -782,8 +782,7 @@ namespace RayTracingExtendedNri {
 
             // Static objects prefer fast tracing; the refraction model fast builds and updates (built
             // now from the first frame's buffer, updated every frame).
-            for (let i = 0; i < this.modelBuffers.length; i++) {
-                const modelBuffer = this.modelBuffers[i];
+            for (const modelBuffer of this.modelBuffers) {
                 if (!modelBuffer.isStatic) {
                     const refractionBlas = device.createUpdatableTriangleBlas(modelBuffer.numVertices, VERTEX_SIZE,
                         modelBuffer.numTriangles * 3, NriAccelerationStructureFlags.AllowUpdate | NriAccelerationStructureFlags.PreferFastBuild);

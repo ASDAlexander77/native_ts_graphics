@@ -229,9 +229,9 @@ namespace DynamicMultisampleRasterization {
 
             // The sample's prepare_supported_sample_count_list.
             const supported = this.app.getSupportedSampleCounts(this.app.getBackBufferFormat(), DEPTH_FORMAT);
-            for (let i = 0; i < SAMPLE_COUNTS.length; i++) {
-                if ((supported & SAMPLE_COUNTS[i]) != 0) {
-                    this.supportedCounts.push(SAMPLE_COUNTS[i]);
+            for (const count of SAMPLE_COUNTS) {
+                if ((supported & count) != 0) {
+                    this.supportedCounts.push(count);
                 }
             }
             this.sampleCount = this.supportedCounts.length > 0 ? this.supportedCounts[0] : 1;

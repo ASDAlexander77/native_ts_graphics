@@ -1133,8 +1133,8 @@ namespace GravityLightBendingNri {
                 return "cannot read the back buffer";
             }
             let drawn = 0;
-            for (let i = 0; i < pixels.length; i++) {
-                if ((pixels[i] & 0xFFFFFF) != 0) {
+            for (const pixel of pixels) {
+                if ((pixel & 0xFFFFFF) != 0) {
                     drawn++;
                 }
             }

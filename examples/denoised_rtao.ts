@@ -982,10 +982,10 @@ namespace DenoisedRtao {
             const scenes: PbrtScene[] = [];
             let totalVertices = 0;
             let totalIndices = 0;
-            for (let s = 0; s < sceneNames.length; s++) {
-                const scene = PbrtScene.load(directory + sceneNames[s] + "/scene.pbrt");
+            for (const sceneName of sceneNames) {
+                const scene = PbrtScene.load(directory + sceneName + "/scene.pbrt");
                 if (scene.isNull()) {
-                    console.log(`Cannot load the ${sceneNames[s]} scene (the sample's assets: build with DIRECTX_GRAPHICS_SAMPLES_DIR set)`);
+                    console.log(`Cannot load the ${sceneName} scene (the sample's assets: build with DIRECTX_GRAPHICS_SAMPLES_DIR set)`);
                     return false;
                 }
                 scenes.push(scene);

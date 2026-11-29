@@ -910,9 +910,9 @@ namespace RtxcrPathtracer {
             sets.push(this.nrdSet);
             sets.push(this.nrdPackSet);
             sets.push(this.nrdCompositeSet);
-            for (let i = 0; i < sets.length; i++) {
-                if (!sets[i].isNull()) {
-                    this.app.releaseResource(sets[i].handle);
+            for (const bindingSet of sets) {
+                if (!bindingSet.isNull()) {
+                    this.app.releaseResource(bindingSet.handle);
                 }
             }
             this.gbufferSet = new BindingSet(null);
@@ -950,8 +950,8 @@ namespace RtxcrPathtracer {
                 textures.push(this.denoisedSpecular);
                 textures.push(this.dlssOutput);
                 textures.push(this.ldr);
-                for (let i = 0; i < textures.length; i++) {
-                    this.app.releaseResource(textures[i]);
+                for (const texture of textures) {
+                    this.app.releaseResource(texture);
                 }
                 this.targetsReady = false;
             }
@@ -1560,8 +1560,8 @@ namespace RtxcrPathtracer {
             cleared.push(this.shadingNormalRoughness);
             cleared.push(this.noisyDiffuse);
             cleared.push(this.noisySpecular);
-            for (let i = 0; i < cleared.length; i++) {
-                Donut_ClearTextureFloat(commandList.handle, cleared[i], 0.0, 0.0, 0.0, 0.0);
+            for (const texture of cleared) {
+                Donut_ClearTextureFloat(commandList.handle, texture, 0.0, 0.0, 0.0, 0.0);
             }
 
             this.app.refreshScene(frame, this.scene);

@@ -600,8 +600,8 @@ class ModelInstance {
         // MapLightControllers
         const handles: NodeHandle[] = [];
         world.collectGameLights(this.node, handles);
-        for (let i = 0; i < handles.length; i++) {
-            const lightName = world.getGameNodeName(handles[i]);
+        for (const handle of handles) {
+            const lightName = world.getGameNodeName(handle);
             const index = modelType.findLight(lightName);
             if (index < 0) {
                 console.log(`Model instance '${this.instanceName}', light '${lightName}' has no controller`);
@@ -613,7 +613,7 @@ class ModelInstance {
             }
             const controller = new LightController();
             controller.read(world, modelType.json, modelType.lightPaths[index]);
-            controller.node = handles[i];
+            controller.node = handle;
             controller.nodeName = lightName;
             this.lights.push(new Shared(controller));
         }
@@ -621,8 +621,8 @@ class ModelInstance {
 
     // ModelInstance::UpdateLightFromControllers
     updateLightFromControllers(world: GameWorld, gameTime: number) {
-        for (let i = 0; i < this.lights.length; i++) {
-            const c = this.lights[i].value;
+        for (const light of this.lights) {
+            const c = light.value;
             let enabled = c.enabled;
             if (c.autoOffTime != 0.0 && c.autoOnTime != 0.0) {
                 const periodLength = f32(c.autoOffTime + c.autoOnTime);
@@ -655,10 +655,9 @@ class PoliceLights {
     load(world: GameWorld, json: JsonDocumentHandle, path: string, models: ModelInstance[]) {
         this.start = f32(world.getGameJsonNumber(json, joinPath(path, "animTimeStart"), this.start));
         this.stop = f32(world.getGameJsonNumber(json, joinPath(path, "animTimeStop"), this.stop));
-        for (let m = 0; m < models.length; m++) {
-            const lights = models[m].lights;
-            for (let i = 0; i < lights.length; i++) {
-                const light = lights[i];
+        for (const model of models) {
+            const lights = model.lights;
+            for (const light of lights) {
                 const controller = light.value;
                 if (controller.nodeName == "SpotLeft") {
                     this.spotLeft = light;
@@ -729,9 +728,9 @@ function findModelType(modelTypes: ModelType[], name: string): ModelType | null 
     if (name == "") {
         return null;
     }
-    for (let i = 0; i < modelTypes.length; i++) {
-        if (modelTypes[i].name == name) {
-            return modelTypes[i];
+    for (const modelType of modelTypes) {
+        if (modelType.name == name) {
+            return modelType;
         }
     }
     return null;
@@ -821,9 +820,9 @@ class Prop {
                 const lightPath = joinPath(lightOverrides, `${l}`);
                 const lightName = world.getGameJsonString(json, joinPath(lightPath, "name"), "");
                 let found = false;
-                for (let i = 0; i < model.lights.length; i++) {
-                    if (model.lights[i].value.nodeName == lightName) {
-                        model.lights[i].value.read(world, json, lightPath);
+                for (const light of model.lights) {
+                    if (light.value.nodeName == lightName) {
+                        light.value.read(world, json, lightPath);
                         found = true;
                         break;
                     }
@@ -861,11 +860,11 @@ class Prop {
             setNodeTransform(world, this.node, pose[0]);
             animTime = this.animation.animTime;
         }
-        for (let i = 0; i < this.policeLights.length; i++) {
-            this.policeLights[i].tick(world, animTime);
+        for (const policeLight of this.policeLights) {
+            policeLight.tick(world, animTime);
         }
-        for (let i = 0; i < this.models.length; i++) {
-            this.models[i].updateLightFromControllers(world, gameTime);
+        for (const model of this.models) {
+            model.updateLightFromControllers(world, gameTime);
         }
     }
 }
@@ -936,12 +935,12 @@ export class RtxptGame {
         for (let i = 0; i < modelCount; i++) {
             modelFiles.push(world.getListedFile(i));
         }
-        for (let i = 0; i < modelFiles.length; i++) {
-            const json = world.loadGameJson(modelFiles[i]);
+        for (const modelFile of modelFiles) {
+            const json = world.loadGameJson(modelFile);
             if (!json) {
                 continue;
             }
-            this.modelTypes.push(new ModelType(world, fileStem(modelFiles[i], 2), json));
+            this.modelTypes.push(new ModelType(world, fileStem(modelFile, 2), json));
         }
 
         const propCount = world.listFiles(`${storagePath}/props`, "*.prop.json");
@@ -949,8 +948,8 @@ export class RtxptGame {
         for (let i = 0; i < propCount; i++) {
             propFiles.push(world.getListedFile(i));
         }
-        for (let i = 0; i < propFiles.length; i++) {
-            const json = world.loadGameJson(propFiles[i]);
+        for (const propFile of propFiles) {
+            const json = world.loadGameJson(propFile);
             if (!json) {
                 continue;
             }
@@ -958,7 +957,7 @@ export class RtxptGame {
             if (world.getGameJsonString(json, "propType", "") != "SimpleProp") {
                 continue;
             }
-            const prop = new Prop(world, fileStem(propFiles[i], 2));
+            const prop = new Prop(world, fileStem(propFile, 2));
             prop.load(json, propShowTags, this.modelTypes);
             prop.postLoadSetup(json);
             prop.reset();
@@ -1035,8 +1034,8 @@ export class RtxptGame {
                 }
             }
         }
-        for (let i = 0; i < this.props.length; i++) {
-            this.props[i].tick(this.gameTime);
+        for (const prop of this.props) {
+            prop.tick(this.gameTime);
         }
     }
 

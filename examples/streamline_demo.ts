@@ -419,8 +419,8 @@ namespace StreamlineDemo {
             const commandList = frame.getCommandList();
             const textures = [this.hdrColor, this.ldrColor, this.preUIColor, this.uiColorAlpha, this.uiAlpha, this.aaResolvedColor,
                 this.specHitDistance, this.gbufferDiffuseRR, this.gbufferSpecularRR, this.gbufferNormalsRR, this.gbufferEmissiveRR];
-            for (let i = 0; i < textures.length; i++) {
-                commandList.clearTextureFloat(textures[i], 0.0, 0.0, 0.0, 0.0);
+            for (const texture of textures) {
+                commandList.clearTextureFloat(texture, 0.0, 0.0, 0.0, 0.0);
             }
         }
 
@@ -434,8 +434,8 @@ namespace StreamlineDemo {
             const textures = [this.hdrColor, this.specHitDistance, this.ambientOcclusion, this.aaResolvedColor, this.temporalFeedback1,
                 this.temporalFeedback2, this.ldrColor, this.colorspaceCorrectionColor, this.preUIColor, this.uiColorAlpha, this.uiAlpha,
                 this.gbufferDiffuseRR, this.gbufferSpecularRR, this.gbufferNormalsRR, this.gbufferEmissiveRR];
-            for (let i = 0; i < textures.length; i++) {
-                app.releaseResource(textures[i]);
+            for (const texture of textures) {
+                app.releaseResource(texture);
             }
             app.releaseObject(this.gbuffer.handle);
         }
@@ -1147,8 +1147,8 @@ namespace StreamlineDemo {
         // The composite's framebuffers (they hold the back buffers, which a swap chain made again or resized needs
         // released) and binding set (it holds uiColorAlpha).
         releaseCompositeTargets() {
-            for (let i = 0; i < this.compositeFramebuffers.length; i++) {
-                this.app.releaseResource(this.compositeFramebuffers[i]);
+            for (const compositeFramebuffer of this.compositeFramebuffers) {
+                this.app.releaseResource(compositeFramebuffer);
             }
             this.compositeFramebuffers = [];
             if (!this.compositeBindingSet.isNull()) {
@@ -1791,21 +1791,21 @@ namespace StreamlineDemo {
 
         const uiData = new UIData();
         // The UI greys out what isn't supported, with the reason.
-        for (let i = 0; i < FEATURES.length; i++) {
-            if (Streamline_IsFeatureSupported(app.handle, FEATURES[i]) != 0) {
+        for (const feature of FEATURES) {
+            if (Streamline_IsFeatureSupported(app.handle, feature) != 0) {
                 continue;
             }
-            const text = Streamline_FeatureStatusText(FEATURES[i]);
+            const text = Streamline_FeatureStatusText(feature);
             const reason = text != "" ? text : "no Streamline";
-            if (FEATURES[i] == StreamlineFeature.DLSS) {
+            if (feature == StreamlineFeature.DLSS) {
                 uiData.dlssUnsupported = reason;
-            } else if (FEATURES[i] == StreamlineFeature.DLSS_RR) {
+            } else if (feature == StreamlineFeature.DLSS_RR) {
                 uiData.dlssRRUnsupported = reason;
-            } else if (FEATURES[i] == StreamlineFeature.DeepDVC) {
+            } else if (feature == StreamlineFeature.DeepDVC) {
                 uiData.deepDvcUnsupported = reason;
-            } else if (FEATURES[i] == StreamlineFeature.Reflex) {
+            } else if (feature == StreamlineFeature.Reflex) {
                 uiData.reflexUnsupported = reason;
-            } else if (FEATURES[i] == StreamlineFeature.DLSS_G) {
+            } else if (feature == StreamlineFeature.DLSS_G) {
                 uiData.dlssgUnsupported = reason;
             }
         }
