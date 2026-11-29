@@ -3677,6 +3677,12 @@ donut_compile_shaders_all_platforms(
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/hologram
 )
 add_tslang_example(hologram core/hologram_teapot.ts)
+if (TSLANG_MEMORY_MODEL STREQUAL "own")
+    # -mm=own refuses the icosphere builder keeping a borrowed array element in a field of a
+    # temporary (TSLANG_ISSUES.md 228): count that object until tslang accepts it. After the global
+    # --own-fallback, so this one wins.
+    target_compile_options(hologram PRIVATE $<$<COMPILE_LANGUAGE:TSLANG>:--own-fallback=count>)
+endif()
 add_tslang_example_test(hologram)
 add_tslang_example_test(hologram SUFFIX single_threaded ARGS -s)
 
