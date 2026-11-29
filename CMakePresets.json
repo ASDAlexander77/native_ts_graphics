@@ -13,11 +13,11 @@
         "VULKAN_SAMPLES_ASSETS_DIR": "E:\\Dev3\\Vulkan-Samples\\assets",
         "XBOX_ATG_SAMPLES_DIR": "E:\\Dev3\\Xbox-ATG-Samples",
         "DIRECTX_GRAPHICS_SAMPLES_DIR": "E:\\Dev3\\DirectX-Graphics-Samples"
-      }      
+      }
     },
     {
       "name": "default",
-      "displayName": "Default (Ninja)",
+      "displayName": "Default",
       "description": "TSLANG custom language requires the Ninja generator (the Visual Studio generator ignores custom languages).",
       "inherits": "base",
       "generator": "Ninja",
@@ -28,7 +28,7 @@
     },
     {
       "name": "release",
-      "displayName": "Release (Ninja)",
+      "displayName": "Release",
       "description": "Ninja is a single-config generator, so Release builds use their own binary directory.",
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-release",
@@ -38,7 +38,7 @@
     },
     {
       "name": "default-rc",
-      "displayName": "Default (Ninja)",
+      "displayName": "Default (RC)",
       "description": "TSLANG custom language requires the Ninja generator (the Visual Studio generator ignores custom languages).",
       "inherits": "default",
       "generator": "Ninja",
@@ -49,7 +49,7 @@
     },
     {
       "name": "release-rc",
-      "displayName": "Release (Ninja)",
+      "displayName": "Release (RC)",
       "description": "Ninja is a single-config generator, so Release builds use their own binary directory.",
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-rc",
@@ -59,7 +59,7 @@
     },
     {
       "name": "default-own",
-      "displayName": "Default, -mm=own (Ninja)",
+      "displayName": "Default (OWN)",
       "description": "The single-owner memory model (tslang -mm=own): ownership errors are compile errors.",
       "inherits": "default",
       "generator": "Ninja",
@@ -70,7 +70,7 @@
     },
     {
       "name": "release-own",
-      "displayName": "Release (Ninja)",
+      "displayName": "Release (OWN)",
       "description": "Ninja is a single-config generator, so Release builds use their own binary directory.",
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-own",
@@ -81,7 +81,7 @@
     },
     {
       "name": "default-dlss",
-      "displayName": "Default with DLSS (Ninja)",
+      "displayName": "Default with DLSS",
       "description": "Debug with NVIDIA DLSS (DONUT_WITH_DLSS): Donut fetches the DLSS SDK from GitHub at configure time, and this project the DLSS-NR (DLSS 5) SDK (DONUT_WITH_DLSS_NR, ~370 MB).",
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-dlss",
@@ -91,7 +91,7 @@
     },
     {
       "name": "release-dlss",
-      "displayName": "Release with DLSS (Ninja)",
+      "displayName": "Release with DLSS",
       "description": "Release with NVIDIA DLSS (DONUT_WITH_DLSS) and DLSS 5 (DONUT_WITH_DLSS_NR).",
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-dlss",
@@ -101,29 +101,29 @@
     },
     {
       "name": "default-streamline",
-      "displayName": "Default with Streamline (Ninja)",
+      "displayName": "Default with Streamline",
       "description": "Debug with the NVIDIA Streamline SDK (WITH_STREAMLINE, ~232 MB fetched from GitHub at configure time) for the streamline_demo example.",
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-streamline",
       "cacheVariables": {
         "WITH_STREAMLINE": "ON",
-	"STREAMLINE_SAMPLE_DIR": "E:/Gits/Streamline_Sample"
+        "STREAMLINE_SAMPLE_DIR": "E:/Gits/Streamline_Sample"
       }
     },
     {
       "name": "release-streamline",
-      "displayName": "Release with Streamline (Ninja)",
+      "displayName": "Release with Streamline",
       "description": "Release with the NVIDIA Streamline SDK (WITH_STREAMLINE).",
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-streamline",
       "cacheVariables": {
         "WITH_STREAMLINE": "ON",
-	"STREAMLINE_SAMPLE_DIR": "E:/Gits/Streamline_Sample"
+        "STREAMLINE_SAMPLE_DIR": "E:/Gits/Streamline_Sample"
       }
     },
     {
       "name": "default-streamline-rc",
-      "displayName": "Default with Streamline (Ninja)",
+      "displayName": "Default with Streamline",
       "description": "Debug with the NVIDIA Streamline SDK (WITH_STREAMLINE, ~232 MB fetched from GitHub at configure time) for the streamline_demo example.",
       "inherits": "default-streamline",
       "binaryDir": "${sourceDir}/build-streamline-rc",
@@ -133,7 +133,7 @@
     },
     {
       "name": "release-streamline-rc",
-      "displayName": "Release with Streamline (Ninja)",
+      "displayName": "Release with Streamline",
       "description": "Release with the NVIDIA Streamline SDK (WITH_STREAMLINE).",
       "inherits": "release-streamline",
       "binaryDir": "${sourceDir}/build-release-streamline-rc",
@@ -143,29 +143,29 @@
     },
     {
       "name": "default-streamline-own",
-      "displayName": "Default with Streamline (Ninja)",
+      "displayName": "Default with Streamline",
       "description": "Debug with the NVIDIA Streamline SDK (WITH_STREAMLINE, ~232 MB fetched from GitHub at configure time) for the streamline_demo example.",
       "inherits": "default-streamline",
       "binaryDir": "${sourceDir}/build-streamline-own",
       "cacheVariables": {
         "TSLANG_MEMORY_MODEL": "own",
-	"TSLANG_OWN_MEMORY_MODEL_FALLBACK": "count"
+        "TSLANG_OWN_MEMORY_MODEL_FALLBACK": "count"
       }
     },
     {
       "name": "release-streamline-own",
-      "displayName": "Release with Streamline (Ninja)",
+      "displayName": "Release with Streamline",
       "description": "Release with the NVIDIA Streamline SDK (WITH_STREAMLINE).",
       "inherits": "release-streamline",
       "binaryDir": "${sourceDir}/build-release-streamline-own",
       "cacheVariables": {
         "TSLANG_MEMORY_MODEL": "own",
-	"TSLANG_OWN_MEMORY_MODEL_FALLBACK": "count"
+        "TSLANG_OWN_MEMORY_MODEL_FALLBACK": "count"
       }
     },
     {
       "name": "default-dlss-nr",
-      "displayName": "Default with DLSS-NR (Ninja)",
+      "displayName": "Default with DLSS-NR",
       "description": "Debug with NVIDIA DLSS-NR (DONUT_WITH_DLSS_NR, which needs DONUT_WITH_DLSS): Donut fetches the DLSS-NR SDK from GitHub at configure time.",
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-dlss-nr",
@@ -176,7 +176,7 @@
     },
     {
       "name": "release-dlss-nr",
-      "displayName": "Release with DLSS-NR (Ninja)",
+      "displayName": "Release with DLSS-NR",
       "description": "Release with NVIDIA DLSS-NR (DONUT_WITH_DLSS_NR, which needs DONUT_WITH_DLSS).",
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-dlss-nr",
@@ -187,7 +187,7 @@
     },
     {
       "name": "default-rtxcr",
-      "displayName": "Default with RTXCR (Ninja)",
+      "displayName": "Default with RTXCR",
       "description": "Debug with DLSS-NR and the rtxcr_pathtracer and rtxcr_raster examples (RTXCR_DIR: a checkout of github.com/NVIDIA-RTX/RTXCR with submodules and assets). Override the path with -DRTXCR_DIR=<path>.",
       "inherits": "default-dlss-nr",
       "binaryDir": "${sourceDir}/build-rtxcr",
@@ -197,7 +197,7 @@
     },
     {
       "name": "release-rtxcr",
-      "displayName": "Release with RTXCR (Ninja)",
+      "displayName": "Release with RTXCR",
       "description": "Release with the rtxcr_pathtracer example (RTXCR_DIR: a checkout of github.com/NVIDIA-RTX/RTXCR with submodules and assets). Override the path with -DRTXCR_DIR=<path>.",
       "inherits": "release-dlss-nr",
       "binaryDir": "${sourceDir}/build-release-rtxcr",
@@ -207,7 +207,7 @@
     },
     {
       "name": "default-rtxpt",
-      "displayName": "Default with RTXPT (Ninja)",
+      "displayName": "Default with RTXPT",
       "description": "Debug with DLSS-NR and the rtxpt example (RTXPT_DIR: a checkout of github.com/NVIDIA-RTX/RTXPT with submodules and assets, configured once by its own CMake). Override the path with -DRTXPT_DIR=<path>.",
       "inherits": "default-dlss-nr",
       "binaryDir": "${sourceDir}/build-rtxpt",
@@ -217,7 +217,7 @@
     },
     {
       "name": "release-rtxpt",
-      "displayName": "Release with RTXPT (Ninja)",
+      "displayName": "Release with RTXPT",
       "description": "Release with DLSS-NR and the rtxpt example (RTXPT_DIR: a checkout of github.com/NVIDIA-RTX/RTXPT with submodules and assets, configured once by its own CMake). Override the path with -DRTXPT_DIR=<path>.",
       "inherits": "release-dlss-nr",
       "binaryDir": "${sourceDir}/build-release-rtxpt",
@@ -227,7 +227,7 @@
     },
     {
       "name": "default-rtxdi",
-      "displayName": "Default with RTXDI (Ninja)",
+      "displayName": "Default with RTXDI",
       "description": "Debug with the rtxdi_minimal example (RTXDI_DIR: a checkout of github.com/NVIDIA-RTX/RTXDI with its assets). Override the path with -DRTXDI_DIR=<path>.",
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-rtxdi",
@@ -237,7 +237,7 @@
     },
     {
       "name": "release-rtxdi",
-      "displayName": "Release with RTXDI (Ninja)",
+      "displayName": "Release with RTXDI",
       "description": "Release with the rtxdi_minimal example (RTXDI_DIR: a checkout of github.com/NVIDIA-RTX/RTXDI with its assets). Override the path with -DRTXDI_DIR=<path>.",
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-rtxdi",
@@ -247,7 +247,7 @@
     },
     {
       "name": "default-rtxmg",
-      "displayName": "Default with RTXMG (Ninja)",
+      "displayName": "Default with RTXMG",
       "description": "Debug with the rtxmp demo (RTXMG_DIR: a checkout of github.com/NVIDIA-RTX/RTXMG with submodules and assets, configured once by its own CMake). Override the path with -DRTXMG_DIR=<path>.",
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-rtxmg",
@@ -258,7 +258,7 @@
     },
     {
       "name": "release-rtxmg",
-      "displayName": "Release with RTXMG (Ninja)",
+      "displayName": "Release with RTXMG",
       "description": "Release with the rtxmp demo (RTXMG_DIR: a checkout of github.com/NVIDIA-RTX/RTXMG with submodules and assets, configured once by its own CMake). Override the path with -DRTXMG_DIR=<path>.",
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-rtxmg",
@@ -266,7 +266,7 @@
         "NVRHI_D3D12_WITH_DXRCLUSTER": "ON",
         "RTXMG_DIR": "E:/Gits/RTXMG"
       }
-    },  
+    },
     {
       "name": "android-x86_64",
       "displayName": "Android x86_64 Release (Ninja, NDK)",
