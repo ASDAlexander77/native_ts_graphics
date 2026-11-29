@@ -3663,6 +3663,23 @@ add_tslang_example_test(dynamic_uniform_buffers)
 add_tslang_nri_example(dynamic_uniform_buffers_nri SHADERS dynamic_uniform_buffers_shaders core/matrix.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(dynamic_uniform_buffers_nri)
 
+# Port of LunarG VulkanSamples' Hologram (Sample-Programs/Hologram): 5000 pyramids, icospheres and teapots drifting and turning, each lit by
+# its own light and blended with no depth buffer, their draws recorded by worker threads into
+# command lists of their own (draw batches on the thread pool: the sample's secondary command
+# buffers), each object's parameter block a slice of one constant buffer (the sample's dynamic
+# offsets). The simulation runs on the main thread (the sample's workers step it too). The teapot
+# is core/hologram_teapot.ts (from the sample's Meshes.teapot.h, Chromium's BSD notice kept).
+donut_compile_shaders_all_platforms(
+    TARGET hologram_shaders
+    PROJECT_NAME "Hologram"
+    CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hologram.cfg
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hologram.hlsl
+    OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/hologram
+)
+add_tslang_example(hologram core/hologram_teapot.ts)
+add_tslang_example_test(hologram)
+add_tslang_example_test(hologram SUFFIX single_threaded ARGS -s)
+
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,
 # sampled with a level of detail bias set in the UI. It reads fragment_shading_rate's copy of the
 # texture (see VULKAN_SAMPLES_ASSETS_DIR above).
