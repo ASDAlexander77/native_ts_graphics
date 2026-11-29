@@ -48,7 +48,7 @@ export class Args {
     // `for (const arg of this)`: the arguments after the program (this[1] to this[argc - 1]).
     @borrows("this")
     *[Symbol.iterator]() {
-        for (let i = 1; i < this.argc; i++) {
+        for (let i = 1; i < this.length; i++) {
             yield this[i];
         }
     }
