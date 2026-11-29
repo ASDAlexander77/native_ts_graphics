@@ -1516,8 +1516,7 @@ namespace SparseImage {
         colorHighlight = true;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                const arg = this[i];
+            for (const arg of this) {
                 if (arg == "-nohighlight") {
                     this.colorHighlight = false;
                 }

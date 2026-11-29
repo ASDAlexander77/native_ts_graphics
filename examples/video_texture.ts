@@ -501,8 +501,7 @@ namespace VideoTexture {
         sprite = false;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                const arg = this[i];
+            for (const arg of this) {
                 if (arg == "-mute") {
                     this.muted = true;
                 } else if (arg == "-sprite") {

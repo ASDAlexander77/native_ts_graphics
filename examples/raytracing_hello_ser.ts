@@ -318,8 +318,8 @@ namespace RaytracingHelloSer {
         reorder = true;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                if (this[i] == "-noreorder") {
+            for (const arg of this) {
+                if (arg == "-noreorder") {
                     this.reorder = false;
                 }
             }

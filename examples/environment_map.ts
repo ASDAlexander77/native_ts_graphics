@@ -276,8 +276,7 @@ namespace EnvironmentMap {
         useKtx2 = false;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                const arg = this[i];
+            for (const arg of this) {
                 if (arg == "-ktx2") {
                     this.useKtx2 = true;
                 }

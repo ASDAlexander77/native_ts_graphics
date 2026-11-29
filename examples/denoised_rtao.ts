@@ -1644,8 +1644,7 @@ namespace DenoisedRtao {
         mode: int = CompositionMode.AoDenoised;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                const arg = this[i];
+            for (const arg of this) {
                 if (arg == "-raw") {
                     this.mode = CompositionMode.AoRaw;
                 } else if (arg == "-shaded") {

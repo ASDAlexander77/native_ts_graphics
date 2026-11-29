@@ -273,8 +273,8 @@ namespace VariableShading {
         rawD3D12 = false;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                if (this[i] == "-raw") {
+            for (const arg of this) {
+                if (arg == "-raw") {
                     this.rawD3D12 = this.api == GraphicsAPI.D3D12;
                 }
             }

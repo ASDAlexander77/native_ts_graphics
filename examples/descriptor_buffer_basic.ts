@@ -394,8 +394,7 @@ namespace DescriptorBufferBasic {
         animate = true;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                const arg = this[i];
+            for (const arg of this) {
                 if (arg == "-noanimate") {
                     this.animate = false;
                 }

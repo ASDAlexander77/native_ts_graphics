@@ -339,8 +339,7 @@ namespace DxrRefit {
         rebuild = false;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                const arg = this[i];
+            for (const arg of this) {
                 if (arg == "-rebuild") {
                     this.rebuild = true;
                 }

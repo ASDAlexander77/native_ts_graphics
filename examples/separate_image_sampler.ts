@@ -304,8 +304,7 @@ namespace SeparateImageSampler {
         selectedSampler = 0;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                const arg = this[i];
+            for (const arg of this) {
                 if (arg == "-nearest") {
                     this.selectedSampler = 1;
                 }

@@ -426,8 +426,8 @@ namespace ShaderDebugPrintf {
         noSky = false;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                if (this[i] == "-nosky") {
+            for (const arg of this) {
+                if (arg == "-nosky") {
                     this.noSky = true;
                 }
             }

@@ -41,25 +41,51 @@ export class Args {
         return Donut_GetArg(this.argv, index);
     }
 
+    get length() {
+        return this.argc;
+    }
+
+    // `for (const arg of this)`: the arguments after the program (this[1] to this[argc - 1]).
+    @borrows("this")
+    *[Symbol.iterator]() {
+        for (let i = 1; i < this.argc; i++) {
+            yield this[i];
+        }
+    }
+
+    // Whether the command line has the flag.
+    @final
+    hasFlag(flag: string): boolean {
+        for (const arg of this) {
+            if (arg == flag) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The argument after the option (its last one if given more than once), or fallback without it.
+    @final
+    optionValue(option: string, fallback: string): string {
+        let value = fallback;
+        for (let i = 1; i + 1 < this.length; i++) {
+            if (this[i] == option) {
+                value = this[++i];
+            }
+        }
+        return value;
+    }
+
     // Parses the options all the examples take, then (parseOptions) the example's own.
     parseArgs(): void {
         this.api = Donut_GetGraphicsAPIFromCommandLine(this.argc, this.argv);
-        for (let i = 1; i < this.argc; i++) {
-            const arg = this[i];
-            if (arg == "-debug") {
-                this.options = AppOptions.DebugRuntime;
-            } else if (arg == "-noui") {
-                this.noUI = true;
-            } else if (arg == "-benchmark") {
-                this.benchmark = true;
-            } else if (arg == "--scene" && i + 1 < this.argc) {
-                i++;
-                this.scenePath = this[i];
-            } else if (arg == "-resizeAt" && i + 1 < this.argc) {
-                i++;
-                this.resizeAt = parseInt(this[i]);
-            }
+        if (this.hasFlag("-debug")) {
+            this.options = AppOptions.DebugRuntime;
         }
+        this.noUI = this.hasFlag("-noui");
+        this.benchmark = this.hasFlag("-benchmark");
+        this.scenePath = this.optionValue("--scene", "");
+        this.resizeAt = parseInt(this.optionValue("-resizeAt", "-1"));
 
         if (this.testFrames > 0) {
             this.test = Donut_ParseTestArgs(this.argc, this.argv, this.testFrames, 1.0 / 60.0) != 0;

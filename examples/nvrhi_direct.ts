@@ -3913,8 +3913,8 @@ namespace NvrhiDirect {
         help = false;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                if (this[i] == "--help") {
+            for (const arg of this) {
+                if (arg == "--help") {
                     this.help = true;
                 }
             }

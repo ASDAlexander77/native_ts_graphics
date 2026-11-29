@@ -679,8 +679,7 @@ namespace SimpleHdr {
         sdr = false;
 
         protected parseOptions() {
-            for (let i = 1; i < this.argc; i++) {
-                const arg = this[i];
+            for (const arg of this) {
                 if (arg == "-curve") {
                     this.curve = true;
                 } else if (arg == "-bright") {
