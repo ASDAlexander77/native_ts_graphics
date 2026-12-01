@@ -1,4 +1,14 @@
 {
     "FSharp.suggestGitignore": false,
-    "python-envs.defaultEnvManager": "ms-python.python:system"
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    "files.exclude": {
+        "**/.git": true,
+        "**/.svn": true,
+        "**/.hg": true,
+        "**/CVS": true,
+        "**/.DS_Store": true,
+        "**/build*": true,
+        "**/bin": true,
+        "**/__jit*": true
+    }
 }
