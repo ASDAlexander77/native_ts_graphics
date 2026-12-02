@@ -19,6 +19,9 @@ project(nri_interop LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# The static libraries NRIFramework builds (detex, NRI...) go into the shared nri_interop: on Linux they
+# need position-independent code (detex's thread-local error message otherwise fails to link).
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 if (NOT NRI_OUTPUT_DIR)
     set(NRI_OUTPUT_DIR "${CMAKE_BINARY_DIR}/bin")
@@ -190,6 +193,11 @@ FetchContent_MakeAvailable(nriframework)
 # [[nodiscard]]: warning C4834, an error under NRIFramework's /WX.
 if (MSVC)
     target_compile_options(NRIFramework PRIVATE /wd4834)
+endif()
+# NRI builds with -Wextra -Werror, written for Clang: GCC (13-15) stops at its own -Wmaybe-uninitialized /
+# -Wuninitialized false positives on NRI's devices and allocation callbacks. A later -Wno-error wins.
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(NRI_Shared PUBLIC -Wno-error)
 endif()
 
 # Donut's math sources (vectorToSnorm8, orthoProjD3DStyle...) with the header-only rest.

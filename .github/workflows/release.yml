@@ -1,0 +1,239 @@
+# Builds every example in Release for Windows and Linux, in each tslang memory model (gc, rc, own), as
+# the base build and as one build per NVIDIA SDK family, packages each build's bin/ folder
+# (tools/package_release.py) and, for a pushed v* tag, publishes them all as a GitHub release.
+#
+# Archives: native_ts_graphics-<version>-<os>-x64-<variant>-<mm>.zip (Windows) / .tar.gz (Linux).
+#   base        every example, no NVIDIA SDK code (built with WITH_OMM_SDK=OFF)
+#   omm         base + opacity_micromaps -bake (Opacity Micro-Map SDK)              Windows
+#   dlss        base + DLSS, and on Windows DLSS 5 / DLSS-NR (feature_demo -dlss/-dlss5)
+#   streamline  base + streamline_demo (Streamline SDK, Streamline Sample shaders)   Windows
+#   rtxcr       base + DLSS + rtxcr_pathtracer, rtxcr_raster (RTX Character Rendering)
+#   rtxpt       base + DLSS + rtxpt (RTX Path Tracing)                             Windows
+#   rtxdi       base + rtxdi_minimal (RTXDI)
+#   rtxmg       base + rtxmg_demo (RTX Mega Geometry; D3D12 DXR clusters on Windows)
+# Every variant but base carries code under the NVIDIA RTX SDKs License (or the SDK's own license):
+# its archive has NOTICE.txt and the SDKs' license files under licenses/. Nothing of the SDKs is in this
+# repository: their checkouts are the opt-in submodules under external/ (assets left out: pass the
+# examples a checkout's assets with --scene / --media at run time), the rest is fetched at configure time.
+#
+# A tag push (v1.2.3) builds and releases; workflow_dispatch and a pull request that edits this
+# workflow build and keep the archives as workflow artifacts only.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - tools/package_release.py
+      - tools/release/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  VULKAN_SDK_VERSION: 1.4.363.1
+  # RTXPT's run-time shader compiler (what RTXPT's own CMake downloads into External/dxc).
+  RTXPT_DXC_URL: https://www.nuget.org/api/v2/package/Microsoft.Direct3D.DXC/1.9.2609.5
+  # The SDK checkouts' Git LFS files are prebuilt DLLs/PDBs nothing here uses.
+  GIT_LFS_SKIP_SMUDGE: "1"
+
+jobs:
+  build:
+    name: ${{ matrix.os }} ${{ matrix.variant }} ${{ matrix.mm }}
+    runs-on: ${{ matrix.os == 'windows' && 'windows-2025' || 'ubuntu-24.04' }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows, linux]
+        variant: [base, omm, dlss, streamline, rtxcr, rtxpt, rtxdi, rtxmg]
+        mm: [gc, rc, own]
+        exclude:
+          # Windows-only SDKs (CMake ignores them elsewhere)
+          - { os: linux, variant: omm }
+          - { os: linux, variant: streamline }
+          # RTXPT's sources are Windows-only (windows.h, backslash includes; its run-time DXC is dxc.exe)
+          - { os: linux, variant: rtxpt }
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Donut and its submodules; the opt-in sample/SDK submodules (update = none) stay empty.
+          submodules: recursive
+
+      - name: Variant
+        id: variant
+        run: |
+          $v = '${{ matrix.variant }}'; $os = '${{ matrix.os }}'; $mm = '${{ matrix.mm }}'
+          $ws = '${{ github.workspace }}' -replace '\\', '/'
+          # checkout: the opt-in submodule; subs: its own submodules the build needs (no assets)
+          $checkout = ''; $subs = @(); $cm = @()
+          switch ($v) {
+            'base'       { $cm = @('-DWITH_OMM_SDK=OFF') }
+            'omm'        { }
+            'dlss'       { $cm = @('-DDONUT_WITH_DLSS=ON', '-DDONUT_WITH_DLSS_NR=ON') }
+            'streamline' { $cm = @('-DWITH_STREAMLINE=ON'); $checkout = 'Streamline_Sample' }
+            'rtxcr'      { $cm = @('-DDONUT_WITH_DLSS=ON', "-DRTXCR_DIR=$ws/external/RTXCR"); $checkout = 'RTXCR'
+                           $subs = @('external/nvapi', 'external/RayTracingDenoiser', 'libraries/rtxcr/material', 'libraries/rtxcr/geometry') }
+            'rtxpt'      { $cm = @('-DDONUT_WITH_DLSS=ON', "-DRTXPT_DIR=$ws/external/RTXPT"); $checkout = 'RTXPT'
+                           $subs = @('External/Nrd', 'External/Omm', 'External/NVAPI', 'External/cxxopts', 'External/Rtxdi', 'External/Rtxtf', 'External/SHARC', 'External/Donut') }
+            'rtxdi'      { $cm = @("-DRTXDI_DIR=$ws/external/RTXDI"); $checkout = 'RTXDI'
+                           $subs = @('External/donut', 'External/NRD', 'Libraries/Rtxdi', 'External/cxxopts', 'External/NVAPI') }
+            'rtxmg'      { $cm = @("-DRTXMG_DIR=$ws/external/RTXMG"); $checkout = 'RTXMG'; $subs = @('extern/osd_lite')
+                           if ($os -eq 'windows') { $cm += '-DNVRHI_D3D12_WITH_DXRCLUSTER=ON' } }
+          }
+          # -mm=own: the base build keeps ownership errors fatal (as CI's build-own); the SDK variants'
+          # glue isn't held to that yet, so rc's count stands in where inference can't prove a move.
+          if ($mm -eq 'own' -and $v -ne 'base') { $cm += '-DTSLANG_OWN_MEMORY_MODEL_FALLBACK=count' }
+          $cm += "-DTSLANG_MEMORY_MODEL=$mm"
+          $version = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { "dev-$('${{ github.sha }}'.Substring(0, 7))" }
+          "cmake_args=$($cm -join ' ')" >> $env:GITHUB_OUTPUT
+          "checkout=$checkout" >> $env:GITHUB_OUTPUT
+          "subs=$($subs -join ' ')" >> $env:GITHUB_OUTPUT
+          "name=native_ts_graphics-$version-$os-x64-$v-$mm" >> $env:GITHUB_OUTPUT
+
+      - name: SDK checkout
+        if: steps.variant.outputs.checkout != ''
+        run: |
+          $c = "external/${{ steps.variant.outputs.checkout }}"
+          git config --global core.longpaths true
+          git submodule update --init --checkout --depth 1 $c
+          if ($LASTEXITCODE) { git submodule update --init --checkout $c }
+          $subs = '${{ steps.variant.outputs.subs }}'
+          if ($subs) {
+            $list = $subs -split ' '
+            git -C $c submodule update --init --recursive --depth 1 -- @list
+            if ($LASTEXITCODE) { git -C $c submodule update --init --recursive -- @list }
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      # What RTXPT's own CMake would download: the DXC its run-time shader compiler uses.
+      - name: RTXPT DXC
+        if: matrix.variant == 'rtxpt'
+        run: |
+          $dir = 'external/RTXPT/External/dxc'
+          Invoke-WebRequest $env:RTXPT_DXC_URL -OutFile "$env:RUNNER_TEMP/dxc.zip"
+          Expand-Archive "$env:RUNNER_TEMP/dxc.zip" -DestinationPath $dir -Force
+
+      - name: Disk space
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}, Root
+
+      - name: tslang cache
+        uses: actions/cache@v4
+        with:
+          path: tools/tslang
+          key: tslang-${{ matrix.os }}-${{ hashFiles('cmake/CMakeDetermineTSLANGCompiler.cmake') }}
+
+      - name: Vulkan SDK (Windows)
+        if: matrix.os == 'windows'
+        run: |
+          $v = $env:VULKAN_SDK_VERSION
+          $root = "C:\VulkanSDK\$v"
+          $exe = "$env:RUNNER_TEMP\vulkansdk.exe"
+          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe" -OutFile $exe
+          & $exe --root $root --accept-licenses --default-answer --confirm-command install | Out-Host
+          if (-not (Test-Path "$root\Bin\dxc.exe")) { throw "Vulkan SDK install failed: no $root\Bin\dxc.exe" }
+          "VULKAN_SDK=$root" >> $env:GITHUB_ENV
+          "$root\Bin" >> $env:GITHUB_PATH
+
+      # GLFW's X11/Wayland headers, the Vulkan loader, TBB (RTXMG's scene loader); ShaderMake fetches its own DXC.
+      - name: Packages (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-14 libvulkan-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols pkg-config libtbb-dev
+          "CC=gcc-14" >> $env:GITHUB_ENV
+          "CXX=g++-14" >> $env:GITHUB_ENV
+
+      - name: Configure
+        run: |
+          $cmakeArgs = '-S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${{ steps.variant.outputs.cmake_args }}'
+          if ('${{ matrix.os }}' -eq 'windows') {
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            "VCVARS=$vs\VC\Auxiliary\Build\vcvars64.bat" >> $env:GITHUB_ENV
+            cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" && cmake $cmakeArgs"
+          } else {
+            Invoke-Expression "cmake $cmakeArgs"
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build
+        run: |
+          if ('${{ matrix.os }}' -eq 'windows') {
+            cmd /c "call `"$env:VCVARS`" && cmake --build build"
+          } else {
+            cmake --build build
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Package
+        run: |
+          $pkg = @('tools/package_release.py', '--build', 'build', '--name', '${{ steps.variant.outputs.name }}', '--out', 'dist')
+          if ('${{ matrix.variant }}' -ne 'base') { $pkg += @('--notice', 'tools/release/NVIDIA_NOTICE.txt') }
+          $c = '${{ steps.variant.outputs.checkout }}'
+          if ($c) { $pkg += @('--checkout', "$c=external/$c") }
+          python $pkg
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Disk space after build
+        if: always()
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}, Root
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.variant.outputs.name }}
+          path: dist/${{ steps.variant.outputs.name }}.*
+          compression-level: 0   # already compressed
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release notes
+        run: |
+          cat > notes.md <<'EOF'
+          Release builds of every example for Windows x64 and Linux x64, in each tslang memory model
+          (`gc`, `rc`, `own`). Unpack and run an example from `bin/` (`-dx12` / `-vk`; `-h` lists its options).
+
+          | Variant | Adds | Platforms |
+          | --- | --- | --- |
+          | `base` | every example, no NVIDIA SDK code | Windows, Linux |
+          | `omm` | `opacity_micromaps -bake` (Opacity Micro-Map SDK) | Windows |
+          | `dlss` | DLSS in `feature_demo` (and DLSS 5 / DLSS-NR on Windows) | Windows, Linux |
+          | `streamline` | `streamline_demo` (Streamline SDK) | Windows |
+          | `rtxcr` | `rtxcr_pathtracer`, `rtxcr_raster` (+ DLSS) | Windows, Linux |
+          | `rtxpt` | `rtxpt` (+ DLSS) | Windows |
+          | `rtxdi` | `rtxdi_minimal` | Windows, Linux |
+          | `rtxmg` | `rtxmg_demo` | Windows, Linux |
+
+          Every archive but `base` contains software under the NVIDIA RTX SDKs License (or the respective
+          NVIDIA SDK license): see `NOTICE.txt` and `licenses/` inside it. The RTX samples' assets are not
+          included; point the examples at a checkout of the sample's repository (`--scene`, `--media`).
+          EOF
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release create "${{ github.ref_name }}" dist/* --repo "${{ github.repository }}" \
+            --title "${{ github.ref_name }}" --notes-file notes.md --generate-notes --verify-tag

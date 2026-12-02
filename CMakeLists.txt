@@ -119,6 +119,9 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+# Linux: the shared libraries next to the executables (libnri_interop.so...) are found through
+# $ORIGIN, not the build folder's absolute path, so a copied bin/ (a release archive) runs too.
+set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
 set(DONUT_SHADERS_OUTPUT_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/framework")
 
 # Local patches to the external/Donut submodule, applied before add_subdirectory() picks up its
@@ -556,6 +559,17 @@ if (RTXMG_DIR)
     set_directory_properties(PROPERTIES COMPILE_OPTIONS "${rtxmg_saved_compile_options}")
     # envmap's include directory is relative to PROJECT_SOURCE_DIR, RTXMG's root there.
     target_include_directories(envmap PUBLIC "${RTXMG_DIR}/rtxmg/include")
+    # GCC/Clang: osd_lite's object libraries make their warning flags PUBLIC, which would reach the
+    # TypeScript sources of rtxmg_demo (tslang rejects -Wno-...): keep them to C and C++.
+    foreach(osd_target osd_lite_sdc_obj osd_lite_vtr_obj osd_lite_far_obj osd_lite_bfr_obj osd_lite_tmr_obj)
+        if (TARGET ${osd_target})
+            get_target_property(osd_options ${osd_target} INTERFACE_COMPILE_OPTIONS)
+            if (osd_options)
+                set_target_properties(${osd_target} PROPERTIES
+                    INTERFACE_COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:C,CXX>:${osd_options}>")
+            endif()
+        endif()
+    endforeach()
 endif()
 
 if (NVRHI_WITH_DX12)
@@ -2622,7 +2636,7 @@ donut_compile_shaders_all_platforms(
 )
 donut_compile_shaders(
     TARGET 16bit_arithmetic_fp16_shaders
-    PROJECT_NAME "16-bit Arithmetic (FP16)"
+    PROJECT_NAME "16-bit Arithmetic - FP16"
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/16bit_arithmetic_fp16.cfg
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/16bit_arithmetic_fp16.hlsl
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/16bit_arithmetic/dxil
@@ -4512,7 +4526,7 @@ if (D3D12_PREVIEW_SDK_VERSION AND DXC_PREVIEW_PATH)
 endif()
 donut_compile_shaders(
     TARGET clustered_geometry_spirv_shaders
-    PROJECT_NAME "Clustered Geometry (SPIR-V)"
+    PROJECT_NAME "Clustered Geometry - SPIR-V"
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/clustered_geometry_spirv.cfg
     SOURCES ${CLUSTERED_GEOMETRY_SHADER_SOURCES}
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/clustered_geometry/spirv
@@ -4558,7 +4572,7 @@ donut_compile_shaders(
 # column-major matrices).
 donut_compile_shaders(
     TARGET raytracing_mini_engine_raster_shaders
-    PROJECT_NAME "Raytracing MiniEngine (raster)"
+    PROJECT_NAME "Raytracing MiniEngine - raster"
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/raytracing_mini_engine_raster.cfg
     SOURCES ${RAYTRACING_MINI_ENGINE_SHADER_SOURCES}
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/raytracing_mini_engine/dxil
@@ -5195,7 +5209,7 @@ add_tslang_example_test(rt_reflections)
 # loads it (core/nri/nri_donut_scene.cpp).
 donut_compile_shaders(
     TARGET rt_reflections_nri_shaders
-    PROJECT_NAME "Ray Traced Reflections (NRI)"
+    PROJECT_NAME "Ray Traced Reflections - NRI"
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_reflections_nri.cfg
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_reflections_nri.hlsl
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rt_reflections_nri/dxil
