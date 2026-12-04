@@ -7,7 +7,7 @@
 // Imported with `import { TreeRenderer } from "../core/golden_line_vegetation";` (from examples/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "./donut";
-import { World, TerrainMesh, terrainColumns, deg } from "./golden_line_world";
+import { World, TerrainMesh, terrainColumns, deg, SEG_VIADUCT, SEG_RIVER } from "./golden_line_world";
 import { buildTrees, TREE_TYPES, TREE_STRIDE } from "./golden_line_trees";
 import { Geo, Prototype, buildPrototype, PROTO_COUNT } from "./golden_line_treegen";
 import { MipLevel, CoverageCell, coverageChain, barkChain, foliageChain, BARK_SIZE, FOLIAGE_SIZE } from "./golden_line_textures";
@@ -200,6 +200,42 @@ export function frustumPlanes(worldToClip: f32[], out: f32[]) {
         out[k * 4 + 1] = <f32>(py / len);
         out[k * 4 + 2] = <f32>(pz / len);
         out[k * 4 + 3] = <f32>(pw / len);
+    }
+}
+
+/**
+ * structures/terrainfix.js's clearSites, for the bridges: the planter knows nothing of the masonry, so
+ * trunks are taken out of the footprints of the abutments. A tree is removed by shrinking it to nothing.
+ * (The tunnel portals and the farm yards come with those structures.)
+ */
+function vegClearBridgeSites(world: World, data: number[], z0: number): void {
+    const sites: number[] = [];   // zFrom, zTo, half width
+    for (const i of world.layout.inRange(z0 - 600.0, z0 + 800.0)) {
+        const seg = world.layout.segments[i];
+        if (seg.type != SEG_VIADUCT && seg.type != SEG_RIVER) {
+            continue;
+        }
+        const f = world.terrain.bridgeSpan(seg);
+        const a = f.spanA, b = f.spanB;
+        sites.push(a - 9.0);
+        sites.push(a + 7.0);
+        sites.push(11.5);
+        sites.push(b - 7.0);
+        sites.push(b + 9.0);
+        sites.push(11.5);
+    }
+    if (sites.length == 0) {
+        return;
+    }
+    const track = world.track;
+    for (let i = 0; i < data.length; i += TREE_STRIDE) {
+        const x = data[i], z = data[i + 2] + z0;
+        for (let k = 0; k < sites.length; k += 3) {
+            if (z > sites[k] && z < sites[k + 1] && Math.abs(x - track.X(z)) < sites[k + 2]) {
+                data[i + 3] = 0.001;
+                break;
+            }
+        }
     }
 }
 
@@ -725,6 +761,7 @@ export class TreeRenderer {
         const slot = this.free.pop();
         const world = this.world.value;
         const trees = buildTrees(this.world, index);
+        vegClearBridgeSites(world, trees.data, mesh.z0);
         const source = trees.data;
         const heights = new TerrainHeights(mesh);
         const z0 = mesh.z0;
