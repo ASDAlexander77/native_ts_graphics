@@ -179,6 +179,12 @@ float3 hexLin(uint hex)
     return float3(c.x <= 0.04045 ? lo.x : hi.x, c.y <= 0.04045 ? lo.y : hi.y, c.z <= 0.04045 ? lo.z : hi.z);
 }
 
+// materials.js's house palettes, picked by an instance's tint: renders, brick batches, roofs and doors (sRGB)
+static const uint HOUSE_RENDERS[8] = { 0xe4dccb, 0xd9c7a0, 0xcfab74, 0xc7a291, 0xaeb29c, 0xe9e6de, 0xbfa98c, 0xd6d0c2 };
+static const uint HOUSE_BRICKS[8] = { 0x9a4f34, 0x8a4a35, 0xa9603c, 0x7c4636, 0x93593f, 0xa05a45, 0x86503a, 0x995038 };
+static const uint HOUSE_ROOFS[8] = { 0x93543e, 0x7d4636, 0x59606b, 0x9a6548, 0x4c525c, 0x765045, 0x626772, 0x876152 };
+static const uint HOUSE_DOORS[8] = { 0x234a37, 0x6d2621, 0x233a5e, 0xd8d2c0, 0x3b3028, 0x2c5551, 0x5a1f2b, 0x1d3026 };
+
 // Bend a world-space geometric normal by the baked slopes (materials.js's bumped).
 float3 bumped(float3 nw, float2 slope, float strength)
 {
@@ -387,10 +393,32 @@ float4 built_ps(BuiltVaryings i, bool front : SV_IsFrontFace) : SV_Target
     float4 a = surfAlbedo(layer, st, dx, dy);
     float4 b = surfNormal(layer, st, dx, dy);
     float3 colour = i.color;
+    // Values constant over a surface still arrive with rounding noise once interpolated, and a hash blows
+    // that noise up into per-pixel speckle: snap them to whole numbers before using them as keys.
+    float tintKey = floor(i.data.w * 997 + 0.5) / 997;
+    float seedKey = floor(seed * 997 + 0.5);
     if (!merged)
     {
+        // each house takes its own render colour, brick batch, roof and paintwork from its tint
+        float mode = i.info.z;
+        if (abs(mode - 1) < 0.5)
+        {
+            colour = hexLin(HOUSE_RENDERS[int(frac(tintKey * 7.31) * 7.999)]);
+        }
+        if (abs(mode - 2) < 0.5)
+        {
+            colour = hexLin(HOUSE_BRICKS[int(frac(tintKey * 7.31 + 0.37) * 7.999)]);
+        }
+        if (abs(mode - 3) < 0.5)
+        {
+            colour = hexLin(HOUSE_ROOFS[int(frac(tintKey * 7.31 + 0.61) * 7.999)]);
+        }
+        if (abs(mode - 4) < 0.5)
+        {
+            colour = hexLin(HOUSE_DOORS[int(frac(tintKey * 7.31 + 0.83) * 7.999)]);
+        }
         // sleepers: some fresh and black with creosote, others bleached silver-grey by years of weather
-        if (abs(i.info.z - 5) < 0.5)
+        if (abs(mode - 5) < 0.5)
         {
             colour = lerp(i.color, hexLin(0x7a6f62), sstep(0.25, 0.92, frac(seed * 7.7)));
         }
@@ -404,13 +432,24 @@ float4 built_ps(BuiltVaryings i, bool front : SV_IsFrontFace) : SV_Target
     c = lerp(c, p1.xyz, a.g * p1.w);
     c *= lerp(1, a.a, p2.w);
     c *= weather * p3.y + 1;
+    // Window glass: dark and mirror-like by day; at dusk some panes light from within, with soft pools of
+    // light and shade in the room and a drawn curtain in some, never a flat slab of colour.
+    float lamps = g.mirror.z;
+    float h1 = frac(sin(floor(i.info.y + 0.5) * 12.9898 + seedKey * 0.7853) * 43758.5453);
+    float h2 = frac(h1 * 17.31 + 0.27);
+    float lit = h1 <= 0.46 ? 1 : 0;
+    float drape = N(i.uv * float2(0.19, 0.11) + float2(h2, h1)).r;
+    float3 room = lerp(float3(1.0, 0.47, 0.14), float3(1.0, 0.66, 0.3), h2) * ((drape * 0.9 + 0.45) * (h2 * 0.8 + 0.5));
+    float3 glow = 0;
+    glow = kind == 6 ? room * (lit * lamps * 1.05) : kind == 11 ? float3(1.0, 0.6, 0.22) * (lamps * 5.5) : glow;
+    glow = kind == 16 ? i.color * (lamps * 3.2 + 0.25) : glow;
     float tun = i.data.z;
     s.albedo = c;
     s.roughness = p2.x + (a.b - 0.5) * 0.12;
     s.metalness = p2.y;
     s.n = bumped(nw, b.xy, p2.z);
     // inside a bore the only daylight on the permanent way comes from the two mouths
-    s.emissive = c * portalLight() * (mouthSpill(P.z) * tun * 0.55) + c * (tun * 0.011);
+    s.emissive = glow + (merged ? 0 : c * portalLight() * (mouthSpill(P.z) * tun * 0.55) + c * (tun * 0.011));
     s.ao = 1 - tun * 0.9;
     s.horizon = horizonVisibility(i.data.y) * (1 - tun);
     return float4(shade(s, i.world), 1);
