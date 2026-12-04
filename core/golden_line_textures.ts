@@ -391,8 +391,9 @@ class Canvas {
     private cg = 0.0;
     private cb = 0.0;
     private ca = 1.0;
-    // linear gradient: endpoints (user space), 4 stops at 0, 0.48, 0.52, 1, 3 channels each
+    // linear gradient: endpoints (user space), stop positions, 3 channels per stop
     private gradient = false;
+    private stopAt: number[] = [];
     private g0x = 0.0;
     private g0y = 0.0;
     private g1x = 0.0;
@@ -402,8 +403,12 @@ class Canvas {
     private crossX: number[] = [];
     private crossW: int[] = [];
 
-    constructor(public size: int) {
-        for (let i = 0; i < size * size * 4; i++) {
+    // the last point added to the path, in user space (for curves)
+    private lastX = 0.0;
+    private lastY = 0.0;
+
+    constructor(public size: int, public height: int) {
+        for (let i = 0; i < size * height * 4; i++) {
             this.px.push(0.0);
         }
         for (let i = 0; i < size + 2; i++) {
@@ -464,10 +469,28 @@ class Canvas {
         this.g1x = x1;
         this.g1y = y1;
         this.stops = [];
+        this.stopAt = [0.0, 0.48, 0.52, 1.0];
         for (let i = 0; i < 4; i++) {
             this.stops.push(encode(stops[i * 2]));
             this.stops.push(encode(stops[i * 2 + 1]));
             this.stops.push(0.0);
+        }
+    }
+
+    // A linear gradient with stops at `at` (ascending, from 0 to 1), each an encoded r, g, b; opaque.
+    setGradientStops(x0: number, y0: number, x1: number, y1: number, at: number[], rgb: number[]) {
+        this.gradient = true;
+        this.g0x = x0;
+        this.g0y = y0;
+        this.g1x = x1;
+        this.g1y = y1;
+        this.stops = [];
+        this.stopAt = [];
+        for (let i = 0; i < at.length; i++) {
+            this.stopAt.push(at[i]);
+            for (let k = 0; k < 3; k++) {
+                this.stops.push(encode(rgb[i * 3 + k]));
+            }
         }
     }
 
@@ -480,9 +503,47 @@ class Canvas {
     }
 
     lineTo(x: number, y: number) {
+        this.lastX = x;
+        this.lastY = y;
         const m = this.m;
         this.path.push(m[0] * x + m[2] * y + m[4]);
         this.path.push(m[1] * x + m[3] * y + m[5]);
+    }
+
+    // Curves are flattened into the path.
+    quadraticCurveTo(cx: number, cy: number, x: number, y: number) {
+        const x0 = this.lastX;
+        const y0 = this.lastY;
+        const n = 16;
+        for (let i = 1; i <= n; i++) {
+            const t = i / n;
+            const u = 1.0 - t;
+            this.lineTo(u * u * x0 + 2.0 * u * t * cx + t * t * x, u * u * y0 + 2.0 * u * t * cy + t * t * y);
+        }
+    }
+
+    bezierCurveTo(c1x: number, c1y: number, c2x: number, c2y: number, x: number, y: number) {
+        const x0 = this.lastX;
+        const y0 = this.lastY;
+        const n = 20;
+        for (let i = 1; i <= n; i++) {
+            const t = i / n;
+            const u = 1.0 - t;
+            const a = u * u * u;
+            const b = 3.0 * u * u * t;
+            const c = 3.0 * u * t * t;
+            const d = t * t * t;
+            this.lineTo(a * x0 + b * c1x + c * c2x + d * x, a * y0 + b * c1y + c * c2y + d * y);
+        }
+    }
+
+    // A full circle (as arc(x, y, r, 0, 2 pi) after beginPath).
+    circle(x: number, y: number, r: number) {
+        const n: int = Math.max(12, Math.min(48, Math.ceil(r * 3.0)));
+        for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2.0;
+            this.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        }
     }
 
     fill() {
@@ -567,7 +628,7 @@ class Canvas {
         const x0: int = Math.max(0, Math.floor(minX));
         const x1: int = Math.min(S - 1, Math.floor(maxX));
         const y0: int = Math.max(0, Math.floor(minY));
-        const y1: int = Math.min(S - 1, Math.floor(maxY));
+        const y1: int = Math.min(this.height - 1, Math.floor(maxY));
         if (x1 < x0 || y1 < y0) {
             return;
         }
@@ -660,21 +721,15 @@ class Canvas {
             let t = ((ux - this.g0x) * gx + (uy - this.g0y) * gy) / (gx * gx + gy * gy);
             t = Math.max(0.0, Math.min(1.0, t));
             const st = this.stops;
+            const at = this.stopAt;
             let s = 0;
-            let f = 0.0;
-            if (t < 0.48) {
-                s = 0;
-                f = t / 0.48;
-            } else if (t < 0.52) {
-                s = 1;
-                f = (t - 0.48) / 0.04;
-            } else {
-                s = 2;
-                f = (t - 0.52) / 0.48;
+            while (s < at.length - 2 && t >= at[s + 1]) {
+                s++;
             }
+            const f = (t - at[s]) / (at[s + 1] - at[s]);
             r = st[s * 3] + (st[s * 3 + 3] - st[s * 3]) * f;
             g = st[s * 3 + 1] + (st[s * 3 + 4] - st[s * 3 + 1]) * f;
-            b = 0.0;
+            b = st[s * 3 + 2] + (st[s * 3 + 5] - st[s * 3 + 2]) * f;
             a = 1.0;
         }
         const k = cover * a;
@@ -689,7 +744,7 @@ class Canvas {
     // Writes the canvas, unpremultiplied, into a region of an RGBA8 image `width` texels wide.
     writeTo(out: u8[], width: int, ox: int, oy: int) {
         const S = this.size;
-        for (let y = 0; y < S; y++) {
+        for (let y = 0; y < this.height; y++) {
             for (let x = 0; x < S; x++) {
                 const i = (y * S + x) * 4;
                 const o = ((oy + y) * width + ox + x) * 4;
@@ -1244,7 +1299,7 @@ export function paintFoliage(): u8[] {
     const size = FOLIAGE_SIZE;
     const out = u8Array(size * size * 4);
     for (let i = 0; i < FOLIAGE_CELLS; i++) {
-        const ctx = new Canvas(FOLIAGE_CELL);
+        const ctx = new Canvas(FOLIAGE_CELL, FOLIAGE_CELL);
         paintCell(ctx, i, new Rng(1000 + i * 77));
         ctx.writeTo(out, size, (i % FOLIAGE_GRID) * FOLIAGE_CELL, Math.floor(i / FOLIAGE_GRID) * FOLIAGE_CELL);
     }
@@ -1257,4 +1312,397 @@ export function foliageChain(): MipLevel[] {
         cells.push(new CoverageCell((i % FOLIAGE_GRID) * FOLIAGE_CELL, Math.floor(i / FOLIAGE_GRID) * FOLIAGE_CELL, FOLIAGE_CELL, FOLIAGE_CELL));
     }
     return coverageChain(paintFoliage(), FOLIAGE_SIZE, FOLIAGE_SIZE, cells, 7, 0.45);
+}
+
+// ------------------------------------------------------------------ the grass atlas (grass-textures.js)
+// R = luminance, G = head / petal mask, B = flower-centre mask, A = coverage.
+
+export const GRASS_SIZE: int = 1024;
+
+// The atlas's cells (GRASS_CELLS): the four wheat ears, four seed heads, four flowers, the solid
+// swatch, the plume, the wheat and grass cards.
+export const GRASS_EAR: int = 0;
+export const GRASS_SEED: int = 4;
+export const GRASS_FLOWER: int = 8;
+export const GRASS_SOLID: int = 12;
+export const GRASS_PLUME: int = 13;
+export const GRASS_WHEAT_CARD: int = 14;
+export const GRASS_GRASS_CARD: int = 15;
+
+// [u0, v0, u1, v1] of a cell, v increasing downwards (image rows).
+export function grassRect(cell: int): number[] {
+    let x = 0.0;
+    let y = 0.0;
+    let w = 128.0;
+    let h = 128.0;
+    let pad = 3.0;
+    if (cell < GRASS_SEED) {
+        x = cell * 128.0;
+        h = 512.0;
+    } else if (cell < GRASS_FLOWER) {
+        x = 512.0 + (cell - GRASS_SEED) * 128.0;
+        h = 256.0;
+    } else if (cell < GRASS_SOLID) {
+        x = 512.0 + (cell - GRASS_FLOWER) * 128.0;
+        y = 256.0;
+        pad = 4.0;
+    } else if (cell == GRASS_SOLID) {
+        x = 512.0 + 16.0;
+        y = 400.0;
+        w = 96.0;
+        h = 96.0;
+        pad = 8.0;
+    } else if (cell == GRASS_PLUME) {
+        x = 640.0;
+        y = 384.0;
+    } else {
+        y = cell == GRASS_WHEAT_CARD ? 512.0 : 768.0;
+        w = 1024.0;
+        h = 256.0;
+        pad = 2.0;
+    }
+    const S = GRASS_SIZE;
+    return [(x + pad) / S, (y + pad) / S, (x + w - pad) / S, (y + h - pad) / S];
+}
+
+function gLine(ctx: Canvas, x0: number, y0: number, x1: number, y1: number, w: number, r: number, g: number, b: number) {
+    ctx.setColor(r, g, b, 1.0);
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+}
+
+// A stroked quadratic curve: the flattened curve stroked segment by segment (round caps join them).
+function gCurve(ctx: Canvas, x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, w: number,
+    r: number, g: number, b: number) {
+    const n = 10;
+    let px = x0;
+    let py = y0;
+    for (let i = 1; i <= n; i++) {
+        const t = i / n;
+        const u = 1.0 - t;
+        const qx = u * u * x0 + 2.0 * u * t * cx + t * t * x1;
+        const qy = u * u * y0 + 2.0 * u * t * cy + t * t * y1;
+        gLine(ctx, px, py, qx, qy, w, r, g, b);
+        px = qx;
+        py = qy;
+    }
+}
+
+function spikelet(ctx: Canvas, x: number, y: number, angle: number, len: number, wid: number, lum: number, head: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.setGradientStops(-wid / 2.0, 0.0, wid / 2.0, 0.0, [0.0, 0.45, 1.0],
+        [lum * 0.62, head, 0.0, Math.min(1.0, lum * 1.12), head, 0.0, lum * 0.74, head, 0.0]);
+    ctx.beginPath();
+    ctx.moveTo(0.0, 0.0);
+    ctx.quadraticCurveTo(wid * 0.72, -len * 0.42, 0.0, -len);
+    ctx.quadraticCurveTo(-wid * 0.72, -len * 0.42, 0.0, 0.0);
+    ctx.fill();
+    ctx.restore();
+}
+
+// A bearded wheat ear: two ranks of plump spikelets and long fine awns reaching upward.
+function wheatEar(ctx: Canvas, rand: Rng, variant: int) {
+    ctx.lineCap = CAP_ROUND;
+    const cx = 64.0;
+    const awn = variant == 2 ? 0.45 : variant == 3 ? 0.78 : 1.0;
+    const bodyTop = 215.0 + (variant % 2) * 22.0;
+    gLine(ctx, cx, 512.0, cx, 480.0, 7.0, 0.55, 0.35, 0.0);
+    const n: int = variant % 2 != 0 ? 11 : 13;
+    const step = (488.0 - bodyTop) / n;
+    const bow = (rand.next() - 0.5) * 12.0;
+    // Awns first so the grain sits over them.
+    for (let i = 0; i < n; i++) {
+        const t = i / n;
+        const y = 480.0 - i * step;
+        const side = i % 2 != 0 ? 1.0 : -1.0;
+        const x = cx + side * 11.0 + bow * Math.sin(t * 3.14);
+        for (let k = 0; k < 2; k++) {
+            const len = (150.0 + rand.next() * 120.0) * awn;
+            const ex = x + side * (6.0 + rand.next() * 34.0) * (1.0 - t * 0.5) + (k - 0.5) * 12.0;
+            const ey = Math.max(6.0, y - 42.0 - len);
+            const ccx = x + side * (22.0 + rand.next() * 12.0);
+            const lum = 0.66 + rand.next() * 0.3;
+            gCurve(ctx, x + side * 8.0, y - 36.0, ccx, y - 42.0 - len * 0.45, Math.max(6.0, Math.min(122.0, ex)), ey, 2.1, lum, 0.8, 0.0);
+        }
+    }
+    for (let i = 0; i < n; i++) {
+        const t = i / n;
+        const y = 484.0 - i * step;
+        const side = i % 2 != 0 ? 1.0 : -1.0;
+        const x = cx + side * 8.0 + bow * Math.sin(t * 3.14);
+        const size = (0.72 + 0.42 * Math.sin(Math.PI * (0.12 + t * 0.78))) * (0.92 + rand.next() * 0.16);
+        spikelet(ctx, x - side * 3.0, y + 2.0, side * 0.1, 50.0 * size, 25.0 * size, 0.42 + rand.next() * 0.18, 1.0);
+        const a = side * (0.36 + rand.next() * 0.14);
+        spikelet(ctx, x + side * 6.0, y, a, 52.0 * size, 27.0 * size, 0.66 + rand.next() * 0.3, 1.0);
+    }
+    spikelet(ctx, cx + bow * 0.2, bodyTop + 26.0, 0.0, 46.0, 20.0, 0.8, 1.0);
+}
+
+function seedHead(ctx: Canvas, rand: Rng, kind: int) {
+    ctx.lineCap = CAP_ROUND;
+    const cx = 64.0;
+    gLine(ctx, cx, 256.0, cx, 200.0, 4.5, 0.55, 0.2, 0.0);
+    if (kind == 0) {
+        // Foxtail: a dense soft spike.
+        for (let i = 0; i < 520; i++) {
+            const t = rand.next();
+            const y = 204.0 - t * 178.0;
+            const half = 17.0 * Math.sin(Math.PI * Math.min(0.97, t * 0.9 + 0.06));
+            const x = cx + (rand.next() - 0.5) * half * 1.5;
+            const a = -Math.PI / 2.0 + (rand.next() - 0.5) * 1.5;
+            gLine(ctx, x, y, x + Math.cos(a) * 11.0, y + Math.sin(a) * 11.0, 2.4, 0.45 + rand.next() * 0.55, 1.0, 0.0);
+        }
+    } else if (kind == 1) {
+        // Open panicle: fine branches carrying small seeds.
+        gLine(ctx, cx, 200.0, cx + 3.0, 34.0, 3.0, 0.5, 0.4, 0.0);
+        for (let i = 0; i < 17; i++) {
+            const y = 196.0 - i * 9.6;
+            const side = i % 2 != 0 ? 1.0 : -1.0;
+            const len = 52.0 * (1.0 - i / 22.0) * (0.7 + rand.next() * 0.5);
+            const ex = cx + side * len;
+            const ey = y - 22.0 - rand.next() * 24.0;
+            gCurve(ctx, cx, y, cx + side * len * 0.4, y - 28.0, ex, ey, 1.8, 0.6, 0.6, 0.0);
+            for (let k = 0; k < 8; k++) {
+                const t = 0.35 + (k / 8.0) * 0.65;
+                const sx = cx + (ex - cx) * t + (rand.next() - 0.5) * 8.0;
+                const sy = y + (ey - y) * t - Math.sin(t * 3.1) * 8.0;
+                const a = (rand.next() - 0.5) * 1.6;
+                const l = 11.0 + rand.next() * 5.0;
+                spikelet(ctx, sx, sy, a, l, 5.5, 0.6 + rand.next() * 0.4, 1.0);
+            }
+        }
+    } else if (kind == 2) {
+        gLine(ctx, cx, 200.0, cx - 2.0, 22.0, 3.0, 0.52, 0.4, 0.0);
+        for (let i = 0; i < 19; i++) {
+            const y = 204.0 - i * 9.4;
+            const side = i % 2 != 0 ? 1.0 : -1.0;
+            const a = side * (0.34 + rand.next() * 0.2);
+            spikelet(ctx, cx - 1.0, y, a, 30.0 - i * 0.5, 9.5, 0.55 + rand.next() * 0.45, 1.0);
+            gLine(ctx, cx + side * 9.0, y - 20.0, cx + side * 15.0, y - 40.0, 1.4, 0.75, 0.8, 0.0);
+        }
+    } else {
+        // Reed or pampas plume drooping to one side.
+        gLine(ctx, cx, 200.0, cx, 90.0, 3.4, 0.5, 0.3, 0.0);
+        for (let i = 0; i < 90; i++) {
+            const t = rand.next();
+            const y = 176.0 - t * 130.0;
+            const len = 26.0 + rand.next() * 40.0 * (1.0 - t * 0.5);
+            const ex = cx + 10.0 + rand.next() * 40.0 * (0.3 + t);
+            const ey = y + (rand.next() - 0.62) * len;
+            const sx = cx + (rand.next() - 0.5) * 5.0;
+            gCurve(ctx, sx, y, cx + 20.0, y - len * 0.5, Math.min(122.0, ex), ey, 1.7, 0.5 + rand.next() * 0.5, 1.0, 0.0);
+            const a = 1.9 + rand.next();
+            spikelet(ctx, Math.min(120.0, ex), ey, a, 9.0, 3.5, 0.6 + rand.next() * 0.4, 1.0);
+        }
+    }
+}
+
+function petal(ctx: Canvas, a: number, len: number, wid: number, lum: number, from: number) {
+    ctx.save();
+    ctx.translate(64.0, 64.0);
+    ctx.rotate(a);
+    ctx.setGradientStops(from, 0.0, len, 0.0, [0.0, 0.5, 1.0],
+        [lum * 0.7, 1.0, 0.0, lum, 1.0, 0.0, Math.min(1.0, lum * 1.08), 1.0, 0.0]);
+    ctx.beginPath();
+    ctx.moveTo(from, 0.0);
+    ctx.bezierCurveTo(len * 0.35, -wid, len * 1.02, -wid * 0.72, len, 0.0);
+    ctx.bezierCurveTo(len * 1.02, wid * 0.72, len * 0.35, wid, from, 0.0);
+    ctx.fill();
+    ctx.restore();
+}
+
+function disc(ctx: Canvas, x: number, y: number, r: number, cr: number, cg: number, cb: number) {
+    ctx.setColor(cr, cg, cb, 1.0);
+    ctx.beginPath();
+    ctx.circle(x, y, r);
+    ctx.fill();
+}
+
+function flower(ctx: Canvas, rand: Rng, kind: int) {
+    if (kind == 0) {
+        for (let i = 0; i < 19; i++) {
+            const a = (i / 19.0) * 6.283 + rand.next() * 0.15;
+            const len = 50.0 + rand.next() * 9.0;
+            petal(ctx, a, len, 8.5, 0.8 + rand.next() * 0.2, 9.0);
+        }
+        disc(ctx, 64.0, 64.0, 16.0, 0.7, 0.0, 1.0);
+        for (let i = 0; i < 40; i++) {
+            const x = 64.0 + (rand.next() - 0.5) * 24.0;
+            const y = 64.0 + (rand.next() - 0.5) * 24.0;
+            disc(ctx, x, y, 2.2, 0.55 + rand.next() * 0.45, 0.0, 1.0);
+        }
+    } else if (kind == 1) {
+        for (let i = 0; i < 5; i++) {
+            petal(ctx, (i / 5.0) * 6.283, 56.0, 31.0, 0.76 + rand.next() * 0.24, 0.0);
+        }
+        disc(ctx, 64.0, 64.0, 11.0, 0.55, 0.0, 1.0);
+    } else if (kind == 2) {
+        for (let i = 0; i < 4; i++) {
+            petal(ctx, (i / 4.0) * 6.283 + (i % 2) * 0.15, 55.0 - (i % 2) * 6.0, 46.0, 0.66 + (i % 2) * 0.3, 0.0);
+        }
+        disc(ctx, 64.0, 64.0, 13.0, 0.12, 0.2, 0.0);
+        for (let i = 0; i < 24; i++) {
+            const a = rand.next() * 6.283;
+            disc(ctx, 64.0 + Math.cos(a) * 17.0, 64.0 + Math.sin(a) * 17.0, 2.4, 0.1, 0.2, 0.0);
+        }
+    } else {
+        // Knapweed / scabious: a fuzzy head of thin florets.
+        for (let i = 0; i < 150; i++) {
+            const a = rand.next() * 6.283;
+            const r = 20.0 + rand.next() * 36.0;
+            gLine(ctx, 64.0 + Math.cos(a) * 8.0, 64.0 + Math.sin(a) * 8.0, 64.0 + Math.cos(a) * r, 64.0 + Math.sin(a) * r, 3.0,
+                0.55 + rand.next() * 0.45, 1.0, 0.0);
+        }
+        disc(ctx, 64.0, 64.0, 15.0, 0.62, 1.0, 0.0);
+    }
+}
+
+// A strip of standing wheat seen from the side, used by the far ring. Ears carry G = 1.
+function wheatCard(ctx: Canvas, rand: Rng) {
+    ctx.lineCap = CAP_ROUND;
+    const xs: number[] = [];
+    const hs: number[] = [];
+    const leans: number[] = [];
+    const depths: number[] = [];
+    for (let i = 0; i < 230; i++) {
+        const x = 14.0 + rand.next() * 996.0;
+        const edge = Math.min(1.0, Math.min(x, 1024.0 - x) / 110.0);
+        const h = (118.0 + rand.next() * 118.0) * (0.62 + 0.38 * edge);
+        const lean = (rand.next() - 0.5) * 34.0;
+        xs.push(x);
+        hs.push(h);
+        leans.push(lean);
+        depths.push(rand.next());
+    }
+    const order = sortedBy(depths);
+    for (let n = 0; n < order.length; n++) {
+        const s = order[n];
+        const sx = xs[s];
+        const sh = hs[s];
+        const lean = leans[s];
+        const lum = 0.36 + depths[s] * 0.5;
+        const tx = sx + lean;
+        const ty = 256.0 - sh;
+        gCurve(ctx, sx, 258.0, sx + lean * 0.15, 256.0 - sh * 0.55, tx, ty, 3.4, lum * 0.9, 0.0, 0.0);
+        if (rand.next() < 0.55) {
+            const c1 = sx + (rand.next() - 0.5) * 50.0;
+            const e1 = sx + (rand.next() - 0.5) * 78.0;
+            gCurve(ctx, sx, 256.0 - sh * 0.25, c1, 256.0 - sh * 0.5, e1, 256.0 - sh * 0.36, 3.2, lum * 0.7, 0.0, 0.0);
+        }
+        // Nodding ear.
+        const dir = lean >= 0.0 ? 1.0 : -1.0;
+        const droop = 0.35 + rand.next() * 1.5;
+        let px = tx;
+        let py = ty;
+        for (let k = 0; k < 6; k++) {
+            const a = -Math.PI / 2.0 + dir * droop * (k / 6.0);
+            px += Math.cos(a) * 5.2;
+            py += Math.sin(a) * 5.2;
+            spikelet(ctx, px, py + 5.0, a + Math.PI / 2.0 + (k % 2 != 0 ? 0.45 : -0.45), 13.0, 7.5, Math.min(1.0, lum + 0.16 + rand.next() * 0.2), 1.0);
+            const b1 = a + (rand.next() - 0.5) * 0.9;
+            const b2 = a + (rand.next() - 0.5) * 0.9;
+            gLine(ctx, px, py, px + Math.cos(b1) * 17.0, py + Math.sin(b2) * 17.0, 1.3, Math.min(1.0, lum + 0.24), 0.75, 0.0);
+        }
+    }
+    // A dense dim skirt so the foot of the crop is closed.
+    for (let i = 0; i < 520; i++) {
+        const x = 6.0 + rand.next() * 1012.0;
+        const h = 24.0 + rand.next() * 82.0 * Math.min(1.0, Math.min(x, 1024.0 - x) / 90.0);
+        const ex = x + (rand.next() - 0.5) * 26.0;
+        gLine(ctx, x, 258.0, ex, 256.0 - h, 3.6, 0.18 + rand.next() * 0.3, 0.0, 0.0);
+    }
+}
+
+function grassCard(ctx: Canvas, rand: Rng) {
+    ctx.lineCap = CAP_ROUND;
+    const xs: number[] = [];
+    const hs: number[] = [];
+    const leans: number[] = [];
+    const depths: number[] = [];
+    for (let i = 0; i < 640; i++) {
+        const clump: int = Math.floor(rand.next() * 11.0);
+        const x = 50.0 + clump * 92.0 + (rand.next() - 0.5) * 110.0;
+        const edge = Math.min(1.0, Math.max(0.15, Math.min(x, 1024.0 - x) / 100.0));
+        const sc = Math.sin(clump * 2.3);
+        const h = (46.0 + Math.pow(rand.next(), 1.4) * 165.0 * (0.55 + 0.45 * sc * sc)) * edge;
+        const lean = (rand.next() - 0.5) * 100.0;
+        xs.push(Math.max(4.0, Math.min(1020.0, x)));
+        hs.push(h);
+        leans.push(lean);
+        depths.push(rand.next());
+    }
+    const order = sortedBy(depths);
+    for (let n = 0; n < order.length; n++) {
+        const s = order[n];
+        const bx = xs[s];
+        const bh = hs[s];
+        const lean = leans[s];
+        const depth = depths[s];
+        const tx = Math.max(3.0, Math.min(1021.0, bx + lean));
+        const ty = 256.0 - bh;
+        gCurve(ctx, bx, 258.0, bx + lean * 0.18, 256.0 - bh * 0.72, tx, ty, 2.2 + depth * 2.2, 0.3 + depth * 0.55 + rand.next() * 0.12, 0.0, 0.0);
+        if (rand.next() < 0.07) {
+            for (let k = 0; k < 10; k++) {
+                const sx = tx + (rand.next() - 0.5) * 7.0;
+                const a = (rand.next() - 0.5) * 1.5;
+                spikelet(ctx, sx, ty - k * 3.0 + 12.0, a, 9.0, 4.0, 0.7 + rand.next() * 0.3, 1.0);
+            }
+        }
+    }
+}
+
+// The grass atlas, RGBA8 (createGrassAtlas).
+export function paintGrass(): u8[] {
+    const size = GRASS_SIZE;
+    const out = u8Array(size * size * 4);
+    for (let i = 0; i < 4; i++) {
+        const ctx = new Canvas(128, 512);
+        wheatEar(ctx, new Rng(500 + i), i);
+        ctx.writeTo(out, size, i * 128, 0);
+    }
+    for (let i = 0; i < 4; i++) {
+        const ctx = new Canvas(128, 256);
+        seedHead(ctx, new Rng(600 + i), i);
+        ctx.writeTo(out, size, 512 + i * 128, 0);
+    }
+    for (let i = 0; i < 4; i++) {
+        const ctx = new Canvas(128, 128);
+        flower(ctx, new Rng(700 + i), i);
+        ctx.writeTo(out, size, 512 + i * 128, 256);
+    }
+    const solid = new Canvas(128, 128);
+    solid.setColor(0.8, 0.0, 0.0, 1.0);
+    solid.fillRect(0.0, 0.0, 128.0, 128.0);
+    solid.writeTo(out, size, 512, 384);
+    const wheat = new Canvas(1024, 256);
+    wheatCard(wheat, new Rng(811));
+    wheat.writeTo(out, size, 0, 512);
+    const grass = new Canvas(1024, 256);
+    grassCard(grass, new Rng(913));
+    grass.writeTo(out, size, 0, 768);
+    return out;
+}
+
+export function grassChain(): MipLevel[] {
+    const cells: CoverageCell[] = [];
+    for (let i = 0; i < 4; i++) {
+        cells.push(new CoverageCell(i * 128, 0, 128, 512));
+    }
+    for (let i = 0; i < 4; i++) {
+        cells.push(new CoverageCell(512 + i * 128, 0, 128, 256));
+    }
+    for (let i = 0; i < 4; i++) {
+        cells.push(new CoverageCell(512 + i * 128, 256, 128, 128));
+    }
+    cells.push(new CoverageCell(512, 384, 128, 128));
+    cells.push(new CoverageCell(640, 384, 128, 128));
+    cells.push(new CoverageCell(768, 384, 256, 128));
+    cells.push(new CoverageCell(0, 512, 1024, 256));
+    cells.push(new CoverageCell(0, 768, 1024, 256));
+    return coverageChain(paintGrass(), GRASS_SIZE, GRASS_SIZE, cells, 7, 0.4);
 }

@@ -97,7 +97,7 @@ function bucketCap(b: int): int {
 
 // Reads heights back from a chunk's terrain mesh, so trees stand on exactly what is drawn (ground.js).
 @final
-class TerrainHeights {
+export class TerrainHeights {
     private columns: number[];
     private rowZ: number[] = [];
     private nc: int;
@@ -144,6 +144,60 @@ class TerrainHeights {
         }
         const q = this.at(j + 1, i + 1);
         return q + (this.at(j + 1, i) - q) * (1.0 - u) + (this.at(j, i + 1) - q) * (1.0 - v);
+    }
+
+    // The baked skyline tangent at lateral offset d and chunk-local z (chunk.js's horizonAt).
+    horizon(d: number, zl: number): number {
+        const i = TerrainHeights.last(this.columns, d, this.nc);
+        const j = TerrainHeights.last(this.rowZ, zl, this.nr);
+        const cw = this.columns[i + 1] - this.columns[i];
+        const rh = this.rowZ[j + 1] - this.rowZ[j];
+        const u = Math.max(0.0, Math.min(1.0, (d - this.columns[i]) / (cw != 0.0 ? cw : 1.0)));
+        const v = Math.max(0.0, Math.min(1.0, (zl - this.rowZ[j]) / (rh != 0.0 ? rh : 1.0)));
+        const e = this.mesh.extra;
+        const nc = this.nc;
+        const h00: number = e[(j * nc + i) * 4 + 3];
+        const h01: number = e[(j * nc + i + 1) * 4 + 3];
+        const h10: number = e[((j + 1) * nc + i) * 4 + 3];
+        const h11: number = e[((j + 1) * nc + i + 1) * 4 + 3];
+        const a = h00 + (h01 - h00) * u;
+        const b = h10 + (h11 - h10) * u;
+        return a + (b - a) * v;
+    }
+}
+
+// The view frustum's six planes from worldToClip (by rows, reversed depth: 0 <= z <= w), normalised,
+// into out[0 .. 23]: inside where dot(xyz, p) + w > 0.
+export function frustumPlanes(worldToClip: f32[], out: f32[]) {
+    const m: number[] = [];
+    for (let i = 0; i < 16; i++) {
+        m.push(worldToClip[i]);
+    }
+    for (let k = 0; k < 6; k++) {
+        let px = 0.0;
+        let py = 0.0;
+        let pz = 0.0;
+        let pw = 0.0;
+        const row = k < 2 ? 0 : k < 4 ? 1 : 2;
+        const sign = (k & 1) == 0 ? 1.0 : -1.0;
+        if (k == 4) {
+            px = m[8];
+            py = m[9];
+            pz = m[10];
+            pw = m[11];
+        } else {
+            const r = k == 5 ? 2 : row;
+            const s2 = k == 5 ? -1.0 : sign;
+            px = m[12] + s2 * m[r * 4];
+            py = m[13] + s2 * m[r * 4 + 1];
+            pz = m[14] + s2 * m[r * 4 + 2];
+            pw = m[15] + s2 * m[r * 4 + 3];
+        }
+        const len = Math.sqrt(px * px + py * py + pz * pz);
+        out[k * 4] = <f32>(px / len);
+        out[k * 4 + 1] = <f32>(py / len);
+        out[k * 4 + 2] = <f32>(pz / len);
+        out[k * 4 + 3] = <f32>(pw / len);
     }
 }
 
@@ -741,38 +795,8 @@ export class TreeRenderer {
             total += s.count;
         }
         this.treeCount = total;
-        const m: number[] = [];
-        for (let i = 0; i < 16; i++) {
-            m.push(worldToClip[i]);
-        }
-        // The frustum's planes from the matrix's rows (reversed depth: 0 <= z <= w).
         const g = this.globals;
-        for (let k = 0; k < 6; k++) {
-            let px = 0.0;
-            let py = 0.0;
-            let pz = 0.0;
-            let pw = 0.0;
-            const row = k < 2 ? 0 : k < 4 ? 1 : 2;
-            const sign = (k & 1) == 0 ? 1.0 : -1.0;
-            if (k == 4) {
-                px = m[8];
-                py = m[9];
-                pz = m[10];
-                pw = m[11];
-            } else {
-                const r = k == 5 ? 2 : row;
-                const s2 = k == 5 ? -1.0 : sign;
-                px = m[12] + s2 * m[r * 4];
-                py = m[13] + s2 * m[r * 4 + 1];
-                pz = m[14] + s2 * m[r * 4 + 2];
-                pw = m[15] + s2 * m[r * 4 + 3];
-            }
-            const len = Math.sqrt(px * px + py * py + pz * pz);
-            g[k * 4] = <f32>(px / len);
-            g[k * 4 + 1] = <f32>(py / len);
-            g[k * 4 + 2] = <f32>(pz / len);
-            g[k * 4 + 3] = <f32>(pw / len);
-        }
+        frustumPlanes(worldToClip, g);
         // Narrow lenses magnify distant trees, so they keep detail further out.
         const tanHalf = Math.tan(fovY / 2.0);
         const lodScale = Math.max(0.68, Math.min(1.3, tanHalf / Math.tan(deg(21.0))));
