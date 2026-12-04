@@ -10,6 +10,7 @@ import {
 import { TreeRenderer } from "../core/golden_line_vegetation";
 import { WaterRenderer } from "../core/golden_line_water";
 import { GrassRenderer } from "../core/golden_line_grass";
+import { TrainRenderer } from "../core/golden_line_train";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -20,8 +21,11 @@ import { GrassRenderer } from "../core/golden_line_grass";
 // golden_line_textures.ts) and culled and drawn on the GPU (core/golden_line_vegetation.ts); its lakes
 // and rivers too (core/golden_line_water.ts, shaders/golden_line_water.hlsl), with the planar mirror
 // the original gives the one body that fills most of the view; and its wheat, grass, wildflowers and
-// reeds (core/golden_line_grass.ts, shaders/golden_line_grass.hlsl). The train, structures and the rest
-// aren't ported yet, nor are shadows and bloom.
+// reeds (core/golden_line_grass.ts, shaders/golden_line_grass.hlsl); and its train seen from outside, the
+// engine, tender and five coaches running on the line (core/golden_line_train.ts, golden_line_loco.ts,
+// golden_line_tender.ts, golden_line_coach.ts, shaders/golden_line_train.hlsl; -trainz <z> puts its front
+// buffer at z). The cab crew, the furnished saloon, structures and the rest aren't ported yet, nor are
+// shadows and bloom.
 namespace GoldenLine {
     // Test mode: the frames rendered.
     const TEST_FRAMES = 30;
@@ -41,8 +45,9 @@ namespace GoldenLine {
         if ((ground & 0xFF) <= ((ground >> 16) & 0xFF)) {
             return "the ground isn't warm";
         }
+        // (the train's underframe, in its own shade, is near black: about 1.2% of the opening view)
         return check.share(total - check.countInRange(0, 8, 0, 8, 0, 8, 0, 0, check.width, check.height), total,
-            99.0, 100.0, "Lit");
+            97.5, 100.0, "Lit");
     }
 
     const WINDOW_TITLE = "Donut Example: The Golden Line";
@@ -233,6 +238,9 @@ namespace GoldenLine {
         // -base <z>: where the ride starts (the opening, by default); with -eye, the z the floating
         // origin follows (the eye's, by default).
         base = -1.0;
+        // -trainz <z>: where the engine's front buffer stands (with -eye: at -base, as the original's
+        // composed shots put it; on the ride: 30 m ahead of the camera).
+        trainZ = -1.0;
 
         protected parseOptions() {
             for (let i = 1; i < this.argc; i++) {
@@ -254,6 +262,9 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-base" && i + 1 < this.argc) {
                     this.base = parseFloat(this[i + 1]);
+                    i++;
+                } else if (arg == "-trainz" && i + 1 < this.argc) {
+                    this.trainZ = parseFloat(this[i + 1]);
                     i++;
                 }
             }
@@ -312,6 +323,7 @@ namespace GoldenLine {
         private trees: TreeRenderer;
         private water: WaterRenderer;
         private grass: GrassRenderer;
+        private train: TrainRenderer;
         // The water's mirror image (half the frame's size) and the globals it is drawn with.
         private mirror: TextureHandle | null = null;
         private mirrorDepth: TextureHandle | null = null;
@@ -330,6 +342,7 @@ namespace GoldenLine {
             this.trees = new TreeRenderer(app, this.world);
             this.water = new WaterRenderer(app, this.world);
             this.grass = new GrassRenderer(app, this.world);
+            this.train = new TrainRenderer(app, this.world);
             this.s = this.world.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
             this.riding = args.eye.length != 3 || args.target.length != 3;
             for (let i = 0; i < G_FLOATS; i++) {
@@ -428,6 +441,9 @@ namespace GoldenLine {
             if (!this.grass.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
                 return false;
             }
+            if (!this.train.init(this.constantBuffer, this.noiseTexture, this.shBuffer, "media/golden_line/")) {
+                return false;
+            }
 
             const tonemapLayoutDesc = BindingLayoutDesc.create();
             tonemapLayoutDesc.layoutVolatileConstantBuffer(0);
@@ -463,6 +479,7 @@ namespace GoldenLine {
             this.mirrorDepth = null;
             this.trees.releasePipelines();
             this.grass.releasePipelines();
+            this.train.releasePipelines();
             this.terrainPipeline = null;
             this.skyPipeline = null;
             this.tonemapPipeline = null;
@@ -501,6 +518,7 @@ namespace GoldenLine {
             this.terrainPipeline = app.createGraphicsPipelineFromDesc(terrainDesc, hdrFramebuffer);
             this.trees.createPipelines(hdrFramebuffer);
             this.grass.createPipelines(hdrFramebuffer);
+            this.train.createPipelines(hdrFramebuffer);
             // The water's mirror: half the frame's size (three's reflector, resolutionScale 0.5).
             const mirrorWidth: int = Math.max(1, width >> 1);
             const mirrorHeight: int = Math.max(1, height >> 1);
@@ -535,6 +553,18 @@ namespace GoldenLine {
         private cameraTarget: number[] = [0.0, 0.0, 0.0];
 
         // Riding: from the sun side of the line, a little above the rails, looking down the line.
+        // The arc length of the engine's front buffer.
+        trainFront(): number {
+            const track = this.world.track;
+            if (this.args.trainZ >= 0.0) {
+                return track.sOfZ(this.args.trainZ);
+            }
+            if (this.riding) {
+                return this.s + 30.0;
+            }
+            return track.sOfZ(this.args.base >= 0.0 ? this.args.base : START_Z);
+        }
+
         placeCamera() {
             const track = this.world.track;
             if (!this.riding) {
@@ -568,6 +598,7 @@ namespace GoldenLine {
                     this.app.releaseResource(chunk.indexBuffer);
                     this.trees.removeChunk(chunk.index);
                     this.grass.removeChunk(chunk.index);
+                    this.train.removeChunk(chunk.index);
                 } else {
                     kept.push(chunk);
                 }
@@ -639,6 +670,7 @@ namespace GoldenLine {
             this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
             this.trees.addChunk(commandList, index, mesh);
             this.grass.addChunk(index, mesh);
+            this.train.addChunk(index, mesh);
         }
 
         // The globals for the frame: camera, sun, sky and haze (atmosphere.js apply and follow).
@@ -816,6 +848,9 @@ namespace GoldenLine {
             this.trees.cull(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
                 deg(this.args.fov), this.time);
             // The grass, wheat and flowers in view, placed into their draw lists.
+            // The train: placed on the line, wheels and rods driven, lamps lit.
+            this.train.update(commandList, this.trainFront(), this.time, CRUISE, this.lastDt, originZ, this.tod.numbers[LAMPS],
+                this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ, firstFrame || this.args.test);
             this.grass.update(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
                 this.time, firstFrame || this.args.test);
 
@@ -864,9 +899,13 @@ namespace GoldenLine {
             if (nearTrees) {
                 this.grass.draw(frame, framebuffer);
             }
+            // The train, then the shade it gathers on the ballast.
+            this.train.draw(frame, framebuffer, !nearTrees);
             frame.beginDrawToFramebuffer(skyPipeline, framebuffer);
             frame.drawAddBindingSet(this.drawSet);
             frame.drawVerticesWithPushConstants(3, Ref(this.pushConstants[0]), 16);
+            // Its lamps' halos (additive, after the sky).
+            this.train.drawLights(frame, framebuffer, !nearTrees);
         }
     }
 

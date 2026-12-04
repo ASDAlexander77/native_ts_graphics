@@ -3706,18 +3706,22 @@ add_tslang_example_test(hologram SUFFIX single_threaded ARGS -s)
 # terrain and atmosphere node materials in shaders/golden_line.hlsl; its trees (core/golden_line_trees.ts,
 # _treegen.ts, _textures.ts, _vegetation.ts) culled and drawn by shaders/golden_line_trees.hlsl; its water
 # (core/golden_line_water.ts, shaders/golden_line_water.hlsl) with a planar mirror; its grass, wheat,
-# flowers and reeds (core/golden_line_grass.ts, shaders/golden_line_grass.hlsl).
+# flowers and reeds (core/golden_line_grass.ts, shaders/golden_line_grass.hlsl); its train, seen from
+# outside (core/golden_line_train.ts with the meshes of _loco.ts, _tender.ts, _coach.ts, built with the
+# three.js geometry ports of _traingeo.ts, _extrude.ts and _wheels.ts; shaders/golden_line_train.hlsl).
 donut_compile_shaders_all_platforms(
     TARGET golden_line_shaders
     PROJECT_NAME "Golden Line"
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line.cfg
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_common.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_trees.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_water.hlsl
-        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_grass.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_grass.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
 add_tslang_example(golden_line core/golden_line_world.ts core/golden_line_trees.ts core/golden_line_treegen.ts
-    core/golden_line_textures.ts core/golden_line_vegetation.ts core/golden_line_water.ts core/golden_line_grass.ts)
+    core/golden_line_textures.ts core/golden_line_vegetation.ts core/golden_line_water.ts core/golden_line_grass.ts
+    core/golden_line_train.ts core/golden_line_traingeo.ts core/golden_line_extrude.ts core/golden_line_wheels.ts
+    core/golden_line_loco.ts core/golden_line_tender.ts core/golden_line_coach.ts)
 add_tslang_example_test(golden_line)
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,
