@@ -1,0 +1,610 @@
+// The Golden Line's structures: a port of golden-line's src/structures/materials.js (the instanced
+// built material, the track, the telegraph wires) and lineside.js (straw and grit)
+// (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026 Prasenjit (StarKnightt)), lit by
+// three's MeshStandardNodeMaterial lighting model and the SunlitGroundModel of render/groundlight.js
+// (PhysicalLightingModel, MIT License, Copyright (c) 2010-2025 three.js authors).
+//
+// Instances live in t_instances: four float4 per instance, the three rows of its local-to-world matrix
+// and its data (seed, horizon tangent, tunnel depth, tint). A draw names its first instance, its z offset
+// (the anchor of its positions less the origin) and its material by push constant.
+
+#include "golden_line_common.hlsli"
+
+struct DrawConstants
+{
+    float4 p;   // x: first instance, y: z offset, z: material (0 built, 1 straw, 2 grit)
+};
+DECLARE_PUSH_CONSTANTS(DrawConstants, draw, 1, 0);
+
+struct StructGlobals
+{
+    float4 tunnel;   // the nearest bore's entrance and exit z (origin-relative), the eye inside one (0..1)
+};
+cbuffer c_Structures : register(b2)
+{
+    StructGlobals sg;
+};
+
+// textures.js's surface layers: tone, joint, grain, cavity / slope u, slope v, hue, height
+Texture2D t_sa0 : register(t3);
+Texture2D t_sa1 : register(t4);
+Texture2D t_sa2 : register(t5);
+Texture2D t_sa3 : register(t6);
+Texture2D t_sa4 : register(t7);
+Texture2D t_sa5 : register(t8);
+Texture2D t_sa6 : register(t9);
+Texture2D t_sa7 : register(t10);
+Texture2D t_sn0 : register(t11);
+Texture2D t_sn1 : register(t12);
+Texture2D t_sn2 : register(t13);
+Texture2D t_sn3 : register(t14);
+Texture2D t_sn4 : register(t15);
+Texture2D t_sn5 : register(t16);
+Texture2D t_sn6 : register(t17);
+Texture2D t_sn7 : register(t18);
+StructuredBuffer<float4> t_instances : register(t19);
+StructuredBuffer<float4> t_wires : register(t20);   // per span: start xyz + sag, end xyz + thickness
+SamplerState s_aniso : register(s1);
+
+float4 surfAlbedo(int layer, float2 st, float2 dx, float2 dy)
+{
+    switch (layer)
+    {
+    case 0: return t_sa0.SampleGrad(s_aniso, st, dx, dy);
+    case 1: return t_sa1.SampleGrad(s_aniso, st, dx, dy);
+    case 2: return t_sa2.SampleGrad(s_aniso, st, dx, dy);
+    case 3: return t_sa3.SampleGrad(s_aniso, st, dx, dy);
+    case 4: return t_sa4.SampleGrad(s_aniso, st, dx, dy);
+    case 5: return t_sa5.SampleGrad(s_aniso, st, dx, dy);
+    case 6: return t_sa6.SampleGrad(s_aniso, st, dx, dy);
+    default: return t_sa7.SampleGrad(s_aniso, st, dx, dy);
+    }
+}
+
+float4 surfNormal(int layer, float2 st, float2 dx, float2 dy)
+{
+    switch (layer)
+    {
+    case 0: return t_sn0.SampleGrad(s_aniso, st, dx, dy);
+    case 1: return t_sn1.SampleGrad(s_aniso, st, dx, dy);
+    case 2: return t_sn2.SampleGrad(s_aniso, st, dx, dy);
+    case 3: return t_sn3.SampleGrad(s_aniso, st, dx, dy);
+    case 4: return t_sn4.SampleGrad(s_aniso, st, dx, dy);
+    case 5: return t_sn5.SampleGrad(s_aniso, st, dx, dy);
+    case 6: return t_sn6.SampleGrad(s_aniso, st, dx, dy);
+    default: return t_sn7.SampleGrad(s_aniso, st, dx, dy);
+    }
+}
+
+// materials.js's KINDS: (layer, 1 / metres, tone, grain), (joint colour, joint amount),
+// (roughness, metalness, normal strength, cavity), (hue, weathering)
+static const float4 KIND0[20] = {
+    float4(6.0, 0.25, 0.16, 0.14),
+    float4(1.0, 0.5, 0.34, 0.3),
+    float4(0.0, 0.25, 0.28, 0.32),
+    float4(2.0, 0.5, 0.3, 0.2),
+    float4(3.0, 0.5, 0.36, 0.28),
+    float4(6.0, 0.25, 0.05, 0.06),
+    float4(6.0, 0.25, 0.0, 0.0),
+    float4(6.0, 0.25, 0.1, 0.12),
+    float4(7.0, 0.5, 0.28, 0.4),
+    float4(7.0, 0.769230769, 0.12, 0.62),
+    float4(6.0, 1.0, 0.35, 0.3),
+    float4(6.0, 0.25, 0.0, 0.05),
+    float4(5.0, 0.333333333, 0.2, 0.32),
+    float4(6.0, 0.25, 0.05, 0.1),
+    float4(4.0, 1.42857143, 0.22, 0.4),
+    float4(7.0, 1.11111111, 0.25, 0.55),
+    float4(6.0, 0.25, 0.0, 0.0),
+    float4(5.0, 0.416666667, 0.14, 0.34),
+    float4(4.0, 1.42857143, 0.3, 0.3),
+    float4(6.0, 0.25, 0.2, 0.2),
+};
+static const float4 KIND1[20] = {
+    float4(0.254152094, 0.223227957, 0.174647404, 0.0),
+    float4(0.391572478, 0.323143209, 0.238397574, 0.85),
+    float4(0.40197778, 0.337163615, 0.242281122, 0.8),
+    float4(0.0168073758, 0.0185002201, 0.0231533662, 0.75),
+    float4(0.0684781698, 0.0251868596, 0.0129830323, 0.7),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.00699541019, 0.0051815167, 0.00367650732, 0.85),
+    float4(0.00242821587, 0.0018211619, 0.00151763492, 0.9),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.0722718507, 0.0612460542, 0.0451862044, 0.85),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.102241733, 0.05612849, 0.010329823, 0.55),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.102241733, 0.086500462, 0.0648032667, 0.5),
+    float4(0.0231533662, 0.0176419545, 0.0116122452, 0.35),
+    float4(0.0, 0.0, 0.0, 0.0),
+};
+static const float4 KIND2[20] = {
+    float4(0.93, 0.0, 0.9, 0.0),
+    float4(0.93, 0.0, 1.0, 0.6),
+    float4(0.94, 0.0, 1.0, 0.75),
+    float4(0.62, 0.0, 1.0, 0.85),
+    float4(0.82, 0.0, 1.0, 0.8),
+    float4(0.55, 0.0, 0.2, 0.0),
+    float4(0.07, 0.55, 0.12, 0.0),
+    float4(0.48, 0.45, 0.3, 0.0),
+    float4(0.88, 0.0, 1.0, 0.6),
+    float4(0.9, 0.0, 1.2, 0.7),
+    float4(0.7, 0.35, 0.6, 0.0),
+    float4(0.3, 0.0, 0.0, 0.0),
+    float4(0.92, 0.0, 1.0, 0.5),
+    float4(0.62, 0.0, 0.2, 0.0),
+    float4(0.93, 0.0, 0.7, 0.25),
+    float4(0.96, 0.0, 1.3, 0.55),
+    float4(0.35, 0.0, 0.0, 0.0),
+    float4(0.9, 0.0, 0.8, 0.35),
+    float4(0.95, 0.0, 0.8, 0.45),
+    float4(0.5, 0.35, 0.4, 0.0),
+};
+static const float4 KIND3[20] = {
+    float4(0.1, 0.35, 0.0, 0.0),
+    float4(0.55, 0.35, 0.0, 0.0),
+    float4(0.45, 0.45, 0.0, 0.0),
+    float4(0.35, 0.3, 0.0, 0.0),
+    float4(0.5, 0.5, 0.0, 0.0),
+    float4(0.0, 0.2, 0.0, 0.0),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.1, 0.25, 0.0, 0.0),
+    float4(0.2, 0.35, 0.0, 0.0),
+    float4(0.25, 0.5, 0.0, 0.0),
+    float4(0.4, 0.5, 0.0, 0.0),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.25, 0.45, 0.0, 0.0),
+    float4(0.0, 0.3, 0.0, 0.0),
+    float4(0.3, 0.3, 0.0, 0.0),
+    float4(0.3, 0.35, 0.0, 0.0),
+    float4(0.0, 0.0, 0.0, 0.0),
+    float4(0.2, 0.45, 0.0, 0.0),
+    float4(0.3, 0.45, 0.0, 0.0),
+    float4(0.1, 0.4, 0.0, 0.0),
+};
+
+float3 hexLin(uint hex)
+{
+    float3 c = float3((hex >> 16) & 255, (hex >> 8) & 255, hex & 255) / 255.0;
+    float3 lo = c / 12.92, hi = pow((c + 0.055) / 1.055, 2.4);
+    return float3(c.x <= 0.04045 ? lo.x : hi.x, c.y <= 0.04045 ? lo.y : hi.y, c.z <= 0.04045 ? lo.z : hi.z);
+}
+
+// Bend a world-space geometric normal by the baked slopes (materials.js's bumped).
+float3 bumped(float3 nw, float2 slope, float strength)
+{
+    bool flat = abs(nw.y) > 0.93;
+    float3 tangent = normalize(flat ? float3(1, 0, 0) : float3(nw.z, 0, -nw.x) + float3(1e-5, 0, 0));
+    float3 bitangent = flat ? float3(0, 0, 1) : cross(nw, tangent);
+    float2 s = (slope - 0.5) * (strength * 4);
+    return normalize(nw + tangent * s.x + bitangent * s.y);
+}
+
+float3 portalLight() { return lerp(g.fogAway.rgb, g.fogSun.rgb, 0.55) * 0.9 + g.horizonSun.rgb * 0.22; }
+
+// Daylight let in by the two mouths of the nearest bore, at a depth z.
+float mouthSpill(float z)
+{
+    float dOut = max(sg.tunnel.y - z, 0);
+    float dIn = max(z - sg.tunnel.x, 0);
+    return 70 / (dOut * dOut * 1.1 + 70) + 30 / (dIn * dIn * 1.5 + 30);
+}
+
+// ---------------------------------------------------------------------------------------------
+// three's MeshStandardNodeMaterial under the sun (its light carrying the baked hill shadow), the
+// hemisphere light and the sky's environment; with SunlitGroundModel's lift, glow and specular share.
+
+struct Surface
+{
+    float3 albedo;
+    float roughness;
+    float metalness;
+    float3 n;            // shading normal (world)
+    float3 geometric;    // geometric normal (world), for the geometry roughness
+    float horizon;       // how much of the sun the skyline lets through
+    float ao;
+    float3 emissive;
+    float lift;
+    float3 glow;
+    float specular;      // share of the mirror-like response kept
+};
+
+Surface newSurface()
+{
+    Surface s = (Surface)0;
+    s.roughness = 1;
+    s.horizon = 1;
+    s.ao = 1;
+    s.specular = 1;
+    return s;
+}
+
+float3 envSpecular(float3 R, float roughness)
+{
+    float3 sharp = skyColor(normalize(R), false, true, true, true, false, 0);
+    float3 blurred = envRadiance(R);
+    return lerp(sharp, blurred, sstep(0.05, 0.75, roughness));
+}
+
+float3 shade(Surface s, float3 world)
+{
+    float3 V = normalize(g.cameraPos.xyz - world);
+    float3 dxy = max(abs(ddx(s.geometric)), abs(ddy(s.geometric)));
+    float r = min(max(s.roughness, 0.0525) + max(max(dxy.x, dxy.y), dxy.z), 1.0);
+    float3 n = s.n;
+    float metal = s.metalness;
+    float3 albedo = s.albedo;
+    float dotNV = saturate(dot(n, V));
+    float3 specularColor = 0.04;
+    float3 specularBlended = lerp(specularColor, albedo, metal);
+    float3 diffuseColor = albedo * (1 - metal);
+    float2 dfg = DFG(r, dotNV);
+    float Ess = dfg.x + dfg.y;
+    float3 msComp = specularBlended * (1 / Ess - 1) + 1;
+    float Ems = 1 - Ess;
+    float3 FssEssD = specularColor * dfg.x + dfg.y;
+    float3 FavgD = specularColor + (1 - specularColor) * 0.047619;
+    float3 singleD = FssEssD;
+    float3 multiD = FssEssD * FavgD / (1 - Ems * FavgD) * Ems;
+    float3 FssEssM = albedo * dfg.x + dfg.y;
+    float3 FavgM = albedo + (1 - albedo) * 0.047619;
+    float3 single_ = lerp(singleD, FssEssM, metal);
+    float3 multi = lerp(multiD, FssEssM * FavgM / (1 - Ems * FavgM) * Ems, metal);
+
+    float3 L = g.lightDir.xyz;
+    float3 lightColor = g.sunColor.rgb * g.sunColor.w * s.horizon;
+    float dotNL = saturate(dot(n, L));
+    float3 irradiance = dotNL * lightColor;
+    float3 F = F_Schlick(specularColor, 1.0, saturate(dot(V, normalize(L + V))));
+    float3 directDiffuse = irradiance * diffuseColor / PI * (1 - F);
+    float3 directSpecular = irradiance * BRDF_GGX(L, V, n, specularBlended, r) * msComp * s.specular;
+    // SunlitGroundModel: stones and blades that stand up catch the sun on their sides
+    directDiffuse += lightColor * diffuseColor * max(s.lift - dotNL, 0) / PI;
+    directDiffuse += lightColor * s.glow;
+
+    float3 hemi = lerp(g.hemiGround.rgb, g.hemiSky.rgb, n.y * 0.5 + 0.5);
+    float3 indirectDiffuse = hemi * diffuseColor / PI * (1 - (singleD + multiD));
+    float3 cosineIrradiance = envRadiance(n) * g.bounce.w;
+    indirectDiffuse += diffuseColor * (1 - (singleD + multiD)) * cosineIrradiance;
+    float3 R = reflect(-V, n);
+    float3 indirectSpecular = (envSpecular(R, r) * g.bounce.w * single_ + multi * cosineIrradiance) * s.specular;
+    float aoExp = exp2(-(1.0 + 16.0 * r));
+    float aoSpecular = saturate(s.ao - (1 - pow(dotNV + s.ao, aoExp)));
+    indirectDiffuse *= s.ao;
+    indirectSpecular *= aoSpecular;
+    float3 color = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular + s.emissive;
+    return applyFog(max(color, 0), world);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Instanced prefabs: built things (sleepers, fittings, poles, fences, mileposts, walls, stones),
+// bales (straw) and the grit at the ballast's foot.
+
+struct BuiltVertex
+{
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float3 color : COLOR;
+    float4 info : INFO;      // kind, id, mode, horizon
+    uint instance : SV_InstanceID;
+};
+
+struct BuiltVaryings
+{
+    float4 position : SV_Position;
+    float3 world : WORLD;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float3 color : COLOR;
+    nointerpolation float4 info : INFO;
+    nointerpolation float4 data : DATA;   // seed, horizon, tunnel, tint
+    float clip : SV_ClipDistance;
+};
+
+void built_vs(BuiltVertex v, out BuiltVaryings o)
+{
+    uint i = (uint(draw.p.x) + v.instance) * 4;
+    float4 r0 = t_instances[i], r1 = t_instances[i + 1], r2 = t_instances[i + 2];
+    float4 data = t_instances[i + 3];
+    float3 local = v.position;
+    // Sleepers and loose stones deep in a bore are drawn in to nothing for an eye out in the daylight.
+    if (data.z > 0.97 && sg.tunnel.z < 0.5)
+    {
+        local = 0;
+    }
+    float3 world = float3(dot(r0, float4(local, 1)), dot(r1, float4(local, 1)), dot(r2, float4(local, 1)));
+    world.z += draw.p.y;
+    // the instance's normal matrix: the cofactors of its 3x3 (normalised after)
+    float3 c0 = float3(r0.x, r1.x, r2.x), c1 = float3(r0.y, r1.y, r2.y), c2 = float3(r0.z, r1.z, r2.z);
+    float3 n = cross(c1, c2) * v.normal.x + cross(c2, c0) * v.normal.y + cross(c0, c1) * v.normal.z;
+    o.position = mul(g.worldToClip, float4(world, 1));
+    o.world = world;
+    o.normal = normalize(n);
+    o.uv = v.uv;
+    o.color = v.color;
+    o.info = v.info;
+    o.data = data;
+    o.clip = mirrorClip(world);
+}
+
+float4 built_ps(BuiltVaryings i, bool front : SV_IsFrontFace) : SV_Target
+{
+    float3 nw = normalize(i.normal);
+    float mode = draw.p.z;
+    Surface s = newSurface();
+    s.geometric = nw;
+    float seed = i.data.x;
+    if (mode > 1.5)
+    {
+        // lineside.js's gritMaterial: a stone this small is never black on its shaded side
+        float3 colour = i.color * (frac(seed * 17.3) * 0.5 + 0.72);
+        s.albedo = colour;
+        s.roughness = 0.96;
+        s.n = nw;
+        s.horizon = horizonVisibility(i.data.y);
+        s.emissive = colour * (g.bounce.rgb * 0.8 + g.mid.rgb * 0.13);
+        return float4(shade(s, i.world), 1);
+    }
+    if (mode > 0.5)
+    {
+        // lineside.js's strawMaterial (double sided): strands wound round the bale, bounce off the field
+        nw = front ? nw : -nw;
+        float wound = N(i.uv * float2(1.7, 0.23) + float2(seed, seed * 3.7)).b;
+        float clumps = N(i.uv * float2(0.55, 0.4) + float2(seed * 5.1, seed)).g;
+        float batch = (frac(seed * 13.7) - 0.5) * 0.3 + 1;
+        float3 colour = i.color * ((wound - 0.5) * 1.25 + 1) * ((clumps - 0.5) * 0.55 + 1) * batch;
+        float horizon = horizonVisibility(i.data.y);
+        float3 toEye = normalize(g.cameraPos.xyz - i.world);
+        float grazing = pow(saturate(1 - abs(dot(nw, toEye))), 2);
+        float into = pow(saturate(dot(-toEye, g.sunDir.xyz)), 3);
+        float3 fringe = colour * g.sunColor.rgb * (g.sunColor.w * 0.2) * into * grazing * horizon * g.lightDir.w * 1.9;
+        s.albedo = colour;
+        s.roughness = 0.97;
+        s.n = nw;
+        s.geometric = nw;
+        s.horizon = horizon;
+        s.emissive = fringe + colour * g.bounce.rgb * 1.05 + colour * g.horizonSun.rgb * 0.09;
+        return float4(shade(s, i.world), 1);
+    }
+
+    // materials.js's makeBuilt(true)
+    int kind = int(i.info.x + 0.5);
+    float4 p0 = KIND0[kind], p1 = KIND1[kind], p2 = KIND2[kind], p3 = KIND3[kind];
+    float2 st = i.uv * p0.y;
+    int layer = int(p0.x + 0.5);
+    float2 dx = ddx(st), dy = ddy(st);
+    float4 a = surfAlbedo(layer, st, dx, dy);
+    float4 b = surfNormal(layer, st, dx, dy);
+    float3 colour = i.color;
+    // sleepers: some fresh and black with creosote, others bleached silver-grey by years of weather
+    if (abs(i.info.z - 5) < 0.5)
+    {
+        colour = lerp(i.color, hexLin(0x7a6f62), sstep(0.25, 0.92, frac(seed * 7.7)));
+    }
+    colour *= (frac(seed * 13.7) - 0.5) * 0.2 + 1;
+    float3 P = i.world;
+    float weather = N((P.xz + float2(P.y * 0.8, P.y * 0.37)) / 8).g - 0.5;
+    float3 c = colour * ((a.r - 0.5) * (p0.z * 2) + 1);
+    c *= (a.b - 0.5) * (p0.w * 2) + 1;
+    c *= 1 + float3(0.34, 0.04, -0.3) * ((b.z - 0.5) * p3.x);
+    c = lerp(c, p1.xyz, a.g * p1.w);
+    c *= lerp(1, a.a, p2.w);
+    c *= weather * p3.y + 1;
+    float tun = i.data.z;
+    s.albedo = c;
+    s.roughness = p2.x + (a.b - 0.5) * 0.12;
+    s.metalness = p2.y;
+    s.n = bumped(nw, b.xy, p2.z);
+    // inside a bore the only daylight on the permanent way comes from the two mouths
+    s.emissive = c * portalLight() * (mouthSpill(P.z) * tun * 0.55) + c * (tun * 0.011);
+    s.ao = 1 - tun * 0.9;
+    s.horizon = horizonVisibility(i.data.y) * (1 - tun);
+    return float4(shade(s, i.world), 1);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The track: ballast and rails, one mesh per chunk (materials.js's track, a SunlitGroundMaterial)
+
+struct TrackVertex
+{
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float4 track : TRACK;    // kind (0 ballast, 1 running surface, 2 rail, 3 fishplate, 4/5 head sides, 6 web), horizon, tunnel, d
+    float2 side : SIDE;      // a rail vertex's lateral offset from the rail centre (x, z)
+};
+
+struct TrackVaryings
+{
+    float4 position : SV_Position;
+    float3 world : WORLD;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float4 track : TRACK;
+    float widen : WIDEN;
+    float clip : SV_ClipDistance;
+};
+
+void track_vs(TrackVertex v, out TrackVaryings o)
+{
+    float3 world = v.position;
+    world.z += draw.p.y;
+    // A rail narrower than a pixel is widened to about one, and dimmed in proportion: one steady line.
+    float viewZ = dot(world - g.cameraPos.xyz, g.cameraForward.xyz);
+    float pixel = max(viewZ, 0.5) * 2 * length(g.cameraUp.xyz) / g.tone.z;
+    float widen = clamp(pixel * 0.85 / 0.075, 1, 3.4);
+    world += float3(v.side.x, 0, v.side.y) * (widen - 1);
+    o.position = mul(g.worldToClip, float4(world, 1));
+    o.world = world;
+    o.normal = v.normal;
+    o.uv = v.uv;
+    o.track = v.track;
+    o.widen = widen;
+    o.clip = mirrorClip(world);
+}
+
+float4 track_ps(TrackVaryings i) : SV_Target
+{
+    float kind = i.track.x;
+    bool isBallast = kind < 0.5;
+    bool isTop = abs(kind - 1) < 0.5;
+    bool isHeadSide = abs(kind - 4) < 0.5;
+    bool isHeadOuter = abs(kind - 5) < 0.5;
+    bool isPlate = abs(kind - 3) < 0.5;
+    bool isWeb = abs(kind - 6) < 0.5;
+    float d = i.track.w;
+    float tun = i.track.z;
+    float3 P = i.world;
+    float2 st = i.uv;
+    float2 dx = ddx(st), dy = ddy(st);
+    float4 a = surfAlbedo(4, st, dx, dy);
+    float4 b = surfNormal(4, st, dx, dy);
+    float broad = N(P.xz / 16).g;
+    float fine = N(P.xz / 2).b;
+
+    // In a bore, seen from daylight, the ballast is lost in the dark after a few paces and left off.
+    float inBore = min(sg.tunnel.y - P.z, P.z - sg.tunnel.x);
+    float fromIn = P.z - sg.tunnel.x, toOut = sg.tunnel.y - P.z;
+    float yards = g.cameraPos.z > sg.tunnel.y ? toOut : g.cameraPos.z < sg.tunnel.x ? fromIn : min(fromIn, toOut);
+    bool lost = inBore > 0 && yards > (isBallast ? 18 : 30) && sg.tunnel.z < 0.5;
+    float edge = abs(d) + (N(P.xz / 2).g - 0.5) * 1.1 + (a.a - 0.6) * -0.22;
+    bool keep = (!isBallast || edge < 3.02 || (tun > 0.0005 && abs(d) < 2.95)) && !lost;
+    if (!keep)
+    {
+        discard;
+    }
+
+    float3 stone = hexLin(0x918270) * ((a.r - 0.5) * 0.92 + 1) * ((a.b - 0.5) * 0.5 + 1);
+    // drifts of different size and weathering: pale new ballast, dark oily patches, hand-sized clumps
+    float drift = N(P.xz / float2(4, 4) + float2(0.17, 0.71)).b;
+    float lump = N(P.xz / 2).a;
+    stone *= ((drift - 0.5) * 0.7 + 1) * ((lump - 0.45) * 0.75 + 1);
+    stone *= 1 + float3(0.42, 0.06, -0.34) * (b.z - 0.5);
+    float brake = sstep(0.55, 0.06, abs(abs(d) - 0.75));
+    stone = lerp(stone, stone * float3(1.05, 0.72, 0.5), brake * 0.85);
+    stone *= 1 - sstep(0.42, 0.08, abs(d)) * 0.34 * (broad + 0.45);
+    stone *= sstep(1.55, 2.3, abs(d)) * 0.16 + 1;
+    stone *= (a.a * 0.86 + 0.14) * ((broad - 0.5) * 0.34 + 1);
+    // beyond the reach of the real sleepers they are painted into the ballast, filtered against shimmer
+    float dist = length(P - g.cameraPos.xyz);
+    float phase = frac(st.x / 0.65);
+    float blur = fwidth(st.x / 0.65);
+    float bar = lerp(step(phase, 0.39), 0.39, sstep(0.18, 0.55, blur));
+    float farSleeper = bar * step(abs(d), 1.28) * sstep(300, 380, dist);
+    stone = lerp(stone, hexLin(0x3a2d22), farSleeper);
+
+    float grime = N(float2(P.x * 2, P.z) / 4).g;
+    float3 rust = lerp(hexLin(0x5c3822), hexLin(0x7c4a28), grime) * ((fine - 0.5) * 0.6 + 1);
+    float3 headSide = lerp(rust, hexLin(0x9a8c7c), sstep(0.35, 0.65, grime) * 0.65);
+    float3 steel = lerp(hexLin(0xcdc4b6), hexLin(0xa8998a), sstep(0.45, 0.75, broad));
+    float jointPhase = frac(st.x / 18.3) * 18.3;
+    float gap = step(jointPhase, 0.014);
+    float3 headOuter = lerp(rust, hexLin(0x80654e), sstep(0.3, 0.7, grime) * 0.5);
+    float3 metalColour = isTop ? steel : isHeadSide ? headSide : isHeadOuter ? headOuter : isPlate ? rust * 0.62 : isWeb ? rust * 0.3 : rust;
+    metalColour *= 1 - gap * (isTop || isHeadSide ? 0.85 : 0);
+    float thinned = 1 - 1 / i.widen;
+    // seen from afar the head is the line that matters: it takes on the shine of the running surface
+    bool farHead = (isHeadSide || isHeadOuter) && i.widen > 1.02;
+    float farShine = sstep(1.05, 1.9, i.widen);
+    metalColour = farHead ? lerp(metalColour, steel * 0.8, farShine) : metalColour;
+    metalColour = lerp(metalColour, hexLin(0x8a7d70), thinned * 0.3);
+
+    // to an eye out in the daylight the way into a bore goes black within a few yards, track and all
+    float gone = sstep(0.1, 0.85, tun) * (1 - sg.tunnel.z);
+    float seen = 1 - gone * 0.93;
+    Surface s = newSurface();
+    float3 ng = normalize(i.normal);
+    s.geometric = ng;
+    s.albedo = (isBallast ? stone : metalColour) * seen;
+    float sideRough = farHead ? lerp(0.5, 0.3, farShine) : isHeadSide ? 0.4 : 0.74;
+    float sideMetal = farHead ? lerp(0.5, 0.92, farShine) : isHeadSide ? 0.72 : 0.3;
+    s.roughness = isBallast ? 0.95 : isTop ? broad * 0.16 + 0.2 : sideRough;
+    s.metalness = isBallast ? 0 : isTop ? 0.96 : sideMetal;
+    s.n = isBallast ? bumped(ng, b.xy, 1.2) : ng;
+    s.horizon = horizonVisibility(i.track.y) * (1 - tun);
+    s.ao = (1 - tun * 0.9) * (isBallast ? g.cloudShade.w * 0.7 + 0.3 : 1);
+    // broken stone catches the low sun on its upturned faces, whichever way the shoulder slopes
+    float stoneFace = clamp((b.x - 0.5) * 1.5 + (b.z - 0.5) * 0.7 + 0.46, 0.04, 0.9);
+    s.lift = isBallast ? stoneFace * (1 - tun) : 0;
+    s.specular = isBallast ? 0.12 : 1;
+    // the crown of a rail is rounded, so it carries a sliver of sun far along the line: the bright thread
+    float3 toEye = normalize(g.cameraPos.xyz - P);
+    float3 halfV = normalize(toEye + g.sunDir.xyz);
+    float along = halfV.z;
+    float lobe = exp(along * along * -120) + exp(along * along * -9) * 0.16;
+    float glint = lobe * sstep(0.92, 0.35, abs(halfV.x)) * step(0, halfV.y);
+    float grazing = pow(1 - saturate(toEye.y), 2) * 0.8 + 0.2;
+    float glintShare = glint * grazing * 0.46 * g.lightDir.w * (1 - tun);
+    float spill = mouthSpill(P.z);
+    float dOut = max(sg.tunnel.y - P.z, 0);
+    // far down the bore the running surfaces still catch the daylight ahead
+    float thread = exp(dOut * -0.018) * 0.2 + spill * 0.7;
+    float3 threadLight = portalLight() * (thread * tun) * (isTop ? 1.1 : isBallast ? 0 : 0.05);
+    float3 stoneSpill = isBallast ? stone * (portalLight() * (spill * 0.6) + 0.006) * tun : 0;
+    // low sun reaching in at the way out: the last yards of rail blaze and the ballast between warms
+    float run = dOut / max(g.sunDir.z, 0.3);
+    float mx = d + g.sunDir.x * run, my = (isBallast ? -0.3 : 0) + g.sunDir.y * run;
+    float arch = my < 3 ? 5 - abs(mx) : 5 - length(float2(mx, my - 3));
+    float soft = run * 0.02 + 0.16;
+    float reach = sstep(-soft, soft, arch) * g.lightDir.w * tun;
+    float3 sunBeam = g.sunColor.rgb * g.sunColor.w / PI;
+    float3 sunOnBed = sunBeam * reach * (isBallast ? stone * 0.55 : isTop ? steel * (glint * 1.8 + 0.2) : metalColour * 0.25);
+    // a thread of sky light stays on the crown whatever the angle, as on any polished rail
+    float3 sheen = g.horizonSun.rgb * (sstep(40, 6, dist) * 0.13 + 0.07) * (1 - tun);
+    float headShare = isTop ? 1 - thinned * 0.35 : farHead ? farShine * 0.35 : 0;
+    s.glow = glintShare * headShare;
+    s.emissive = (sheen * headShare + threadLight + stoneSpill + sunOnBed) * seen;
+    return float4(shade(s, P), 1);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Telegraph wires: a strip of 12 segments per span, sagging, turned to face the camera and never
+// thinner than a pixel; the coverage of a wire thinner than that is its alpha.
+
+struct WireVaryings
+{
+    float4 position : SV_Position;
+    float3 world : WORLD;
+    float cover : COVER;
+    float clip : SV_ClipDistance;
+};
+
+void wire_vs(uint id : SV_VertexID, uint instance : SV_InstanceID, out WireVaryings o)
+{
+    float4 A = t_wires[instance * 2], B = t_wires[instance * 2 + 1];
+    float t = float(id >> 1) / 12.0;
+    float s = (id & 1) ? 1.0 : -1.0;
+    float3 a = A.xyz + float3(0, 0, draw.p.y), b = B.xyz + float3(0, 0, draw.p.y);
+    float sag = A.w * t * (1 - t) * 4;
+    float3 pos = lerp(a, b, t) - float3(0, sag, 0);
+    float3 dirT = b - a - float3(0, A.w * (1 - t * 2) * 4, 0);
+    float3 toCam = g.cameraPos.xyz - pos;
+    float3 sideDir = normalize(cross(dirT, toCam) + float3(0, 1e-5, 0));
+    float viewZ = dot(pos - g.cameraPos.xyz, g.cameraForward.xyz);
+    float pixel = max(viewZ, 0.3) * 2 * length(g.cameraUp.xyz) / g.tone.z;
+    float halfW = max(B.w * 0.5, pixel * 0.5);
+    float3 world = pos + sideDir * (s * halfW);
+    o.position = mul(g.worldToClip, float4(world, 1));
+    o.world = world;
+    o.cover = saturate(B.w / (halfW * 2));
+    o.clip = mirrorClip(world);
+}
+
+float4 wire_ps(WireVaryings i) : SV_Target
+{
+    Surface s = newSurface();
+    // (materials.js: the world direction (0, 0.8, -0.6), up and away from the sun, as the normal)
+    float3 n = normalize(float3(0, 0.8, -0.6));
+    s.albedo = hexLin(0x2e2a26);
+    s.roughness = 0.45;
+    s.metalness = 0.6;
+    s.n = n;
+    s.geometric = n;
+    float3 color = shade(s, i.world);
+    return float4(color * i.cover, i.cover);
+}
