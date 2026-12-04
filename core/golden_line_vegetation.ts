@@ -65,25 +65,40 @@ const VEG_CELL_H: int = 192;
 const VEG_SS: int = 2;
 const VEG_ELEVATION = deg(9.0);
 
-// Culling buckets (as in the shader): near[10], mid band 0 [10], mid band 1 [10], far bands 0..2.
-const VEG_BUCKETS: int = 3 * PROTO_COUNT + 3;
+// Culling buckets (as in the shader): near[10], mid band 0 [10], mid band 1 [10], far bands 0..2, the
+// casters of cascades 0..3 [10 each].
+const VEG_BUCKETS: int = 7 * PROTO_COUNT + 3;
 const VEG_B_NEAR: int = 0;
 const VEG_B_MID: int = PROTO_COUNT;
 const VEG_B_FAR: int = 3 * PROTO_COUNT;
-// Draws: per prototype near wood, near leaves, mid band 0, mid band 1; then the far bands.
-const VEG_DRAWS: int = 4 * PROTO_COUNT + 3;
+const VEG_B_SHADOW: int = 3 * PROTO_COUNT + 3;
+// Draws: per prototype near wood, near leaves, mid band 0, mid band 1; then the far bands; then per
+// cascade, per prototype, its casters.
+const VEG_DRAWS: int = 8 * PROTO_COUNT + 3;
+const VEG_D_SHADOW: int = 4 * PROTO_COUNT + 3;
+// The view-depth slices the four cascades cover, widened by their cross-fade margins (trees.js's SLICES).
+// (the scene globals' camera axes and key light, golden_line.ts's G_CAMERA_RIGHT, _UP, _FORWARD, G_LIGHT_DIR)
+const G_RIGHT: int = 20;
+const G_UP: int = 24;
+const G_FORWARD: int = 28;
+const G_LIGHT: int = 36;
+const VEG_SLICES: number[] = [0.0, 19.0, 15.0, 68.0, 56.0, 218.0, 180.0, 660.0];
 
 // Vertex: position, normal (3 floats each), uv (2), data (4), colour (3).
 const VEG_VERTEX_FLOATS: int = 15;
 
-// struct TreeGlobals: six planes, the camera and level-of-detail scale, the wind.
-const VEG_GLOBAL_FLOATS: int = 32;
+// struct TreeGlobals: six planes, the camera and level-of-detail scale, the wind, the cascades' slices, the sun.
+const VEG_GLOBAL_FLOATS: int = 52;
 
 const MODE_BARK: int = 0;
 const MODE_NEAR: int = 1;
 const MODE_MID: int = 2;
 
 function bucketCap(b: int): int {
+    if (b >= VEG_B_SHADOW) {
+        const c = Math.floor((b - VEG_B_SHADOW) / PROTO_COUNT);
+        return c == 0 ? 220 : c == 1 ? 520 : c == 2 ? 1200 : 3600;
+    }
     if (b < VEG_B_MID) {
         return 420;
     }
@@ -327,6 +342,16 @@ class MeshRange {
 
 @final
 export class TreeRenderer {
+    // the sun's shadow cascades (golden_line_shadows.ts), read in register space 1 by every pipeline here
+    private shadowLayout: BindingLayoutHandle | null = null;
+    private shadowSet: BindingSet = new BindingSet(null);
+
+    /** The shadow cascades' binding layout and set; before createPipelines. */
+    setShadows(layout: BindingLayoutHandle, set: BindingSetHandle): void {
+        this.shadowLayout = layout;
+        this.shadowSet = new BindingSet(set);
+    }
+
     private app: App;
     private world: Shared<World>;
     // the last chunk's farm, sited on its trees before any were cleared (for the lineside planner)
@@ -335,6 +360,8 @@ export class TreeRenderer {
     private wood: MeshRange[] = [];
     private leaf: MeshRange[] = [];
     private mid: MeshRange[] = [];
+    // per cascade, per prototype: its casters
+    private casters: MeshRange[] = [];
     private quad: MeshRange;
 
     private treeVS: ShaderHandle;
@@ -342,6 +369,10 @@ export class TreeRenderer {
     private barkPS: ShaderHandle;
     private impostorVS: ShaderHandle;
     private impostorPS: ShaderHandle;
+    private shadowVS: ShaderHandle | null = null;
+    private casterLayout: InputLayoutHandle | null = null;
+    private outlineLayout: InputLayoutHandle | null = null;
+    private farShadowVS: ShaderHandle | null = null;
     private inputLayout: InputLayoutHandle;
     private impostorLayout: InputLayoutHandle;
     private drawLayout: BindingLayoutHandle;
@@ -367,6 +398,8 @@ export class TreeRenderer {
     private barkPipeline: GraphicsPipelineHandle | null = null;
     private leafPipeline: GraphicsPipelineHandle | null = null;
     private impostorPipeline: GraphicsPipelineHandle | null = null;
+    private shadowPipeline: GraphicsPipelineHandle | null = null;
+    private farShadowPipeline: GraphicsPipelineHandle | null = null;
 
     private slots: TreeSlot[] = [];
     private free: int[] = [];
@@ -408,6 +441,8 @@ export class TreeRenderer {
         this.leafPS = app.createShader(file, "leaf_ps", ShaderType.Pixel);
         this.barkPS = app.createShader(file, "bark_ps", ShaderType.Pixel);
         this.impostorVS = app.createShader(file, "impostor_vs", ShaderType.Vertex);
+        this.shadowVS = app.createShader(file, "tree_shadow_vs", ShaderType.Vertex);
+        this.farShadowVS = app.createShader(file, "tree_far_shadow_vs", ShaderType.Vertex);
         this.impostorPS = app.createShader(file, "impostor_ps", ShaderType.Pixel);
         const cullCS = app.createShaderWithDefine(file, "cull_cs", ShaderType.Compute, "TREES_CULL", "1");
         const finalizeCS = app.createShaderWithDefine(file, "finalize_cs", ShaderType.Compute, "TREES_CULL", "1");
@@ -431,6 +466,14 @@ export class TreeRenderer {
         const impostorLayoutDesc = InputLayoutDesc.create();
         impostorLayoutDesc.addVertexAttribute("TEXCOORD", Format.RG32_FLOAT, 24, 0, stride);
         this.impostorLayout = app.createInputLayout(impostorLayoutDesc, this.impostorVS);
+        // the casters: the position and the flutter data; the outlines: the position alone
+        const casterLayoutDesc = InputLayoutDesc.create();
+        casterLayoutDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, stride);
+        casterLayoutDesc.addVertexAttribute("DATA", Format.RGBA32_FLOAT, 32, 0, stride);
+        this.casterLayout = app.createInputLayout(casterLayoutDesc, this.shadowVS);
+        const outlineLayoutDesc = InputLayoutDesc.create();
+        outlineLayoutDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, stride);
+        this.outlineLayout = app.createInputLayout(outlineLayoutDesc, this.farShadowVS);
 
         // The prototypes' meshes, all in one vertex and one index buffer (indices absolute).
         const vertices: f32[] = [];
@@ -446,6 +489,31 @@ export class TreeRenderer {
         }
         for (let p = 0; p < PROTO_COUNT; p++) {
             this.mid.push(TreeRenderer.append(this.protos[p].mid, vertices, indices));
+        }
+        // The shadow casters: per cascade, per prototype (the last a flat silhouette: position only).
+        for (let p = 0; p < PROTO_COUNT; p++) {
+            this.casters.push(TreeRenderer.append(this.protos[p].caster, vertices, indices));
+        }
+        for (let p = 0; p < PROTO_COUNT; p++) {
+            this.casters.push(TreeRenderer.append(this.protos[p].casterFar, vertices, indices));
+        }
+        for (let p = 0; p < PROTO_COUNT; p++) {
+            this.casters.push(TreeRenderer.append(this.protos[p].casterCoarse, vertices, indices));
+        }
+        for (let p = 0; p < PROTO_COUNT; p++) {
+            const sil = this.protos[p].silhouette;
+            const first: int = vertices.length / VEG_VERTEX_FLOATS;
+            const n: int = sil.pos.length / 3;
+            for (let v = 0; v < n; v++) {
+                for (let k = 0; k < VEG_VERTEX_FLOATS; k++) {
+                    vertices.push(k < 3 ? <f32>sil.pos[v * 3 + k] : <f32>0.0);
+                }
+            }
+            const start = indices.length;
+            for (const i of sil.idx) {
+                indices.push(first + i);
+            }
+            this.casters.push(new MeshRange(start, sil.idx.length));
         }
         // The impostor quad (three's PlaneGeometry(1, 1) raised to stand on y = 0): only its uv is read.
         const base: int = vertices.length / VEG_VERTEX_FLOATS;
@@ -599,6 +667,8 @@ export class TreeRenderer {
         drawLayoutDesc.layoutStructuredBufferSRV(10);
         drawLayoutDesc.layoutSampler(0);
         drawLayoutDesc.layoutSampler(1);
+        // (descriptor set 0: the sun's shadow layout beside it is set 1, and NVRHI wants them alike)
+        drawLayoutDesc.setDescriptorSet(0);
         this.drawLayout = app.createBindingLayout(drawLayoutDesc, ShaderType.All);
         const drawSetDesc = BindingSetDesc.create();
         drawSetDesc.bindEntireConstantBuffer(0, sceneGlobals);
@@ -622,6 +692,9 @@ export class TreeRenderer {
     }
 
     private drawRange(d: int): MeshRange {
+        if (d >= VEG_D_SHADOW) {
+            return this.casters[d - VEG_D_SHADOW];
+        }
         if (d >= 4 * PROTO_COUNT) {
             return this.quad;
         }
@@ -631,6 +704,9 @@ export class TreeRenderer {
     }
 
     private drawBucket(d: int): int {
+        if (d >= VEG_D_SHADOW) {
+            return VEG_B_SHADOW + d - VEG_D_SHADOW;
+        }
         if (d >= 4 * PROTO_COUNT) {
             return VEG_B_FAR + d - 4 * PROTO_COUNT;
         }
@@ -794,24 +870,63 @@ export class TreeRenderer {
         const barkDesc = GraphicsPipelineDesc.create(this.treeVS, this.barkPS);
         barkDesc.setInputLayout(this.inputLayout);
         barkDesc.addBindingLayout(this.drawLayout);
+        barkDesc.addBindingLayout(this.shadowLayout);
         barkDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         barkDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
         this.barkPipeline = app.createGraphicsPipelineFromDesc(barkDesc, framebuffer);
         const leafDesc = GraphicsPipelineDesc.create(this.treeVS, this.leafPS);
         leafDesc.setInputLayout(this.inputLayout);
         leafDesc.addBindingLayout(this.drawLayout);
+        leafDesc.addBindingLayout(this.shadowLayout);
         leafDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         leafDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
         this.leafPipeline = app.createGraphicsPipelineFromDesc(leafDesc, framebuffer);
         const impostorDesc = GraphicsPipelineDesc.create(this.impostorVS, this.impostorPS);
         impostorDesc.setInputLayout(this.impostorLayout);
         impostorDesc.addBindingLayout(this.drawLayout);
+        impostorDesc.addBindingLayout(this.shadowLayout);
         impostorDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         impostorDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
         this.impostorPipeline = app.createGraphicsPipelineFromDesc(impostorDesc, framebuffer);
     }
 
+    // The depth-only pipelines that draw the casters into the sun's cascades (double sided).
+    createShadowPipelines(framebuffer: FramebufferHandle) {
+        for (let k = 0; k < 2; k++) {
+            const d = GraphicsPipelineDesc.create(k == 0 ? this.shadowVS : this.farShadowVS, null);
+            d.setInputLayout(k == 0 ? this.casterLayout : this.outlineLayout);
+            d.addBindingLayout(this.drawLayout);
+            d.setDepthState(1, 1, ComparisonFunc.Less);
+            d.setRasterState(CullMode.None, FillMode.Solid, 1);
+            const pipeline = this.app.createGraphicsPipelineFromDesc(d, framebuffer);
+            if (k == 0) {
+                this.shadowPipeline = pipeline;
+            } else {
+                this.farShadowPipeline = pipeline;
+            }
+        }
+    }
+
+    // The trees that cast into cascade i (culled with the frame's view, cull's caster lists).
+    drawShadows(frame: Frame, framebuffer: FramebufferHandle, i: int) {
+        const pipeline = i == 3 ? this.farShadowPipeline : this.shadowPipeline;
+        if (!pipeline) {
+            return;
+        }
+        frame.beginDrawToFramebuffer(pipeline, framebuffer);
+        frame.drawAddBindingSet(this.drawSet);
+        frame.drawAddVertexBuffer(this.vertexBuffer, 0, 0);
+        frame.drawSetIndexBuffer(this.indexBuffer);
+        frame.drawSetIndirectBuffer(this.argsBuffer);
+        for (let p = 0; p < PROTO_COUNT; p++) {
+            this.drawOne(frame, VEG_D_SHADOW + i * PROTO_COUNT + p, MODE_NEAR);
+        }
+    }
+
     releasePipelines() {
+        this.app.releaseResources([this.shadowPipeline, this.farShadowPipeline]);
+        this.shadowPipeline = null;
+        this.farShadowPipeline = null;
         this.app.releaseResources([this.barkPipeline, this.leafPipeline, this.impostorPipeline]);
         this.barkPipeline = null;
         this.leafPipeline = null;
@@ -944,12 +1059,33 @@ export class TreeRenderer {
         g[29] = <f32>(0.51 / wl);
         g[30] = <f32>(time % 4096.0);
         g[31] = <f32>1.0;
+        // Each cascade's slice of the view as a sphere (trees.js's update): the view's axes as
+        // updateConstants writes them (right and up scaled by the half-angles' tangents).
+        const fx = worldToClip[G_FORWARD], fy = worldToClip[G_FORWARD + 1], fz = worldToClip[G_FORWARD + 2];
+        let k2 = 0.0;
+        for (let k = 0; k < 3; k++) {
+            k2 += worldToClip[G_RIGHT + k] * worldToClip[G_RIGHT + k] + worldToClip[G_UP + k] * worldToClip[G_UP + k];
+        }
+        for (let i = 0; i < 4; i++) {
+            const d0 = VEG_SLICES[i * 2], d1 = VEG_SLICES[i * 2 + 1];
+            const along = Math.min(d1, ((d0 + d1) * (1.0 + k2)) / 2.0);
+            const r = Math.sqrt((d1 - along) * (d1 - along) + d1 * d1 * k2) + 3.0;
+            g[32 + i * 4] = <f32>(cx + fx * along);
+            g[33 + i * 4] = <f32>(cy + fy * along);
+            g[34 + i * 4] = <f32>(cz + fz * along);
+            g[35 + i * 4] = <f32>r;
+        }
+        const lx = worldToClip[G_LIGHT], ly = worldToClip[G_LIGHT + 1], lz = worldToClip[G_LIGHT + 2];
+        g[48] = <f32>-lx;
+        g[49] = <f32>-ly;
+        g[50] = <f32>-lz;
+        g[51] = <f32>Math.max(0.035, ly / Math.max(0.05, Math.sqrt(lx * lx + lz * lz)));
 
         commandList.writeBuffer(this.slotBuffer, Ref(this.slotInfo[0]), VEG_SLOTS * 16);
         commandList.writeBuffer(this.counterBuffer, Ref(this.zeros[0]), VEG_BUCKETS * 4);
         commandList.writeBuffer(this.globalsBuffer, Ref(g[0]), VEG_GLOBAL_FLOATS * 4);
         commandList.dispatch(this.cullPipeline, this.cullSet, (VEG_SLOTS * VEG_SLOT_CAP) / 64, 1, 1);
-        commandList.dispatch(this.finalizePipeline, this.cullSet, 1, 1, 1);
+        commandList.dispatch(this.finalizePipeline, this.cullSet, Math.floor((VEG_DRAWS + 63) / 64), 1, 1);
     }
 
     // The frame's trees: bark and leaves near (unless `near` is false: the water's mirror leaves them
@@ -986,6 +1122,7 @@ export class TreeRenderer {
     private begin(frame: Frame, pipeline: GraphicsPipelineHandle, framebuffer: FramebufferHandle) {
         frame.beginDrawToFramebuffer(pipeline, framebuffer);
         frame.drawAddBindingSet(this.drawSet);
+        frame.drawAddBindingSet(this.shadowSet);
         frame.drawAddVertexBuffer(this.vertexBuffer, 0, 0);
         frame.drawSetIndexBuffer(this.indexBuffer);
         frame.drawSetIndirectBuffer(this.argsBuffer);

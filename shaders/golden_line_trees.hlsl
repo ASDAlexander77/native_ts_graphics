@@ -4,8 +4,9 @@
 //
 // Every loaded tree lives in one buffer (a fixed slot per chunk). cull_cs sorts them each frame into
 // per-prototype, per-level lists drawn indirectly: full detail near, merged cards in the middle distance,
-// photographs (impostors, captured at start-up by capture_*) to the horizon. Not ported: the shadow
-// casters (no shadow maps yet), the rules that keep a camera rig's view open, alpha to coverage.
+// photographs (impostors, captured at start-up by capture_*) to the horizon, plus a caster list for each
+// of the sun's shadow cascades, so trees outside the view that throw long shadows into it still cast. Not
+// ported: the rules that keep a camera rig's view open, alpha to coverage.
 
 #include "golden_line_common.hlsli"
 
@@ -24,16 +25,24 @@ static const float FAR_MAX = 2900;
 // Past this range a third of the impostors are dropped and the rest drawn wider.
 static const float THIN_FROM = 1150;
 
-// Buckets: near[PROTOS], mid band 0 [PROTOS], mid band 1 [PROTOS], far bands 0..2.
+// Buckets: near[PROTOS], mid band 0 [PROTOS], mid band 1 [PROTOS], far bands 0..2, the casters of
+// cascades 0..3 [PROTOS each].
 static const uint B_NEAR = 0;
 static const uint B_MID = PROTOS;
 static const uint B_FAR = 3 * PROTOS;
-static const uint BUCKETS = 3 * PROTOS + 3;
-// Draws: per prototype near wood, near leaves, mid band 0, mid band 1; then the far bands.
-static const uint DRAWS = 4 * PROTOS + 3;
+static const uint B_SHADOW = 3 * PROTOS + 3;
+static const uint BUCKETS = 7 * PROTOS + 3;
+// Draws: per prototype near wood, near leaves, mid band 0, mid band 1; then the far bands; then per
+// cascade, per prototype, its casters.
+static const uint DRAWS = 8 * PROTOS + 3;
 
 uint bucketCap(uint b)
 {
+    if (b >= B_SHADOW)
+    {
+        uint c = (b - B_SHADOW) / PROTOS;
+        return c == 0 ? 220 : c == 1 ? 520 : c == 2 ? 1200 : 3600;
+    }
     return b < B_MID ? 420 : b < 2 * PROTOS ? 900 : b < B_FAR ? 1400 : b == B_FAR ? 14000 : b == B_FAR + 1 ? 22000 : 30000;
 }
 
@@ -49,6 +58,10 @@ uint bucketOffset(uint b)
 
 uint drawBucket(uint d)
 {
+    if (d >= 4 * PROTOS + 3)
+    {
+        return B_SHADOW + d - (4 * PROTOS + 3);
+    }
     if (d >= 4 * PROTOS)
     {
         return B_FAR + d - 4 * PROTOS;
@@ -63,6 +76,8 @@ struct TreeGlobals
     float4 planes[6];        // the view frustum, inside where dot(xyz, p) + w > 0
     float4 camLod;           // camera position; w: the level-of-detail scale (narrow lenses keep detail further)
     float4 wind;             // xy: direction; z: time (seconds, wrapped); w: strength
+    float4 cascades[4];      // the view-depth slice each shadow cascade covers, as a sphere (centre, radius)
+    float4 sun;              // xyz: away from the sun; w: the slope of its rays (rise over run, at least 0.035)
 };
 
 cbuffer c_Trees : register(b2)
@@ -126,26 +141,42 @@ void cull_cs(uint id : SV_DispatchThreadID)
     {
         inside = inside && dot(tg.planes[k].xyz, centre) + tg.planes[k].w > -radius;
     }
-    if (!inside)
+    if (inside)
     {
-        return;
+        if (lodDist < NEAR_FADE1)
+        {
+            append(B_NEAR + proto, id);
+        }
+        // The step down to impostors happens at a different distance for every tree.
+        float swap = frac(frac(b.z) * 41.7) * (MID_SWITCH1 - MID_SWITCH0) + MID_SWITCH0;
+        if (lodDist > NEAR_FADE0 && lodDist < swap)
+        {
+            uint band = lodDist < MID_SPLIT ? 0 : 1;
+            append(B_MID + band * PROTOS + proto, id);
+        }
+        bool kept = lodDist < frac(frac(b.z) * 17.9) * 500 + THIN_FROM || frac(frac(b.z) * 63.3) > 0.34;
+        if (lodDist >= swap && kept)
+        {
+            uint band = lodDist < FAR_SPLIT0 ? 0 : lodDist < FAR_SPLIT1 ? 1 : 2;
+            append(B_FAR + band, id);
+        }
     }
-    if (lodDist < NEAR_FADE1)
+    // Casters: sweep the crown away from the sun and keep it if that streak touches the cascade.
+    if (dist < 960)
     {
-        append(B_NEAR + proto, id);
-    }
-    // The step down to impostors happens at a different distance for every tree.
-    float swap = frac(frac(b.z) * 41.7) * (MID_SWITCH1 - MID_SWITCH0) + MID_SWITCH0;
-    if (lodDist > NEAR_FADE0 && lodDist < swap)
-    {
-        uint band = lodDist < MID_SPLIT ? 0 : 1;
-        append(B_MID + band * PROTOS + proto, id);
-    }
-    bool kept = lodDist < frac(frac(b.z) * 17.9) * 500 + THIN_FROM || frac(frac(b.z) * 63.3) > 0.34;
-    if (lodDist >= swap && kept)
-    {
-        uint band = lodDist < FAR_SPLIT0 ? 0 : lodDist < FAR_SPLIT1 ? 1 : 2;
-        append(B_FAR + band, id);
+        float3 away = tg.sun.xyz;
+        float streak = min(H / tg.sun.w, 520);
+        [unroll]
+        for (uint c = 0; c < 4; c++)
+        {
+            float4 sphere = tg.cascades[c];
+            float t = clamp(dot(sphere.xyz - centre, away), 0, streak);
+            float gap = length(sphere.xyz - (centre + away * t));
+            if (gap < sphere.w + radius)
+            {
+                append(B_SHADOW + c * PROTOS + proto, id);
+            }
+        }
     }
 }
 
@@ -276,6 +307,39 @@ struct TreeVertex
     float3 color : COLOR;     // leaves: hue, brightness jitter, hand-over order; bark: its colour
 };
 
+// trees.js's casterMaterial: the tree as drawn (its yaw, size and wind), double sided, depth only.
+// (the casters read only what they use: Vulkan wants every attribute of the input layout read)
+struct CasterVertex
+{
+    float3 position : POSITION;
+    float4 data : DATA;
+};
+
+struct OutlineVertex
+{
+    float3 position : POSITION;
+};
+
+void tree_shadow_vs(CasterVertex v, uint instance : SV_InstanceID, out float4 position : SV_Position)
+{
+    Instance inst = readInstance(instance);
+    float c = cos(inst.yaw), s = sin(inst.yaw);
+    float3 local = v.position * float3(inst.scale * inst.widthJitter, inst.scale, inst.scale * inst.widthJitter);
+    float3 wp = float3(local.x * c + local.z * s, local.y, local.z * c - local.x * s) + inst.base;
+    wp += windOffset(inst, wp, v.position.y, v.data.y * (1 - v.data.w));
+    position = mul(g.worldToClip, float4(wp, 1));
+}
+
+// The far casters: one outline per tree turned square to the sun, whose heading never changes.
+
+void tree_far_shadow_vs(OutlineVertex v, uint instance : SV_InstanceID, out float4 position : SV_Position)
+{
+    Instance inst = readInstance(instance);
+    float across = v.position.x * inst.scale * inst.widthJitter;
+    float3 wp = inst.base + float3(across * cos(SUN_AZIMUTH), v.position.y * inst.scale, -across * sin(SUN_AZIMUTH));
+    position = mul(g.worldToClip, float4(wp, 1));
+}
+
 struct TreeVaryings
 {
     float4 position : SV_Position;
@@ -332,7 +396,15 @@ struct Surface
     float3 transmit;
     float wrap;
     bool thin;
+    float shadow;    // the sun's cascades, read at the material's received-shadow position
 };
+
+// trees.js's shadowReceiver: out along the normal (further with distance), then toward the sun.
+float3 shadowReceiver(float3 world, float3 normal, float toSun)
+{
+    float depth = dot(world - g.cameraPos.xyz, g.cameraForward.xyz);
+    return world + normalize(normal) * max(0.1, depth * 0.003) + g.lightDir.xyz * toSun;
+}
 
 float3 shade(Surface s, float3 world, float horizon)
 {
@@ -352,7 +424,7 @@ float3 shade(Surface s, float3 world, float horizon)
     float3 Fms = FssEss * Favg / (1 - Ems * Favg);
 
     // The sun, carrying the baked shadows of distant hills.
-    float3 lightColor = g.sunColor.rgb * g.sunColor.w * horizonVisibility(horizon);
+    float3 lightColor = g.sunColor.rgb * g.sunColor.w * horizonVisibility(horizon) * s.shadow;
     float3 L = g.lightDir.xyz;
     float dotNL = saturate(dot(n, L));
     float3 irradiance = dotNL * lightColor;
@@ -431,6 +503,7 @@ float4 leaf_ps(TreeVaryings i) : SV_Target
     s.transmit = albedo * float3(1.5, 1.2, 0.42) * (i.data.z * 0.65 + 0.35) * (1 - i.data.w) * 0.42;
     s.wrap = 0.22;
     s.thin = true;
+    s.shadow = sunShadow(shadowReceiver(i.world, i.normal, 0.5), i.position.xy);
     s.emissive = rimGlow(albedo, i.data.z * (1 - i.data.w) * 0.85, i.world, i.horizon) + skyFill(albedo, i.data.x);
     return float4(shade(s, i.world, i.horizon), 1);
 }
@@ -449,6 +522,7 @@ float4 bark_ps(TreeVaryings i) : SV_Target
     s.transmit = 0;
     s.wrap = 0;
     s.thin = false;
+    s.shadow = sunShadow(i.world + g.lightDir.xyz * 0.4, i.position.xy);
     s.emissive = skyFill(albedo, i.data.x);
     return float4(shade(s, i.world, i.horizon), 1);
 }
@@ -567,6 +641,8 @@ float4 impostor_ps(ImpostorVaryings i) : SV_Target
     s.transmit = albedo * float3(1.45, 1.2, 0.42) * 0.26;
     s.wrap = 0.25;
     s.thin = true;
+    // (read 14 m toward the sun: a far crown is shaded by what stands between it and the sun, not itself)
+    s.shadow = sunShadow(i.world + g.lightDir.xyz * 14, i.position.xy);
     s.emissive = rimGlow(albedo, 0.34, i.world, i.aux.x) + skyFill(albedo, saturate(t.r));
     return float4(shade(s, i.world, i.aux.x), 1);
 }

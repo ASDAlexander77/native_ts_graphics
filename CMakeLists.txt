@@ -3731,7 +3731,8 @@ add_tslang_example(golden_line core/golden_line_world.ts core/golden_line_trees.
     core/golden_line_structkit.ts core/golden_line_surfaces.ts core/golden_line_trackway.ts core/golden_line_lineside.ts
     core/golden_line_structures.ts core/golden_line_bridgekit.ts core/golden_line_bridges.ts
     core/golden_line_tunnel.ts core/golden_line_portal.ts core/golden_line_houses.ts core/golden_line_station.ts
-    core/golden_line_signs.ts)
+    core/golden_line_signs.ts
+    core/golden_line_shadowfit.ts core/golden_line_shadows.ts)
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
 add_tslang_example_test(golden_line SUFFIX seat ARGS -shot seat)

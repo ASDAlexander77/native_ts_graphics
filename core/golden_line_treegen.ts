@@ -2,9 +2,11 @@
 // golden-line (MIT): see examples/golden_line.ts.
 //
 // Each prototype is grown once as tubes (trunk and limbs) and foliage cards, then emitted as a near
-// mesh (bark and leaves apart) and a mid mesh (one merged mesh with fewer, larger cards). The vector
-// maths follows three.js's Vector3 operation for operation, so the meshes match the original's. (The
-// shadow casters are not ported: this port has no shadow maps yet.)
+// mesh (bark and leaves apart) and a mid mesh (one merged mesh with fewer, larger cards), plus the
+// shadow casters: opaque toothed polygons for the first three cascades (caster, casterFar, casterCoarse;
+// same five vertex streams as the other meshes) and a flat outline for the last (silhouette, positions
+// only). The vector maths follows three.js's Vector3 operation for operation, so the meshes match the
+// original's.
 
 import { Rng, smoothstep, hypot2, hypot3 } from "./golden_line_world";
 
@@ -1082,11 +1084,23 @@ function sidesFor(level: int, radius: number): int {
     return level == 0 ? 10 : level == 1 ? 6 : radius > 0.05 ? 4 : 3;
 }
 
+// The far cascade's caster: a flat ladder of quads in the xy plane (positions xyz, 16-bit-range indices).
+@final
+export class Silhouette {
+    pos: number[] = [];
+    idx: int[] = [];
+}
+
 @final
 export class Prototype {
     wood = new Geo();
     leaf = new Geo();
     mid = new Geo();
+    // Shadow casters: finely toothed for the nearest cascade, coarser for the second and third, a silhouette for the last.
+    caster = new Geo();
+    casterFar = new Geo();
+    casterCoarse = new Geo();
+    silhouette = new Silhouette();
     height = 0.0;
     radius = 0.0;
 
@@ -1141,6 +1155,77 @@ export function buildPrototype(index: int): Prototype {
     for (const si of g.midSprays) {
         emitSpray(proto.mid, g.sprays[si], crown, 1, 1.45);
     }
+
+    // Casters: finely toothed for the nearest cascade, coarser for the second and third, a silhouette for the last.
+    const rand = new Rng(99);
+    for (const tube of g.tubes) {
+        if (tube.level > 1) {
+            continue;
+        }
+        emitTube(proto.caster, tube, tube.level == 0 ? 5 : 3, bark, true);
+        if (tube.level == 0) {
+            // the stem's two ends (copies; emitTube only reads them)
+            const ends = new Tube();
+            ends.pts.push(tube.pts[0].clone());
+            ends.pts.push(tube.pts[tube.pts.length - 1].clone());
+            ends.radii.push(tube.radii[0] * 0.8);
+            ends.radii.push(tube.radii[tube.radii.length - 1]);
+            ends.level = 0;
+            emitTube(proto.casterFar, ends, 3, bark, true);
+        }
+    }
+    for (let i = 0; i < g.cards.length; i += 2) {
+        const card = g.cards[i];
+        if (card.cell == LEAF_SPRUCE_TOP) {
+            casterCone(proto.caster, card, rand);
+        } else {
+            casterLeaf(proto.caster, card, 8, 1.08, rand);
+        }
+    }
+    for (const spray of g.sprays) {
+        casterSpray(proto.caster, spray, 5, 1.0);
+    }
+    for (let i = 0; i < g.midCards.length; i++) {
+        const card = g.midCards[i];
+        if (card.cell == LEAF_SPRUCE_TOP) {
+            casterCone(proto.casterFar, card, rand);
+        } else if (i % 2 == 0) {
+            casterLeaf(proto.casterFar, card, 6, 1.2, rand);
+        }
+    }
+    for (const si of g.midSprays) {
+        casterSpray(proto.casterFar, g.sprays[si], 1, 1.3);
+    }
+
+    // Third cascade (60-220 m, texels of 15 cm and more): a few broad leaf masses are all it can resolve.
+    // (only the foot of the stem: with the sun eight degrees up a whole bare trunk threw a hair-thin line
+    // sixty metres long, which bent over every roll of the ground and read as tracks drawn on the field)
+    const stem = g.tubes[0];
+    const foot = new Tube();
+    foot.pts.push(stem.pts[0].clone());
+    const footEnd = stem.pts[0].clone();
+    footEnd.lerp(stem.pts[stem.pts.length - 1], 0.14);
+    foot.pts.push(footEnd);
+    foot.radii.push(stem.radii[0] * 0.8);
+    foot.radii.push(stem.radii[0] * 0.5);
+    foot.level = 0;
+    emitTube(proto.casterCoarse, foot, 3, bark, true);
+    let k: int = 0;
+    for (let i = 0; i < g.midCards.length; i++) {
+        const card = g.midCards[i];
+        if (card.cell == LEAF_SPRUCE_TOP) {
+            casterCone(proto.casterCoarse, card, rand);
+        } else {
+            if (k % 4 == 0) {
+                casterLeaf(proto.casterCoarse, card, 6, 1.6, rand);
+            }
+            k++;
+        }
+    }
+    for (let i = 0; i < g.midSprays.length; i += 2) {
+        casterSpray(proto.casterCoarse, g.sprays[g.midSprays[i]], 1, 1.8);
+    }
+
     // Bounds for culling and for framing the impostor capture.
     let height = 0.0;
     let radius = 0.0;
@@ -1153,5 +1238,138 @@ export function buildPrototype(index: int): Prototype {
     }
     proto.height = height;
     proto.radius = radius;
+    silhouette(proto.silhouette, proto.leaf, proto.wood, height);
     return proto;
+}
+
+// ------------------------------------------------------------------ shadow casters
+// Casters are opaque ragged polygons instead of alpha cards: no texture reads in the shadow passes and
+// early depth rejection works, while their toothed outlines still throw a leafy, dappled shade.
+// (At the end of the module: tslang -mm=own can take free functions declared before a class for ones
+// that release that class's members.)
+
+// A fan around `centre`: normal up, uv 0, data [1, flutter, 0, 0].
+function emitFan(geo: Geo, centre: Vec3, ring: Vec3[], col: number[], flutter: number) {
+    const mid = geo.vert(centre, UP, 0.0, 0.0, 1.0, flutter, 0.0, 0.0, col);
+    const ids: int[] = [];
+    for (const p of ring) {
+        ids.push(geo.vert(p, UP, 0.0, 0.0, 1.0, flutter, 0.0, 0.0, col));
+    }
+    for (let i = 0; i < ids.length; i++) {
+        geo.tri(mid, ids[i], ids[(i + 1) % ids.length]);
+    }
+}
+
+// A card becomes a star of `points` alternating long and short teeth.
+function casterLeaf(geo: Geo, card: Card, points: int, scale: number, rand: Rng) {
+    const ring: Vec3[] = [];
+    const turn = rand.next() * 6.283;
+    for (let i = 0; i < points; i++) {
+        const a = turn + (i / points) * Math.PI * 2.0;
+        const q = (i % 2 != 0 ? 0.42 + rand.next() * 0.16 : 0.84 + rand.next() * 0.26) * scale;
+        ring.push(V0().copy(card.c).addScaledVector(card.r, Math.cos(a) * q * card.w * 0.5).addScaledVector(card.u, Math.sin(a) * q * card.h * 0.5));
+    }
+    emitFan(geo, card.c.clone(), ring, card.col, 0.6);
+}
+
+function cardAt(card: Card, x: number, y: number): Vec3 {
+    return V0().copy(card.c).addScaledVector(card.r, x * card.w * 0.5).addScaledVector(card.u, y * card.h * 0.5);
+}
+
+const CONE_STEPS: number[] = [0.45, -0.1, -0.62, -0.95];
+
+// A narrow upright core card becomes a toothed cone.
+function casterCone(geo: Geo, card: Card, rand: Rng) {
+    const ring: Vec3[] = [cardAt(card, 0.0, 1.0)];
+    // each side's teeth top down (outer tip, inner notch per step); the right side runs bottom up,
+    // drawing its random tip widths in the original's top-down order first
+    const n = CONE_STEPS.length;
+    const jitter: number[] = [];
+    for (let s = 0; s < 2; s++) {
+        const side = s == 0 ? -1.0 : 1.0;
+        jitter.length = 0;
+        for (let i = 0; i < n; i++) {
+            jitter.push(0.8 + rand.next() * 0.3);
+        }
+        for (let k = 0; k < n; k++) {
+            const i = s == 0 ? k : n - 1 - k;
+            const y = CONE_STEPS[i];
+            const w = (1.0 - (y + 1.0) / 2.0) * 0.82 + 0.06;
+            const tip = cardAt(card, side * w * jitter[i], y);
+            const notch = cardAt(card, side * w * 0.45, y - 0.16);
+            if (s == 0) {
+                ring.push(tip);
+                ring.push(notch);
+            } else {
+                ring.push(notch);
+                ring.push(tip);
+            }
+        }
+    }
+    emitFan(geo, cardAt(card, 0.0, -0.35), ring, card.col, 0.1);
+}
+
+function sprayAt(s: Spray, side: Vec3, widthScale: number, t: number, w: number): Vec3 {
+    const p = V0().copy(s.base).addScaledVector(s.dir, s.len * t).addScaledVector(side, w * s.width * 0.5 * widthScale);
+    p.y += s.len * (-s.droop * Math.sin(t * Math.PI * 0.62) + s.lift * t * t * t) - Math.abs(w) * s.width * s.roof * widthScale;
+    return p;
+}
+
+// [t, w] pairs of a spray's toothed outline (one side; mirrored for the other).
+const SPRAY_TEETH: number[] = [0.2, 0.82, 0.34, 0.34, 0.52, 0.84, 0.66, 0.28, 0.8, 0.56];
+const SPRAY_TOOTH: number[] = [0.4, 0.84];
+
+function casterSpray(geo: Geo, s: Spray, teeth: int, widthScale: number) {
+    const side = V0().crossVectors(UP, s.dir).normalize();
+    const outline = teeth > 2 ? SPRAY_TEETH : SPRAY_TOOTH;
+    const pairs: int = outline.length >> 1;
+    const ring: Vec3[] = [sprayAt(s, side, widthScale, 0.0, 0.0)];
+    for (let i = 0; i < pairs; i++) {
+        ring.push(sprayAt(s, side, widthScale, outline[i * 2], outline[i * 2 + 1]));
+    }
+    ring.push(sprayAt(s, side, widthScale, 1.02, 0.0));
+    for (let i = pairs - 1; i >= 0; i--) {
+        ring.push(sprayAt(s, side, widthScale, outline[i * 2], -outline[i * 2 + 1]));
+    }
+    emitFan(geo, sprayAt(s, side, widthScale, 0.46, 0.0), ring, s.col, 0.5);
+}
+
+// Outline of the whole tree as the sun sees it, for the far cascade: widest reach in each height band.
+function silhouette(out: Silhouette, leaf: Geo, wood: Geo, height: number) {
+    const bands: int = 11;
+    // a Float32Array in the original: every store rounds
+    const reach: number[] = [];
+    for (let b = 0; b < bands; b++) {
+        reach.push(0.0);
+    }
+    widestReach(reach, leaf, height);
+    widestReach(reach, wood, height);
+    for (let b = 0; b <= bands; b++) {
+        const y = (b / bands) * height;
+        const w = b == bands ? 0.05 : (reach[b] * 0.8 + (b > 0 ? reach[b - 1] : reach[b]) * 0.1) * (b % 2 != 0 ? 1.0 : 0.84);
+        out.pos.push(-w);
+        out.pos.push(y);
+        out.pos.push(0.0);
+        out.pos.push(w);
+        out.pos.push(y);
+        out.pos.push(0.0);
+        if (b < bands) {
+            const a: int = b * 2;
+            out.idx.push(a);
+            out.idx.push(a + 1);
+            out.idx.push(a + 2);
+            out.idx.push(a + 1);
+            out.idx.push(a + 3);
+            out.idx.push(a + 2);
+        }
+    }
+}
+
+function widestReach(reach: number[], geo: Geo, height: number) {
+    const bands: int = reach.length;
+    for (let i = 0; i < geo.pos.length; i += 3) {
+        const y = geo.pos[i + 1];
+        const b: int = Math.max(0, Math.min(bands - 1, Math.floor((y / height) * bands)));
+        reach[b] = Math.fround(Math.max(reach[b], Math.abs(geo.pos[i])));
+    }
 }

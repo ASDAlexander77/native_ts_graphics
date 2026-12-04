@@ -114,6 +114,12 @@ export class App {
         return Donut_CreateVolatileConstantBuffer(this.handle, byteSize, debugName);
     }
 
+    // Same, for a buffer rewritten more often: up to maxVersions writes in flight at once (on Vulkan, across
+    // all the frames the GPU has not finished).
+    createVolatileConstantBufferWithVersions(byteSize: int, debugName: string, maxVersions: int): BufferHandle {
+        return Donut_CreateVolatileConstantBufferWithVersions(this.handle, byteSize, debugName, maxVersions);
+    }
+
     // StructuredBuffer of count elements of stride bytes, filled with Donut_WriteBuffer.
     createStructuredBuffer(stride: int, count: int, debugName: string): BufferHandle {
         return Donut_CreateStructuredBuffer(this.handle, stride, count, debugName);

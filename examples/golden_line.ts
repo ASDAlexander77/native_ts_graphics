@@ -12,6 +12,7 @@ import { WaterRenderer } from "../core/golden_line_water";
 import { GrassRenderer } from "../core/golden_line_grass";
 import { TrainRenderer } from "../core/golden_line_train";
 import { StructuresRenderer } from "../core/golden_line_structures";
+import { SunShadows, SH_CASCADES } from "../core/golden_line_shadows";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -293,6 +294,8 @@ namespace GoldenLine {
         // window seat; -variant <0|1> (the seat: over the table, or across the aisle), -side <1|-1> (the
         // seat's side of the coach), -bay <0..6> (which window), -at <seconds> (how far into the shot).
         view = VIEW_OUTSIDE;
+        // -noshadows: no sun shadow cascades (the baked hill shadows stay).
+        noShadows = false;
         variant = 0;
         side = 1.0;
         bay = 3;
@@ -319,6 +322,8 @@ namespace GoldenLine {
                 } else if (arg == "-near" && i + 1 < this.argc) {
                     this.near = parseFloat(this[i + 1]);
                     i++;
+                } else if (arg == "-noshadows") {
+                    this.noShadows = true;
                 } else if (arg == "-fov" && i + 1 < this.argc) {
                     this.fov = parseFloat(this[i + 1]);
                     i++;
@@ -354,7 +359,7 @@ namespace GoldenLine {
     @final
     class ChunkMesh {
         constructor(public index: int, public z0: number, public vertexBuffer: BufferHandle, public indexBuffer: BufferHandle,
-            public indexCount: int) {
+            public indexCount: int, public castStart: int, public castCount: int) {
         }
     }
 
@@ -399,6 +404,10 @@ namespace GoldenLine {
         private hdrFramebuffer: FramebufferHandle | null = null;
         private ldrFramebuffer: FramebufferHandle | null = null;
         private terrainPipeline: GraphicsPipelineHandle | null = null;
+        // the ground's near strip into the sun's shadow cascades (depth only, back faces: three's shadowSide)
+        private terrainShadowPipeline: GraphicsPipelineHandle | null = null;
+        // the globals while drawing into a cascade: its camera's
+        private shadowConstants: f32[] = [];
         private skyPipeline: GraphicsPipelineHandle | null = null;
         private tonemapPipeline: GraphicsPipelineHandle | null = null;
 
@@ -408,6 +417,7 @@ namespace GoldenLine {
         private grass: GrassRenderer;
         private train: TrainRenderer;
         private structures: StructuresRenderer;
+        private shadows: SunShadows;
         // The water's mirror image (half the frame's size) and the globals it is drawn with.
         private mirror: TextureHandle | null = null;
         private mirrorDepth: TextureHandle | null = null;
@@ -431,6 +441,7 @@ namespace GoldenLine {
             this.grass = new GrassRenderer(app, this.world);
             this.train = new TrainRenderer(app, this.world);
             this.structures = new StructuresRenderer(app, this.world);
+            this.shadows = new SunShadows(app);
             this.s = this.world.value.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
             this.riding = args.eye.length != 3 || args.target.length != 3;
             this.view = args.view;
@@ -487,7 +498,8 @@ namespace GoldenLine {
             app.waitForIdle();
             app.releaseResource(commandList.handle);
 
-            this.constantBuffer = app.createVolatileConstantBuffer(G_FLOATS * 4, "Globals");
+            // (rewritten for each sun cascade, the water's mirror and back: about nine times a frame)
+            this.constantBuffer = app.createVolatileConstantBufferWithVersions(G_FLOATS * 4, "Globals", 48);
             this.shBuffer = app.createRWStructuredBuffer(16, 9, "SkyHarmonics");
             const sampler = app.getCommonSampler(CommonSampler.AnisotropicWrap);
 
@@ -498,6 +510,8 @@ namespace GoldenLine {
             drawLayoutDesc.layoutTextureSRV(1);
             drawLayoutDesc.layoutStructuredBufferSRV(2);
             drawLayoutDesc.layoutSampler(0);
+            // (descriptor set 0: the sun's shadow layout beside it is set 1, and NVRHI wants them alike)
+            drawLayoutDesc.setDescriptorSet(0);
             this.drawLayout = app.createBindingLayout(drawLayoutDesc, ShaderType.All);
             const drawSetDesc = BindingSetDesc.create();
             drawSetDesc.bindEntireConstantBuffer(0, this.constantBuffer);
@@ -537,6 +551,14 @@ namespace GoldenLine {
             if (!this.structures.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer, "media/golden_line/")) {
                 return false;
             }
+            // the sun's shadow cascades, read by every lit pipeline
+            this.shadows.init();
+            const shadowLayout = this.shadows.layout as BindingLayoutHandle;
+            const shadowSet = this.shadows.set.handle;
+            this.trees.setShadows(shadowLayout, shadowSet);
+            this.grass.setShadows(shadowLayout, shadowSet);
+            this.train.setShadows(shadowLayout, shadowSet);
+            this.structures.setShadows(shadowLayout, shadowSet);
 
             const tonemapLayoutDesc = BindingLayoutDesc.create();
             tonemapLayoutDesc.layoutVolatileConstantBuffer(0);
@@ -568,7 +590,7 @@ namespace GoldenLine {
 
         releaseTargets() {
             this.water.releasePipelines();
-            this.app.releaseResources([this.terrainPipeline, this.skyPipeline, this.tonemapPipeline,
+            this.app.releaseResources([this.terrainPipeline, this.terrainShadowPipeline, this.skyPipeline, this.tonemapPipeline,
                 this.hdrFramebuffer, this.ldrFramebuffer, this.hdr, this.depth, this.ldr, this.mirrorFramebuffer,
                 this.mirror, this.mirrorDepth]);
             this.mirrorFramebuffer = null;
@@ -579,6 +601,7 @@ namespace GoldenLine {
             this.train.releasePipelines();
             this.structures.releasePipelines();
             this.terrainPipeline = null;
+            this.terrainShadowPipeline = null;
             this.skyPipeline = null;
             this.tonemapPipeline = null;
             this.hdrFramebuffer = null;
@@ -611,13 +634,23 @@ namespace GoldenLine {
             const terrainDesc = GraphicsPipelineDesc.create(this.terrainVS, this.terrainPS);
             terrainDesc.setInputLayout(this.inputLayout);
             terrainDesc.addBindingLayout(this.drawLayout);
+            terrainDesc.addBindingLayout(this.shadows.layout);
             terrainDesc.setDepthState(1, 1, ComparisonFunc.Greater);
             terrainDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
             this.terrainPipeline = app.createGraphicsPipelineFromDesc(terrainDesc, hdrFramebuffer);
+            const terrainShadowDesc = GraphicsPipelineDesc.create(this.terrainVS, null);
+            terrainShadowDesc.setInputLayout(this.inputLayout);
+            terrainShadowDesc.addBindingLayout(this.drawLayout);
+            terrainShadowDesc.setDepthState(1, 1, ComparisonFunc.Less);
+            terrainShadowDesc.setRasterState(CullMode.Front, FillMode.Solid, 1);
+            this.terrainShadowPipeline = app.createGraphicsPipelineFromDesc(terrainShadowDesc, this.shadows.framebuffers[0]);
             this.trees.createPipelines(hdrFramebuffer);
             this.grass.createPipelines(hdrFramebuffer);
             this.train.createPipelines(hdrFramebuffer);
             this.structures.createPipelines(hdrFramebuffer);
+            this.structures.createShadowPipelines(this.shadows.framebuffers[0]);
+            this.trees.createShadowPipelines(this.shadows.framebuffers[0]);
+            this.train.createShadowPipelines(this.shadows.framebuffers[0]);
             // The water's mirror: half the frame's size (three's reflector, resolutionScale 0.5).
             const mirrorWidth: int = Math.max(1, width >> 1);
             const mirrorHeight: int = Math.max(1, height >> 1);
@@ -631,6 +664,7 @@ namespace GoldenLine {
             // The sky after the ground, only where nothing was drawn.
             const skyDesc = GraphicsPipelineDesc.create(this.skyVS, this.skyPS);
             skyDesc.addBindingLayout(this.drawLayout);
+            skyDesc.addBindingLayout(this.shadows.layout);
             skyDesc.setDepthState(1, 0, ComparisonFunc.GreaterOrEqual);
             skyDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
             this.skyPipeline = app.createGraphicsPipelineFromDesc(skyDesc, hdrFramebuffer);
@@ -833,6 +867,9 @@ namespace GoldenLine {
                 }
             }
             const indices: int[] = [];
+            // (the near strip, the second part, is the one that casts)
+            const castStart = mesh.parts[0].indices.length;
+            const castCount = mesh.parts[1].indices.length;
             for (const part of mesh.parts) {
                 for (const i of part.indices) {
                     indices.push(i);
@@ -840,7 +877,7 @@ namespace GoldenLine {
             }
             const vertexBuffer = this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "GroundVertices");
             const indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(indices[0]), indices.length * 4, "GroundIndices");
-            this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
+            this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length, castStart, castCount));
             this.trees.addChunk(commandList, index, mesh);
             this.grass.addChunk(index, shared);
             // (its farm, if it has one, sited by the tree planting on the trees before any were cleared)
@@ -954,6 +991,62 @@ namespace GoldenLine {
             this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
         }
 
+        // The sun's cascades fitted to the frame's view (render/lighting.js): the camera's axes as
+        // updateConstants makes them, the key light's direction.
+        updateShadows(commandList: CommandList, width: int, height: int, originZ: number) {
+            const c = this.constants;
+            const tanX = Math.tan(deg(this.fov) / 2.0) * width / height;
+            const tanY = Math.tan(deg(this.fov) / 2.0);
+            const eye: number[] = [c[G_CAMERA_POS], c[G_CAMERA_POS + 1], c[G_CAMERA_POS + 2]];
+            const forward: number[] = [c[G_CAMERA_FORWARD], c[G_CAMERA_FORWARD + 1], c[G_CAMERA_FORWARD + 2]];
+            const right: number[] = [c[G_CAMERA_RIGHT] / tanX, c[G_CAMERA_RIGHT + 1] / tanX, c[G_CAMERA_RIGHT + 2] / tanX];
+            const up: number[] = [c[G_CAMERA_UP] / tanY, c[G_CAMERA_UP + 1] / tanY, c[G_CAMERA_UP + 2] / tanY];
+            const light: number[] = [c[G_LIGHT_DIR], c[G_LIGHT_DIR + 1], c[G_LIGHT_DIR + 2]];
+            this.shadows.update(commandList, eye, forward, right, up, this.fov, width / height, this.near, Z_FAR, light,
+                !this.args.noShadows);
+        }
+
+        // The globals for drawing into cascade i: the frame's, seen by the cascade's camera.
+        setShadowConstants(i: int) {
+            const c = this.shadowConstants;
+            while (c.length < G_FLOATS) {
+                c.push(0.0);
+            }
+            for (let k = 0; k < G_FLOATS; k++) {
+                c[k] = this.constants[k];
+            }
+            for (let k = 0; k < 16; k++) {
+                c[k] = <f32>this.shadows.view.clip[i * 16 + k];
+            }
+            for (let k = 0; k < 3; k++) {
+                c[G_CAMERA_POS + k] = <f32>this.shadows.view.position[i * 3 + k];
+            }
+        }
+
+        // What casts shadows into cascade i (render/lighting.js's casters, each by its own rules).
+        drawShadowCasters(frame: Frame, framebuffer: FramebufferHandle, i: int, originZ: number) {
+            const terrainShadow = this.terrainShadowPipeline;
+            if (!terrainShadow) {
+                return;
+            }
+            // the ground: each chunk's near strip (terrain-chunks.js: the part that casts)
+            const pc = this.pushConstants;
+            for (const chunk of this.chunks) {
+                if (chunk.castCount == 0) {
+                    continue;
+                }
+                frame.beginDrawToFramebuffer(terrainShadow, framebuffer);
+                frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddVertexBuffer(chunk.vertexBuffer, 0, 0);
+                frame.drawSetIndexBuffer(chunk.indexBuffer);
+                pc[2] = <f32>(chunk.z0 - originZ);
+                frame.drawIndexedRangeWithPushConstants(chunk.castCount, chunk.castStart, 0, Ref(pc[0]), 16);
+            }
+            this.structures.drawShadows(frame, framebuffer, originZ);
+            this.trees.drawShadows(frame, framebuffer, i);
+            this.train.drawShadows(frame, framebuffer);
+        }
+
         // The globals for the water's mirror image at `level` (render space): the frame's camera mirrored
         // in the water, drawing only what stands above it, with the valley mist's floor lowered by `mistDrop`.
         updateMirrorConstants(level: number, mistDrop: number) {
@@ -1036,6 +1129,7 @@ namespace GoldenLine {
 
             this.updateConstants(width, height, originZ);
             commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
+            this.updateShadows(commandList, width, height, originZ);
 
             // The sky's light, for the ground's environment term.
             commandList.dispatch(this.envPipeline, this.envSet, 1, 1, 1);
@@ -1055,6 +1149,17 @@ namespace GoldenLine {
                 this.train.vehiclePoint(0, 0.0, 0.0, 0.0)[2], this.tod.numbers[LAMPS]);
             this.structures.update(commandList, originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
                 this.cameraTarget[2] - this.cameraEye[2], this.view != VIEW_OUTSIDE, firstFrame || this.args.test);
+
+            // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
+            if (this.shadows.on) {
+                for (let i = 0; i < SH_CASCADES; i++) {
+                    this.setShadowConstants(i);
+                    commandList.writeBuffer(this.constantBuffer, Ref(this.shadowConstants[0]), G_FLOATS * 4);
+                    commandList.clearDepth(this.shadows.textures[i], 1.0);
+                    this.drawShadowCasters(frame, this.shadows.framebuffers[i], i, originZ);
+                }
+                commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
+            }
 
             // The water's mirror image: the ground, the middle and far trees and the sky, seen in the body of
             // water that fills most of the view.
@@ -1092,6 +1197,7 @@ namespace GoldenLine {
             for (const chunk of this.chunks) {
                 frame.beginDrawToFramebuffer(terrainPipeline, framebuffer);
                 frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddBindingSet(this.shadows.set);
                 frame.drawAddVertexBuffer(chunk.vertexBuffer, 0, 0);
                 frame.drawSetIndexBuffer(chunk.indexBuffer);
                 pc[2] = <f32>(chunk.z0 - originZ);
@@ -1108,6 +1214,7 @@ namespace GoldenLine {
             this.train.draw(frame, framebuffer, !nearTrees);
             frame.beginDrawToFramebuffer(skyPipeline, framebuffer);
             frame.drawAddBindingSet(this.drawSet);
+            frame.drawAddBindingSet(this.shadows.set);
             frame.drawVerticesWithPushConstants(3, Ref(this.pushConstants[0]), 16);
             // The telegraph wires, blended by their coverage over the sky.
             this.structures.drawWires(frame, framebuffer, originZ);
