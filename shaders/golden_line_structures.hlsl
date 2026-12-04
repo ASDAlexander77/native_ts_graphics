@@ -19,7 +19,10 @@ DECLARE_PUSH_CONSTANTS(DrawConstants, draw, 1, 0);
 
 struct StructGlobals
 {
-    float4 tunnel;   // the nearest bore's entrance and exit z (origin-relative), the eye inside one (0..1)
+    float4 tunnel;   // the nearest bore's entrance and exit z (origin-relative), the eye inside one (0..1),
+                     // the brightness of the cold dark in a bore seen from daylight
+    float4 cab;      // the engine's firebox glow (origin-relative), 1 while the engine is in the bore
+    float4 head;     // its headlamp (origin-relative)
 };
 cbuffer c_Structures : register(b2)
 {
@@ -45,6 +48,7 @@ Texture2D t_sn6 : register(t17);
 Texture2D t_sn7 : register(t18);
 StructuredBuffer<float4> t_instances : register(t19);
 StructuredBuffer<float4> t_wires : register(t20);   // per span: start xyz + sag, end xyz + thickness
+Texture2D t_ivy : register(t21);                   // textures.js's createIvyTexture (sRGB, straight alpha)
 SamplerState s_aniso : register(s1);
 
 float4 surfAlbedo(int layer, float2 st, float2 dx, float2 dy)
@@ -738,4 +742,327 @@ float4 wire_ps(WireVaryings i) : SV_Target
     s.geometric = n;
     float3 color = shade(s, i.world);
     return float4(color * i.cover, i.cover);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The tunnels (materials.js's lining, ivy, straw and turf): the bore's lining, unlit but for the daylight
+// let in by its mouths, its oil lamps and the engine's own lights; the ivy and scrub over a portal, the
+// rough turf on the slopes of its cutting and the long grass hanging on its banks.
+
+// How much of the sun reaches a point of the bore through the way out: follow the ray toward the sun to
+// the plane of the mouth and see whether it passes under the arch (metres short of that plane, lateral
+// and height from the rail). The edge softens the further the light has come.
+float mouthSun(float toExit, float lateral, float height)
+{
+    float run = max(toExit, 0) / max(g.sunDir.z, 0.3);
+    float x = lateral + g.sunDir.x * run, y = height + g.sunDir.y * run;
+    float arch = y < 3 ? 5 - abs(x) : 5 - length(float2(x, y - 3));
+    float soft = run * 0.02 + 0.16;
+    return sstep(-soft, soft, arch) * g.lightDir.w;
+}
+
+float3 sunBeam() { return g.sunColor.rgb * (g.sunColor.w / PI); }
+
+// The yards of bore between a point and the mouth the viewer looks in at (the nearer one from inside).
+float yardsIn(float fromIn, float toOut)
+{
+    return g.cameraPos.z > sg.tunnel.y ? toOut : g.cameraPos.z < sg.tunnel.x ? fromIn : min(fromIn, toOut);
+}
+
+// atmosphere.js's aerialAt: the colour of the air in front of a world point, and how much of it shows through.
+float4 aerialAt(float3 world)
+{
+    float3 v = world - g.cameraPos.xyz;
+    float dist = length(v);
+    float3 rd = v / max(dist, 1e-4);
+    float air = max(dist - 35, 0);
+    float depth = g.fogSun.w * air + valleyDepth(g.cameraPos.xyz, rd, dist) * sstep(20, 220, dist);
+    float3 T = exp(-float3(0.9, 1.0, 1.16) * (depth * g.valley.z));
+    return float4(hazeColor(rd), dot(T, 1.0 / 3.0));
+}
+
+struct LiningVertex
+{
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float4 ln : LINE;        // metres from the entrance, metres to the exit, lateral, height above rail
+    float part : PART;       // 0 brickwork, 1 rib, 2 floor, 3 iron pipe, 4 recess, 5 lamp glass, 6 dressed stone, 7 drain ledge
+};
+
+struct LiningVaryings
+{
+    float4 position : SV_Position;
+    float3 world : WORLD;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float4 ln : LINE;
+    float part : PART;
+};
+
+void lining_vs(LiningVertex v, out LiningVaryings o)
+{
+    float3 world = v.position;
+    world.z += draw.p.y;
+    o.position = mul(g.worldToClip, float4(world, 1));
+    o.world = world;
+    o.normal = v.normal;
+    o.uv = v.uv;
+    o.ln = v.ln;
+    o.part = v.part;
+}
+
+// The light of one mouth on the lining: its opening's solid angle falls with distance, plus a faint long
+// bounce; and its reflection in the wet brick.
+float2 mouthLight(float dz, float forward, float strength, float4 l, float3 n, float3 bounced, float wet, float4 a)
+{
+    float dd = max(dz, 0);
+    float3 toMouth = normalize(float3(-l.z * 0.8, (3.6 - l.w) * 0.8, forward * (dd + 2.5)));
+    float near = 40 / (dd * dd * 1.6 + 40);
+    float bounce = exp(dd * -0.03) * 0.036;
+    float facing = clamp(dot(n, toMouth) * 0.85 + 0.22, 0, 1);
+    float glance = pow(max(dot(bounced, toMouth), 0), 18) * (wet * 0.9 + 0.1);
+    // light thrown about between the walls close to a mouth reaches faces that cannot see it
+    float diffuse = (near * 0.5 + bounce * 2.2) * facing + exp(dd * -0.14) * 0.04;
+    // each brick takes the shine a little differently, which breaks the reflection into courses
+    float course = (sstep(0.25, 0.8, a.r) * 0.8 + 0.35) * (1 - a.g);
+    return float2(diffuse, glance * course * (near * 0.17 + exp(dd * -0.022) * 0.1)) * strength;
+}
+
+static const float LAMP_FREE = 100;   // tunnel.js's LAMP_FREE
+
+float4 lining_ps(LiningVaryings i) : SV_Target
+{
+    float4 l = i.ln;
+    float part = i.part;
+    bool rib = abs(part - 1) < 0.5, floor_ = abs(part - 2) < 0.5, pipe = abs(part - 3) < 0.5;
+    bool recess = abs(part - 4) < 0.5, glass = abs(part - 5) < 0.5, stone = abs(part - 6) < 0.5;
+    bool ledge = abs(part - 7) < 0.5;
+    float2 uv = i.uv;
+    float3 P = i.world;
+    float2 st = uv * 0.5;
+    float2 dx = ddx(st), dy = ddy(st);
+    float4 a = surfAlbedo(1, st, dx, dy);
+    float4 b = surfNormal(1, st, dx, dy);
+    // On the walls and vault uv is [metres along the bore, metres of arc round the section], so a pattern
+    // narrow in u and long in v runs the way water does: down the lining from the joints that let it in.
+    float big = N(uv / float2(16, 8)).g;
+    float seep = N(float2(uv.x / 6.2, uv.y / 46) + float2(0.21, 0.4)).g;
+    float rill = N(float2(uv.x / 2.6, uv.y / 34) + float2(0.62, 0.11)).g;
+    float blotch = N(uv / float2(11, 17) + float2(0.37, 0.71)).r;
+    float3 c = hexLin(0x55423a) * ((a.r - 0.5) * 1.05 + 1) * ((a.b - 0.5) * 0.55 + 1);
+    c = lerp(c, hexLin(0x575047), a.g * 0.42);
+    c *= lerp(1, a.a, 0.9);
+    // iron seeping through the joints stains the brick rust-brown in broad patches
+    c = lerp(c, c * float3(1.5, 0.92, 0.55), sstep(0.55, 0.78, blotch) * 0.7);
+    // generations of locomotive soot: densest along the crown, in great uneven patches, and at the foot
+    float soot = clamp(sstep(2.6, 7.4, l.w) * 0.58 + sstep(0.42, 0.72, big) * 0.5 + sstep(0.5, -0.6, l.w) * 0.4, 0, 0.9);
+    c = lerp(c, float3(0.019, 0.017, 0.015), soot);
+    // black grime in hand-sized to yard-sized patches, so no stretch of wall reads as new work
+    float grime = sstep(0.43, 0.68, N(uv / float2(3.4, 5.2) + float2(0.19, 0.83)).g * 0.7 + N(uv / float2(1.3, 1.9)).g * 0.3);
+    c *= 1 - grime * 0.55;
+    // water runs down through it in dark glossy tongues, with a soft grey bloom of lime where they dry
+    float wetness = seep * 0.72 + rill * 0.28;
+    float wet = sstep(0.54, 0.72, wetness);
+    float lime = sstep(0.56, 0.8, 1 - blotch) * sstep(0.35, 0.65, 1 - big) * (1 - wet);
+    c = lerp(c, hexLin(0x6f685c), lime * 0.22);
+    c *= 1 - wet * 0.55;
+    // the ribs are courses of dressed stone, jointed every half metre round the arch
+    float joint = sstep(0.43, 0.49, abs(frac(uv.y / 0.52) - 0.5));
+    float3 dressed = hexLin(0x6e665a) * ((a.b - 0.5) * 0.7 + 1) * ((blotch - 0.5) * 0.9 + 1)
+        * (1 - joint * 0.62) * (1 - soot * 0.55) * (1 - wet * 0.35);
+    c = (rib || stone) ? lerp(c, lerp(dressed, dressed / (1 - joint * 0.62), 1 - sg.tunnel.z), 0.8) : c;
+    float cinders = N(uv).a * 0.9 + N(uv / 4).g * 0.9 + 0.1;
+    c = floor_ ? hexLin(0x3c352e) * cinders : c;
+    // drain flags: each stone its own tone (v carries which one it is), with ash drifted over them
+    float flagTone = frac(sin(floor(uv.y / 10) * 12.9898) * 43758.5453) * 0.62 + 0.62;
+    float ash = sstep(0.46, 0.7, N(P.xz / 2).g);
+    c = ledge ? lerp(hexLin(0x50545a) * flagTone, hexLin(0x262523), ash * 0.55) * (N(P.xz).b * 0.45 + 0.76) * (big * 0.5 + 0.72) : c;
+    c = pipe ? hexLin(0x25211f) : c;
+    c = recess ? c * 0.18 : c;
+
+    float3 nw = normalize(i.normal);
+    // (the flags take none of it: squeezed across a flag, the brick courses drew it as planking)
+    float2 slope = (b.xy - 0.5) * 2.6 * (ledge ? 0 : floor_ ? 0.3 : 1);
+    bool flatN = abs(nw.y) > 0.93;
+    float3 tangent = normalize(flatN ? float3(1, 0, 0) : float3(nw.z, 0, -nw.x) + float3(1e-5, 0, 0));
+    float3 lean = tangent * slope.x + (flatN ? float3(0, 0, 1) : cross(nw, tangent)) * slope.y;
+    float3 n = normalize(nw + lean);
+    // the film of water lies smoother than the brick under it, so its reflections hold together
+    float3 gloss = normalize(nw + lean * 0.35);
+    float3 toEye = normalize(g.cameraPos.xyz - P);
+    float3 bounced = reflect(-toEye, gloss);
+    float2 exitL = mouthLight(l.y, 1, 1, l, n, bounced, wet, a);
+    float2 entryL = mouthLight(l.x, -1, 0.45, l, n, bounced, wet, a);
+    float3 sky = portalLight();
+    float3 lit = c * (sky * (exitL.x + entryL.x) + float3(0.0088, 0.0092, 0.011));
+    lit += sky * (exitL.y + entryL.y) * (pipe ? 0.5 : 0.16);
+    // the low sun itself, slanting in at the way out: a warm raking patch on the wet brick, edged by the arch
+    float3 sun = sunBeam() * (mouthSun(l.y, l.z, l.w) * exp(max(l.y, 0) * -0.06));
+    float rake = max(dot(n, g.sunDir.xyz), 0);
+    float sunGloss = pow(max(dot(bounced, g.sunDir.xyz), 0), 24) * (wet * 0.85 + 0.15);
+    lit += sun * (c * (rake * 0.5) + sunGloss * 0.03);
+    // To an eye out in the daylight the bore is blue-black: only the first yards of brick inside a mouth
+    // read at all, and beyond them there is nothing but a cold, faint dark (in which the brickwork still
+    // ghosts, the ribs catch a little, and which deepens with every yard further in).
+    float yards = yardsIn(l.x, l.y);
+    float deep = sstep(0.6, 6.5, yards);
+    float dayEye = 1 - sg.tunnel.z;
+    float ghost = ((a.r - 0.5) * 0.55 + 1) * (a.a * 0.22 + 0.82) * (blotch * 0.9 + 0.55)
+        * (rib ? 1.25 : 1) * lerp(1.3, 0.45, sstep(2, 30, yards));
+    float3 cold = float3(0.0068, 0.0105, 0.0172) * (ghost * deep * sg.tunnel.w);
+    lit = lerp(lit, lit * lerp(0.8, float3(0.075, 0.09, 0.12), deep) + cold, dayEye);
+
+    // Oil lamps in iron brackets every 36 m, on alternate walls (none on the camera's wall near the way out).
+    float cell = floor(l.x / 36);
+    float lampSide = frac(cell * 0.5) * 4 - 1;
+    float dz = (frac(l.x / 36) - 0.5) * 36;
+    float lampOn = (lampSide < 0 && l.y + dz < LAMP_FREE) ? 0 : 1;
+    float lx = l.z - lampSide * 4.72, ly = l.w - 2.55;
+    float r2 = lx * lx + ly * ly + dz * dz;
+    lit += (c + 0.012) * float3(1.0, 0.5, 0.17) * (0.3 / (r2 * r2 * 0.35 + r2 * 0.5 + 0.32) * lampOn);
+
+    // The engine carries its own light: firebox glow from the cab and the headlamp ahead.
+    float3 cab = P - sg.cab.xyz;
+    float cab2 = dot(cab, cab);
+    lit += (c + 0.01) * float3(1.0, 0.36, 0.09) * (3.6 / (cab2 * cab2 * 0.06 + cab2 + 5) * sg.cab.w);
+    // the same fire thrown wide off the steam, on the wall beyond the engine: its black shape stands out on it
+    float beyond = sstep(-1.0, 3.6, l.z);
+    lit += (c + 0.016) * float3(1.0, 0.52, 0.24) * (1.5 / (cab2 * 0.035 + 3) * beyond * sg.cab.w);
+    float3 head = P - sg.head.xyz;
+    float reach = max(head.z, 0);
+    float spread = length(head.xy) / (reach * 0.42 + 2.4);
+    float beam = sstep(1.1, 0.2, spread) * sstep(0.5, 5, reach) * exp(reach * -0.05);
+    lit += c * float3(1.0, 0.78, 0.48) * (beam * sg.cab.w * (g.mirror.z * 0.6 + 0.34));
+
+    // the flame is brightest low in the glass
+    lit = glass ? float3(1.0, 0.5, 0.13) * (0.7 - (l.w - 2.47) * 1.6) : lit;
+    // Seen from outside, a little of the evening air hangs in front of the first yards inside a mouth (none
+    // of it on the brick deeper in, which it would lift to a slate grey).
+    float4 air = aerialAt(P);
+    return float4(lerp(lit, air.rgb, (1 - air.a) * 0.4 * (1 - deep)), 1);
+}
+
+// The portal's planting: ivy and scrub (aLeaf: tint, horizon) and turf (aTurf: cover, horizon) in EXTRA.xy;
+// the long bank grass (aStraw: colour, horizon) in a float4.
+
+struct LeafVertex
+{
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float2 extra : EXTRA;
+};
+
+struct BankVertex
+{
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float4 extra : EXTRA;
+};
+
+struct LeafVaryings
+{
+    float4 position : SV_Position;
+    float3 world : WORLD;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float4 extra : EXTRA;
+};
+
+void leaf_vs(LeafVertex v, out LeafVaryings o)
+{
+    float3 world = v.position;
+    world.z += draw.p.y;
+    o.position = mul(g.worldToClip, float4(world, 1));
+    o.world = world;
+    o.normal = v.normal;
+    o.uv = v.uv;
+    o.extra = float4(v.extra, 0, 0);
+}
+
+void bank_vs(BankVertex v, out LeafVaryings o)
+{
+    float3 world = v.position;
+    world.z += draw.p.y;
+    o.position = mul(g.worldToClip, float4(world, 1));
+    o.world = world;
+    o.normal = v.normal;
+    o.uv = v.uv;
+    o.extra = v.extra;
+}
+
+// materials.js's ivy (double sided, alpha tested): deep green, gold-green or rust, lit through by a low sun
+float4 ivy_ps(LeafVaryings i, bool front : SV_IsFrontFace) : SV_Target
+{
+    // (a canvas texture: rows from the top)
+    float4 tex = t_ivy.Sample(s_aniso, float2(i.uv.x, 1 - i.uv.y));
+    if (tex.a < 0.45)
+    {
+        discard;
+    }
+    float tint = i.extra.x;
+    float3 green = lerp(float3(0.62, 0.68, 0.55), float3(1.14, 0.93, 0.56), saturate(tint));
+    float3 c = tex.rgb * lerp(green, float3(1.75, 0.76, 0.32), saturate(tint - 1)) * 0.7;
+    float3 nw = normalize(i.normal);
+    nw = front ? nw : -nw;
+    float horizon = horizonVisibility(i.extra.y);
+    float into = pow(max(dot(normalize(i.world - g.cameraPos.xyz), g.sunDir.xyz), 0), 4);
+    Surface s = newSurface();
+    s.albedo = c;
+    s.roughness = 0.78;
+    s.n = nw;
+    s.geometric = nw;
+    s.horizon = horizon;
+    s.emissive = c * float3(1.4, 1.05, 0.35) * g.sunColor.rgb * ((into * 0.75 + 0.02) * g.lightDir.w * horizon);
+    return float4(shade(s, i.world), 1);
+}
+
+// materials.js's turf: rough grass on the slopes of the cutting, worn through where the cover thins
+float4 turf_ps(LeafVaryings i) : SV_Target
+{
+    float2 st = i.uv;   // metres along the line, metres down the slope
+    // pushed about so that nothing in it ever lines up into a weave
+    float2 bent = st + (N(st / float2(1.7, 2.3) + float2(0.07, 0.41)).rg - 0.5) * 0.9;
+    float broad = N(st / float2(11, 7) + float2(0.17, 0.53)).g;
+    float mid = N(st / float2(2.2, 1.6) + float2(0.31, 0.77)).g;
+    float thatch = N(float2(bent.x / 0.62, bent.y / 0.78)).b;   // dead grass lying down the slope
+    float tuft = N(bent / 0.8 + float2(0.63, 0.11)).a;
+    if (!(i.extra.x + (mid - 0.5) * 1.5 + (thatch - 0.5) * 0.5 > 0.42))
+    {
+        discard;
+    }
+    float3 c = lerp(hexLin(0x2e2314), hexLin(0x7c6836), sstep(0.34, 0.66, mid + (thatch - 0.5) * 0.5));
+    c = lerp(c, lerp(hexLin(0x1c2610), hexLin(0x56602a), thatch), sstep(0.47, 0.6, broad + (mid - 0.5) * 0.45));
+    c = lerp(c, hexLin(0x5a3519), sstep(0.6, 0.72, N(st / float2(6, 4) + float2(0.71, 0.29)).g) * 0.7);
+    c *= ((thatch - 0.5) * 0.35 + 1) * (sstep(0.05, 0.75, tuft) * 0.75 + 0.5);
+    float3 nw = normalize(i.normal);
+    Surface s = newSurface();
+    s.albedo = c;
+    s.roughness = 0.97;
+    s.n = bumped(nw, t_normal.Sample(s_wrap, bent / 1.3).xy, 1.1);
+    s.geometric = nw;
+    s.horizon = horizonVisibility(i.extra.y);
+    return float4(shade(s, i.world), 1);
+}
+
+// materials.js's straw: long grass hanging on the cutting banks (double sided, one soft normal for both
+// faces: a blade is lit through, whichever side is seen)
+float4 strawbank_ps(LeafVaryings i) : SV_Target
+{
+    float3 tone = saturate(i.extra.xyz);
+    float along = saturate(i.uv.y);
+    float3 nw = normalize(i.normal);
+    float horizon = horizonVisibility(i.extra.w);
+    // dry blades pass the low sun through, brightest toward their tips
+    float into = pow(max(dot(normalize(i.world - g.cameraPos.xyz), g.sunDir.xyz), 0), 3);
+    Surface s = newSurface();
+    s.albedo = tone;
+    s.roughness = 0.82;
+    s.n = nw;
+    s.geometric = nw;
+    s.horizon = horizon;
+    s.emissive = tone * g.sunColor.rgb * ((into * 0.9 + 0.04) * along * g.lightDir.w * horizon);
+    return float4(shade(s, i.world), 1);
 }
