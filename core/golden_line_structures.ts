@@ -3,16 +3,19 @@
 // Copyright (c) 2026 Prasenjit (StarKnightt)). Per streamed chunk: the ballast and rails (one mesh), a slot
 // of sleepers with their baseplates, and the lineside items planned for it; about the camera, a window of
 // loose stones; instanced pools re-packed with whatever lineside items lie within reach of the camera; the
-// telegraph wires; and per streamed segment, its viaduct or river bridge. Geometry comes from
-// golden_line_trackway.ts, golden_line_lineside.ts and golden_line_bridges.ts, the surface textures from
-// golden_line_surfaces.ts; shaders/golden_line_structures.hlsl draws it all.
+// telegraph wires; and per streamed segment, its viaduct or river bridge, or its tunnel (both portals with
+// their planting, and the bore, built a stage a frame), lit inside by its mouths, its lamps and the engine.
+// Geometry comes from golden_line_trackway.ts, golden_line_lineside.ts, golden_line_bridges.ts,
+// golden_line_tunnel.ts and golden_line_portal.ts, the surface textures from golden_line_surfaces.ts;
+// shaders/golden_line_structures.hlsl draws it all.
 //
-// Not ported yet: farms, tunnel linings and portals, the station town, and structure shadows (the port
-// has no shadow maps).
+// Not ported yet: farms, the station town, and structure shadows (the port has no shadow maps).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "./donut";
 import { World, TerrainMesh, Terrain, smoothstep, hypot2, CHUNK_LEN, SEG_TUNNEL, SEG_VIADUCT, SEG_RIVER, LINE_TUNNEL } from "./golden_line_world";
 import { buildBridge } from "./golden_line_bridges";
+import { buildLining, TN_STRIDE } from "./golden_line_tunnel";
+import { buildPortal } from "./golden_line_portal";
 import { SkWriter, SkGround, SkItem, skBuildGround, skComposeInto } from "./golden_line_structkit";
 import { surfaceLayer, surfaceChain, SURF_SIZE, SURF_LAYERS } from "./golden_line_surfaces";
 import { MipLevel } from "./golden_line_textures";
@@ -32,6 +35,19 @@ const ST_WIRE_CAP: int = 360;
 const ST_TUNNEL_CROWN = 8.0;         // config.js's TUNNEL_SPRING + TUNNEL_HALF_W
 const ST_SEG_BEHIND = 1300.0;        // streamer.js's segment range about the camera
 const ST_SEG_AHEAD = 2700.0;
+const ST_LEAF_FLOATS: int = 10;      // position, normal, uv, two extras (ivy, scrub, turf)
+const ST_BANK_FLOATS: int = 12;      // position, normal, uv, four extras (the long bank grass)
+const ST_IVY_SIZE: int = 256;
+const ST_IVY_LEVELS: int = 9;
+
+// a tunnel's pieces
+const TK_LINING: int = 0;
+const TK_END: int = 1;
+const TK_MASONRY: int = 2;
+const TK_IVY: int = 3;
+const TK_TURF: int = 4;
+const TK_SCRUB: int = 5;
+const TK_BANK: int = 6;
 
 // prefabs
 const PF_SLEEPER: int = 0;
@@ -110,6 +126,25 @@ class StBridge {
     built: boolean[] = [];
 }
 
+/**
+ * One streamed segment's tunnel, built in stages (tunnel.js's buildTunnel): the way out's portal first,
+ * then the bore, then the entrance's portal. A portal's planting carries the face it stands on.
+ */
+@final
+class StTunnel {
+    segIndex: int = 0;
+    zRef = 0.0;
+    a = 0.0;
+    b = 0.0;
+    stage: int = 0;
+    vertexBuffers: BufferHandle[] = [];
+    indexBuffers: BufferHandle[] = [];
+    counts: int[] = [];
+    kinds: int[] = [];
+    faceZ: number[] = [];
+    faceOut: number[] = [];
+}
+
 /** Sort `order` (indices into keys) by ascending key, stably. */
 function stSortBy(order: int[], keys: number[]): void {
     const n = order.length;
@@ -173,8 +208,18 @@ export class StructuresRenderer {
     private wirePS: ShaderHandle | null = null;
     private mergedVS: ShaderHandle | null = null;
     private masonryPS: ShaderHandle | null = null;
+    private liningVS: ShaderHandle | null = null;
+    private liningPS: ShaderHandle | null = null;
+    private leafVS: ShaderHandle | null = null;
+    private bankVS: ShaderHandle | null = null;
+    private ivyPS: ShaderHandle | null = null;
+    private turfPS: ShaderHandle | null = null;
+    private strawPS: ShaderHandle | null = null;
     private builtLayout: InputLayoutHandle | null = null;
     private trackLayout: InputLayoutHandle | null = null;
+    private liningLayout: InputLayoutHandle | null = null;
+    private leafLayout: InputLayoutHandle | null = null;
+    private bankLayout: InputLayoutHandle | null = null;
     private drawLayout: BindingLayoutHandle | null = null;
     private drawSet: BindingSet;
     private builtPipeline: GraphicsPipelineHandle | null = null;
@@ -187,8 +232,13 @@ export class StructuresRenderer {
     private masonryMirrorPipeline: GraphicsPipelineHandle | null = null;
     private mergedPipeline: GraphicsPipelineHandle | null = null;
     private mergedMirrorPipeline: GraphicsPipelineHandle | null = null;
+    private liningPipeline: GraphicsPipelineHandle | null = null;
+    private ivyPipeline: GraphicsPipelineHandle | null = null;
+    private turfPipeline: GraphicsPipelineHandle | null = null;
+    private strawPipeline: GraphicsPipelineHandle | null = null;
 
     private textures: TextureHandle[] = [];
+    private ivyTexture: TextureHandle | null = null;
     private globalsBuffer: BufferHandle | null = null;
     private instanceBuffer: BufferHandle | null = null;
     private wireBuffer: BufferHandle | null = null;
@@ -205,6 +255,7 @@ export class StructuresRenderer {
 
     private chunks: StChunk[] = [];
     private bridges: StBridge[] = [];
+    private tunnels: StTunnel[] = [];
 
     // the stone window: positions relative to stoneAnchor, which follows it
     private cellOwner: int[] = [];
@@ -226,9 +277,20 @@ export class StructuresRenderer {
     private tunnelIn = 1e7;
     private tunnelOut = 1e7 + 1.0;
     private inside = 0.0;
+    // the engine's lights (true positions), and whether it is in the nearest bore
+    private cabX = 0.0;
+    private cabY = -1000.0;
+    private cabZ = 0.0;
+    private headX = 0.0;
+    private headY = -1000.0;
+    private headZ = 0.0;
+    private locoZ = -1e9;
+    private lamps = 0.0;
+    /** How dark the viewer's surroundings are for the eye, 0..1 (shots.js's eye.dark): set by tunnelFactor. */
+    eyeDark = 0.0;
 
     private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
-    private globals: f32[] = [0.0, 0.0, 0.0, 0.0];
+    private globals: f32[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
     private cameraX = 0.0;
     private cameraZ = 0.0;
     // (true positions: the camera's z with the origin added back)
@@ -258,9 +320,19 @@ export class StructuresRenderer {
         this.rings.push(r);
     }
 
-    init(sceneGlobals: BufferHandle, noise: TextureHandle, normal: TextureHandle, sh: BufferHandle): boolean {
+    init(sceneGlobals: BufferHandle, noise: TextureHandle, normal: TextureHandle, sh: BufferHandle, mediaDir: string): boolean {
         const app = this.app;
         const file = "golden_line_structures.hlsl";
+        this.liningVS = app.createShader(file, "lining_vs", ShaderType.Vertex);
+        this.liningPS = app.createShader(file, "lining_ps", ShaderType.Pixel);
+        this.leafVS = app.createShader(file, "leaf_vs", ShaderType.Vertex);
+        this.bankVS = app.createShader(file, "bank_vs", ShaderType.Vertex);
+        this.ivyPS = app.createShader(file, "ivy_ps", ShaderType.Pixel);
+        this.turfPS = app.createShader(file, "turf_ps", ShaderType.Pixel);
+        this.strawPS = app.createShader(file, "strawbank_ps", ShaderType.Pixel);
+        if (!this.liningVS || !this.liningPS || !this.leafVS || !this.bankVS || !this.ivyPS || !this.turfPS || !this.strawPS) {
+            return false;
+        }
         this.builtVS = app.createShader(file, "built_vs", ShaderType.Vertex);
         this.builtPS = app.createShader(file, "built_ps", ShaderType.Pixel);
         this.trackVS = app.createShader(file, "track_vs", ShaderType.Vertex);
@@ -289,6 +361,28 @@ export class StructuresRenderer {
         trackDesc.addVertexAttribute("TRACK", Format.RGBA32_FLOAT, 32, 0, ts);
         trackDesc.addVertexAttribute("SIDE", Format.RG32_FLOAT, 48, 0, ts);
         this.trackLayout = app.createInputLayout(trackDesc, this.trackVS);
+        const ls = (8 + TN_STRIDE) * 4;
+        const liningDesc = InputLayoutDesc.create();
+        liningDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, ls);
+        liningDesc.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, ls);
+        liningDesc.addVertexAttribute("TEXCOORD", Format.RG32_FLOAT, 24, 0, ls);
+        liningDesc.addVertexAttribute("LINE", Format.RGBA32_FLOAT, 32, 0, ls);
+        liningDesc.addVertexAttribute("PART", Format.R32_FLOAT, 48, 0, ls);
+        this.liningLayout = app.createInputLayout(liningDesc, this.liningVS);
+        const fs = ST_LEAF_FLOATS * 4;
+        const leafDesc = InputLayoutDesc.create();
+        leafDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, fs);
+        leafDesc.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, fs);
+        leafDesc.addVertexAttribute("TEXCOORD", Format.RG32_FLOAT, 24, 0, fs);
+        leafDesc.addVertexAttribute("EXTRA", Format.RG32_FLOAT, 32, 0, fs);
+        this.leafLayout = app.createInputLayout(leafDesc, this.leafVS);
+        const ks = ST_BANK_FLOATS * 4;
+        const bankDesc = InputLayoutDesc.create();
+        bankDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, ks);
+        bankDesc.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, ks);
+        bankDesc.addVertexAttribute("TEXCOORD", Format.RG32_FLOAT, 24, 0, ks);
+        bankDesc.addVertexAttribute("EXTRA", Format.RGBA32_FLOAT, 32, 0, ks);
+        this.bankLayout = app.createInputLayout(bankDesc, this.bankVS);
 
         // the instance pool
         for (let s = ST_SLOTS - 1; s >= 0; s--) {
@@ -309,7 +403,7 @@ export class StructuresRenderer {
         this.addRing(LS_WALLS, PF_WALL, PF_WALL_FAR, 230, 1300, 150.0, 1100.0, MAT_BUILT);
         this.instanceBuffer = app.createStructuredBuffer(16, this.instanceTotal * 4, "StructureInstances");
         this.wireBuffer = app.createStructuredBuffer(16, ST_WIRE_CAP * 2, "TelegraphWires");
-        this.globalsBuffer = app.createVolatileConstantBuffer(16, "StructureGlobals");
+        this.globalsBuffer = app.createVolatileConstantBuffer(48, "StructureGlobals");
         this.stoneMatrices = stZeros(TW_CELLS * TW_PER_CELL * 16);
         this.stoneData = stZeros(TW_CELLS * TW_PER_CELL * 4);
 
@@ -348,10 +442,23 @@ export class StructuresRenderer {
         for (const t of normalTextures) {
             this.textures.push(t);
         }
+        // The portals' ivy (textures.js's createIvyTexture, read back from the page with its mips laid out
+        // beside it: the full level, then the rest stacked to its right), copied into one mipped texture.
+        const ivyAtlas = app.loadTexture(commandList, mediaDir + "ivy.png", 1);
+        const ivy = app.createTextureWithLevels(ST_IVY_SIZE, ST_IVY_SIZE, ST_IVY_LEVELS, Format.SRGBA8_UNORM, "PortalIvy");
+        commandList.copyTextureRegion(ivy, 0, 0, 0, ivyAtlas, 0, 0, 0, ST_IVY_SIZE, ST_IVY_SIZE);
+        let atlasY = 0;
+        for (let level = 1; level < ST_IVY_LEVELS; level++) {
+            const size = ST_IVY_SIZE >> level;
+            commandList.copyTextureRegion(ivy, level, 0, 0, ivyAtlas, 0, ST_IVY_SIZE, atlasY, size, size);
+            atlasY += size;
+        }
+        this.ivyTexture = ivy;
         commandList.close();
         app.executeCommandList(commandList);
         app.waitForIdle();
         app.releaseResource(commandList.handle);
+        app.releaseResource(ivyAtlas);
 
         const desc = BindingLayoutDesc.create();
         desc.layoutVolatileConstantBuffer(0);
@@ -365,6 +472,7 @@ export class StructuresRenderer {
         }
         desc.layoutStructuredBufferSRV(19);
         desc.layoutStructuredBufferSRV(20);
+        desc.layoutTextureSRV(21);
         desc.layoutSampler(0);
         desc.layoutSampler(1);
         this.drawLayout = app.createBindingLayout(desc, ShaderType.All);
@@ -380,6 +488,7 @@ export class StructuresRenderer {
         }
         setDesc.bindStructuredBufferSRV(19, this.instanceBuffer);
         setDesc.bindStructuredBufferSRV(20, this.wireBuffer);
+        setDesc.bindTextureSRV(21, this.ivyTexture);
         setDesc.bindSampler(0, app.getCommonSampler(CommonSampler.LinearWrap));
         setDesc.bindSampler(1, app.getCommonSampler(CommonSampler.AnisotropicWrap));
         this.drawSet = app.createBindingSetForLayout(setDesc, this.drawLayout);
@@ -473,6 +582,34 @@ export class StructuresRenderer {
                 this.mergedMirrorPipeline = pipeline;
             }
         }
+        // the tunnels (never in the water's mirror): the lining seen from inside, the ivy and scrub and the
+        // bank grass from both sides, and the turf pulled toward the eye (three's polygon offset -1, -2;
+        // reversed depth: a positive bias)
+        const ld = GraphicsPipelineDesc.create(this.liningVS, this.liningPS);
+        ld.setInputLayout(this.liningLayout);
+        ld.addBindingLayout(this.drawLayout);
+        ld.setDepthState(1, 1, ComparisonFunc.Greater);
+        ld.setRasterState(CullMode.Back, FillMode.Solid, 1);
+        this.liningPipeline = app.createGraphicsPipelineFromDesc(ld, framebuffer);
+        const id = GraphicsPipelineDesc.create(this.leafVS, this.ivyPS);
+        id.setInputLayout(this.leafLayout);
+        id.addBindingLayout(this.drawLayout);
+        id.setDepthState(1, 1, ComparisonFunc.Greater);
+        id.setRasterState(CullMode.None, FillMode.Solid, 1);
+        this.ivyPipeline = app.createGraphicsPipelineFromDesc(id, framebuffer);
+        const td = GraphicsPipelineDesc.create(this.leafVS, this.turfPS);
+        td.setInputLayout(this.leafLayout);
+        td.addBindingLayout(this.drawLayout);
+        td.setDepthState(1, 1, ComparisonFunc.Greater);
+        td.setRasterState(CullMode.Back, FillMode.Solid, 1);
+        td.setDepthBias(2, 0.0, 1.0);
+        this.turfPipeline = app.createGraphicsPipelineFromDesc(td, framebuffer);
+        const sd = GraphicsPipelineDesc.create(this.bankVS, this.strawPS);
+        sd.setInputLayout(this.bankLayout);
+        sd.addBindingLayout(this.drawLayout);
+        sd.setDepthState(1, 1, ComparisonFunc.Greater);
+        sd.setRasterState(CullMode.None, FillMode.Solid, 1);
+        this.strawPipeline = app.createGraphicsPipelineFromDesc(sd, framebuffer);
         // the wires: blended by their coverage, after the sky (they leave the depth alone)
         const wd = GraphicsPipelineDesc.create(this.wireVS, this.wirePS);
         wd.addBindingLayout(this.drawLayout);
@@ -485,7 +622,11 @@ export class StructuresRenderer {
     releasePipelines() {
         this.app.releaseResources([this.builtPipeline, this.builtMirrorPipeline, this.twoPipeline, this.trackPipeline,
             this.trackMirrorPipeline, this.wirePipeline, this.masonryPipeline, this.masonryMirrorPipeline, this.mergedPipeline,
-            this.mergedMirrorPipeline]);
+            this.mergedMirrorPipeline, this.liningPipeline, this.ivyPipeline, this.turfPipeline, this.strawPipeline]);
+        this.liningPipeline = null;
+        this.ivyPipeline = null;
+        this.turfPipeline = null;
+        this.strawPipeline = null;
         this.builtPipeline = null;
         this.builtMirrorPipeline = null;
         this.twoPipeline = null;
@@ -560,10 +701,11 @@ export class StructuresRenderer {
     }
 
     /**
-     * Keeps the viaducts and river bridges of the segments about the camera (index.js's addSegment and
-     * removeSegment, at the streamer's range): at most one new build a frame, nearest first; all when `all`.
+     * Keeps the viaducts, river bridges and tunnels of the segments about the camera (index.js's addSegment
+     * and removeSegment, at the streamer's range): at most one build step a frame, nearest first (a bridge
+     * whole, a tunnel a stage at a time); all when `all`.
      */
-    private streamBridges(commandList: CommandList, camZ: number, all: boolean): void {
+    private streamSegments(commandList: CommandList, camZ: number, all: boolean): void {
         const world = this.world.value;
         world.layout.ensure(camZ + ST_SEG_AHEAD + 900.0);
         const wanted = world.layout.inRange(camZ - ST_SEG_BEHIND, camZ + ST_SEG_AHEAD);
@@ -590,20 +732,50 @@ export class StructuresRenderer {
         while (this.bridges.length > kept) {
             this.bridges.pop();
         }
+        kept = 0;
+        for (let k = 0; k < this.tunnels.length; k++) {
+            let keep = false;
+            for (const i of wanted) {
+                if (i == this.tunnels[k].segIndex) {
+                    keep = true;
+                }
+            }
+            if (keep) {
+                if (kept != k) {
+                    [this.tunnels[kept], this.tunnels[k]] = [this.tunnels[k], this.tunnels[kept]];
+                }
+                kept++;
+            } else {
+                const t = this.tunnels[k];
+                for (let p = 0; p < t.counts.length; p++) {
+                    this.app.releaseResources([t.vertexBuffers[p], t.indexBuffers[p]]);
+                }
+            }
+        }
+        while (this.tunnels.length > kept) {
+            this.tunnels.pop();
+        }
         let built = 0;
         for (;;) {
             let best = -1;
             let bestDistance = 1e30;
             for (const i of wanted) {
                 const seg = world.layout.segments[i];
-                if (seg.type != SEG_VIADUCT && seg.type != SEG_RIVER) {
-                    continue;
-                }
                 let have = false;
-                for (const b of this.bridges) {
-                    if (b.segIndex == i) {
-                        have = true;
+                if (seg.type == SEG_TUNNEL) {
+                    for (const t of this.tunnels) {
+                        if (t.segIndex == i && t.stage >= 3) {
+                            have = true;
+                        }
                     }
+                } else if (seg.type == SEG_VIADUCT || seg.type == SEG_RIVER) {
+                    for (const b of this.bridges) {
+                        if (b.segIndex == i) {
+                            have = true;
+                        }
+                    }
+                } else {
+                    continue;
                 }
                 if (have) {
                     continue;
@@ -617,9 +789,81 @@ export class StructuresRenderer {
             if (best < 0 || (!all && built >= 1)) {
                 return;
             }
-            this.addBridge(commandList, best);
+            if (world.layout.segments[best].type == SEG_TUNNEL) {
+                this.buildTunnelStage(commandList, best);
+            } else {
+                this.addBridge(commandList, best);
+            }
             built++;
         }
+    }
+
+    /** The next stage of a tunnel: the way out's portal, the bore, then the entrance's portal. */
+    private buildTunnelStage(commandList: CommandList, segIndex: int): void {
+        let k = -1;
+        for (let q = 0; q < this.tunnels.length; q++) {
+            if (this.tunnels[q].segIndex == segIndex) {
+                k = q;
+            }
+        }
+        if (k < 0) {
+            const terrain = this.world.value.terrain;
+            const f = terrain.tunnelSpan(terrain.layout.segments[segIndex]);
+            const t = new StTunnel();
+            t.segIndex = segIndex;
+            t.a = f.spanA;
+            t.b = f.spanB;
+            t.zRef = Math.floor((f.spanA + f.spanB) / 2.0 + 0.5);
+            this.tunnels.push(t);
+            k = this.tunnels.length - 1;
+        }
+        const stage = this.tunnels[k].stage;
+        const a = this.tunnels[k].a;
+        const b = this.tunnels[k].b;
+        const zRef = this.tunnels[k].zRef;
+        if (stage == 1) {
+            const lining = buildLining(this.world, a, b, zRef);
+            for (let p = 0; p < lining.pieces.length; p++) {
+                this.addTunnelPiece(k, commandList, lining.pieces[p], TK_LINING, 0.0, 0.0);
+            }
+            this.addTunnelPiece(k, commandList, lining.end, TK_END, 0.0, 0.0);
+        } else {
+            const zp = stage == 0 ? b : a;
+            const out = stage == 0 ? 1.0 : -1.0;
+            const portal = buildPortal(this.world, segIndex, zp, out, zRef);
+            this.addTunnelPiece(k, commandList, portal.masonry, TK_MASONRY, zp, out);
+            this.addTunnelPiece(k, commandList, portal.ivy, TK_IVY, zp, out);
+            this.addTunnelPiece(k, commandList, portal.turf, TK_TURF, zp, out);
+            this.addTunnelPiece(k, commandList, portal.scrub, TK_SCRUB, zp, out);
+            for (let p = 0; p < portal.banks.length; p++) {
+                this.addTunnelPiece(k, commandList, portal.banks[p], TK_BANK, zp, out);
+            }
+        }
+        this.tunnels[k].stage = stage + 1;
+    }
+
+    /** One of a tunnel's meshes (none if empty): positions, normals, uvs and the writer's values per vertex. */
+    private addTunnelPiece(k: int, commandList: CommandList, w: SkWriter, kind: int, faceZ: number, faceOut: number): void {
+        if (w.idx.length == 0) {
+            return;
+        }
+        const stride = w.stride;
+        const vertices: f32[] = [];
+        for (let v = 0; v < w.count; v++) {
+            for (let q = 0; q < 3; q++) vertices.push(w.p[v * 3 + q]);
+            for (let q = 0; q < 3; q++) vertices.push(w.n[v * 3 + q]);
+            for (let q = 0; q < 2; q++) vertices.push(w.u[v * 2 + q]);
+            for (let q = 0; q < stride; q++) vertices.push(w.x[v * stride + q]);
+        }
+        const vb = this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "Tunnel");
+        const ib = this.app.createStaticIndexBuffer(commandList, Ref(w.idx[0]), w.idx.length * 4, "TunnelIndices");
+        const t = this.tunnels[k];
+        t.vertexBuffers.push(vb);
+        t.indexBuffers.push(ib);
+        t.counts.push(w.idx.length);
+        t.kinds.push(kind);
+        t.faceZ.push(faceZ);
+        t.faceOut.push(faceOut);
     }
 
     private addBridge(commandList: CommandList, segIndex: int): void {
@@ -671,13 +915,25 @@ export class StructuresRenderer {
         interior: boolean, all: boolean) {
         this.cameraX = camX;
         this.cameraZ = camZ;
-        this.updateTunnel(originZ, camX, camY, camZ);
-        this.globals[0] = this.tunnelIn - originZ;
-        this.globals[1] = this.tunnelOut - originZ;
-        this.globals[2] = this.inside;
-        this.globals[3] = 0.0;
-        commandList.writeBuffer(this.globalsBuffer, Ref(this.globals[0]), 16);
-        this.streamBridges(commandList, camZ, all);
+        this.inside = smoothstep(0.0, 0.06, this.tunnelFactor(camX, camY, camZ));
+        // the engine lights the bore while it is in it (index.js's updateTunnelLight)
+        const engine = this.locoZ > this.tunnelIn - 4.0 && this.locoZ < this.tunnelOut + 4.0 ? 1.0 : 0.0;
+        const gl = this.globals;
+        gl[0] = <f32>(this.tunnelIn - originZ);
+        gl[1] = <f32>(this.tunnelOut - originZ);
+        gl[2] = <f32>this.inside;
+        // seen from daylight the dark inside a mouth goes down with the day outside
+        gl[3] = <f32>(1.2 * (1.0 - 0.86 * this.lamps));
+        gl[4] = <f32>this.cabX;
+        gl[5] = <f32>this.cabY;
+        gl[6] = <f32>(this.cabZ - originZ);
+        gl[7] = <f32>engine;
+        gl[8] = <f32>this.headX;
+        gl[9] = <f32>this.headY;
+        gl[10] = <f32>(this.headZ - originZ);
+        gl[11] = 0.0;
+        commandList.writeBuffer(this.globalsBuffer, Ref(gl[0]), 48);
+        this.streamSegments(commandList, camZ, all);
         this.updateStones(commandList, camX, camY, camZ, forwardZ, interior, all);
         // re-pack when the camera has moved on, or the chunks changed
         if (this.dirty || all || hypot2(camX - this.packX, camZ - this.packZ) > 28.0) {
@@ -692,8 +948,26 @@ export class StructuresRenderer {
         }
     }
 
-    /** index.js's updateTunnelLight and shots.js's insideTunnel. */
-    private updateTunnel(originZ: number, camX: number, camY: number, camZ: number): void {
+    /**
+     * The engine's firebox glow and headlamp (true world positions, from LOCO_ANCHORS), where its leading
+     * vehicle is along the line, and how far the lamps are lit; before update.
+     */
+    setEngine(cab: number[], head: number[], locoZ: number, lamps: number): void {
+        this.cabX = cab[0];
+        this.cabY = cab[1];
+        this.cabZ = cab[2];
+        this.headX = head[0];
+        this.headY = head[1];
+        this.headZ = head[2];
+        this.locoZ = locoZ;
+        this.lamps = lamps;
+    }
+
+    /**
+     * How far a camera (true world position) is inside a bore, 0..1 (shots.js's insideTunnel), finding the
+     * nearest bore on the way (index.js's updateTunnelLight).
+     */
+    tunnelFactor(camX: number, camY: number, camZ: number): number {
         const terrain = this.world.value.terrain;
         let best = 1e9;
         this.tunnelIn = 1e7;
@@ -712,15 +986,18 @@ export class StructuresRenderer {
             }
         }
         let factor = 0.0;
+        this.eyeDark = 0.0;
         if (terrain.lineStateAt(camZ) == LINE_TUNNEL) {
             const track = terrain.track;
             const dx = Math.abs(camX - track.X(camZ));
             const dy = camY - track.Y(camZ);
             if (dx <= 6.2 && dy <= ST_TUNNEL_CROWN + 0.5 && camZ > this.tunnelIn && camZ < this.tunnelOut) {
+                // (unlike the light reaching the camera it stays at 1 right up to the mouth ahead)
+                this.eyeDark = Math.min(smoothstep(0.0, 24.0, camZ - this.tunnelIn), smoothstep(-0.6, 1.8, this.tunnelOut - camZ));
                 factor = smoothstep(0.0, 34.0, Math.min(camZ - this.tunnelIn, this.tunnelOut - camZ));
             }
         }
-        this.inside = smoothstep(0.0, 0.06, factor);
+        return factor;
     }
 
     /** trackway.js's updateStones: a window of loose stones about a camera down close to the line. */
@@ -957,6 +1234,9 @@ export class StructuresRenderer {
                 }
             }
         }
+        if (!mirror) {
+            this.drawTunnels(frame, framebuffer, originZ);
+        }
         if (this.stonesVisible && this.stoneAnchored) {
             this.drawPrefab(frame, framebuffer, builtPipeline, PF_STONE, this.stoneBase, TW_CELLS * TW_PER_CELL,
                 this.stoneAnchor - originZ, MAT_BUILT);
@@ -965,6 +1245,52 @@ export class StructuresRenderer {
             const pipeline = r.material == MAT_STRAW ? twoPipeline : builtPipeline;
             this.drawPrefab(frame, framebuffer, pipeline, r.nearPrefab, r.nearBase, r.nearCount, this.anchorZ - originZ, r.material);
             this.drawPrefab(frame, framebuffer, pipeline, r.farPrefab, r.farBase, r.farCount, this.anchorZ - originZ, r.material);
+        }
+    }
+
+    /**
+     * The tunnels (index.js's visibility rules): the bore within 1500 m, its dark end only from beyond the way
+     * out, a portal's planting only from its own side; the masonry and ivy always.
+     */
+    private drawTunnels(frame: Frame, framebuffer: FramebufferHandle, originZ: number): void {
+        const lining = this.liningPipeline;
+        const masonry = this.masonryPipeline;
+        const ivy = this.ivyPipeline;
+        const turf = this.turfPipeline;
+        const straw = this.strawPipeline;
+        if (!lining || !masonry || !ivy || !turf || !straw) {
+            return;
+        }
+        const camZ = this.cameraZ;
+        const pc = this.pushConstants;
+        for (const t of this.tunnels) {
+            const gap = Math.max(Math.max(t.a - camZ, camZ - t.b), 0.0);
+            for (let p = 0; p < t.counts.length; p++) {
+                const kind = t.kinds[p];
+                let visible = true;
+                if (kind == TK_LINING) {
+                    visible = gap < 1500.0;
+                } else if (kind == TK_END) {
+                    visible = camZ > t.b + 1.0 && gap < 700.0;
+                } else if (kind == TK_TURF || kind == TK_SCRUB || kind == TK_BANK) {
+                    const ahead = (camZ - t.faceZ[p]) * t.faceOut[p];
+                    visible = ahead > -60.0 && ahead < 650.0;
+                }
+                if (!visible) {
+                    continue;
+                }
+                const pipeline = kind == TK_LINING || kind == TK_END ? lining : kind == TK_MASONRY ? masonry
+                    : kind == TK_TURF ? turf : kind == TK_BANK ? straw : ivy;
+                frame.beginDrawToFramebuffer(pipeline, framebuffer);
+                frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddVertexBuffer(t.vertexBuffers[p], 0, 0);
+                frame.drawSetIndexBuffer(t.indexBuffers[p]);
+                pc[0] = 0.0;
+                pc[1] = <f32>(t.zRef - originZ);
+                pc[2] = <f32>MAT_BUILT;
+                pc[3] = 0.0;
+                frame.drawIndexedWithPushConstants(t.counts[p], Ref(pc[0]), 16);
+            }
         }
     }
 

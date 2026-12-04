@@ -7,8 +7,8 @@
 // Imported with `import { TreeRenderer } from "../core/golden_line_vegetation";` (from examples/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "./donut";
-import { World, TerrainMesh, terrainColumns, deg, SEG_VIADUCT, SEG_RIVER } from "./golden_line_world";
-import { buildTrees, TREE_TYPES, TREE_STRIDE } from "./golden_line_trees";
+import { World, TerrainMesh, terrainColumns, deg, SEG_VIADUCT, SEG_RIVER, SEG_TUNNEL, SUN_DIR_X, SUN_DIR_Z } from "./golden_line_world";
+import { buildTrees, TREE_TYPES, TREE_STRIDE, TREE_BUSH } from "./golden_line_trees";
 import { Geo, Prototype, buildPrototype, PROTO_COUNT } from "./golden_line_treegen";
 import { MipLevel, CoverageCell, coverageChain, barkChain, foliageChain, BARK_SIZE, FOLIAGE_SIZE } from "./golden_line_textures";
 
@@ -204,25 +204,32 @@ export function frustumPlanes(worldToClip: f32[], out: f32[]) {
 }
 
 /**
- * structures/terrainfix.js's clearSites, for the bridges: the planter knows nothing of the masonry, so
- * trunks are taken out of the footprints of the abutments. A tree is removed by shrinking it to nothing.
- * (The tunnel portals and the farm yards come with those structures.)
+ * terrainfix.js's clearSites: the trees standing where a tunnel's portal or a bridge's abutment goes are
+ * removed (shrunk to nothing): the planter knows nothing of the masonry. (The farm yards come with the farms.)
  */
-function vegClearBridgeSites(world: World, data: number[], z0: number): void {
+function vegClearSites(world: World, data: number[], z0: number): void {
     const sites: number[] = [];   // zFrom, zTo, half width
     for (const i of world.layout.inRange(z0 - 600.0, z0 + 800.0)) {
         const seg = world.layout.segments[i];
-        if (seg.type != SEG_VIADUCT && seg.type != SEG_RIVER) {
-            continue;
+        if (seg.type == SEG_TUNNEL) {
+            const f = world.terrain.tunnelSpan(seg);
+            const a = f.spanA, b = f.spanB;
+            sites.push(a - 15.0);
+            sites.push(a + 5.0);
+            sites.push(12.6);
+            sites.push(b - 5.0);
+            sites.push(b + 15.0);
+            sites.push(12.6);
+        } else if (seg.type == SEG_VIADUCT || seg.type == SEG_RIVER) {
+            const f = world.terrain.bridgeSpan(seg);
+            const a = f.spanA, b = f.spanB;
+            sites.push(a - 9.0);
+            sites.push(a + 7.0);
+            sites.push(11.5);
+            sites.push(b - 7.0);
+            sites.push(b + 9.0);
+            sites.push(11.5);
         }
-        const f = world.terrain.bridgeSpan(seg);
-        const a = f.spanA, b = f.spanB;
-        sites.push(a - 9.0);
-        sites.push(a + 7.0);
-        sites.push(11.5);
-        sites.push(b - 7.0);
-        sites.push(b + 9.0);
-        sites.push(11.5);
     }
     if (sites.length == 0) {
         return;
@@ -234,6 +241,50 @@ function vegClearBridgeSites(world: World, data: number[], z0: number): void {
             if (z > sites[k] && z < sites[k + 1] && Math.abs(x - track.X(z)) < sites[k + 2]) {
                 data[i + 3] = 0.001;
                 break;
+            }
+        }
+    }
+}
+
+/**
+ * structures/index.js's clearExitGlade: beyond every tunnel's way out the lineside timber is cut back, a
+ * swathe along the low sun's path for it to strike the engine as it breaks out and a wide lane beside the
+ * line on that side; on the far side only the bushes crowding the track. ranges: per cell and species,
+ * the first tree and the count.
+ */
+function vegClearExitGlade(world: World, data: number[], ranges: int[], cells: int, z0: number): void {
+    const exits: number[] = [];
+    for (const i of world.layout.inRange(z0 - 900.0, z0 + 500.0)) {
+        const seg = world.layout.segments[i];
+        if (seg.type == SEG_TUNNEL) {
+            exits.push(world.terrain.tunnelSpan(seg).spanB);
+        }
+    }
+    if (exits.length == 0) {
+        return;
+    }
+    const track = world.track;
+    const along = SUN_DIR_Z / SUN_DIR_X;   // metres up the line per metre toward the sun's side
+    for (let cell = 0; cell < cells; cell++) {
+        for (let type = 0; type < TREE_TYPES; type++) {
+            const start = ranges[cell * TREE_TYPES * 2 + type * 2];
+            const count = ranges[cell * TREE_TYPES * 2 + type * 2 + 1];
+            const low = type == TREE_BUSH;
+            for (let i = start * TREE_STRIDE; i < (start + count) * TREE_STRIDE; i += TREE_STRIDE) {
+                const z = data[i + 2] + z0;
+                const d = data[i] - track.X(z);
+                const ragged = (data[i + 6] - 0.5) * 9.0;   // an uneven edge, never a ruled one
+                for (const exit of exits) {
+                    const ahead = z - exit + ragged;
+                    const side = d > 0.0 ? d < (low ? 16.0 : 31.0) + ragged : low && d > -14.0 - ragged;
+                    const lane = side && ahead > 3.0 && ahead < 200.0;
+                    const sunward = ahead - along * d;
+                    const swathe = !low && d > 0.0 && d < 70.0 + ragged && sunward > 12.0 && sunward < 190.0;
+                    if (lane || swathe) {
+                        data[i + 3] = 0.001;
+                        break;
+                    }
+                }
             }
         }
     }
@@ -761,7 +812,8 @@ export class TreeRenderer {
         const slot = this.free.pop();
         const world = this.world.value;
         const trees = buildTrees(this.world, index);
-        vegClearBridgeSites(world, trees.data, mesh.z0);
+        vegClearSites(world, trees.data, mesh.z0);
+        vegClearExitGlade(world, trees.data, trees.ranges, trees.cellCount, mesh.z0);
         const source = trees.data;
         const heights = new TerrainHeights(mesh);
         const z0 = mesh.z0;

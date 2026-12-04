@@ -524,6 +524,62 @@ export function skCos(x: number): number {
         : q == 2 ? -skKernelCos(y[0], y[1]) : skKernelSin(y[0], y[1], 1);
 }
 
+/** Math.exp as V8 computes it (fdlibm's __ieee754_exp, V8's variant with exp(1) == E). */
+export function skExp(x0: number): number {
+    const LN2_HI = 6.93147180369123816490e-01;
+    const LN2_LO = 1.90821492927058770002e-10;
+    const INVLN2 = 1.44269504088896338700e+00;
+    let x = x0;
+    if (x != x) {
+        return x + x;
+    }
+    if (x > 7.09782712893383973096e+02) {
+        return Infinity;
+    }
+    if (x < -7.45133219101941108420e+02) {
+        return 0.0;
+    }
+    const neg = x < 0.0;
+    const hx = skHiWord(x);
+    let hi = 0.0;
+    let lo = 0.0;
+    let k: int = 0;
+    if (hx > 0x3fd62e42) {
+        if (hx < 0x3ff0a2b2) {
+            if (x == 1.0) {
+                return 2.718281828459045;
+            }
+            hi = neg ? x + LN2_HI : x - LN2_HI;
+            lo = neg ? -LN2_LO : LN2_LO;
+            k = neg ? -1 : 1;
+        } else {
+            // (int) (invln2 * x + halF[xsb]): truncated toward zero
+            const kf = INVLN2 * x + (neg ? -0.5 : 0.5);
+            k = kf < 0.0 ? -Math.floor(-kf) : Math.floor(kf);
+            const t: number = k;
+            hi = x - t * LN2_HI;
+            lo = t * LN2_LO;
+        }
+        x = hi - lo;
+    } else if (hx < 0x3e300000) {
+        return 1.0 + x;
+    }
+    const t = x * x;
+    const c = x - t * (1.66666666666666019037e-01 + t * (-2.77777777770155933842e-03 + t * (6.61375632143793436117e-05
+        + t * (-1.65339022054652515390e-06 + t * 4.13813679705723846039e-08))));
+    if (k == 0) {
+        return 1.0 - ((x * c) / (c - 2.0) - x);
+    }
+    const y = 1.0 - ((lo - (x * c) / (2.0 - c)) - hi);
+    if (k >= -1021) {
+        if (k == 1024) {
+            return y * 2.0 * 8.988465674311579539e307;
+        }
+        return y * Math.pow(2.0, k);
+    }
+    return y * Math.pow(2.0, k + 1000) * 9.33263618503218878990e-302;
+}
+
 /** Linear colour triple from an sRGB hex (materials.js's rgb = math.js's lin). */
 export function skRgb(hex: int): number[] {
     const c: number[] = [0.0, 0.0, 0.0];

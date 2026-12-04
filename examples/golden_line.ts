@@ -30,9 +30,13 @@ import { StructuresRenderer } from "../core/golden_line_structures";
 // -shot cab (the driver's view) and -shot seat (the window seat); and beside the line its permanent way and
 // lineside (core/golden_line_structures.ts, golden_line_trackway.ts, golden_line_lineside.ts,
 // shaders/golden_line_structures.hlsl): ballast, rails and sleepers, telegraph poles and wires, fences,
-// quarter-mile posts, bales and dry-stone walls. Farms, bridges, tunnels, the station town, shadows and
-// bloom aren't ported yet.
+// quarter-mile posts, bales and dry-stone walls; the viaducts and river bridges (golden_line_bridges.ts);
+// and the tunnels, their portals and planting, lit inside by their mouths, oil lamps and the engine
+// (golden_line_tunnel.ts, golden_line_portal.ts). Farms, the station town, shadows, bloom and the eye's
+// adaptation to the dark of a bore aren't ported yet.
 namespace GoldenLine {
+    // the exposure multiplier of an eye used to the dark (main.js)
+    const EYE_OPEN = 3.8;
     // Test mode: the frames rendered.
     const TEST_FRAMES = 30;
 
@@ -409,6 +413,9 @@ namespace GoldenLine {
         private mirrorFramebuffer: FramebufferHandle | null = null;
         private mirrorConstants: f32[] = [];
         private lastDt = 0.0;
+        // the eye's adaptation to the dark of a bore (main.js's exposureAdapt), snapped on the first frame
+        private exposureAdapt = 1.0;
+        private snapExposure = true;
         private constants: f32[] = [];
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
 
@@ -526,7 +533,7 @@ namespace GoldenLine {
             if (!this.train.init(this.constantBuffer, this.noiseTexture, this.shBuffer, "media/golden_line/")) {
                 return false;
             }
-            if (!this.structures.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
+            if (!this.structures.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer, "media/golden_line/")) {
                 return false;
             }
 
@@ -849,6 +856,9 @@ namespace GoldenLine {
             const ex = eye[0];
             const ey = eye[1];
             const ez = eye[2] - originZ;
+            // Under the hill there is no sky: the haze, the sky fill and the reflections die away (main.js,
+            // structures/index.js).
+            const inside = this.structures.tunnelFactor(eye[0], eye[1], eye[2]);
 
             // A right-handed look-at, y up, the camera looking down -z in view space (three's).
             let fx = target[0] - eye[0];
@@ -909,16 +919,16 @@ namespace GoldenLine {
             this.setColor(G_FOG_AWAY, C_FOG_AWAY, 1.0, p[VALLEY_DENSITY]);
             // The valley mist lies about 33 m below the line at the ride's position.
             const rideZ = this.view != VIEW_OUTSIDE ? eye[2] : this.riding ? this.world.value.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : eye[2]);
-            this.set4(G_VALLEY, this.world.value.track.Y(rideZ) - 33.0, 1.0 / 19.0, 1.0, p[CLOUD_AMOUNT]);
+            this.set4(G_VALLEY, this.world.value.track.Y(rideZ) - 33.0, 1.0 / 19.0, 1.0 - inside * 0.9, p[CLOUD_AMOUNT]);
             this.setColor(G_CLOUD_LIT, C_CLOUD_LIT, 1.0, p[STARS]);
             this.setColor(G_CLOUD_SHADE, C_CLOUD_SHADE, 1.0, p[GROUND_FILL]);
             this.set4(G_CLOUD_SHIFT, this.cloudShiftX, this.cloudShiftY, 0.0, 0.0);
             this.setColor(G_GROUND_BOUNCE, C_HEMI_GROUND, 0.8, 0.0);
             const bounce = p[SUN_INTENSITY] * 0.036 * sunVisible;
             // scene.environmentIntensity
-            this.setColor(G_BOUNCE, C_SUN, bounce, 0.55);
-            this.setColor(G_HEMI_SKY, C_HEMI_SKY, p[HEMI_INTENSITY], 0.0);
-            this.setColor(G_HEMI_GROUND, C_HEMI_GROUND, p[HEMI_INTENSITY], 0.0);
+            this.setColor(G_BOUNCE, C_SUN, bounce, 0.55 * (1.0 - 0.7 * inside));
+            this.setColor(G_HEMI_SKY, C_HEMI_SKY, p[HEMI_INTENSITY] * (1.0 - 0.8 * inside), 0.0);
+            this.setColor(G_HEMI_GROUND, C_HEMI_GROUND, p[HEMI_INTENSITY] * (1.0 - 0.8 * inside), 0.0);
             // The far ridges' rings move with the camera, wrapped in double precision.
             for (let i = 0; i < 4; i++) {
                 const x = (eye[0] * RIDGE_DRIFT[i]) / RIDGE_TILE[i] + RIDGE_AT[i * 2];
@@ -926,8 +936,18 @@ namespace GoldenLine {
                 c[G_RIDGE_SHIFT + i * 2] = <f32>(x - Math.floor(x));
                 c[G_RIDGE_SHIFT + i * 2 + 1] = <f32>(z - Math.floor(z));
             }
-            // From a carriage seat the lamp-lit saloon is what the eye settles on: it opens a little.
-            this.set4(G_TONE, p[EXPOSURE] * (this.view == VIEW_SEAT ? 1.06 : 1.0), width, height, 0.0);
+            // The eye (main.js). Out of doors it opens wide in the dark of a bore and stays open until the
+            // camera itself is out in the sun, so the daylight ahead burns out; then it closes over a second or
+            // two. From a carriage seat the lamp-lit saloon is what the eye settles on, so it opens far less.
+            const eyeTarget = this.view == VIEW_SEAT ? (1.0 + inside * 2.2) * 1.06 : 1.0 + this.structures.eyeDark * (EYE_OPEN - 1.0);
+            if (this.snapExposure || this.args.test) {
+                this.exposureAdapt = eyeTarget;
+                this.snapExposure = false;
+            } else {
+                const tau = eyeTarget > this.exposureAdapt ? 1.3 : 0.62;
+                this.exposureAdapt += (eyeTarget - this.exposureAdapt) * (1.0 - Math.exp(-this.lastDt / tau));
+            }
+            this.set4(G_TONE, p[EXPOSURE] * this.exposureAdapt, width, height, 0.0);
             this.set4(G_MIRROR, 0.0, 0.0, p[LAMPS], 0.0);
             this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
         }
@@ -1028,6 +1048,9 @@ namespace GoldenLine {
                 this.time, firstFrame || this.args.test);
             // The permanent way and everything beside the line: the tunnel state, the stone window and the
             // lineside pools re-packed about the camera.
+            // (its engine lights the bore it runs through: index.js's LOCO_ANCHORS)
+            this.structures.setEngine(this.train.vehiclePoint(0, 0.0, 2.45, -4.9), this.train.vehiclePoint(0, 0.0, 1.95, 6.85),
+                this.train.vehiclePoint(0, 0.0, 0.0, 0.0)[2], this.tod.numbers[LAMPS]);
             this.structures.update(commandList, originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
                 this.cameraTarget[2] - this.cameraEye[2], this.view != VIEW_OUTSIDE, firstFrame || this.args.test);
 
