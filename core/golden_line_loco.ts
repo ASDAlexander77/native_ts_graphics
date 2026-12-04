@@ -35,7 +35,7 @@ const LOCO_WHISTLE: number[] = [0.3, 3.95, -2.35];
 const LOCO_COCK_Z: number = 5.3;    // LOCO_ANCHORS.cylinderCocks[0][2]
 
 function locoAlong(profile: number[][], seg: int, crease: number): Part {
-    return toAxis(lathe(profile, seg, crease), AX_Z);
+    return lathe(profile, seg, crease).axis(AX_Z);
 }
 function locoAlong48(profile: number[][]): Part { return locoAlong(profile, 48, 0.6); }
 function locoUp(profile: number[][], seg: int): Part { return lathe(profile, seg, 0.6); }
@@ -94,7 +94,7 @@ const LOCO_BELPAIRE_HALF: number[][] = [
 ];
 function locoBelpaire(): number[][] {
     const full: number[][] = [];
-    for (let k = 0; k < LOCO_BELPAIRE_HALF.length; k++) full.push(LOCO_BELPAIRE_HALF[k]);
+    for (let k = 0; k < LOCO_BELPAIRE_HALF.length; k++) full.push([LOCO_BELPAIRE_HALF[k][0], LOCO_BELPAIRE_HALF[k][1]]);
     for (let k = LOCO_BELPAIRE_HALF.length - 2; k >= 0; k--) full.push([-LOCO_BELPAIRE_HALF[k][0], LOCO_BELPAIRE_HALF[k][1]]);
     return locoResample(full, 56);
 }
@@ -128,11 +128,9 @@ export class LocoMeshes {
 
 /** Paint and part helpers bound to the body bucket. */
 class LocoBuilder {
-    B: Bucket = paintBucket();
-    Lm: Bucket = lampBucket();
 
     /** A flat lettered plate. corners: bottom-left, bottom-right, top-right, top-left as seen. */
-    plate(bl: number[], br: number[], tr: number[], tl: number[], decal: int, recipe: Style): void {
+    plate(B: Bucket, Lm: Bucket, bl: number[], br: number[], tr: number[], tl: number[], decal: int, recipe: Style): void {
         const r = decalRect(decal);
         const u0 = r[0], v0 = r[1], u1 = r[2], v1 = r[3];
         const ux = br[0] - bl[0], uy = br[1] - bl[1], uz = br[2] - bl[2];
@@ -143,28 +141,28 @@ class LocoBuilder {
         const b0 = bl[0], b1 = bl[1], b2 = bl[2];
         const part = surface((a: number, b: number): number[] => [b0 + ux * a + wx * b, b1 + uy * a + wy * b, b2 + uz * a + wz * b], 1, 1,
             (x: number, y: number, z: number): number[] => [nx, ny, nz]);
-        this.B.add(part, recipe.withFn(CH_UV, (x: number, y: number, z: number, px: number, py: number, pz: number, a: number, b: number): number[] =>
-            [u0 + (u1 - u0) * a, v0 + (v1 - v0) * b]));
+        const style = recipe.withFn(CH_UV, (x: number, y: number, z: number, px: number, py: number, pz: number, a: number, b: number): number[] =>
+            [u0 + (u1 - u0) * a, v0 + (v1 - v0) * b]);
+        B.add(part, style);
     }
     /** A plate on either flank, reading the right way round. */
-    flankPlate(side: number, x: number, zc: number, yc: number, w: number, h: number, decal: int, recipe: Style): void {
+    flankPlate(B: Bucket, Lm: Bucket, side: number, x: number, zc: number, yc: number, w: number, h: number, decal: int, recipe: Style): void {
         const z0 = zc + side * (w / 2.0), z1 = zc - side * (w / 2.0);
-        this.plate([side * x, yc - h / 2.0, z0], [side * x, yc - h / 2.0, z1], [side * x, yc + h / 2.0, z1], [side * x, yc + h / 2.0, z0], decal, recipe);
+        this.plate(B, Lm, [side * x, yc - h / 2.0, z0], [side * x, yc - h / 2.0, z1], [side * x, yc + h / 2.0, z1], [side * x, yc + h / 2.0, z0], decal, recipe);
     }
     /** Add on the +x side as is, on the -x side mirrored. */
-    put(s: number, part: Part, recipe: Style): void {
-        this.B.add(s > 0.0 ? part : part.mirrorX(), recipe);
+    put(B: Bucket, Lm: Bucket, s: number, part: Part, recipe: Style): void {
+        if (s > 0.0) B.add(part, recipe);
+        else B.add(part.mirrorX(), recipe);
     }
-    whistle(x: number, y: number, z: number, s: number): void {
-        const B = this.B;
+    whistle(B: Bucket, Lm: Bucket, x: number, y: number, z: number, s: number): void {
         B.add(cyl(0.024 * s, y - 0.2 - 3.46, 8, AX_Y).at(x, (3.46 + y - 0.2) / 2.0, z), PAINT.brass);
         B.add(sphere(0.047 * s, 12, 8).at(x, y - 0.235, z), PAINT.brass);
         B.add(locoUp([[0.0, y - 0.2], [0.058 * s, y - 0.195], [0.06 * s, y - 0.17], [0.03 * s, y - 0.157], [0.048 * s, y - 0.146], [0.052 * s, y - 0.05], [0.044 * s, y - 0.018], [0.016 * s, y - 0.004], [0.0, y]], 16).at(x, 0.0, z), PAINT.brass);
         B.add(rodBetween([x, y - 0.235, z], [x * 0.5, y - 0.24, z - 0.3], 0.011 * s, 5), PAINT.brass);
     }
 
-    frames(): void {
-        const B = this.B;
+    frames(B: Bucket, Lm: Bucket): void {
         const outline: number[][] = [[-6.4, 0.96], [-4.5, 0.96], [-4.3, 0.7], [-3.5, 0.7], [-3.45, 1.12], [-2.85, 1.12], [-2.8, 0.7],
             [-1.3, 0.7], [-1.25, 1.12], [-0.65, 1.12], [-0.6, 0.7], [0.9, 0.7], [0.95, 1.12], [1.55, 1.12], [1.6, 0.7],
             [2.5, 0.7], [2.62, 0.9], [5.5, 0.9], [6.36, 1.0], [6.36, 1.56], [-4.3, 1.56], [-4.36, 1.49], [-6.4, 1.49]];
@@ -197,15 +195,14 @@ class LocoBuilder {
         }
     }
 
-    runningPlate(): void {
-        const B = this.B;
+    runningPlate(B: Bucket, Lm: Bucket): void {
         B.add(slab(-1.36, 1.36, 1.578, 1.628, -4.36, 5.56, 0.008, 1), PAINT.plate);
         const valance = lined(PAINT.black, coordZY, 0.6, 1.525, 4.9, 0.042);
         B.pair2(slabS(1.338, 1.362, 1.458, 1.592, -4.36, 5.56), valance, lined(PAINT.black, coordZY, 0.6, 1.525, 4.9, 0.042));
         // the plate sweeps down to the buffer beam
         const drop: number[][] = [[5.54, 1.628], [5.74, 1.605], [5.9, 1.51], [6.0, 1.38], [6.14, 1.325], [6.37, 1.322]];
         const outA: number[][] = [], outB: number[][] = [];
-        for (let k = 0; k < drop.length; k++) { outA.push(drop[k]); outB.push(drop[k]); }
+        for (let k = 0; k < drop.length; k++) { outA.push([drop[k][0], drop[k][1]]); outB.push([drop[k][0], drop[k][1]]); }
         for (let k = drop.length - 1; k >= 0; k--) { outA.push([drop[k][0], drop[k][1] - 0.052]); outB.push([drop[k][0], drop[k][1] - 0.13]); }
         B.add(extrudeSide(outA, -1.36, 1.36, 0.006, 1), lampLit(PAINT.black, 0.3));
         B.pair(extrudeSide(outB, 1.338, 1.364, 0.0, 1), PAINT.black);
@@ -220,8 +217,7 @@ class LocoBuilder {
         for (let q = 0; q < 2; q++) { const z = zs[q]; B.pair(rodBetween([1.2, 1.5, z], [1.26, 0.46, z], 0.024, 6), PAINT.black); }
     }
 
-    splashers(): void {
-        const B = this.B;
+    splashers(B: Bucket, Lm: Bucket): void {
         const R = DRIVER_RADIUS + 0.095;
         const a0 = Math.asin((1.625 - AY) / R);
         for (let k = 0; k < 3; k++) {
@@ -242,72 +238,71 @@ class LocoBuilder {
                 B.add(rodBetween([s * 0.942, 1.633, zd - Math.cos(a0) * R], [s * 0.942, 1.633, zd + Math.cos(a0) * R], 0.013, 6), PAINT.agedBrass);
                 if (k === 1) {
                     B.add(slab(s * 0.93, s * 0.953, 1.722, 1.902, zd - 0.665, zd + 0.665, 0.006, 1), PAINT.agedBrass);
-                    this.flankPlate(s, 0.9545, zd, 1.812, 1.3, 0.163, DECAL_NAMEPLATE, PAINT.black);
+                    this.flankPlate(B, Lm, s, 0.9545, zd, 1.812, 1.3, 0.163, DECAL_NAMEPLATE, PAINT.black);
                 }
             }
         }
     }
 
-    cylinders(): void {
+    cylinders(B: Bucket, Lm: Bucket): void {
         const CX = LOCO_CYL_X;
         for (let si = 0; si < 2; si++) {
             const s = si === 0 ? 1.0 : -1.0;
-            this.put(s, locoAlong([[0.0, 4.1], [0.255, 4.1], [0.255, 4.14], [0.298, 4.15], [0.298, 4.19], [0.282, 4.2], [0.282, 5.16], [0.298, 5.17], [0.298, 5.215], [0.255, 5.23], [0.0, 5.23]], 30, 0.4).at(CX, AY, 0.0),
+            this.put(B, Lm, s, locoAlong([[0.0, 4.1], [0.255, 4.1], [0.255, 4.14], [0.298, 4.15], [0.298, 4.19], [0.282, 4.2], [0.282, 5.16], [0.298, 5.17], [0.298, 5.215], [0.255, 5.23], [0.0, 5.23]], 30, 0.4).at(CX, AY, 0.0),
                 PAINT.black);
-            this.put(s, locoAlong([[0.286, 4.24], [0.292, 4.245], [0.292, 5.115], [0.286, 5.12]], 30, 0.6).at(CX, AY, 0.0),
+            this.put(B, Lm, s, locoAlong([[0.286, 4.24], [0.292, 4.245], [0.292, 5.115], [0.286, 5.12]], 30, 0.6).at(CX, AY, 0.0),
                 PAINT.green.withFn(CH_PANEL, (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): number[] => [z - 4.68, 0.0, 0.39, 8.0]));
             // front cover: flat, oily black, a raised joint ring inside its bolt circle (no convex mirror)
-            this.put(s, locoAlong([[0.186, 5.23], [0.182, 5.243], [0.15, 5.246], [0.144, 5.238], [0.062, 5.238], [0.056, 5.252], [0.0, 5.254]], 28, 0.35).at(CX, AY, 0.0), PAINT.dull);
-            this.put(s, torus(0.246, 0.006, 5, 40, Math.PI * 2.0).at(CX, AY, 5.231), PAINT.gear);
+            this.put(B, Lm, s, locoAlong([[0.186, 5.23], [0.182, 5.243], [0.15, 5.246], [0.144, 5.238], [0.062, 5.238], [0.056, 5.252], [0.0, 5.254]], 28, 0.35).at(CX, AY, 0.0), PAINT.dull);
+            this.put(B, Lm, s, torus(0.246, 0.006, 5, 40, Math.PI * 2.0).at(CX, AY, 5.231), PAINT.gear);
             for (let k = 0; k < 12; k++) {
                 const a = (k / 12.0) * Math.PI * 2.0 + 0.26;
-                this.put(s, cyl(0.017, 0.028, 6, AX_Z).at(CX + Math.cos(a) * 0.215, AY + Math.sin(a) * 0.215, 5.237), PAINT.buffer);
+                this.put(B, Lm, s, cyl(0.017, 0.028, 6, AX_Z).at(CX + Math.cos(a) * 0.215, AY + Math.sin(a) * 0.215, 5.237), PAINT.buffer);
             }
             // piston gland
-            this.put(s, cyl(0.085, 0.08, 14, AX_Z).at(CX, AY, 4.075), PAINT.steel);
+            this.put(B, Lm, s, cyl(0.085, 0.08, 14, AX_Z).at(CX, AY, 4.075), PAINT.steel);
             // steam chest and valve covers
-            this.put(s, slab(0.74, 1.35, 1.2, 1.56, 4.18, 5.2, 0.07, 2), PAINT.black);
-            this.put(s, cyl(0.125, 0.09, 18, AX_Z).at(1.06, 1.36, 5.23), PAINT.dull);
-            this.put(s, cyl(0.05, 0.07, 10, AX_Z).at(1.06, 1.36, 5.3), PAINT.gear);
+            this.put(B, Lm, s, slab(0.74, 1.35, 1.2, 1.56, 4.18, 5.2, 0.07, 2), PAINT.black);
+            this.put(B, Lm, s, cyl(0.125, 0.09, 18, AX_Z).at(1.06, 1.36, 5.23), PAINT.dull);
+            this.put(B, Lm, s, cyl(0.05, 0.07, 10, AX_Z).at(1.06, 1.36, 5.3), PAINT.gear);
             // drain cocks: the anchors are where the steam blows from
             const cocks: number[][] = [[5.13, LOCO_COCK_Z], [4.34, 4.24]];
             for (let q = 0; q < 2; q++) {
                 const z0 = cocks[q][0], z1 = cocks[q][1];
-                this.put(s, rodBetween([CX, AY - 0.28, z0], [CX, 0.55, z1], 0.021, 7), PAINT.copper);
-                this.put(s, sphere(0.036, 8, 6).at(CX, 0.648, (z0 + z1) / 2.0), PAINT.brass);
-                this.put(s, torus(0.022, 0.008, 5, 10, Math.PI * 2.0).at(CX, 0.55, z1), PAINT.brass);
+                this.put(B, Lm, s, rodBetween([CX, AY - 0.28, z0], [CX, 0.55, z1], 0.021, 7), PAINT.copper);
+                this.put(B, Lm, s, sphere(0.036, 8, 6).at(CX, 0.648, (z0 + z1) / 2.0), PAINT.brass);
+                this.put(B, Lm, s, torus(0.022, 0.008, 5, 10, Math.PI * 2.0).at(CX, 0.55, z1), PAINT.brass);
             }
-            this.put(s, rodBetween([CX - 0.02, 0.65, 5.18], [0.72, 0.84, 2.6], 0.011, 4), PAINT.iron);
+            this.put(B, Lm, s, rodBetween([CX - 0.02, 0.65, 5.18], [0.72, 0.84, 2.6], 0.011, 4), PAINT.iron);
             // slide bars and the motion bracket that carries their far end
             const dys: number[] = [-0.158, 0.158];
             for (let q = 0; q < 2; q++) {
                 const dy = dys[q];
-                this.put(s, slab(CX - 0.03, CX + 0.07, AY + dy - 0.022, AY + dy + 0.022, 2.52, 4.12, 0.008, 1), PAINT.steel);
+                this.put(B, Lm, s, slab(CX - 0.03, CX + 0.07, AY + dy - 0.022, AY + dy + 0.022, 2.52, 4.12, 0.008, 1), PAINT.steel);
             }
-            this.put(s, slab(0.6, 1.2, AY + 0.17, AY + 0.31, 2.44, 2.55, 0.02, 2), PAINT.black);
-            this.put(s, slab(0.6, 0.72, AY - 0.3, AY + 0.31, 2.45, 2.54, 0.02, 2), PAINT.black);
+            this.put(B, Lm, s, slab(0.6, 1.2, AY + 0.17, AY + 0.31, 2.44, 2.55, 0.02, 2), PAINT.black);
+            this.put(B, Lm, s, slab(0.6, 0.72, AY - 0.3, AY + 0.31, 2.45, 2.54, 0.02, 2), PAINT.black);
             // mechanical lubricator on the running plate and its oil pipes
-            this.put(s, slab(1.0, 1.24, 1.628, 1.8, 4.32, 4.62, 0.025, 2), PAINT.black);
-            this.put(s, cyl(0.03, 0.05, 8, AX_Y).at(1.12, 1.82, 4.47), PAINT.brass);
-            this.put(s, tube([[1.12, 1.72, 4.62], [1.1, 1.66, 4.85], [0.98, 1.6, 4.95]], 0.012, 5), PAINT.copper);
+            this.put(B, Lm, s, slab(1.0, 1.24, 1.628, 1.8, 4.32, 4.62, 0.025, 2), PAINT.black);
+            this.put(B, Lm, s, cyl(0.03, 0.05, 8, AX_Y).at(1.12, 1.82, 4.47), PAINT.brass);
+            this.put(B, Lm, s, tube([[1.12, 1.72, 4.62], [1.1, 1.66, 4.85], [0.98, 1.6, 4.95]], 0.012, 5), PAINT.copper);
             // steam pipe dropping from the smokebox into the steam chest
-            this.put(s, tube([[0.7, 2.2, 4.72], [0.9, 1.95, 4.72], [0.98, 1.7, 4.72], [0.98, 1.54, 4.72]], 0.115, 12), PAINT.black);
-            this.put(s, torus(0.118, 0.014, 6, 18, Math.PI * 2.0).rx(Math.PI / 2.0).at(0.98, 1.64, 4.72), PAINT.black);
+            this.put(B, Lm, s, tube([[0.7, 2.2, 4.72], [0.9, 1.95, 4.72], [0.98, 1.7, 4.72], [0.98, 1.54, 4.72]], 0.115, 12), PAINT.black);
+            this.put(B, Lm, s, torus(0.118, 0.014, 6, 18, Math.PI * 2.0).rx(Math.PI / 2.0).at(0.98, 1.64, 4.72), PAINT.black);
         }
     }
 
-    bogieFrame(): void {
+    bogieFrame(B: Bucket, Lm: Bucket): void {
         for (let si = 0; si < 2; si++) {
             const s = si === 0 ? 1.0 : -1.0;
-            this.put(s, extrudeSide([[2.5, 0.55], [2.7, 0.4], [3.35, 0.44], [3.55, 0.62], [4.25, 0.62], [4.45, 0.44], [5.1, 0.4], [5.3, 0.55], [5.25, 0.72], [2.55, 0.72]], 0.575, 0.625, 0.01, 1), PAINT.black);
-            for (let k = 0; k < 5; k++) this.put(s, slab(0.63, 0.665, 0.4 - k * 0.026, 0.42 - k * 0.026, 3.52 + k * 0.05, 4.28 - k * 0.05, 0.006, 1), PAINT.gear);
-            this.put(s, slab(0.62, 0.67, 0.28, 0.56, 3.84, 3.96, 0.015, 2), PAINT.gear);
+            this.put(B, Lm, s, extrudeSide([[2.5, 0.55], [2.7, 0.4], [3.35, 0.44], [3.55, 0.62], [4.25, 0.62], [4.45, 0.44], [5.1, 0.4], [5.3, 0.55], [5.25, 0.72], [2.55, 0.72]], 0.575, 0.625, 0.01, 1), PAINT.black);
+            for (let k = 0; k < 5; k++) this.put(B, Lm, s, slab(0.63, 0.665, 0.4 - k * 0.026, 0.42 - k * 0.026, 3.52 + k * 0.05, 4.28 - k * 0.05, 0.006, 1), PAINT.gear);
+            this.put(B, Lm, s, slab(0.62, 0.67, 0.28, 0.56, 3.84, 3.96, 0.015, 2), PAINT.gear);
         }
-        this.B.add(slab(-0.62, 0.62, 0.52, 0.8, 3.7, 4.1, 0.04, 2), PAINT.black);
+        B.add(slab(-0.62, 0.62, 0.52, 0.8, 3.7, 4.1, 0.04, 2), PAINT.black);
     }
 
-    smokebox(): void {
-        const B = this.B;
+    smokebox(B: Bucket, Lm: Bucket): void {
         const BY = LOCO_BOILER_Y;
         B.add(locoAlong([[0.8, 3.68], [0.832, 3.7], [0.832, 5.76], [0.815, 5.79], [0.72, 5.8]], 56, 0.6).at(0.0, BY, 0.0), PAINT.satin);
         const rings: number[] = [3.74, 5.72];
@@ -339,7 +334,7 @@ class LocoBuilder {
         }
         B.add(sphere(0.026, 10, 8).at(0.0, BY, 6.095), PAINT.brass);
         B.add(slab(-0.25, 0.25, 2.99, 3.15, 5.9, 5.955, 0.008, 1), PAINT.agedBrass);
-        this.plate([-0.235, 2.997, 5.958], [0.235, 2.997, 5.958], [0.235, 3.143, 5.958], [-0.235, 3.143, 5.958], DECAL_SMOKE_PLATE, PAINT.black);
+        this.plate(B, Lm, [-0.235, 2.997, 5.958], [0.235, 2.997, 5.958], [0.235, 3.143, 5.958], [-0.235, 3.143, 5.958], DECAL_SMOKE_PLATE, PAINT.black);
         // saddle between the frames
         B.add(extrude([[-0.66, 1.62], [0.66, 1.62], [0.58, 1.8], [0.62, 2.1], [-0.62, 2.1], [-0.58, 1.8]], 1.15, 0.03, 1).at(0.0, 0.0, 4.75), lampLit(PAINT.black, 0.3));
         // lamp irons over the door
@@ -347,8 +342,7 @@ class LocoBuilder {
         for (let q = 0; q < 2; q++) { const x = xs[q]; B.add(slabS(x - 0.02, x + 0.02, 3.2, 3.34, 5.84, 5.87), PAINT.black); }
     }
 
-    chimney(): void {
-        const B = this.B;
+    chimney(B: Bucket, Lm: Bucket): void {
         const top = ANCHOR_CHIMNEY[1], z = ANCHOR_CHIMNEY[2];
         B.add(locoUp([[0.42, 3.39], [0.35, 3.44], [0.285, 3.49], [0.245, 3.56], [0.222, 3.66], [0.208, 3.93]], 28).at(0.0, 0.0, z), PAINT.black);
         // weathered copper: brown, with soot laid thickest round the lip and blown back over the rear half
@@ -365,8 +359,7 @@ class LocoBuilder {
         B.add(locoUp([[0.205, top - 0.006], [0.186, 4.03], [0.0, 4.03]], 24).at(0.0, 0.0, z), PAINT.matte);
     }
 
-    boiler(): void {
-        const B = this.B;
+    boiler(B: Bucket, Lm: Bucket): void {
         const BY = LOCO_BOILER_Y;
         const prof: number[][] = [];
         for (let i = 0; i < 13; i++) { const z = -1.72 + (i / 12.0) * 5.44; prof.push([locoBoilerRadius(z), z]); }
@@ -380,14 +373,13 @@ class LocoBuilder {
         }
         // firebox: round at the boiler joint, square shouldered further back
         const joint = locoRoundSection(locoBoilerRadius(-1.72));
-        const bel = belpaireSection;
         const zs: number[] = [-4.36, -2.45, -2.3, -2.15, -2.0, -1.86, -1.72];
         const mixAt: number[] = [1.0, 1.0, 0.94, 0.74, 0.44, 0.14, 0.0];
         B.add(surface((u: number, v: number): number[] => {
             const k: int = Math.round(v * 6.0);
             const i: int = Math.round(u * 56.0);
             const m = mixAt[k];
-            return [joint[i][0] + (bel[i][0] - joint[i][0]) * m, joint[i][1] + (bel[i][1] - joint[i][1]) * m, zs[k]];
+            return [joint[i][0] + (belpaireSection[i][0] - joint[i][0]) * m, joint[i][1] + (belpaireSection[i][1] - joint[i][1]) * m, zs[k]];
         }, 56, 6, (x: number, y: number, z: number): number[] => [x, y - 2.45, 0.0]), locoSoot(PAINT.green));
         // the cladding band at the front of the firebox, and washout plugs
         const fb: number[] = [-2.46, -3.42];
@@ -403,8 +395,7 @@ class LocoBuilder {
         }
     }
 
-    fittings(): void {
-        const B = this.B;
+    fittings(B: Bucket, Lm: Bucket): void {
         const vy = LOCO_SAFETY_VALVES[1], vz = LOCO_SAFETY_VALVES[2];
         B.add(locoUp([[0.4, 3.37], [0.345, 3.43], [0.262, 3.475], [0.214, 3.535], [0.19, 3.63], [0.182, 3.74], [0.192, 3.83], [0.214, 3.885], [0.218, 3.905], [0.2, 3.93], [0.15, 3.945], [0.0, 3.95]], 40).at(0.0, 0.0, vz), PAINT.brass);
         const vxs: number[] = [-0.075, 0.075];
@@ -417,8 +408,8 @@ class LocoBuilder {
         B.add(locoUp([[0.47, 3.33], [0.39, 3.43], [0.34, 3.49], [0.318, 3.57], [0.312, 3.68], [0.297, 3.755], [0.255, 3.828], [0.178, 3.885], [0.09, 3.912], [0.0, 3.92]], 44).at(0.0, 0.0, 1.45), PAINT.brass);
         // whistle at its anchor, with a smaller shrill one beside it
         const wx = LOCO_WHISTLE[0], wy = LOCO_WHISTLE[1], wz = LOCO_WHISTLE[2];
-        this.whistle(wx, wy, wz, 1.3);
-        this.whistle(-0.15, wy - 0.07, wz - 0.12, 0.95);
+        this.whistle(B, Lm, wx, wy, wz, 1.3);
+        this.whistle(B, Lm, -0.15, wy - 0.07, wz - 0.12, 0.95);
         // handrails with their knobs, carried round over the smokebox door
         const railZ: number[] = [-1.6, -0.4, 0.9, 2.3, 3.7, 4.6, 5.5];
         const knobZ: number[] = [-3.9, -2.75, -1.5, -0.55, 0.45, 1.5, 2.65, 3.45, 4.35, 5.35];
@@ -456,18 +447,17 @@ class LocoBuilder {
         }
     }
 
-    cab(): void {
-        const B = this.B;
+    cab(B: Bucket, Lm: Bucket): void {
         const side: number[][] = [[-6.45, 1.6], [-4.34, 1.6]];
-        for (let k = 0; k < CAB_CUT.length; k++) side.push(CAB_CUT[k]);
+        for (let k = 0; k < CAB_CUT.length; k++) side.push([CAB_CUT[k][0], CAB_CUT[k][1]]);
         const sideIn: number[][] = [], sideOut: number[][] = [];
         for (let k = 0; k < side.length; k++) { sideIn.push([1.292, side[k][1], side[k][0]]); sideOut.push([1.326, side[k][1], side[k][0]]); }
         const door: number[][] = [[-7.5, 1.585], [-6.46, 1.585], [-6.46, 2.4], [-6.56, 2.44], [-7.4, 2.44], [-7.5, 2.36]];
         const doorTop: number[][] = [[-7.5, 2.36], [-7.43, 2.425], [-7.36, 2.438], [-6.98, 2.438], [-6.6, 2.438], [-6.53, 2.425], [-6.46, 2.4]];
         for (let si = 0; si < 2; si++) {
             const s = si === 0 ? 1.0 : -1.0;
-            this.put(s, polygon(side, [], (z: number, y: number): number[] => [1.326, y, z], [1.0, 0.0, 0.0]), lined(PAINT.green, coordZY, -5.39, 2.03, 0.98, 0.35));
-            this.put(s, strip(sideIn, sideOut, (x: number, y: number, z: number): number[] => [0.0, y - 2.2, z + 5.3]), PAINT.black);
+            this.put(B, Lm, s, polygon(side, [], (z: number, y: number): number[] => [1.326, y, z], [1.0, 0.0, 0.0]), lined(PAINT.green, coordZY, -5.39, 2.03, 0.98, 0.35));
+            this.put(B, Lm, s, strip(sideIn, sideOut, (x: number, y: number, z: number): number[] => [0.0, y - 2.2, z + 5.3]), PAINT.black);
             const bead: number[][] = [];
             for (let k = 0; k < CAB_CUT.length; k++) {
                 const z = CAB_CUT[k][0], y = CAB_CUT[k][1];
@@ -476,18 +466,18 @@ class LocoBuilder {
             B.add(tubeFull(bead, 0.022, 8, 70, false), PAINT.bead2);
             // side window and its brass surround
             // the fire shows faintly through the cab side window once the light has gone
-            this.put(s, polygon(locoCabWin(0.0), [], (z: number, y: number): number[] => [1.329, y, z], [1.0, 0.0, 0.0]), PAINT.glass.with(CH_SURF, [0.12, 0.0, 0.7, 0.5]));
-            this.put(s, moulding(locoCabWin, [[0.026, 0.0], [0.019, 0.012], [0.006, 0.012], [0.0, 0.003]], (z: number, y: number, h: number): number[] => [1.328 + h, y, z], [1.0, 0.0, 0.0]), PAINT.agedBrass);
+            this.put(B, Lm, s, polygon(locoCabWin(0.0), [], (z: number, y: number): number[] => [1.329, y, z], [1.0, 0.0, 0.0]), PAINT.glass.with(CH_SURF, [0.12, 0.0, 0.7, 0.5]));
+            this.put(B, Lm, s, moulding(locoCabWin, [[0.026, 0.0], [0.019, 0.012], [0.006, 0.012], [0.0, 0.003]], (z: number, y: number, h: number): number[] => [1.328 + h, y, z], [1.0, 0.0, 0.0]), PAINT.agedBrass);
             // cab handrails at the doorway: steel, browned except where hands have worn it
             B.add(rodBetween([s * 1.335, 1.66, -6.46], [s * 1.335, 3.12, -6.46], 0.022, 8), PAINT.grab);
             const ys: number[] = [1.68, 2.42, 3.1];
             for (let q = 0; q < 3; q++) B.add(rodBetween([s * 1.29, ys[q], -6.43], [s * 1.335, ys[q], -6.46], 0.016, 6), PAINT.gear);
             // lower valance below the footplate
             B.add(slab(s * 1.3, s * 1.345, 1.13, 1.6, -5.68, -4.34, 0.012, 1), lined(PAINT.black, coordZY, -5.01, 1.365, 0.63, 0.19));
-            this.flankPlate(s, 1.3345, -5.43, 2.05, 0.66, 0.289, DECAL_LOCO_PLATE, PAINT.black);
+            this.flankPlate(B, Lm, s, 1.3345, -5.43, 2.05, 0.66, 0.289, DECAL_LOCO_PLATE, PAINT.black);
             // the half doors across the gap to the tender: they close the daylight out of the coupling
-            this.put(s, polygon(door, [], (z: number, y: number): number[] => [1.272, y, z], [1.0, 0.0, 0.0]), lined(PAINT.green, coordZY, -6.98, 2.01, 0.43, 0.35));
-            this.put(s, polygon(door, [], (z: number, y: number): number[] => [1.258, y, z], [-1.0, 0.0, 0.0]), PAINT.shade);
+            this.put(B, Lm, s, polygon(door, [], (z: number, y: number): number[] => [1.272, y, z], [1.0, 0.0, 0.0]), lined(PAINT.green, coordZY, -6.98, 2.01, 0.43, 0.35));
+            this.put(B, Lm, s, polygon(door, [], (z: number, y: number): number[] => [1.258, y, z], [-1.0, 0.0, 0.0]), PAINT.shade);
             const dt: number[][] = [];
             for (let k = 0; k < doorTop.length; k++) dt.push([s * 1.265, doorTop[k][1], doorTop[k][0]]);
             B.add(tubeFull(dt, 0.015, 7, 48, false), PAINT.strip);
@@ -542,11 +532,10 @@ class LocoBuilder {
         }
     }
 
-    bufferBeam(): void {
-        const B = this.B;
+    bufferBeam(B: Bucket, Lm: Bucket): void {
         const beam = lined(lampLit(PAINT.beam, 0.026), coordXY, 0.0, 1.13, 1.268, 0.135);
         B.add(slab(-1.335, 1.335, 0.935, 1.325, 6.34, 6.475, 0.012, 1), beam);
-        this.plate([0.19, 1.048, 6.478], [0.65, 1.048, 6.478], [0.65, 1.192, 6.478], [0.19, 1.192, 6.478], DECAL_BUFFER_NUM, lampLit(PAINT.beam, 0.026));
+        this.plate(B, Lm, [0.19, 1.048, 6.478], [0.65, 1.048, 6.478], [0.65, 1.192, 6.478], [0.19, 1.192, 6.478], DECAL_BUFFER_NUM, lampLit(PAINT.beam, 0.026));
         // bolt heads along the top and bottom of the beam
         const by: number[] = [0.958, 1.303];
         for (let k = -12; k <= 12; k++) for (let q = 0; q < 2; q++) B.add(sphere(0.012, 6, 4).at(k * 0.108, by[q], 6.476), PAINT.dull);
@@ -570,7 +559,7 @@ class LocoBuilder {
             B.add(locoAlong([[0.0, 6.36], [0.072, 6.37], [0.078, 6.5], [0.066, 6.512]], 18, 0.6).at(s * 1.02, 1.455, 0.0), PAINT.black);
             B.add(cyl(0.028, 0.05, 8, AX_Y).at(s * 1.02, 1.55, 6.43), PAINT.black);
             B.add(torus(0.064, 0.0065, 6, 24, Math.PI * 2.0).at(s * 1.02, 1.455, 6.51), PAINT.gear);
-            this.Lm.add(locoAlong([[0.061, 6.508], [0.057, 6.522], [0.048, 6.533], [0.034, 6.542], [0.018, 6.547], [0.0, 6.549]], 24, 0.6).at(s * 1.02, 1.455, 0.0), new Style().with(CH_COLOR, [3.4, 2.25, 1.0]));
+            Lm.add(locoAlong([[0.061, 6.508], [0.057, 6.522], [0.048, 6.533], [0.034, 6.542], [0.018, 6.547], [0.0, 6.549]], 24, 0.6).at(s * 1.02, 1.455, 0.0), new Style().with(CH_COLOR, [3.4, 2.25, 1.0]));
             // guard irons and front steps
             B.add(tube([[s * 0.76, 0.95, 5.63], [s * 0.76, 0.5, 5.67], [s * 0.76, 0.22, 5.6], [s * 0.76, 0.12, 5.52]], 0.03, 6), PAINT.black);
             const ty: number[] = [0.62, 0.9];
@@ -593,8 +582,7 @@ class LocoBuilder {
         B.add(tube([[-0.2, 0.97, 6.46], [-0.22, 0.77, 6.55], [-0.29, 0.69, 6.53], [-0.35, 0.8, 6.49]], 0.028, 8), PAINT.matte);
     }
 
-    headlamp(): void {
-        const B = this.B;
+    headlamp(B: Bucket, Lm: Bucket): void {
         const hx = ANCHOR_HEADLAMP[0], hy = ANCHOR_HEADLAMP[1], hz = ANCHOR_HEADLAMP[2];
         B.add(locoAlong([[0.0, 6.6], [0.1, 6.61], [0.152, 6.655], [0.168, 6.69], [0.168, hz - 0.035], [0.182, hz - 0.03], [0.182, hz - 0.004], [0.156, hz - 0.002]], 36, 0.6).at(hx, hy, 0.0), PAINT.black);
         B.add(torus(0.155, 0.01, 8, 44, Math.PI * 2.0).at(hx, hy, hz - 0.004), PAINT.agedBrass);
@@ -612,7 +600,7 @@ class LocoBuilder {
         B.add(slab(-0.11, 0.11, 1.35, 1.66, 6.5, 6.64, 0.02, 1), lampLit(PAINT.black, 0.3));
         B.add(slab(-0.17, 0.17, hy - 0.19, hy - 0.155, 6.56, 6.8, 0.012, 1), PAINT.black);
         B.add(extrude([[-0.17, -0.155], [0.17, -0.155], [0.15, -0.1], [0.07, -0.15], [-0.07, -0.15], [-0.15, -0.1]], 0.05, 0.006, 1).at(hx, hy, 6.7), PAINT.black);
-        this.Lm.add(locoAlong([[0.15, hz - 0.006], [0.14, hz + 0.017], [0.12, hz + 0.036], [0.09, hz + 0.052], [0.05, hz + 0.062], [0.0, hz + 0.065]], 44, 0.6).at(hx, hy, 0.0), new Style().with(CH_COLOR, [15.0, 11.2, 6.0]));
+        Lm.add(locoAlong([[0.15, hz - 0.006], [0.14, hz + 0.017], [0.12, hz + 0.036], [0.09, hz + 0.052], [0.05, hz + 0.062], [0.0, hz + 0.065]], 44, 0.6).at(hx, hy, 0.0), new Style().with(CH_COLOR, [15.0, 11.2, 6.0]));
     }
 }
 
@@ -640,8 +628,9 @@ function locoPanelBand(zb: number, half: number): Style {
 
 function locoBelLoop(zb: number, dz: number, grow: number): number[][] {
     const out: number[][] = [];
-    const bel = belpaireSection;
-    for (let k = 0; k < bel.length; k++) out.push([bel[k][0] * (1.0 + grow), 2.45 + (bel[k][1] - 2.45) * (1.0 + grow), zb + dz]);
+    for (let k = 0; k < belpaireSection.length; k++) {
+        out.push([belpaireSection[k][0] * (1.0 + grow), 2.45 + (belpaireSection[k][1] - 2.45) * (1.0 + grow), zb + dz]);
+    }
     return out;
 }
 
@@ -722,22 +711,24 @@ function locoCrosshead(s: number): Bucket {
 /** The engine's meshes, as golden-line's buildLoco returns them (before the occlusion bake). */
 export function buildLoco(): LocoMeshes {
     const lb = new LocoBuilder();
-    lb.frames();
-    lb.runningPlate();
-    lb.splashers();
-    lb.cylinders();
-    lb.bogieFrame();
-    lb.smokebox();
-    lb.chimney();
-    lb.boiler();
-    lb.fittings();
-    lb.cab();
-    lb.bufferBeam();
-    lb.headlamp();
+    const B = paintBucket();
+    const Lm = lampBucket();
+    lb.frames(B, Lm);
+    lb.runningPlate(B, Lm);
+    lb.splashers(B, Lm);
+    lb.cylinders(B, Lm);
+    lb.bogieFrame(B, Lm);
+    lb.smokebox(B, Lm);
+    lb.chimney(B, Lm);
+    lb.boiler(B, Lm);
+    lb.fittings(B, Lm);
+    lb.cab(B, Lm);
+    lb.bufferBeam(B, Lm);
+    lb.headlamp(B, Lm);
 
     const out = new LocoMeshes();
-    out.body = lb.B;
-    out.lamps = lb.Lm;
+    out.body = B;
+    out.lamps = Lm;
     out.driver = locoDriver(false);
     out.driverMain = locoDriver(true);
     out.bogie = locoBogie();

@@ -96,6 +96,7 @@ function bucketCap(b: int): int {
 }
 
 // Reads heights back from a chunk's terrain mesh, so trees stand on exactly what is drawn (ground.js).
+// The mesh is given again to each read: this keeps only its rows' z and the columns.
 @final
 export class TerrainHeights {
     private columns: number[];
@@ -103,7 +104,7 @@ export class TerrainHeights {
     private nc: int;
     private nr: int;
 
-    constructor(private mesh: TerrainMesh) {
+    constructor(mesh: TerrainMesh) {
         this.columns = terrainColumns();
         this.nc = this.columns.length;
         this.nr = mesh.vertexCount / this.nc;
@@ -126,12 +127,12 @@ export class TerrainHeights {
         return lo;
     }
 
-    private at(r: int, c: int): number {
-        return this.mesh.position[(r * this.nc + c) * 3 + 1];
+    private at(mesh: TerrainMesh, r: int, c: int): number {
+        return mesh.position[(r * this.nc + c) * 3 + 1];
     }
 
-    // Height at lateral offset d from the line and chunk-local z.
-    height(d: number, zl: number): number {
+    // Height at lateral offset d from the line and chunk-local z, on the mesh this was made from.
+    height(mesh: TerrainMesh, d: number, zl: number): number {
         const i = TerrainHeights.last(this.columns, d, this.nc);
         const j = TerrainHeights.last(this.rowZ, zl, this.nr);
         const cw = this.columns[i + 1] - this.columns[i];
@@ -139,22 +140,23 @@ export class TerrainHeights {
         const u = Math.max(0.0, Math.min(1.0, (d - this.columns[i]) / (cw != 0.0 ? cw : 1.0)));
         const v = Math.max(0.0, Math.min(1.0, (zl - this.rowZ[j]) / (rh != 0.0 ? rh : 1.0)));
         if (u + v <= 1.0) {
-            const a = this.at(j, i);
-            return a + (this.at(j, i + 1) - a) * u + (this.at(j + 1, i) - a) * v;
+            const a = this.at(mesh, j, i);
+            return a + (this.at(mesh, j, i + 1) - a) * u + (this.at(mesh, j + 1, i) - a) * v;
         }
-        const q = this.at(j + 1, i + 1);
-        return q + (this.at(j + 1, i) - q) * (1.0 - u) + (this.at(j, i + 1) - q) * (1.0 - v);
+        const q = this.at(mesh, j + 1, i + 1);
+        return q + (this.at(mesh, j + 1, i) - q) * (1.0 - u) + (this.at(mesh, j, i + 1) - q) * (1.0 - v);
     }
 
-    // The baked skyline tangent at lateral offset d and chunk-local z (chunk.js's horizonAt).
-    horizon(d: number, zl: number): number {
+    // The baked skyline tangent at lateral offset d and chunk-local z (chunk.js's horizonAt), on the mesh this
+    // was made from.
+    horizon(mesh: TerrainMesh, d: number, zl: number): number {
         const i = TerrainHeights.last(this.columns, d, this.nc);
         const j = TerrainHeights.last(this.rowZ, zl, this.nr);
         const cw = this.columns[i + 1] - this.columns[i];
         const rh = this.rowZ[j + 1] - this.rowZ[j];
         const u = Math.max(0.0, Math.min(1.0, (d - this.columns[i]) / (cw != 0.0 ? cw : 1.0)));
         const v = Math.max(0.0, Math.min(1.0, (zl - this.rowZ[j]) / (rh != 0.0 ? rh : 1.0)));
-        const e = this.mesh.extra;
+        const e = mesh.extra;
         const nc = this.nc;
         const h00: number = e[(j * nc + i) * 4 + 3];
         const h01: number = e[(j * nc + i + 1) * 4 + 3];
@@ -214,9 +216,10 @@ class MeshRange {
     }
 }
 
+@final
 export class TreeRenderer {
     private app: App;
-    private world: World;
+    private world: Shared<World>;
     private protos: Prototype[] = [];
     private wood: MeshRange[] = [];
     private leaf: MeshRange[] = [];
@@ -264,7 +267,7 @@ export class TreeRenderer {
     // The trees the culling sees (for the example's tests).
     treeCount: int = 0;
 
-    constructor(app: App, world: World) {
+    constructor(app: App, world: Shared<World>) {
         this.app = app;
         this.world = world;
         for (let i = 0; i < VEG_SLOTS; i++) {
@@ -720,8 +723,8 @@ export class TreeRenderer {
             return;
         }
         const slot = this.free.pop();
-        const world = this.world;
-        const trees = buildTrees(world, index);
+        const world = this.world.value;
+        const trees = buildTrees(this.world, index);
         const source = trees.data;
         const heights = new TerrainHeights(mesh);
         const z0 = mesh.z0;
@@ -745,7 +748,7 @@ export class TreeRenderer {
                     const offset = x - world.track.X(z);
                     const d = Math.abs(offset);
                     // Plant on the triangles that are actually drawn: far out they sit well below the planting heights.
-                    const y = Math.min(source[o + 1] + 0.1, heights.height(offset, zl)) - 0.12 - (d > 300.0 ? 0.35 * scale : 0.0);
+                    const y = Math.min(source[o + 1] + 0.1, heights.height(mesh, offset, zl)) - 0.12 - (d > 300.0 ? 0.35 * scale : 0.0);
                     // Crowns of trees beside the line must stay clear of the carriages.
                     const p = this.protos[proto];
                     if (d < 16.0 && y + p.height * scale > world.track.Y(z) - 1.0) {
@@ -771,15 +774,23 @@ export class TreeRenderer {
     }
 
     removeChunk(index: int) {
-        const kept: TreeSlot[] = [];
-        for (const s of this.slots) {
+        // The other slots stay, in order, compacted in place.
+        const slots = this.slots;
+        let keptCount = 0;
+        for (let i = 0; i < slots.length; i++) {
+            const s = slots[i];
             if (s.index == index) {
                 this.free.push(s.slot);
             } else {
-                kept.push(s);
+                if (keptCount != i) {
+                    [slots[keptCount], slots[i]] = [slots[i], slots[keptCount]];
+                }
+                keptCount++;
             }
         }
-        this.slots = kept;
+        while (slots.length > keptCount) {
+            slots.pop();
+        }
     }
 
     // Sorts the trees into the frame's draw lists. worldToClip is golden_line.hlsl's (by rows, render

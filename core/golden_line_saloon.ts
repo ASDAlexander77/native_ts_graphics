@@ -208,46 +208,62 @@ function SAL_lathe(profile: number[][], seg: int, crease: number): Part {
         if (l < 1e-7) norms.push([]);
         else norms.push([dy / l, -dr / l]);
     }
-    const ring = (r: number, y: number, nr: number, ny: number, v: number): int => {
-        const start = part.count();
-        for (let j = 0; j <= seg; j++) {
-            const a = ((Math.PI * 2.0) * j) / seg;
-            const s = Math.sin(a), c = Math.cos(a);
-            const fj: number = j;
-            part.vert(r * s, y, r * c, nr * s, ny, nr * c, fj / seg, v);
-        }
-        return start;
-    };
     let vAccum = 0.0;
     for (let k = 0; k < profile.length - 1; k++) {
-        const nk = norms[k];
-        if (nk.length === 0) continue;
-        const blend = (other: number[]): number[] => {
-            if (other.length === 0) return nk;
-            const dot = nk[0] * other[0] + nk[1] * other[1];
-            if (dot < Math.cos(crease)) return nk;
-            const x = nk[0] + other[0], y = nk[1] + other[1];
-            let l = SAL_hypot(x, y);
-            if (l === 0.0) l = 1.0;
-            return [x / l, y / l];
-        };
-        let prev: number[] = [];
-        for (let q = k - 1; q >= 0; q--) { if (norms[q].length > 0) { prev = norms[q]; break; } }
-        let next: number[] = [];
-        for (let q = k + 1; q < norms.length; q++) { if (norms[q].length > 0) { next = norms[q]; break; } }
-        const na = blend(prev), nb = blend(next);
+        if (norms[k].length === 0) continue;
+        let prev = -1;
+        for (let q = k - 1; q >= 0; q--) { if (norms[q].length > 0) { prev = q; break; } }
+        let next = -1;
+        for (let q = k + 1; q < norms.length; q++) { if (norms[q].length > 0) { next = q; break; } }
+        const na = SAL_latheBlend(norms[k], prev >= 0 ? norms[prev] : SAL_NONE, crease);
+        const nb = SAL_latheBlend(norms[k], next >= 0 ? norms[next] : SAL_NONE, crease);
         const len = SAL_hypot(profile[k + 1][0] - profile[k][0], profile[k + 1][1] - profile[k][1]);
-        const lo = ring(profile[k][0], profile[k][1], na[0], na[1], vAccum);
+        const lo = SAL_latheRing(part, seg, profile[k][0], profile[k][1], na[0], na[1], vAccum);
         vAccum += len;
-        const hi = ring(profile[k + 1][0], profile[k + 1][1], nb[0], nb[1], vAccum);
+        const hi = SAL_latheRing(part, seg, profile[k + 1][0], profile[k + 1][1], nb[0], nb[1], vAccum);
         for (let j = 0; j < seg; j++) part.quad(lo + j, lo + j + 1, hi + j + 1, hi + j);
     }
     return part;
 }
 
+const SAL_NONE: number[] = [];
+
+function SAL_latheRing(part: Part, seg: int, r: number, y: number, nr: number, ny: number, v: number): int {
+    const start = part.count();
+    for (let j = 0; j <= seg; j++) {
+        const a = ((Math.PI * 2.0) * j) / seg;
+        const s = Math.sin(a), c = Math.cos(a);
+        const fj: number = j;
+        part.vert(r * s, y, r * c, nr * s, ny, nr * c, fj / seg, v);
+    }
+    return start;
+}
+
+function SAL_latheBlend(nk: number[], other: number[], crease: number): number[] {
+    if (other.length === 0) return [nk[0], nk[1]];
+    const dot = nk[0] * other[0] + nk[1] * other[1];
+    if (dot < Math.cos(crease)) return [nk[0], nk[1]];
+    const x = nk[0] + other[0], y = nk[1] + other[1];
+    let l = SAL_hypot(x, y);
+    if (l === 0.0) l = 1.0;
+    return [x / l, y / l];
+}
+
+function SAL_copy(v: number[]): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < v.length; k++) out.push(v[k]);
+    return out;
+}
+
+function SAL_copyPts(a: number[][]): number[][] {
+    const out: number[][] = [];
+    for (let k = 0; k < a.length; k++) out.push(SAL_copy(a[k]));
+    return out;
+}
+
 function SAL_reversed(a: number[][]): number[][] {
     const out: number[][] = [];
-    for (let k = a.length - 1; k >= 0; k--) out.push(a[k]);
+    for (let k = a.length - 1; k >= 0; k--) out.push(SAL_copy(a[k]));
     return out;
 }
 
@@ -289,45 +305,55 @@ function SAL_rectUV(r: number[]): VFn {
     return (x: number, y: number, z: number, nx: number, ny: number, nz: number, a: number, b: number): number[] => [u0 + (u1 - u0) * a, v0 + (v1 - v0) * b];
 }
 
+// Getters: each use is a new Style the caller owns (under -mm=own a style borrowed from a global or a
+// field cannot be lent to Bucket.add, whose per-vertex callbacks may free anything).
+@final
 class SAL_Finish {
-    brass: Style = SAL_style([0.86, 0.6, 0.23], [0.24, 1.0]);
-    gilt: Style = SAL_style([0.78, 0.52, 0.17], [0.34, 1.0]);
-    silver: Style = SAL_style([0.86, 0.84, 0.8], [0.13, 1.0]);
-    cream: Style = SAL_style([0.82, 0.69, 0.49], [0.5, 0.03]);
+    get brass(): Style { return SAL_style([0.86, 0.6, 0.23], [0.24, 1.0]); }
+    get gilt(): Style { return SAL_style([0.78, 0.52, 0.17], [0.34, 1.0]); }
+    get silver(): Style { return SAL_style([0.86, 0.84, 0.8], [0.13, 1.0]); }
+    get cream(): Style { return SAL_style([0.82, 0.69, 0.49], [0.5, 0.03]); }
     // damask is cream, not white: it has to leave room above it for the sun
-    linen: Style = SAL_style([0.6, 0.545, 0.445], [0.9, 0.02]);
-    china: Style = SAL_style([0.76, 0.73, 0.65], [0.09, 0.06]);
-    crimson: Style = SAL_color([0.168, 0.0072, 0.022]);
-    claret: Style = SAL_color([0.108, 0.0046, 0.0155]);
-    braid: Style = SAL_color([0.36, 0.18, 0.035]);
-    oldGold: Style = SAL_color([0.27, 0.128, 0.021]);
+    get linen(): Style { return SAL_style([0.6, 0.545, 0.445], [0.9, 0.02]); }
+    get china(): Style { return SAL_style([0.76, 0.73, 0.65], [0.09, 0.06]); }
+    get crimson(): Style { return SAL_color([0.168, 0.0072, 0.022]); }
+    get claret(): Style { return SAL_color([0.108, 0.0046, 0.0155]); }
+    get braid(): Style { return SAL_color([0.36, 0.18, 0.035]); }
+    get oldGold(): Style { return SAL_color([0.27, 0.128, 0.021]); }
 }
+const SAL_FIN: SAL_Finish = new SAL_Finish();
 
 const SAL_BEAD: number[][] = [[0.022, 0.0], [0.016, 0.014], [0.004, 0.014], [-0.004, 0.003]];
 const SAL_FINE: number[][] = [[0.006, 0.0], [0.002, 0.006], [-0.004, 0.001]];
 
 /** The buckets under construction and what the helpers of buildSaloon share. */
+@final
 class SAL_Ctx {
     bk: Bucket[] = [];
     rand: TND_Rng = TND_mulberry32(1927);
     inlay: number[][] = SAL_inlayRects();
     art: number[][] = SAL_artRects();
-    F: SAL_Finish = new SAL_Finish();
 
-    add(b: int, part: Part, style: Style): void { this.bk[b].add(part, style); }
+    add(b: int, part: Part, style: Style): void {
+        // Bucket.add needs an owned bucket: take it out of the array for the call and put it back.
+        let bucket = new Bucket();
+        [bucket, this.bk[b]] = [this.bk[b], bucket];
+        bucket.add(part, style);
+        [bucket, this.bk[b]] = [this.bk[b], bucket];
+    }
     rnd(): number { return this.rand.next(); }
 }
 
 function SAL_quadSurface(corners: number[][], nu: int, nv: int): Part {
-    const bl = corners[0], br = corners[1], tl = corners[3];
-    const u: number[] = [br[0] - bl[0], br[1] - bl[1], br[2] - bl[2]];
-    const w: number[] = [tl[0] - bl[0], tl[1] - bl[1], tl[2] - bl[2]];
+    const bl0 = corners[0][0], bl1 = corners[0][1], bl2 = corners[0][2];
+    const u: number[] = [corners[1][0] - bl0, corners[1][1] - bl1, corners[1][2] - bl2];
+    const w: number[] = [corners[3][0] - bl0, corners[3][1] - bl1, corners[3][2] - bl2];
     let nx = u[1] * w[2] - u[2] * w[1], ny = u[2] * w[0] - u[0] * w[2], nz = u[0] * w[1] - u[1] * w[0];
     let l = Math.sqrt(nx * nx + ny * ny + nz * nz);
     if (l === 0.0) l = 1.0;
     const il = 1.0 / l;
     nx *= il; ny *= il; nz *= il;
-    return surface((a: number, b: number): number[] => [bl[0] + u[0] * a + w[0] * b, bl[1] + u[1] * a + w[1] * b, bl[2] + u[2] * a + w[2] * b],
+    return surface((a: number, b: number): number[] => [bl0 + u[0] * a + w[0] * b, bl1 + u[1] * a + w[1] * b, bl2 + u[2] * a + w[2] * b],
         nu, nv, (x: number, y: number, z: number): number[] => [nx, ny, nz]);
 }
 /** inlayQuad(corners, name, k = 1, nu = 10, nv = 16) */
@@ -369,8 +395,7 @@ function SAL_sidePanel(C: SAL_Ctx, s: number, z0: number, z1: number, y0: number
 }
 
 function SAL_sideWall(C: SAL_Ctx, s: number): void {
-    const F = C.F;
-    const brass = F.brass, gilt = F.gilt;
+    const brass = SAL_FIN.brass, gilt = SAL_FIN.gilt;
     SAL_sidePanel(C, s, -SAL_ENDZ, SAL_ENDZ, SAL_FLOOR, SAL_SILL - 0.04, SAL_mahogany(0.8, false), 0.0, 0.088);
     SAL_sidePanel(C, s, -SAL_ENDZ, SAL_ENDZ, SAL_HEAD + 0.05, 3.345, SAL_mahogany(0.95, false), 0.0, 0.088);
     SAL_sidePanel(C, s, -SAL_ENDZ, -7.1, SAL_SILL - 0.04, SAL_HEAD + 0.05, SAL_mahogany(0.9, true), 0.0, 0.088);
@@ -408,7 +433,7 @@ function SAL_sideWall(C: SAL_Ctx, s: number): void {
             loops.push(loop);
         }
         for (let i = 0; i < loops.length - 1; i++) {
-            C.add(SAL_WOOD, strip(loops[i], loops[i + 1], (x: number, y: number, z: number): number[] => [0.0, 2.51 - y, zk - z]), SAL_mahogany(1.15, false));
+            C.add(SAL_WOOD, strip(SAL_copyPts(loops[i]), SAL_copyPts(loops[i + 1]), (x: number, y: number, z: number): number[] => [0.0, 2.51 - y, zk - z]), SAL_mahogany(1.15, false));
         }
         // mahogany surround and a brass bead
         C.add(SAL_WOOD, moulding((o: number): number[][] => windowOutline(zk, o, 8), [[0.062, 0.0], [0.052, 0.018], [0.036, 0.022], [0.02, 0.012], [0.004, 0.016], [-0.004, 0.004]],
@@ -451,7 +476,7 @@ function SAL_sideWall(C: SAL_Ctx, s: number): void {
         SAL_wallFrame(C, s, zp, 2.42, 0.26, 0.76, 0.01, SAL_BEAD, SAL_mahogany(1.2, true), SAL_WOOD, 4);
         SAL_inlayQuad(C, SAL_onWall(s, 0.006, zp, 1.66, 0.25, 0.25), SAL_INLAY_BAND, 1.1, 6, 6);
         // wall lamp
-        C.add(SAL_METAL, toAxis(SAL_lathe([[0.045, 0.0], [0.04, 0.012], [0.012, 0.018], [0.0, 0.02]], 16, 0.7), AX_X).ry(s > 0.0 ? Math.PI : 0.0).at(s * (SAL_WALL - 0.002), 2.93, zp), brass);
+        C.add(SAL_METAL, SAL_lathe([[0.045, 0.0], [0.04, 0.012], [0.012, 0.018], [0.0, 0.02]], 16, 0.7).axis(AX_X).ry(s > 0.0 ? Math.PI : 0.0).at(s * (SAL_WALL - 0.002), 2.93, zp), brass);
         C.add(SAL_METAL, tubeFull([[s * 1.3, 2.93, zp], [s * 1.25, 2.9, zp], [s * 1.215, 2.915, zp], [s * 1.215, 2.955, zp]], 0.008, 6, 0, false), brass);
         C.add(SAL_SHADE, SAL_lathe([[0.016, 0.0], [0.034, 0.022], [0.047, 0.056], [0.058, 0.078]], 20, 0.7).at(s * 1.215, 2.955, zp), SAL_glow([1.0, 0.66, 0.34], 1.5, 0.5));
         C.add(SAL_METAL, torus(0.058, 0.0035, 5, 20, Math.PI * 2.0).rx(Math.PI / 2.0).at(s * 1.215, 3.033, zp), brass);
@@ -493,13 +518,13 @@ function SAL_sideWall(C: SAL_Ctx, s: number): void {
 /** cyl(r, len, seg, axis) of geo.js */
 function SAL_cyl(r: number, len: number, seg: int, axis: int): Part {
     const h = len / 2.0;
-    return toAxis(SAL_lathe([[0.0, -h], [r, -h], [r, h], [0.0, h]], seg, 0.5), axis);
+    return SAL_lathe([[0.0, -h], [r, -h], [r, h], [0.0, h]], seg, 0.5).axis(axis);
 }
 
 // ---------------------------------------------------------------- luggage, ceiling, end partitions
 
 function SAL_suitcase(C: SAL_Ctx, s: number, z: number, len: number, h: number, d: number, tone: number[]): void {
-    const brass = C.F.brass;
+    const brass = SAL_FIN.brass;
     const y = 3.122 + h / 2.0;
     const x = s * 1.17;
     C.add(SAL_MATTE, SAL_pillow(d, h, len, 0.022, 0.05, null).at(x, y, z), SAL_paint(tone, 0.42, 0.045));
@@ -534,7 +559,7 @@ function SAL_luggage(C: SAL_Ctx): void {
 
 function SAL_ceilingProfile(): number[][] {
     const out: number[][] = [];
-    for (let k = 0; k < SAL_CEIL.length; k++) out.push(SAL_CEIL[k]);
+    for (let k = 0; k < SAL_CEIL.length; k++) out.push([SAL_CEIL[k][0], SAL_CEIL[k][1]]);
     for (let k = SAL_CEIL.length - 2; k >= 0; k--) out.push([-SAL_CEIL[k][0], SAL_CEIL[k][1]]);
     return out;
 }
@@ -560,12 +585,11 @@ function SAL_rib(C: SAL_Ctx, profile: number[][], z: number, w: number, lift: nu
 }
 
 function SAL_ceiling(C: SAL_Ctx): void {
-    const F = C.F;
     const profile = SAL_ceilingProfile();
     C.add(SAL_MATTE, surface((u: number, v: number): number[] => {
         const q = SAL_ceilAt(profile, u);
         return [q[0], q[1], -SAL_ENDZ + 2.0 * SAL_ENDZ * v];
-    }, 36, 150, SAL_ceilHint), F.cream);
+    }, 36, 150, SAL_ceilHint), SAL_FIN.cream);
     // ribs across, gilt lines along
     const ribs: number[] = [-7.46];
     for (let q = 0; q < SAL_PILLARS.length; q++) ribs.push(SAL_PILLARS[q]);
@@ -573,14 +597,14 @@ function SAL_ceiling(C: SAL_Ctx): void {
     for (let q = 0; q < ribs.length; q++) {
         const z = ribs[q];
         SAL_rib(C, profile, z, 0.085, 0.012, SAL_mahogany(1.05, false), SAL_WOOD);
-        SAL_rib(C, profile, z - 0.06, 0.009, 0.007, F.gilt, SAL_METAL);
-        SAL_rib(C, profile, z + 0.06, 0.009, 0.007, F.gilt, SAL_METAL);
+        SAL_rib(C, profile, z - 0.06, 0.009, 0.007, SAL_FIN.gilt, SAL_METAL);
+        SAL_rib(C, profile, z + 0.06, 0.009, 0.007, SAL_FIN.gilt, SAL_METAL);
     }
     const lines: number[] = [-1.15, -0.58, 0.58, 1.15];
     for (let q = 0; q < lines.length; q++) {
         const x = lines[q];
         const y = SAL_ceilingY(x) - 0.007;
-        C.add(SAL_METAL, SAL_cyl(0.0058, SAL_ENDZ * 2.0, 5, AX_Z).at(x, y, 0.0), F.gilt);
+        C.add(SAL_METAL, SAL_cyl(0.0058, SAL_ENDZ * 2.0, 5, AX_Z).at(x, y, 0.0), SAL_FIN.gilt);
     }
     for (let q = 0; q < 2; q++) {
         const x = q === 0 ? -0.26 : 0.26;
@@ -589,58 +613,60 @@ function SAL_ceiling(C: SAL_Ctx): void {
     for (let q = 0; q < SAL_PILLARS.length; q++) {
         const z = SAL_PILLARS[q];
         const y = SAL_ceilingY(0.0) - 0.014;
-        C.add(SAL_METAL, SAL_lathe(SAL_reversed([[0.19, 0.012], [0.175, -0.014], [0.14, -0.022], [0.132, -0.008]]), 36, 0.7).at(0.0, y, z), F.brass);
+        C.add(SAL_METAL, SAL_lathe(SAL_reversed([[0.19, 0.012], [0.175, -0.014], [0.14, -0.022], [0.132, -0.008]]), 36, 0.7).at(0.0, y, z), SAL_FIN.brass);
         C.add(SAL_SHADE, SAL_lathe([[0.0, -0.092], [0.05, -0.086], [0.098, -0.066], [0.126, -0.038], [0.134, -0.012]], 36, 0.7).at(0.0, y, z), SAL_glow([1.0, 0.76, 0.48], 1.35, 0.0));
-        C.add(SAL_METAL, sphere(0.017, 10, 8).at(0.0, y - 0.1, z), F.brass);
-        C.add(SAL_METAL, torus(0.1, 0.004, 5, 32, Math.PI * 2.0).rx(Math.PI / 2.0).at(0.0, y - 0.067, z), F.brass);
+        C.add(SAL_METAL, sphere(0.017, 10, 8).at(0.0, y - 0.1, z), SAL_FIN.brass);
+        C.add(SAL_METAL, torus(0.1, 0.004, 5, 32, Math.PI * 2.0).rx(Math.PI / 2.0).at(0.0, y - 0.067, z), SAL_FIN.brass);
     }
 }
 
 type SAL_TopFn = (x: number) => number;
 
 function SAL_endPartition(C: SAL_Ctx, e: number): void {
-    const F = C.F;
-    const brass = F.brass;
+    const brass = SAL_FIN.brass;
     const z = e * SAL_ENDZ;
-    const face = (x: number, y: number, zz: number): number[] => [0.0, 0.0, -e];
-    const sheet = (x0: number, x1: number, y0: number, topFn: SAL_TopFn, recipe: Style, off: number): void => {
-        const nu: int = Math.max(2, Math.ceil((x1 - x0) / 0.075));
-        C.add(SAL_WOOD, surface((u: number, v: number): number[] => {
-            const x = x0 + (x1 - x0) * u;
-            return [x, y0 + (topFn(x) - y0) * v, z - e * off];
-        }, nu, 28, face), recipe);
-    };
     const top = (x: number): number => SAL_ceilingY(x) + 0.004;
-    sheet(-SAL_WALL, -0.37, SAL_FLOOR, top, SAL_mahogany(0.9, true), 0.0);
-    sheet(0.37, SAL_WALL, SAL_FLOOR, top, SAL_mahogany(0.9, true), 0.0);
-    sheet(-0.37, 0.37, 3.22, top, SAL_mahogany(1.0, false), 0.0);
-    sheet(-0.33, 0.33, SAL_FLOOR, (x: number): number => 3.2, SAL_mahogany(1.12, true), -0.02);
-    const quad = (xc: number, yc: number, w: number, h: number, off: number): number[][] => {
-        const x0 = xc + e * (w / 2.0), x1 = xc - e * (w / 2.0), zz = z - e * off;
-        return [[x0, yc - h / 2.0, zz], [x1, yc - h / 2.0, zz], [x1, yc + h / 2.0, zz], [x0, yc + h / 2.0, zz]];
-    };
-    const frame = (xc: number, yc: number, w: number, h: number, r: number, profile: number[][], recipe: Style, bucket: int, off: number): void => {
-        C.add(bucket, moulding((o: number): number[][] => roundedRect(xc, yc, w + 2.0 * o, h + 2.0 * o, r + o, 4), profile,
-            (x: number, y: number, lift: number): number[] => [x, y, z - e * (lift + off)], [0.0, 0.0, -e]), recipe);
-    };
+    SAL_endSheet(C, e, z, -SAL_WALL, -0.37, SAL_FLOOR, top, SAL_mahogany(0.9, true), 0.0);
+    SAL_endSheet(C, e, z, 0.37, SAL_WALL, SAL_FLOOR, top, SAL_mahogany(0.9, true), 0.0);
+    SAL_endSheet(C, e, z, -0.37, 0.37, 3.22, top, SAL_mahogany(1.0, false), 0.0);
+    SAL_endSheet(C, e, z, -0.33, 0.33, SAL_FLOOR, (x: number): number => 3.2, SAL_mahogany(1.12, true), -0.02);
     for (let q = 0; q < 2; q++) {
         const x = q === 0 ? -0.83 : 0.83;
-        SAL_inlayQuad(C, quad(x, 2.52, 0.52, 1.04, 0.006), SAL_INLAY_ARCH, 1.05, 12, 20);
-        frame(x, 2.52, 0.53, 1.05, 0.015, SAL_BEAD, SAL_mahogany(1.2, false), SAL_WOOD, 0.0);
-        frame(x, 2.52, 0.66, 1.2, 0.03, SAL_FINE, brass, SAL_METAL, 0.0);
-        SAL_inlayQuad(C, quad(x, 1.62, 0.58, 0.4, 0.006), SAL_INLAY_OVAL, 1.05, 10, 8);
-        frame(x, 1.62, 0.59, 0.41, 0.012, SAL_BEAD, SAL_mahogany(1.2, false), SAL_WOOD, 0.0);
+        SAL_inlayQuad(C, SAL_endQuad(e, z, x, 2.52, 0.52, 1.04, 0.006), SAL_INLAY_ARCH, 1.05, 12, 20);
+        SAL_endFrame(C, e, z, x, 2.52, 0.53, 1.05, 0.015, SAL_BEAD, SAL_mahogany(1.2, false), SAL_WOOD, 0.0);
+        SAL_endFrame(C, e, z, x, 2.52, 0.66, 1.2, 0.03, SAL_FINE, brass, SAL_METAL, 0.0);
+        SAL_inlayQuad(C, SAL_endQuad(e, z, x, 1.62, 0.58, 0.4, 0.006), SAL_INLAY_OVAL, 1.05, 10, 8);
+        SAL_endFrame(C, e, z, x, 1.62, 0.59, 0.41, 0.012, SAL_BEAD, SAL_mahogany(1.2, false), SAL_WOOD, 0.0);
     }
     // glazed door
-    frame(0.0, 2.24, 0.72, 1.92, 0.02, [[0.05, 0.0], [0.04, 0.03], [0.006, 0.02], [-0.012, 0.0]], SAL_mahogany(1.15, true), SAL_WOOD, 0.0);
-    SAL_artQuad(C, quad(0.0, 2.55, 0.42, 0.84, -0.012), SAL_ART_ETCHED, 0.95, 0.12, 8, 14);
-    frame(0.0, 2.55, 0.43, 0.85, 0.12, SAL_BEAD, brass, SAL_METAL, -0.016);
-    SAL_inlayQuad(C, quad(0.0, 1.66, 0.46, 0.46, -0.012), SAL_INLAY_OVAL, 1.1, 8, 8);
-    frame(0.0, 1.66, 0.47, 0.47, 0.01, SAL_FINE, brass, SAL_METAL, -0.016);
+    SAL_endFrame(C, e, z, 0.0, 2.24, 0.72, 1.92, 0.02, [[0.05, 0.0], [0.04, 0.03], [0.006, 0.02], [-0.012, 0.0]], SAL_mahogany(1.15, true), SAL_WOOD, 0.0);
+    SAL_artQuad(C, SAL_endQuad(e, z, 0.0, 2.55, 0.42, 0.84, -0.012), SAL_ART_ETCHED, 0.95, 0.12, 8, 14);
+    SAL_endFrame(C, e, z, 0.0, 2.55, 0.43, 0.85, 0.12, SAL_BEAD, brass, SAL_METAL, -0.016);
+    SAL_inlayQuad(C, SAL_endQuad(e, z, 0.0, 1.66, 0.46, 0.46, -0.012), SAL_INLAY_OVAL, 1.1, 8, 8);
+    SAL_endFrame(C, e, z, 0.0, 1.66, 0.47, 0.47, 0.01, SAL_FINE, brass, SAL_METAL, -0.016);
     C.add(SAL_METAL, sphere(0.032, 12, 10).at(e * -0.24, 2.08, z - e * 0.03), brass);
     C.add(SAL_METAL, slab(e * -0.27, e * -0.21, 2.12, 2.36, z - e * 0.008, z - e * -0.018, 0.006, 1), brass);
-    SAL_artQuad(C, quad(0.0, 3.46, 0.27, 0.27, 0.018), SAL_ART_CLOCK, 0.95, 0.2, 4, 4);
+    SAL_artQuad(C, SAL_endQuad(e, z, 0.0, 3.46, 0.27, 0.27, 0.018), SAL_ART_CLOCK, 0.95, 0.2, 4, 4);
     C.add(SAL_METAL, torus(0.136, 0.018, 8, 36, Math.PI * 2.0).at(0.0, 3.46, z - e * 0.02), brass);
+}
+
+/** endPartition's sheet(x0, x1, y0, topFn, recipe, off). */
+function SAL_endSheet(C: SAL_Ctx, e: number, z: number, x0: number, x1: number, y0: number, topFn: SAL_TopFn, recipe: Style, off: number): void {
+    const nu: int = Math.max(2, Math.ceil((x1 - x0) / 0.075));
+    C.add(SAL_WOOD, surface((u: number, v: number): number[] => {
+        const x = x0 + (x1 - x0) * u;
+        return [x, y0 + (topFn(x) - y0) * v, z - e * off];
+    }, nu, 28, (x: number, y: number, zz: number): number[] => [0.0, 0.0, -e]), recipe);
+}
+/** endPartition's quad(xc, yc, w, h, off). */
+function SAL_endQuad(e: number, z: number, xc: number, yc: number, w: number, h: number, off: number): number[][] {
+    const x0 = xc + e * (w / 2.0), x1 = xc - e * (w / 2.0), zz = z - e * off;
+    return [[x0, yc - h / 2.0, zz], [x1, yc - h / 2.0, zz], [x1, yc + h / 2.0, zz], [x0, yc + h / 2.0, zz]];
+}
+/** endPartition's frame(xc, yc, w, h, r, profile, recipe, bucket, off). */
+function SAL_endFrame(C: SAL_Ctx, e: number, z: number, xc: number, yc: number, w: number, h: number, r: number, profile: number[][], recipe: Style, bucket: int, off: number): void {
+    C.add(bucket, moulding((o: number): number[][] => roundedRect(xc, yc, w + 2.0 * o, h + 2.0 * o, r + o, 4), profile,
+        (x: number, y: number, lift: number): number[] => [x, y, z - e * (lift + off)], [0.0, 0.0, -e]), recipe);
 }
 
 // ---------------------------------------------------------------- the armchair
@@ -648,6 +674,7 @@ function SAL_endPartition(C: SAL_Ctx, e: number): void {
 const SAL_BW: number = 0.292;
 
 /** The shape of the chair's deep-buttoned back (crownY, tuft, frontZ, rearZ, backPoint ...). */
+@final
 class SAL_ChairBack {
     bx: number[] = [];
     by: number[] = [];
@@ -715,15 +742,43 @@ class SAL_ChairBack {
     }
 }
 
+function SAL_chairBack(): SAL_ChairBack {
+    const B = new SAL_ChairBack();
+    B.init();
+    return B;
+}
+
+/**
+ * The colour of the chair back's pile: darker down in each button dimple and crease, and in the shade
+ * under the headrest cover. The callback owns its own copy of the back's shape.
+ */
+function SAL_dimpled(): VFn {
+    const B = SAL_chairBack();
+    const cs = SAL_FIN.crimson;
+    const crim = SAL_copy(cs.color());
+    return (px: number, py: number, pz: number, nx: number, ny: number, nz: number, u: number, v: number): number[] => {
+        const x = B.gridX(u), y = 0.4 + (B.crownY(x) - 0.4) * (1.0 - Math.pow(1.0 - v, 1.3));
+        let k = 1.0 - 0.62 * Math.pow(Math.min(1.0, B.tuft(x, y) / 0.04), 1.15);
+        const hemY = B.crownY(x) - 0.218;
+        const across = Math.max(0.0, Math.min(1.0, (0.2 - Math.abs(x)) / 0.025));
+        const g = (y - hemY) / 0.03;
+        if (y < hemY + 0.012) k *= 1.0 - 0.42 * across * Math.exp(-(g * g));
+        return [crim[0] * k, crim[1] * k, crim[2] * k];
+    };
+}
+
 /** The armchair's parts, each with its bucket and style, in the order saloon.js lists them. */
+@final
 class SAL_Chair {
     buckets: int[] = [];
     parts: Part[] = [];
     styles: Style[] = [];
-    add(b: int, part: Part, style: Style): void { this.buckets.push(b); this.parts.push(part); this.styles.push(style); }
+    // copies: the parts and styles stay the caller's (under -mm=own a kept part would have to be moved in)
+    add(b: int, part: Part, style: Style): void { this.buckets.push(b); this.parts.push(part.clone()); this.styles.push(style.clone()); }
 }
 
 /** Points on the wing's front edge (a Catmull-Rom through (z, y)). */
+@final
 class SAL_Wing {
     edge: number[][] = [];
     frontOfWing(y: number): number {
@@ -752,9 +807,26 @@ class SAL_Wing {
 }
 function SAL_spread(t: number): number { return 0.5 - 0.5 * Math.cos(Math.PI * t); }
 
+function SAL_rearAt(B: SAL_ChairBack, x: number, y: number, lift: number): number[] {
+    const q = B.backPoint(x, y, false);
+    return [q[0], q[1], q[2] - lift];
+}
+
+// (Module functions: -mm=own (pre-alpha145) takes a closure given straight to surface() as moving a
+// class-instance local it captures, so the chair back / wing could not be used again; a parameter it borrows.)
+function SAL_backFace(B: SAL_ChairBack, front: boolean): Part {
+    return surface((u: number, v: number): number[] => {
+        const x = B.gridX(u);
+        const t = 1.0 - Math.pow(1.0 - v, front ? 1.3 : 1.6);
+        return B.backPoint(x, 0.4 + (B.crownY(x) - 0.4) * t, front);
+    }, front ? 32 : 14, front ? 40 : 14, (x: number, y: number, z: number): number[] => [0.0, 0.05, front ? 1.0 : -1.0]);
+}
+function SAL_wingFace(W: SAL_Wing, outer: boolean): Part {
+    return surface((u: number, v: number): number[] => W.wingPoint(SAL_spread(u), 1.0 - Math.pow(1.0 - v, 1.5), outer), 16, 18,
+        (x: number, y: number, z: number): number[] => [outer ? 1.0 : -1.0, 0.0, 0.0]);
+}
+
 function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
-    const F = C.F;
-    const brass = F.brass, crimson = F.crimson, claret = F.claret, braid = F.braid;
     const out = new SAL_Chair();
     const legX: number[] = [-0.275, 0.275], legZ: number[] = [-0.235, 0.215];
     for (let a = 0; a < 2; a++) {
@@ -763,40 +835,25 @@ function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
         }
     }
     out.add(SAL_WOOD, SAL_pillow(0.67, 0.062, 0.54, 0.018, 0.07, null).at(0.0, 0.13, -0.006), SAL_mahogany(0.9, false));
-    out.add(SAL_VELVET, SAL_pillow(0.655, 0.15, 0.525, 0.036, 0.075, null).at(0.0, 0.232, -0.008), claret);
-    out.add(SAL_METAL, SAL_cyl(0.0048, 0.64, 6, AX_X).at(0.0, 0.163, 0.262), brass);
-    for (let k = -9; k <= 9; k++) out.add(SAL_METAL, sphere(0.0085, 5, 3).at(k * 0.033, 0.186, 0.256), brass);
+    out.add(SAL_VELVET, SAL_pillow(0.655, 0.15, 0.525, 0.036, 0.075, null).at(0.0, 0.232, -0.008), SAL_FIN.claret);
+    out.add(SAL_METAL, SAL_cyl(0.0048, 0.64, 6, AX_X).at(0.0, 0.163, 0.262), SAL_FIN.brass);
+    for (let k = -9; k <= 9; k++) out.add(SAL_METAL, sphere(0.0085, 5, 3).at(k * 0.033, 0.186, 0.256), SAL_FIN.brass);
 
     // seat cushion with a gentle crown
     out.add(SAL_VELVET, SAL_pillow(0.52, 0.15, 0.455, 0.062, 0.046, (x: number, y: number, z: number): number[] => {
         const qx = x / 0.26, qz = z / 0.228;
         const crown = Math.max(0.0, 1.0 - qx * qx) * Math.max(0.0, 1.0 - qz * qz);
         return [x, y > 0.0 ? y + 0.03 * crown : y, z];
-    }).at(0.0, 0.38, 0.075), crimson);
-    out.add(SAL_VELVET, tubeFull([[-0.247, 0.428, -0.12], [-0.249, 0.432, 0.24], [-0.226, 0.434, 0.29], [0.0, 0.436, 0.301], [0.226, 0.434, 0.29], [0.249, 0.432, 0.24], [0.247, 0.428, -0.12]], 0.0068, 5, 40, false), braid);
+    }).at(0.0, 0.38, 0.075), SAL_FIN.crimson);
+    out.add(SAL_VELVET, tubeFull([[-0.247, 0.428, -0.12], [-0.249, 0.432, 0.24], [-0.226, 0.434, 0.29], [0.0, 0.436, 0.301], [0.226, 0.434, 0.29], [0.249, 0.432, 0.24], [0.247, 0.428, -0.12]], 0.0068, 5, 40, false), SAL_FIN.braid);
 
     // deep-buttoned back, raked, with an arched crown
-    const B = new SAL_ChairBack();
-    B.init();
-    const crim = F.crimson.color();
-    // The pile is darker down in each button dimple and crease, and in the shade under the headrest cover.
-    const dimpled = (px: number, py: number, pz: number, nx: number, ny: number, nz: number, u: number, v: number): number[] => {
-        const x = B.gridX(u), y = 0.4 + (B.crownY(x) - 0.4) * (1.0 - Math.pow(1.0 - v, 1.3));
-        let k = 1.0 - 0.62 * Math.pow(Math.min(1.0, B.tuft(x, y) / 0.04), 1.15);
-        const hemY = B.crownY(x) - 0.218;
-        const across = Math.max(0.0, Math.min(1.0, (0.2 - Math.abs(x)) / 0.025));
-        const g = (y - hemY) / 0.03;
-        if (y < hemY + 0.012) k *= 1.0 - 0.42 * across * Math.exp(-(g * g));
-        return [crim[0] * k, crim[1] * k, crim[2] * k];
-    };
+    const B = SAL_chairBack();
     for (let f = 0; f < 2; f++) {
         const front = f === 0;
-        const part = surface((u: number, v: number): number[] => {
-            const x = B.gridX(u);
-            const t = 1.0 - Math.pow(1.0 - v, front ? 1.3 : 1.6);
-            return B.backPoint(x, 0.4 + (B.crownY(x) - 0.4) * t, front);
-        }, front ? 32 : 14, front ? 40 : 14, (x: number, y: number, z: number): number[] => [0.0, 0.05, front ? 1.0 : -1.0]);
-        out.add(SAL_VELVET, part, front ? new Style().withFn(SAL_CH_COLOR, dimpled) : claret);
+        const part = SAL_backFace(B, front);
+        if (front) out.add(SAL_VELVET, part, new Style().withFn(SAL_CH_COLOR, SAL_dimpled()));
+        else out.add(SAL_VELVET, part, SAL_FIN.claret);
     }
     // covered buttons sunk to the bottom of their hollows
     for (let k = 0; k < B.bx.length; k++) {
@@ -808,17 +865,16 @@ function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
     for (let y = 0.62; y < 1.05; y += 0.09) seam.push(B.seamAt(-SAL_BW - 0.001, y));
     for (let i = 0; i <= 14; i++) { const x = -SAL_BW + 0.012 + ((2.0 * SAL_BW - 0.024) * i) / 14.0; seam.push(B.seamAt(x, B.crownY(x) + 0.002)); }
     for (let y = 1.05; y > 0.62; y -= 0.09) seam.push(B.seamAt(SAL_BW + 0.001, y));
-    out.add(SAL_VELVET, tubeFull(seam, 0.0068, 5, 60, false), braid);
+    out.add(SAL_VELVET, tubeFull(seam, 0.0068, 5, 60, false), SAL_FIN.braid);
     // the back of the chair, seen down the car: a piped panel studded with brass nails
-    const rearAt = (x: number, y: number, lift: number): number[] => { const q = B.backPoint(x, y, false); return [q[0], q[1], q[2] - lift]; };
     const panelPath: number[][] = [];
-    for (let y = 0.52; y < 0.96; y += 0.088) panelPath.push(rearAt(-0.2, y, 0.004));
-    for (let i = 0; i <= 8; i++) { const x = -0.2 + (0.4 * i) / 8.0; panelPath.push(rearAt(x, B.crownY(x) - 0.1, 0.004)); }
-    for (let y = 0.96; y > 0.5; y -= 0.088) panelPath.push(rearAt(0.2, y, 0.004));
-    panelPath.push(rearAt(0.19, 0.5, 0.004));
-    panelPath.push(rearAt(0.0, 0.5, 0.004));
-    panelPath.push(rearAt(-0.19, 0.5, 0.004));
-    out.add(SAL_VELVET, tubeFull(panelPath, 0.0062, 4, 70, true), braid);
+    for (let y = 0.52; y < 0.96; y += 0.088) panelPath.push(SAL_rearAt(B, -0.2, y, 0.004));
+    for (let i = 0; i <= 8; i++) { const x = -0.2 + (0.4 * i) / 8.0; panelPath.push(SAL_rearAt(B, x, B.crownY(x) - 0.1, 0.004)); }
+    for (let y = 0.96; y > 0.5; y -= 0.088) panelPath.push(SAL_rearAt(B, 0.2, y, 0.004));
+    panelPath.push(SAL_rearAt(B, 0.19, 0.5, 0.004));
+    panelPath.push(SAL_rearAt(B, 0.0, 0.5, 0.004));
+    panelPath.push(SAL_rearAt(B, -0.19, 0.5, 0.004));
+    out.add(SAL_VELVET, tubeFull(panelPath, 0.0062, 4, 70, true), SAL_FIN.braid);
     for (let i = 0; i < panelPath.length - 3; i++) {
         const px = panelPath[i][0], py = panelPath[i][1];
         const qx = panelPath[i + 1][0], qy = panelPath[i + 1][1];
@@ -826,7 +882,7 @@ function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
             const t = w === 0 ? 0.25 : 0.75;
             const x = (px + (qx - px) * t) * 1.09, y = 0.74 + (py + (qy - py) * t - 0.74) * 1.05;
             // seated on the panel itself: a stud placed by eye pokes through the thin edge and glints in front
-            out.add(SAL_METAL, sphere(0.0066, 5, 3).at(x, y, B.backPoint(x, y, false)[2] - 0.001), brass);
+            out.add(SAL_METAL, sphere(0.0066, 5, 3).at(x, y, B.backPoint(x, y, false)[2] - 0.001), SAL_FIN.brass);
         }
     }
     // a show-wood rail along the foot of the back
@@ -842,9 +898,10 @@ function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
         const s = si === 0 ? 1.0 : -1.0;
         for (let o = 0; o < 2; o++) {
             const outer = o === 0;
-            const face = surface((u: number, v: number): number[] => W.wingPoint(SAL_spread(u), 1.0 - Math.pow(1.0 - v, 1.5), outer), 16, 18,
-                (x: number, y: number, z: number): number[] => [outer ? 1.0 : -1.0, 0.0, 0.0]);
-            out.add(SAL_VELVET, s > 0.0 ? face : face.mirrorX(), outer ? claret : crimson);
+            const face = SAL_wingFace(W, outer);
+            const st = outer ? SAL_FIN.claret : SAL_FIN.crimson;
+            if (s > 0.0) out.add(SAL_VELVET, face, st);
+            else out.add(SAL_VELVET, face.mirrorX(), st);
         }
         const rimPath: number[][] = [];
         for (let i = 4; i <= 20; i++) { const v = i / 20.0; rimPath.push([s * 0.309, 0.56 + 0.5 * v, W.frontOfWing(Math.max(0.6, 0.56 + 0.5 * v)) + 0.003]); }
@@ -852,15 +909,16 @@ function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
         rimPath.push([s * 0.309, 1.064, -0.272]);
         rimPath.push(B.seamAt(s * (SAL_BW + 0.004), 1.03));
         rimPath.push(B.seamAt(s * (SAL_BW - 0.001), 0.985));
-        out.add(SAL_VELVET, tubeFull(rimPath, 0.0066, 5, 36, false), braid);
-        out.add(SAL_VELVET, SAL_pillow(0.082, 0.31, 0.51, 0.03, 0.085, null).at(s * 0.302, 0.45, -0.014), claret);
-        out.add(SAL_VELVET, SAL_cyl(0.06, 0.455, 18, AX_Z).at(s * 0.299, 0.607, 0.012), crimson);
-        out.add(SAL_VELVET, sphere(0.06, 14, 8).scale(1.0, 1.0, 0.45).at(s * 0.299, 0.607, 0.236), crimson);
-        out.add(SAL_WOOD, toAxis(SAL_lathe([[0.062, 0.0], [0.058, 0.014], [0.042, 0.022], [0.03, 0.014], [0.016, 0.024], [0.0, 0.026]], 24, 0.7), AX_Z).at(s * 0.299, 0.607, 0.248), SAL_mahogany(1.2, false));
+        out.add(SAL_VELVET, tubeFull(rimPath, 0.0066, 5, 36, false), SAL_FIN.braid);
+        out.add(SAL_VELVET, SAL_pillow(0.082, 0.31, 0.51, 0.03, 0.085, null).at(s * 0.302, 0.45, -0.014), SAL_FIN.claret);
+        out.add(SAL_VELVET, SAL_cyl(0.06, 0.455, 18, AX_Z).at(s * 0.299, 0.607, 0.012), SAL_FIN.crimson);
+        out.add(SAL_VELVET, sphere(0.06, 14, 8).scale(1.0, 1.0, 0.45).at(s * 0.299, 0.607, 0.236), SAL_FIN.crimson);
+        out.add(SAL_WOOD, SAL_lathe([[0.062, 0.0], [0.058, 0.014], [0.042, 0.022], [0.03, 0.014], [0.016, 0.024], [0.0, 0.026]], 24, 0.7).axis(AX_Z).at(s * 0.299, 0.607, 0.248), SAL_mahogany(1.2, false));
         const arm = extrudeSide([[0.236, 0.13], [0.285, 0.13], [0.272, 0.34], [0.263, 0.47], [0.268, 0.575], [0.236, 0.575]], 0.277, 0.343, 0.012, 2);
-        out.add(SAL_WOOD, s < 0.0 ? arm.mirrorX() : arm, SAL_mahogany(1.1, true));
-        out.add(SAL_METAL, sphere(0.012, 8, 5).at(s * 0.299, 0.607, 0.274), brass);
-        out.add(SAL_VELVET, torus(0.059, 0.0062, 5, 24, Math.PI * 2.0).at(s * 0.299, 0.607, 0.238), braid);
+        if (s < 0.0) out.add(SAL_WOOD, arm.mirrorX(), SAL_mahogany(1.1, true));
+        else out.add(SAL_WOOD, arm, SAL_mahogany(1.1, true));
+        out.add(SAL_METAL, sphere(0.012, 8, 5).at(s * 0.299, 0.607, 0.274), SAL_FIN.brass);
+        out.add(SAL_VELVET, torus(0.059, 0.0062, 5, 24, Math.PI * 2.0).at(s * 0.299, 0.607, 0.238), SAL_FIN.braid);
     }
 
     {
@@ -869,12 +927,13 @@ function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
         const topCurve: number[][] = [];
         for (let k = 0; k < tc.length; k++) topCurve.push([tc[k][0], tc[k][1]]);
         const outline: number[][] = [[-0.296, 0.1], [0.262, 0.1]];
-        for (let k = 0; k < topCurve.length; k++) outline.push(topCurve[k]);
+        for (let k = 0; k < topCurve.length; k++) outline.push([topCurve[k][0], topCurve[k][1]]);
         const oval = C.inlay[SAL_INLAY_OVAL];
         for (let si = 0; si < 2; si++) {
             const s = si === 0 ? 1.0 : -1.0;
             const slabSide = extrudeSide(outline, 0.343, 0.364, 0.008, 2);
-            out.add(SAL_WOOD, s > 0.0 ? slabSide : slabSide.mirrorX(), SAL_mahogany(1.2, true));
+            if (s > 0.0) out.add(SAL_WOOD, slabSide, SAL_mahogany(1.2, true));
+            else out.add(SAL_WOOD, slabSide.mirrorX(), SAL_mahogany(1.2, true));
             // one unbroken brass wire round the side panel: along the scrolled top, down the front, back along the foot
             const wire: number[][] = [];
             for (let k = 0; k < topCurve.length; k++) {
@@ -883,58 +942,58 @@ function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
             }
             // stable sort, descending z
             for (let i = 1; i < wire.length; i++) {
-                const cur = wire[i];
+                // (insertion by adjacent swaps: the same order as shifting the run up and dropping cur in)
                 let j = i - 1;
-                while (j >= 0 && wire[j][0] < cur[0]) { wire[j + 1] = wire[j]; j--; }
-                wire[j + 1] = cur;
+                while (j >= 0 && wire[j][0] < wire[j + 1][0]) { [wire[j], wire[j + 1]] = [wire[j + 1], wire[j]]; j--; }
             }
             const down: number[][] = [[-0.262, wire[wire.length - 1][1] - 0.03], [-0.262, 0.5], [-0.262, 0.32], [-0.261, 0.17], [-0.248, 0.145], [-0.222, 0.139],
                 [-0.08, 0.139], [0.06, 0.139], [0.2, 0.139], [0.222, 0.146], [0.229, 0.172], [0.229, 0.3], [0.229, wire[0][1] - 0.05], [0.226, wire[0][1] - 0.014]];
             const path: number[][] = [];
             for (let k = 0; k < wire.length; k++) path.push([s * 0.3652, wire[k][1], wire[k][0]]);
             for (let k = 0; k < down.length; k++) path.push([s * 0.3652, down[k][1], down[k][0]]);
-            out.add(SAL_METAL, tubeFull(path, 0.0036, 6, 96, true), brass);
+            out.add(SAL_METAL, tubeFull(path, 0.0036, 6, 96, true), SAL_FIN.brass);
             const medal = surface((u: number, v: number): number[] => [s * 0.3654, 0.19 + 0.27 * v, -0.015 + s * (0.135 - 0.27 * u)], 6, 6,
                 (x: number, y: number, z: number): number[] => [s, 0.0, 0.0]);
             out.add(SAL_INLAY, medal, SAL_color([1.15, 1.15, 1.15]).withFn(SAL_CH_UV, SAL_rectUV(oval)));
             out.add(SAL_METAL, moulding((o: number): number[][] => ellipsePts(-0.015, 0.325, 0.12 + o, 0.12 + o, 28), [[0.008, 0.0], [0.003, 0.006], [-0.003, 0.001]],
-                (z: number, y: number, lift: number): number[] => [s * (0.365 + lift), y, z], [s, 0.0, 0.0]), brass);
+                (z: number, y: number, lift: number): number[] => [s * (0.365 + lift), y, z], [s, 0.0, 0.0]), SAL_FIN.brass);
         }
     }
 
     // the lace antimacassar, draped over the crown
     {
-        const lace = C.art[SAL_ART_LACE];
-        const u0 = lace[0], v0 = lace[1], u1 = lace[2], v1 = lace[3];
+        const u0 = C.art[SAL_ART_LACE][0], v0 = C.art[SAL_ART_LACE][1], u1 = C.art[SAL_ART_LACE][2], v1 = C.art[SAL_ART_LACE][3];
         const half = 0.17, drop = 0.215, hang = 0.13;
-        const path = (x0: number, t: number): number[] => {
-            // soft cloth: it narrows a little as it falls, its hem sags between the corners and it lies in
-            // two shallow folds instead of following the upholstery like a card
-            const free = Math.max(0.0, 1.0 - t / 0.55);
-            const x = x0 * (1.0 - 0.05 * free);
-            const top = B.crownY(x);
-            if (t < 0.55) {
-                const xh = x0 / half;
-                const sag = drop * (1.0 + 0.075 * Math.cos(xh * Math.PI * 1.5) - 0.05 * (xh * xh));
-                const y = top - sag + (t / 0.55) * (sag - 0.022);
-                const p = B.backPoint(x, y, true);
-                const fold = Math.pow(Math.max(0.0, Math.sin(x0 * 31.0 + 0.7)), 2.0) * 0.0085 + Math.pow(Math.max(0.0, Math.sin(x0 * 53.0 - 1.9)), 3.0) * 0.004;
-                const lift = 0.007 + fold * Math.min(1.0, free * 2.4) + 0.011 * free * free;
-                return [x, y, p[2] + lift];
-            }
-            if (t < 0.7) {
-                const a = ((t - 0.55) / 0.15) * Math.PI;
-                const zf = B.backPoint(x, top - 0.022, true)[2] + 0.0085, zr = B.backPoint(x, top - 0.022, false)[2] - 0.0085;
-                return [x, top - 0.022 + Math.sin(a) * 0.031, (zf + zr) / 2.0 + Math.cos(a) * ((zf - zr) / 2.0)];
-            }
-            const y = top - 0.022 - ((t - 0.7) / 0.3) * hang;
-            return [x, y, B.backPoint(x, y, false)[2] - 0.0085];
-        };
-        const part = surfaceRaw((u: number, v: number): number[] => path(-half + 2.0 * half * u, v), 28, 22);
+        const part = surfaceRaw((u: number, v: number): number[] => SAL_lacePath(B, half, drop, hang, -half + 2.0 * half * u, v), 28, 22);
         out.add(SAL_ART, part, SAL_style([0.93, 0.9, 0.82], [0.92, 0.02]).withFn(SAL_CH_UV,
             (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): number[] => [u0 + (u1 - u0) * u, v0 + (v1 - v0) * Math.min(1.0, v / 0.9)]));
     }
     return out;
+}
+
+/** The lace antimacassar's surface: path(x0, t) of saloon.js's buildChair. */
+function SAL_lacePath(B: SAL_ChairBack, half: number, drop: number, hang: number, x0: number, t: number): number[] {
+    // soft cloth: it narrows a little as it falls, its hem sags between the corners and it lies in
+    // two shallow folds instead of following the upholstery like a card
+    const free = Math.max(0.0, 1.0 - t / 0.55);
+    const x = x0 * (1.0 - 0.05 * free);
+    const top = B.crownY(x);
+    if (t < 0.55) {
+        const xh = x0 / half;
+        const sag = drop * (1.0 + 0.075 * Math.cos(xh * Math.PI * 1.5) - 0.05 * (xh * xh));
+        const y = top - sag + (t / 0.55) * (sag - 0.022);
+        const p = B.backPoint(x, y, true);
+        const fold = Math.pow(Math.max(0.0, Math.sin(x0 * 31.0 + 0.7)), 2.0) * 0.0085 + Math.pow(Math.max(0.0, Math.sin(x0 * 53.0 - 1.9)), 3.0) * 0.004;
+        const lift = 0.007 + fold * Math.min(1.0, free * 2.4) + 0.011 * free * free;
+        return [x, y, p[2] + lift];
+    }
+    if (t < 0.7) {
+        const a = ((t - 0.55) / 0.15) * Math.PI;
+        const zf = B.backPoint(x, top - 0.022, true)[2] + 0.0085, zr = B.backPoint(x, top - 0.022, false)[2] - 0.0085;
+        return [x, top - 0.022 + Math.sin(a) * 0.031, (zf + zr) / 2.0 + Math.cos(a) * ((zf - zr) / 2.0)];
+    }
+    const y = top - 0.022 - ((t - 0.7) / 0.3) * hang;
+    return [x, y, B.backPoint(x, y, false)[2] - 0.0085];
 }
 
 function SAL_placeChairs(C: SAL_Ctx, chair: SAL_Chair): void {
@@ -948,7 +1007,7 @@ function SAL_placeChairs(C: SAL_Ctx, chair: SAL_Chair): void {
                 m[3] = s * SAL_SEAT_X; m[7] = SAL_FLOOR; m[11] = zk + (turned ? SAL_SEAT_Z : -SAL_SEAT_Z);
                 for (let k = 0; k < chair.parts.length; k++) {
                     // wood grain is projected after placing, so every chair shows its own figure
-                    C.add(chair.buckets[k], chair.parts[k].clone().apply(m), chair.styles[k]);
+                    C.add(chair.buckets[k], chair.parts[k].clone().apply(m), chair.styles[k].clone());
                 }
             }
         }
@@ -967,9 +1026,9 @@ function SAL_topOutline(s: number): number[][] {
 }
 
 function SAL_porcelainPlate(C: SAL_Ctx, x: number, z: number, y: number, r: number): void {
-    C.add(SAL_MATTE, SAL_lathe(SAL_reversed([[0.0, 0.002], [r * 0.6, 0.002], [r * 0.66, 0.004], [r * 0.97, 0.017], [r, 0.0145], [r * 0.66, 0.0], [0.0, 0.0]]), 40, 0.7).at(x, y, z), C.F.china);
-    C.add(SAL_METAL, torus(r * 0.975, 0.0021, 4, 48, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.0168, z), C.F.brass);
-    C.add(SAL_METAL, torus(r * 0.69, 0.0012, 3, 40, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.0052, z), C.F.brass);
+    C.add(SAL_MATTE, SAL_lathe(SAL_reversed([[0.0, 0.002], [r * 0.6, 0.002], [r * 0.66, 0.004], [r * 0.97, 0.017], [r, 0.0145], [r * 0.66, 0.0], [0.0, 0.0]]), 40, 0.7).at(x, y, z), SAL_FIN.china);
+    C.add(SAL_METAL, torus(r * 0.975, 0.0021, 4, 48, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.0168, z), SAL_FIN.brass);
+    C.add(SAL_METAL, torus(r * 0.69, 0.0012, 3, 40, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.0052, z), SAL_FIN.brass);
 }
 
 function SAL_wineGlass(C: SAL_Ctx, x: number, z: number, y: number, wine: boolean): void {
@@ -977,33 +1036,32 @@ function SAL_wineGlass(C: SAL_Ctx, x: number, z: number, y: number, wine: boolea
     C.add(SAL_CRYSTAL, SAL_lathe([[0.033, 0.001], [0.032, 0.0035], [0.017, 0.0058], [0.0066, 0.011], [0.0048, 0.022], [0.0048, 0.05], [0.0078, 0.058], [0.0048, 0.066],
         [0.0052, 0.078], [0.014, 0.086], [0.0285, 0.099], [0.037, 0.118], [0.038, 0.135], [0.0348, 0.163]], 36, 1.2).at(x, y, z), SAL_color([1.0, 0.97, 0.92]));
     C.add(SAL_CRYSTAL, torus(0.0322, 0.0013, 5, 36, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.0028, z), SAL_color([1.0, 0.97, 0.92]));
-    C.add(SAL_METAL, torus(0.0348, 0.0011, 4, 36, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.163, z), C.F.brass);
+    C.add(SAL_METAL, torus(0.0348, 0.0011, 4, 36, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.163, z), SAL_FIN.brass);
     if (wine) C.add(SAL_MATTE, SAL_lathe([[0.0, 0.087], [0.012, 0.088], [0.0272, 0.1], [0.0345, 0.1165], [0.0348, 0.119], [0.03, 0.118], [0.0, 0.1175]], 28, 0.9).at(x, y, z), SAL_paint([0.075, 0.0015, 0.006], 0.05, 0.06));
 }
 
 function SAL_cupAndSaucer(C: SAL_Ctx, x: number, z: number, y: number, turn: number): void {
-    const F = C.F;
-    C.add(SAL_MATTE, SAL_lathe([[0.0, 0.0], [0.036, 0.0], [0.04, 0.0035], [0.052, 0.006], [0.067, 0.013], [0.0662, 0.0152], [0.05, 0.0092], [0.03, 0.0062], [0.028, 0.0048], [0.0, 0.0048]], 40, 0.7).at(x, y, z), F.china);
-    C.add(SAL_METAL, torus(0.0662, 0.0011, 4, 44, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.0148, z), F.brass);
+    C.add(SAL_MATTE, SAL_lathe([[0.0, 0.0], [0.036, 0.0], [0.04, 0.0035], [0.052, 0.006], [0.067, 0.013], [0.0662, 0.0152], [0.05, 0.0092], [0.03, 0.0062], [0.028, 0.0048], [0.0, 0.0048]], 40, 0.7).at(x, y, z), SAL_FIN.china);
+    C.add(SAL_METAL, torus(0.0662, 0.0011, 4, 44, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.0148, z), SAL_FIN.brass);
     // a footed cup with a flared lip, filled with tea
     C.add(SAL_MATTE, SAL_lathe([[0.0, 0.006], [0.019, 0.006], [0.02, 0.0115], [0.0165, 0.014], [0.03, 0.022], [0.0375, 0.038], [0.0392, 0.052], [0.0425, 0.0598],
-        [0.0405, 0.0605], [0.037, 0.0535], [0.0345, 0.038], [0.027, 0.0235], [0.0, 0.018]], 36, 1.0).at(x, y, z), F.china);
+        [0.0405, 0.0605], [0.037, 0.0535], [0.0345, 0.038], [0.027, 0.0235], [0.0, 0.018]], 36, 1.0).at(x, y, z), SAL_FIN.china);
     C.add(SAL_MATTE, SAL_lathe(SAL_reversed([[0.0, 0.049], [0.0366, 0.049]]), 36, 0.7).at(x, y, z), SAL_paint([0.15, 0.05, 0.011], 0.05, 0.05));
-    C.add(SAL_METAL, torus(0.0418, 0.0012, 4, 40, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.0603, z), F.brass);
+    C.add(SAL_METAL, torus(0.0418, 0.0012, 4, 40, Math.PI * 2.0).rx(Math.PI / 2.0).at(x, y + 0.0603, z), SAL_FIN.brass);
     // an ear-shaped handle, with the silver spoon lying in the saucer
     const ear = tubeFull([[0.034, 0.05, 0.0], [0.056, 0.054, 0.0], [0.063, 0.041, 0.0], [0.054, 0.028, 0.0], [0.032, 0.025, 0.0]], 0.0044, 8, 24, false);
-    C.add(SAL_MATTE, ear.ry(turn).at(x, y, z), F.china);
+    C.add(SAL_MATTE, ear.ry(turn).at(x, y, z), SAL_FIN.china);
     const bowl = turn + 2.2;
-    C.add(SAL_METAL, rodBetween([x + Math.cos(bowl) * 0.05, y + 0.012, z - Math.sin(bowl) * 0.05], [x + Math.cos(bowl + 0.9) * 0.062, y + 0.017, z - Math.sin(bowl + 0.9) * 0.062], 0.0022, 5), F.silver);
-    C.add(SAL_METAL, sphere(0.5, 10, 6).scale(0.018, 0.005, 0.012).ry(bowl).at(x + Math.cos(bowl) * 0.052, y + 0.0115, z - Math.sin(bowl) * 0.052), F.silver);
+    C.add(SAL_METAL, rodBetween([x + Math.cos(bowl) * 0.05, y + 0.012, z - Math.sin(bowl) * 0.05], [x + Math.cos(bowl + 0.9) * 0.062, y + 0.017, z - Math.sin(bowl + 0.9) * 0.062], 0.0022, 5), SAL_FIN.silver);
+    C.add(SAL_METAL, sphere(0.5, 10, 6).scale(0.018, 0.005, 0.012).ry(bowl).at(x + Math.cos(bowl) * 0.052, y + 0.0115, z - Math.sin(bowl) * 0.052), SAL_FIN.silver);
 }
 
 function SAL_cutlery(C: SAL_Ctx, x: number, z: number, y: number): void {
     const items: number[][] = [[-0.122, 0.011], [0.122, 0.009], [0.143, 0.01]];
     for (let q = 0; q < items.length; q++) {
         const dx = items[q][0], w = items[q][1];
-        C.add(SAL_METAL, slab(x + dx - w / 2.0, x + dx + w / 2.0, y, y + 0.0035, z - 0.075, z + 0.012, 0.0016, 1), C.F.silver);
-        C.add(SAL_METAL, sphere(0.5, 10, 6).scale(w * 1.8, 0.0042, 0.072).at(x + dx, y + 0.0024, z + 0.04), C.F.silver);
+        C.add(SAL_METAL, slab(x + dx - w / 2.0, x + dx + w / 2.0, y, y + 0.0035, z - 0.075, z + 0.012, 0.0016, 1), SAL_FIN.silver);
+        C.add(SAL_METAL, sphere(0.5, 10, 6).scale(w * 1.8, 0.0042, 0.072).at(x + dx, y + 0.0024, z + 0.04), SAL_FIN.silver);
     }
 }
 
@@ -1018,7 +1076,7 @@ function SAL_napkinLeaf(C: SAL_Ctx, x: number, z: number, y: number, turn: numbe
         const al = Math.max(0.0, along);
         return [px + uneven, py + (py > 0.0 ? puff * 0.0042 - crease : 0.0) + lift * (al * al), pz];
     });
-    C.add(SAL_MATTE, part.at(ox, oy, oz).ry(turn).at(x, y, z), C.F.linen);
+    C.add(SAL_MATTE, part.at(ox, oy, oz).ry(turn).at(x, y, z), SAL_FIN.linen);
 }
 function SAL_napkin(C: SAL_Ctx, x: number, z: number, y: number, turn: number): void {
     SAL_napkinLeaf(C, x, z, y, turn, 0.092, 0.0075, 0.15, 0.0, 0.0038, 0.0, 0.0, 1.0);
@@ -1027,7 +1085,7 @@ function SAL_napkin(C: SAL_Ctx, x: number, z: number, y: number, turn: number): 
 }
 
 function SAL_teapot(C: SAL_Ctx, x: number, z: number, y: number, turn: number): void {
-    const silver = C.F.silver;
+    const silver = SAL_FIN.silver;
     // foot ring, a full belly drawn in to the shoulder, a domed lid with its knop
     C.add(SAL_METAL, SAL_lathe([[0.0, 0.0], [0.046, 0.0], [0.049, 0.004], [0.0475, 0.0085], [0.037, 0.012], [0.0385, 0.017], [0.053, 0.026], [0.064, 0.039], [0.0695, 0.056],
         [0.0675, 0.073], [0.059, 0.089], [0.047, 0.1], [0.0355, 0.107], [0.0375, 0.1105], [0.0372, 0.114], [0.031, 0.1175], [0.022, 0.125], [0.011, 0.1295],
@@ -1039,7 +1097,7 @@ function SAL_teapot(C: SAL_Ctx, x: number, z: number, y: number, turn: number): 
 }
 
 function SAL_flowers(C: SAL_Ctx, x: number, z: number, y: number): void {
-    C.add(SAL_METAL, SAL_lathe([[0.0, 0.0], [0.03, 0.0], [0.032, 0.008], [0.013, 0.02], [0.014, 0.04], [0.03, 0.072], [0.021, 0.115], [0.03, 0.13]], 24, 0.7).at(x, y, z), C.F.silver);
+    C.add(SAL_METAL, SAL_lathe([[0.0, 0.0], [0.03, 0.0], [0.032, 0.008], [0.013, 0.02], [0.014, 0.04], [0.03, 0.072], [0.021, 0.115], [0.03, 0.13]], 24, 0.7).at(x, y, z), SAL_FIN.silver);
     const tones: number[][] = [[0.55, 0.035, 0.03], [0.86, 0.72, 0.42], [0.62, 0.06, 0.05], [0.9, 0.83, 0.62], [0.5, 0.02, 0.05]];
     for (let i = 0; i < 5; i++) {
         const a = i * 1.35 + C.rnd();
@@ -1048,11 +1106,11 @@ function SAL_flowers(C: SAL_Ctx, x: number, z: number, y: number): void {
         const ty = y + 0.185 + C.rnd() * 0.05 - r * 0.4;
         const tz = z + Math.sin(a) * r;
         C.add(SAL_MATTE, tubeFull([[x, y + 0.09, z], [(x + tx) / 2.0, y + 0.16, (z + tz) / 2.0], [tx, ty, tz]], 0.0022, 4, 8, false), SAL_paint([0.03, 0.08, 0.012], 0.6, 0.04));
-        const t = tones[i];
-        C.add(SAL_MATTE, sphere(0.014, 6, 4).at(tx, ty, tz), SAL_paint([t[0] * 0.7, t[1] * 0.7, t[2] * 0.7], 0.7, 0.04));
+        const t0 = tones[i][0], t1 = tones[i][1], t2 = tones[i][2];
+        C.add(SAL_MATTE, sphere(0.014, 6, 4).at(tx, ty, tz), SAL_paint([t0 * 0.7, t1 * 0.7, t2 * 0.7], 0.7, 0.04));
         for (let k = 0; k < 7; k++) {
             const b = (k / 7.0) * Math.PI * 2.0 + i;
-            C.add(SAL_MATTE, sphere(0.0135, 6, 4).scale(1.0, 0.38, 0.72).rz(0.5).ry(-b).at(tx + Math.cos(b) * 0.014, ty + 0.004, tz + Math.sin(b) * 0.014), SAL_paint(t, 0.7, 0.04));
+            C.add(SAL_MATTE, sphere(0.0135, 6, 4).scale(1.0, 0.38, 0.72).rz(0.5).ry(-b).at(tx + Math.cos(b) * 0.014, ty + 0.004, tz + Math.sin(b) * 0.014), SAL_paint([t0, t1, t2], 0.7, 0.04));
         }
     }
     for (let k = 0; k < 7; k++) {
@@ -1064,7 +1122,7 @@ function SAL_flowers(C: SAL_Ctx, x: number, z: number, y: number): void {
 }
 
 function SAL_tableLamp(C: SAL_Ctx, s: number, zk: number, y: number): void {
-    const brass = C.F.brass;
+    const brass = SAL_FIN.brass;
     const x = s * SAL_LAMP_X;
     C.add(SAL_METAL, SAL_lathe([[0.0, 0.0], [0.074, 0.0], [0.078, 0.009], [0.064, 0.016], [0.05, 0.019], [0.022, 0.03], [0.012, 0.05], [0.014, 0.068], [0.028, 0.098], [0.026, 0.12], [0.011, 0.14], [0.008, 0.19], [0.012, 0.21], [0.007, 0.22], [0.007, 0.268]], 28, 0.7).at(x, y, zk), brass);
     const shade: number[] = [1.0, 0.52, 0.19];
@@ -1098,14 +1156,12 @@ function SAL_tableTopPoint(s: number, zk: number, u: number, v: number, y: numbe
 }
 
 function SAL_table(C: SAL_Ctx, bayIndex: int, zk: number, s: number): void {
-    const F = C.F;
-    const brass = F.brass, linen = F.linen;
+    const brass = SAL_FIN.brass, linen = SAL_FIN.linen;
     const laid = bayIndex >= 1 && bayIndex <= 5 && !(s < 0.0 && bayIndex === 2);
     const y = SAL_TABLE_TOP;
     // top: polished veneer inside a brass edge
     const outline = SAL_topOutline(s);
-    const tr = C.inlay[SAL_INLAY_TABLE];
-    const u0 = tr[0], v0 = tr[1], u1 = tr[2], v1 = tr[3];
+    const u0 = C.inlay[SAL_INLAY_TABLE][0], v0 = C.inlay[SAL_INLAY_TABLE][1], u1 = C.inlay[SAL_INLAY_TABLE][2], v1 = C.inlay[SAL_INLAY_TABLE][3];
     const topFace = surface((u: number, v: number): number[] => SAL_tableTopPoint(s, zk, u, v, y - 0.0005), 26, 16, (x: number, yy: number, z: number): number[] => [0.0, 1.0, 0.0]);
     C.add(SAL_INLAY, topFace, new Style().withFn(SAL_CH_UV, (px: number, py: number, pz: number, nx: number, ny: number, nz: number, u: number, v: number): number[] =>
         [u0 + (u1 - u0) * ((pz - zk) / 0.62 + 0.5), v0 + (v1 - v0) * ((Math.abs(px) - SAL_TOP_X0) / (SAL_TOP_X1 - SAL_TOP_X0))]));
@@ -1133,7 +1189,7 @@ function SAL_table(C: SAL_Ctx, bayIndex: int, zk: number, s: number): void {
             [0.748, 0.152, 0.1, 0.46], [0.748, -0.152, 0.1, 0.46], [0.548, -0.006, 0.064, 0.44], [0.556, -0.212, 0.064, 0.44],
             [0.945, -0.012, 0.032, 0.46], [0.935, -0.222, 0.032, 0.46], [1.085, -0.15, 0.04, 0.52],
         ];
-        const lc = linen.color();
+        const lc = SAL_copy(linen.color());
         const damask = (px: number, py: number, pz: number, nx: number, ny: number, nz: number, u: number, v: number): number[] => {
             let sh = 0.0;
             for (let q = 0; q < feet.length; q++) {
@@ -1223,7 +1279,7 @@ function SAL_table(C: SAL_Ctx, bayIndex: int, zk: number, s: number): void {
         // a bare polished table: a book, a folded newspaper and a decanter tray
         C.add(SAL_MATTE, slab(s * 0.66, s * 0.82, y, y + 0.026, zk - 0.14, zk + 0.07, 0.004, 1), SAL_paint([0.025, 0.07, 0.035], 0.45, 0.04));
         C.add(SAL_MATTE, slabS(s * 0.667, s * 0.826, y + 0.004, y + 0.022, zk - 0.133, zk + 0.063), SAL_paint([0.74, 0.68, 0.52], 0.8, 0.04));
-        C.add(SAL_METAL, SAL_lathe([[0.0, 0.0], [0.1, 0.0], [0.106, 0.009], [0.1, 0.0095], [0.095, 0.004], [0.0, 0.0035]], 36, 0.7).at(s * 0.94, y, zk + 0.07), F.silver);
+        C.add(SAL_METAL, SAL_lathe([[0.0, 0.0], [0.1, 0.0], [0.106, 0.009], [0.1, 0.0095], [0.095, 0.004], [0.0, 0.0035]], 36, 0.7).at(s * 0.94, y, zk + 0.07), SAL_FIN.silver);
         C.add(SAL_CRYSTAL, SAL_lathe([[0.0, 0.006], [0.042, 0.006], [0.046, 0.02], [0.046, 0.1], [0.018, 0.135], [0.013, 0.165], [0.019, 0.172]], 24, 0.7).at(s * 0.95, y, zk + 0.09), SAL_color([1.0, 0.95, 0.88]));
         C.add(SAL_MATTE, SAL_lathe([[0.0, 0.008], [0.04, 0.008], [0.0435, 0.02], [0.0435, 0.07], [0.0, 0.07]], 20, 0.7).at(s * 0.95, y, zk + 0.09), SAL_paint([0.2, 0.055, 0.008], 0.08, 0.05));
         C.add(SAL_CRYSTAL, sphere(0.022, 12, 10).at(s * 0.95, y + 0.19, zk + 0.09), SAL_color([1.0, 0.97, 0.92]));
@@ -1250,7 +1306,6 @@ function SAL_foldAt(jitter: number, u: number, y: number): number[] {
 function SAL_heightAt(v: number): number { return 3.035 - v * 0.995; }
 
 function SAL_curtain(C: SAL_Ctx, s: number, zk: number, e: number): void {
-    const F = C.F;
     const jitter = C.rnd() * 6.3;
     const hang = surface((u: number, v: number): number[] => {
         const y = SAL_heightAt(v);
@@ -1263,7 +1318,8 @@ function SAL_curtain(C: SAL_Ctx, s: number, zk: number, e: number): void {
         const pinch = 0.02 * Math.exp(-(g2 * g2));
         return [s * (SAL_WALL - 0.062 + f[0] * f[1] * (1.0 - pinch * 22.0) + belly + pinch * 0.5), y, z];
     }, 44, 36, (x: number, y: number, z: number): number[] => [-s, 0.0, 0.0]);
-    const og = F.oldGold.color();
+    const ogStyle = SAL_FIN.oldGold;
+    const og = SAL_copy(ogStyle.color());
     C.add(SAL_DRAPE, hang, new Style().withFn(SAL_CH_COLOR, (px: number, py: number, pz: number, nx: number, ny: number, nz: number, u: number, v: number): number[] => {
         const f = SAL_foldAt(jitter, u, SAL_heightAt(v));
         const g = (SAL_heightAt(v) - SAL_TIE) / 0.05;
@@ -1293,15 +1349,15 @@ function SAL_curtain(C: SAL_Ctx, s: number, zk: number, e: number): void {
     const rosettes: number[][] = [[2.43, tz - e * 0.058], [2.418, tz + e * 0.05]];
     for (let q = 0; q < 2; q++) {
         const y = rosettes[q][0], z = rosettes[q][1];
-        C.add(SAL_METAL, toAxis(SAL_lathe([[0.026, 0.0], [0.023, 0.007], [0.014, 0.009], [0.012, 0.015], [0.0, 0.019]], 18, 0.7), AX_X).ry(s > 0.0 ? Math.PI : 0.0).at(s * (SAL_WALL - 0.004), y, z), F.brass);
-        C.add(SAL_METAL, sphere(0.0085, 8, 6).at(s * (SAL_WALL - 0.024), y, z), F.gilt);
+        C.add(SAL_METAL, SAL_lathe([[0.026, 0.0], [0.023, 0.007], [0.014, 0.009], [0.012, 0.015], [0.0, 0.019]], 18, 0.7).axis(AX_X).ry(s > 0.0 ? Math.PI : 0.0).at(s * (SAL_WALL - 0.004), y, z), SAL_FIN.brass);
+        C.add(SAL_METAL, sphere(0.0085, 8, 6).at(s * (SAL_WALL - 0.024), y, z), SAL_FIN.gilt);
     }
     // the tassel hangs from the cord: a turned head, a gilt collar and a full skirt of fine strands
     {
         const hx = s * (SAL_WALL - 0.121), hy = 2.318, hz = tz + e * 0.006;
-        C.add(SAL_VELVET, rodBetween([s * (SAL_WALL - 0.108), 2.343, hz], [hx, hy, hz], 0.0036, 6), F.braid);
+        C.add(SAL_VELVET, rodBetween([s * (SAL_WALL - 0.108), 2.343, hz], [hx, hy, hz], 0.0036, 6), SAL_FIN.braid);
         C.add(SAL_VELVET, SAL_lathe([[0.0, -0.036], [0.0125, -0.033], [0.0095, -0.027], [0.0085, -0.02], [0.0165, -0.009], [0.014, 0.001], [0.006, 0.006], [0.0, 0.007]], 18, 1.1).at(hx, hy, hz), SAL_color([0.22, 0.007, 0.018]));
-        C.add(SAL_METAL, torus(0.0105, 0.0026, 5, 18, Math.PI * 2.0).rx(Math.PI / 2.0).at(hx, hy - 0.025, hz), F.gilt);
+        C.add(SAL_METAL, torus(0.0105, 0.0026, 5, 18, Math.PI * 2.0).rx(Math.PI / 2.0).at(hx, hy - 0.025, hz), SAL_FIN.gilt);
         C.add(SAL_VELVET, SAL_lathe([[0.019, -0.098], [0.0135, -0.062], [0.01, -0.036], [0.0, -0.034]], 14, 0.7).at(hx, hy, hz), SAL_color([0.07, 0.002, 0.007]));
         for (let k = 0; k < 33; k++) {
             const a = (k / 33.0) * Math.PI * 2.0 * 3.0 + C.rnd() * 0.3;
@@ -1315,7 +1371,6 @@ function SAL_curtain(C: SAL_Ctx, s: number, zk: number, e: number): void {
 }
 
 function SAL_pelmet(C: SAL_Ctx, s: number, zk: number): void {
-    const F = C.F;
     // swagged pelmet on a brass rail
     const val = surface((u: number, v: number): number[] => {
         const z = zk - 0.81 + 1.62 * u;
@@ -1324,44 +1379,49 @@ function SAL_pelmet(C: SAL_Ctx, s: number, zk: number): void {
         const y = 3.062 - v * (3.062 - lower);
         return [s * (SAL_WALL - 0.088 - Math.sin(v * Math.PI * 2.5) * 0.009 * swag - Math.sin(u * 90.0) * 0.004), y, z];
     }, 54, 5, (x: number, y: number, z: number): number[] => [-s, 0.0, 0.0]);
-    C.add(SAL_DRAPE, val, F.crimson);
+    C.add(SAL_DRAPE, val, SAL_FIN.crimson);
     const fringe: number[][] = [];
     for (let i = 0; i <= 90; i++) { const u = i / 90.0; fringe.push([s * (SAL_WALL - 0.09), 2.985 - 0.062 * Math.abs(Math.sin(u * Math.PI * 3.0)), zk - 0.81 + 1.62 * u]); }
-    C.add(SAL_VELVET, tubeFull(fringe, 0.008, 4, 72, false), F.braid);
-    C.add(SAL_METAL, SAL_cyl(0.012, 1.7, 8, AX_Z).at(s * (SAL_WALL - 0.072), 3.07, zk), F.brass);
+    C.add(SAL_VELVET, tubeFull(fringe, 0.008, 4, 72, false), SAL_FIN.braid);
+    C.add(SAL_METAL, SAL_cyl(0.012, 1.7, 8, AX_Z).at(s * (SAL_WALL - 0.072), 3.07, zk), SAL_FIN.brass);
     for (let q = 0; q < 2; q++) {
         const dz = q === 0 ? -0.86 : 0.86;
-        C.add(SAL_METAL, sphere(0.026, 10, 8).at(s * (SAL_WALL - 0.072), 3.07, zk + dz), F.brass);
+        C.add(SAL_METAL, sphere(0.026, 10, 8).at(s * (SAL_WALL - 0.072), 3.07, zk + dz), SAL_FIN.brass);
     }
 }
 
 // ---------------------------------------------------------------- the bake
 
+/** span(a, b) of bakeBoxes: [a, b] on the +x side, mirrored on the -x side. */
+function SAL_span(s: number, a: number, b: number): number[] {
+    return s > 0.0 ? [a, b] : [-b, -a];
+}
+/** seg(x0, x1, y0, y1, z0, z1) of bakeBoxes: a box about a seat facing dir. */
+function SAL_bakeSeg(boxes: number[][], s: number, c: number, dir: number, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void {
+    const ab = SAL_span(s, x0, x1);
+    boxes.push([ab[0], y0, c + Math.min(z0 * dir, z1 * dir), ab[1], y1, c + Math.max(z0 * dir, z1 * dir)]);
+}
+
 function SAL_bakeBoxes(): number[][] {
     const boxes: number[][] = [];
     for (let si = 0; si < 2; si++) {
         const s = si === 0 ? 1.0 : -1.0;
-        const span = (a: number, b: number): number[] => (s > 0.0 ? [a, b] : [-b, -a]);
         for (let b = 0; b < COACH_WINDOW_CENTRES.length; b++) {
             const zk = COACH_WINDOW_CENTRES[b];
             for (let di = 0; di < 2; di++) {
                 const dir = di === 0 ? 1.0 : -1.0;
                 const c = zk - dir * SAL_SEAT_Z;
-                const seg = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void => {
-                    const ab = span(x0, x1);
-                    boxes.push([ab[0], y0, c + Math.min(z0 * dir, z1 * dir), ab[1], y1, c + Math.max(z0 * dir, z1 * dir)]);
-                };
-                seg(SAL_SEAT_X - 0.315, SAL_SEAT_X + 0.315, SAL_FLOOR + 0.11, SAL_FLOOR + 0.43, -0.25, 0.265);
-                seg(SAL_SEAT_X - 0.255, SAL_SEAT_X + 0.255, SAL_FLOOR + 0.43, SAL_FLOOR + 1.07, -0.262, -0.215);
-                seg(SAL_SEAT_X - 0.34, SAL_SEAT_X - 0.285, SAL_FLOOR + 0.42, SAL_FLOOR + 0.64, -0.24, 0.23);
-                seg(SAL_SEAT_X + 0.285, SAL_SEAT_X + 0.34, SAL_FLOOR + 0.42, SAL_FLOOR + 0.64, -0.24, 0.23);
+                SAL_bakeSeg(boxes, s, c, dir, SAL_SEAT_X - 0.315, SAL_SEAT_X + 0.315, SAL_FLOOR + 0.11, SAL_FLOOR + 0.43, -0.25, 0.265);
+                SAL_bakeSeg(boxes, s, c, dir, SAL_SEAT_X - 0.255, SAL_SEAT_X + 0.255, SAL_FLOOR + 0.43, SAL_FLOOR + 1.07, -0.262, -0.215);
+                SAL_bakeSeg(boxes, s, c, dir, SAL_SEAT_X - 0.34, SAL_SEAT_X - 0.285, SAL_FLOOR + 0.42, SAL_FLOOR + 0.64, -0.24, 0.23);
+                SAL_bakeSeg(boxes, s, c, dir, SAL_SEAT_X + 0.285, SAL_SEAT_X + 0.34, SAL_FLOOR + 0.42, SAL_FLOOR + 0.64, -0.24, 0.23);
             }
-            const ab = span(SAL_TOP_X0 + 0.04, SAL_TOP_X1 - 0.01);
+            const ab = SAL_span(s, SAL_TOP_X0 + 0.04, SAL_TOP_X1 - 0.01);
             boxes.push([ab[0], SAL_TABLE_TOP - 0.03, zk - 0.26, ab[1], SAL_TABLE_TOP - 0.012, zk + 0.26]);
-            const cd = span(0.86, 0.94);
+            const cd = SAL_span(s, 0.86, 0.94);
             boxes.push([cd[0], SAL_FLOOR, zk - 0.04, cd[1], SAL_TABLE_TOP - 0.05, zk + 0.04]);
         }
-        const ab = span(1.05, 1.3);
+        const ab = SAL_span(s, 1.05, 1.3);
         boxes.push([ab[0], 3.095, -7.45, ab[1], 3.108, 7.45]);
     }
     return boxes;
@@ -1381,6 +1441,7 @@ function SAL_bakeLamps(): BAKE_Lamp[] {
 // ---------------------------------------------------------------- output
 
 /** One saloon mesh: flat float32-rounded vertex arrays (Bucket.build of geo.js) with the bake filled in. */
+@final
 export class SAL_Mesh {
     /** "wood", "inlay", ... (saloon.js names it `saloon-${name}`) */
     name: string = "";
@@ -1410,6 +1471,7 @@ function SAL_f32(a: number[]): number[] {
     return out;
 }
 
+@final
 export class SAL_Saloon {
     meshes: SAL_Mesh[] = [];
     /** cells in the bake cache */
@@ -1464,7 +1526,7 @@ export function SAL_buildSaloon(): SAL_Saloon {
             const e = ei === 0 ? 1.0 : -1.0;
             const zc = e * 7.33;
             SAL_artQuad(C, SAL_onWall(s, 0.016, zc, 2.45, 0.3, 0.214), s * e > 0.0 ? SAL_ART_PAINTING_A : SAL_ART_PAINTING_B, 0.9, 0.18, 6, 6);
-            SAL_wallFrame(C, s, zc, 2.45, 0.31, 0.224, 0.008, [[0.04, 0.0], [0.032, 0.022], [0.01, 0.018], [-0.006, 0.006]], C.F.brass, SAL_METAL, 2);
+            SAL_wallFrame(C, s, zc, 2.45, 0.31, 0.224, 0.008, [[0.04, 0.0], [0.032, 0.022], [0.01, 0.018], [-0.006, 0.006]], SAL_FIN.brass, SAL_METAL, 2);
         }
     }
 
@@ -1486,7 +1548,7 @@ export function SAL_buildSaloon(): SAL_Saloon {
         m.bake = SAL_f32(b.data(SAL_CH_BAKE));
         m.uv = SAL_f32(b.data(SAL_CH_UV));
         m.sr = SAL_f32(b.data(SAL_CH_SR));
-        m.idx = b.idx;
+        m.idx = SAL_copy(b.idx);
         if (!m.raw) {
             BAKE_bakeGeometry(baker, m.pos, m.nor, m.bake, m.two);
             for (let q = 0; q < m.bake.length; q++) m.bake[q] = Math.fround(m.bake[q]);

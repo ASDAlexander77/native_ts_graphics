@@ -23,6 +23,7 @@ function TND_ushr(x: int, n: int): int {
 const TND_MULBERRY: int = 1831565813;   // 0x6d2b79f5
 
 /** mulberry32(seed) as a stream: next() is the JS closure call. */
+@final
 export class TND_Rng {
     s: int = 0;
     next(): number {
@@ -43,7 +44,7 @@ export function TND_mulberry32(seed: int): TND_Rng {
 export const TENDER_AXLES: number[] = [2.25, 0.0, -2.25];
 
 function TND_along(profile: number[][], seg: int): Part {
-    return toAxis(lathe(profile, seg, 0.6), AX_Z);
+    return lathe(profile, seg, 0.6).axis(AX_Z);
 }
 
 /** Cab firelight falls on the front of the tender. The engine's fire sits 6.26 m ahead of the tender's middle. */
@@ -177,7 +178,9 @@ class TND_Jitter {
 export function coalLump(rand: TND_Rng, size: number, squash: number): Part {
     const g = fromRaw(TND_icosahedron());
     const jitter = new TND_Jitter();
-    g.warp((x: number, y: number, z: number): number[] => {
+    // g.warp(jitter) written out: a closure given to warp could not use the caller's rand under -mm=own.
+    for (let v = 0; v < g.p.length; v += 3) {
+        const x = g.p[v], y = g.p[v + 1], z = g.p[v + 2];
         const kx: int = Math.round(x * 100.0), ky: int = Math.round(y * 100.0), kz: int = Math.round(z * 100.0);
         const key: int = ((kx + 200) * 400 + (ky + 200)) * 400 + (kz + 200);
         let k = -1.0;
@@ -188,8 +191,8 @@ export function coalLump(rand: TND_Rng, size: number, squash: number): Part {
             k = 0.6 + rand.next() * 0.75;
             jitter.keys.push(key); jitter.vals.push(k);
         }
-        return [x * k, y * k * squash, z * k];
-    }, false);
+        g.p[v] = x * k; g.p[v + 1] = y * k * squash; g.p[v + 2] = z * k;
+    }
     const f = g.faceted();
     f.scale(size, size, size * (0.75 + rand.next() * 0.55));
     f.rx(rand.next() * 6.3);
@@ -199,19 +202,21 @@ export function coalLump(rand: TND_Rng, size: number, squash: number): Part {
 
 // ---------------------------------------------------------------- buffers
 
+function TND_putBuffer(bucket: Bucket, part: Part, st: Style, dir: number, x: number, y: number, z0: number): void {
+    if (dir < 0.0) part.ry(Math.PI);
+    part.at(x, y, z0);
+    bucket.add(part, st);
+}
+
 /** Sprung buffer pointing along dir (+1 or -1) from the beam face at z0 to the head face at z1. */
 export function buffer(bucket: Bucket, x: number, y: number, z0: number, z1: number, painted: Style): void {
     const dir = Math.sign(z1 - z0), len = Math.abs(z1 - z0);
-    const put = (part: Part, st: Style): void => {
-        if (dir < 0.0) part.ry(Math.PI);
-        bucket.add(part.at(x, y, z0), st);
-    };
-    put(box(0.34, 0.34, 0.035, 0.015, 1).at(0.0, 0.0, 0.018), painted);
-    put(TND_along([[0.13, 0.03], [0.104, 0.07], [0.095, len * 0.55], [0.11, len * 0.58], [0.11, len * 0.65], [0.07, len * 0.66]], 18), painted);
-    put(cyl(0.06, len * 0.3, 12, AX_Z).at(0.0, 0.0, len * 0.76), PAINT.iron);
-    put(TND_along([[0.06, len - 0.07], [0.215, len - 0.062], [0.222, len - 0.046], [0.216, len - 0.036]], 28), PAINT.buffer);
-    put(TND_along([[0.216, len - 0.036], [0.19, len - 0.018], [0.116, len - 0.012], [0.112, len - 0.013]], 28), PAINT.buffer);
-    put(TND_along([[0.112, len - 0.013], [0.096, len - 0.011], [0.0, len - 0.009]], 28), PAINT.bufferWorn);
+    TND_putBuffer(bucket, box(0.34, 0.34, 0.035, 0.015, 1).at(0.0, 0.0, 0.018), painted, dir, x, y, z0);
+    TND_putBuffer(bucket, TND_along([[0.13, 0.03], [0.104, 0.07], [0.095, len * 0.55], [0.11, len * 0.58], [0.11, len * 0.65], [0.07, len * 0.66]], 18), painted, dir, x, y, z0);
+    TND_putBuffer(bucket, cyl(0.06, len * 0.3, 12, AX_Z).at(0.0, 0.0, len * 0.76), PAINT.iron, dir, x, y, z0);
+    TND_putBuffer(bucket, TND_along([[0.06, len - 0.07], [0.215, len - 0.062], [0.222, len - 0.046], [0.216, len - 0.036]], 28), PAINT.buffer, dir, x, y, z0);
+    TND_putBuffer(bucket, TND_along([[0.216, len - 0.036], [0.19, len - 0.018], [0.116, len - 0.012], [0.112, len - 0.013]], 28), PAINT.buffer, dir, x, y, z0);
+    TND_putBuffer(bucket, TND_along([[0.112, len - 0.013], [0.096, len - 0.011], [0.0, len - 0.009]], 28), PAINT.bufferWorn, dir, x, y, z0);
 }
 
 // ---------------------------------------------------------------- the tender
@@ -240,27 +245,32 @@ const TND_SIDE_PROFILE: number[][] = [[1.268, 1.43], [1.268, 1.9], [1.268, 2.4],
 /** One skin of a tank side: the outer face (hint 1) or the inner one (hint -1), `off` inboard. */
 function TND_shell(B: Bucket, s: number, off: number, hint: number, st: Style): void {
     const zBack = -3.42;
-    const prof = TND_SIDE_PROFILE;
-    const n: int = prof.length;
+    const n: int = TND_SIDE_PROFILE.length;
     B.add(surface((u: number, v: number): number[] => {
         const k = v * (n - 1);
         const i: int = Math.min(n - 2, Math.floor(k));
         const t = k - i;
+        const prof = TND_SIDE_PROFILE;
         const x = prof[i][0] + (prof[i + 1][0] - prof[i][0]) * t;
         const y = prof[i][1] + (prof[i + 1][1] - prof[i][1]) * t;
         return [s * (x - off), y, zBack + (TND_frontCut(y) - zBack) * u];
     }, 30, n - 1, (x: number, y: number, z: number): number[] => [s * hint, 0.0, 0.0]), st);
 }
 
-function TND_leaf(put: (part: Part, st: Style) => void, za: number): void {
+function TND_put(B: Bucket, s: number, part: Part, st: Style): void {
+    if (s > 0.0) B.add(part, st);
+    else B.add(part.mirrorX(), st);
+}
+
+function TND_leaf(B: Bucket, s: number, za: number): void {
     for (let k = 0; k < 6; k++) {
         const half = 0.6 - k * 0.07;
         const top = 0.93 - k * 0.026;
-        put(surface((u: number, v: number): number[] => {
+        TND_put(B, s, surface((u: number, v: number): number[] => {
             const z = za - half + 2.0 * half * u;
             return [1.075 + 0.075 * v, top - 0.13 * (1.0 - Math.pow((z - za) / 0.6, 2.0)), z];
         }, 14, 1, (x: number, y: number, z: number): number[] => [0.0, 1.0, 0.0]), PAINT.spring);
-        put(surface((u: number, v: number): number[] => {
+        TND_put(B, s, surface((u: number, v: number): number[] => {
             const z = za - half + 2.0 * half * u;
             return [1.15, top - 0.13 * (1.0 - Math.pow((z - za) / 0.6, 2.0)) - 0.022 * v, z];
         }, 14, 1, (x: number, y: number, z: number): number[] => [1.0, 0.0, 0.0]), PAINT.spring);
@@ -285,27 +295,26 @@ export function buildTender(): TenderMeshes {
     B.pair(extrudeSideFull(outline, 0.99, 1.045, 0.008, 1, holes), PAINT.black);
     for (let si = 0; si < 2; si++) {
         const s = sides[si];
-        const put = (part: Part, st: Style): void => { B.add(s > 0.0 ? part : part.mirrorX(), st); };
         for (let q = 0; q < TENDER_AXLES.length; q++) {
             const za = TENDER_AXLES[q];
-            put(slab(1.04, 1.13, 0.47, 0.78, za - 0.15, za + 0.15, 0.035, 2), PAINT.black);
-            put(cyl(0.095, 0.05, 20, AX_X).at(1.15, TENDER_WHEEL_RADIUS, za), PAINT.gear);
-            put(cyl(0.035, 0.04, 8, AX_X).at(1.18, TENDER_WHEEL_RADIUS, za), PAINT.iron);
+            TND_put(B, s, slab(1.04, 1.13, 0.47, 0.78, za - 0.15, za + 0.15, 0.035, 2), PAINT.black);
+            TND_put(B, s, cyl(0.095, 0.05, 20, AX_X).at(1.15, TENDER_WHEEL_RADIUS, za), PAINT.gear);
+            TND_put(B, s, cyl(0.035, 0.04, 8, AX_X).at(1.18, TENDER_WHEEL_RADIUS, za), PAINT.iron);
             // laminated spring standing on the box, its ends shackled to the frame
-            TND_leaf(put, za);
-            put(slab(1.07, 1.16, 0.74, 0.82, za - 0.07, za + 0.07, 0.012, 1), PAINT.black);
+            TND_leaf(B, s, za);
+            TND_put(B, s, slab(1.07, 1.16, 0.74, 0.82, za - 0.07, za + 0.07, 0.012, 1), PAINT.black);
             for (let ei = 0; ei < 2; ei++) {
                 const e = ei === 0 ? -0.6 : 0.6;
-                put(rodBetween([1.11, 0.92, za + e], [1.11, 1.1, za + e * 1.03], 0.022, 6), PAINT.black);
-                put(slab(1.03, 1.15, 1.07, 1.14, za + e * 1.03 - 0.04, za + e * 1.03 + 0.04, 0.012, 1), PAINT.black);
+                TND_put(B, s, rodBetween([1.11, 0.92, za + e], [1.11, 1.1, za + e * 1.03], 0.022, 6), PAINT.black);
+                TND_put(B, s, slab(1.03, 1.15, 1.07, 1.14, za + e * 1.03 - 0.04, za + e * 1.03 + 0.04, 0.012, 1), PAINT.black);
             }
         }
         // pull rods and brake blocks
         for (let q = 0; q < TENDER_AXLES.length; q++) {
             const za = TENDER_AXLES[q];
-            put(extrudeSide([[za - 0.7, 0.86], [za - 0.66, 0.4], [za - 0.76, 0.38], [za - 0.82, 0.84]], 0.72, 0.82, 0.012, 1), PAINT.gear);
+            TND_put(B, s, extrudeSide([[za - 0.7, 0.86], [za - 0.66, 0.4], [za - 0.76, 0.38], [za - 0.82, 0.84]], 0.72, 0.82, 0.012, 1), PAINT.gear);
         }
-        put(rodBetween([0.78, 0.34, -3.0], [0.78, 0.34, 2.0], 0.018, 5), PAINT.iron);
+        TND_put(B, s, rodBetween([0.78, 0.34, -3.0], [0.78, 0.34, 2.0], 0.018, 5), PAINT.iron);
     }
     B.add(slab(-0.9, 0.9, 0.98, 1.36, -3.4, 3.4, 0.0, 2), PAINT.matte);
 

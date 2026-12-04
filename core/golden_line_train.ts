@@ -92,8 +92,9 @@ function trnPoint(m: number[], x: number, y: number, z: number): number[] {
 }
 
 /** A range of a vertex/index buffer pair. */
+@value
 class TrnRange {
-    constructor(public firstIndex: int, public indexCount: int) {
+    constructor(public readonly firstIndex: int, public readonly indexCount: int) {
     }
 }
 
@@ -130,7 +131,10 @@ class TrnGeometry {
         const n = b.count();
         const data: number[][] = [];
         for (let c = 0; c < channels.length; c++) {
-            data.push(b.data(channels[c]));
+            const src = b.data(channels[c]);
+            const copy: number[] = [];
+            for (let k = 0; k < src.length; k++) copy.push(src[k]);
+            data.push(copy);
         }
         for (let v = 0; v < n; v++) {
             for (let k = 0; k < 3; k++) this.vertices.push(<f32>b.pos[v * 3 + k]);
@@ -148,9 +152,10 @@ class TrnGeometry {
     }
 }
 
+@final
 export class TrainRenderer {
     private app: App;
-    private world: World;
+    private world: Shared<World>;
     private vehicles: TrnVehicle[] = [];
     readonly length: number;
 
@@ -253,12 +258,12 @@ export class TrainRenderer {
     private contactFirst: int = -2147483647;
     private contactAnchor = 0.0;
     private rowData: f32[] = [];
-    private chunks: TerrainMesh[] = [];
+    private chunks: Shared<TerrainMesh>[] = [];
     private chunkIndices: int[] = [];
     private snap = true;
     spillVisible = false;
 
-    constructor(app: App, world: World) {
+    constructor(app: App, world: Shared<World>) {
         this.app = app;
         this.world = world;
         let offset = 0.0;
@@ -450,12 +455,10 @@ export class TrainRenderer {
         this.tailLensObject = this.newObject();
         this.lampDraws.push(new TrnDraw(Lm.add(coach.tail.lens, lampCh), this.tailLensObject));
         // halos: vehicle, position, size, colour, strength, facing
-        const hl = ANCHOR_HEADLAMP;
-        this.haloSpecs.push([0.0, hl[0], hl[1], hl[2] + 0.07, 1.7, 1.0, 0.56, 0.18, 2.1, 1.0]);
+        this.haloSpecs.push([0.0, ANCHOR_HEADLAMP[0], ANCHOR_HEADLAMP[1], ANCHOR_HEADLAMP[2] + 0.07, 1.7, 1.0, 0.56, 0.18, 2.1, 1.0]);
         this.haloSpecs.push([0.0, 1.02, 1.455, 6.56, 0.55, 1.0, 0.5, 0.14, 0.9, 1.0]);
         this.haloSpecs.push([0.0, -1.02, 1.455, 6.56, 0.55, 1.0, 0.5, 0.14, 0.9, 1.0]);
-        const tp = coach.tail.position;
-        this.haloSpecs.push([<number>last, tp[0], tp[1], tp[2], 0.62, 1.0, 0.05, 0.02, 1.3, -1.0]);
+        this.haloSpecs.push([<number>last, coach.tail.position[0], coach.tail.position[1], coach.tail.position[2], 0.62, 1.0, 0.05, 0.02, 1.3, -1.0]);
         for (let k = 0; k < this.haloSpecs.length; k++) this.halos.push(this.newObject());
         this.contactObject = this.newObject();
         // the footplate and its crew; the top half of the fireman is its own mesh, so that he can work
@@ -738,13 +741,13 @@ export class TrainRenderer {
     }
 
     // The terrain chunks, for the baked hill shadow along the line.
-    addChunk(index: int, mesh: TerrainMesh) {
+    addChunk(index: int, mesh: Shared<TerrainMesh>) {
         this.removeChunk(index);
         this.chunks.push(mesh);
         this.chunkIndices.push(index);
     }
     removeChunk(index: int) {
-        const kept: TerrainMesh[] = [];
+        const kept: Shared<TerrainMesh>[] = [];
         const keptIndices: int[] = [];
         for (let k = 0; k < this.chunks.length; k++) {
             if (this.chunkIndices[k] != index) {
@@ -765,7 +768,7 @@ export class TrainRenderer {
         }
         const nc = cols.length;
         for (let k = 0; k < this.chunks.length; k++) {
-            const m = this.chunks[k];
+            const m = this.chunks[k].value;
             const nr: int = m.vertexCount / nc;
             const zl = z - m.z0;
             const first: number = m.position[centre * 3 + 2];
@@ -787,8 +790,9 @@ export class TrainRenderer {
 
     /** How deep in a tunnel z is (0 outside), and whether it is on a bridge. */
     private tunnelDepth(z: number): number {
-        const terrain = this.world.terrain;
-        for (const seg of terrain.near(z)) {
+        const terrain = this.world.value.terrain;
+        for (const segIndex of terrain.near(z)) {
+            const seg = terrain.layout.segments[segIndex];
             if (seg.type == SEG_TUNNEL) {
                 const f = terrain.tunnelSpan(seg);
                 if (z > f.spanA && z < f.spanB) {
@@ -799,8 +803,9 @@ export class TrainRenderer {
         return 0.0;
     }
     private onBridge(z: number): boolean {
-        const terrain = this.world.terrain;
-        for (const seg of terrain.near(z)) {
+        const terrain = this.world.value.terrain;
+        for (const segIndex of terrain.near(z)) {
+            const seg = terrain.layout.segments[segIndex];
             if (seg.type == SEG_VIADUCT || seg.type == SEG_RIVER) {
                 const f = terrain.bridgeSpan(seg);
                 if (z > f.spanA && z < f.spanB) return true;
@@ -825,7 +830,7 @@ export class TrainRenderer {
      */
     place(sFront: number, time: number, speed: number, dt: number, baseLamps: number, jumped: boolean) {
         if (jumped) this.snap = true;
-        const track = this.world.track;
+        const track = this.world.value.track;
         const a = new TrackFrame(), b = new TrackFrame();
         const life = Math.min(1.0, speed / 14.0);
         for (let k = 0; k < this.vehicles.length; k++) {
@@ -883,7 +888,7 @@ export class TrainRenderer {
      */
     update(commandList: CommandList, sFront: number, time: number, speed: number, dt: number, originZ: number,
         baseLamps: number, eyeX: number, eyeY: number, eyeZ: number, interior: boolean) {
-        const track = this.world.track;
+        const track = this.world.value.track;
         for (let k = 0; k < this.vehicles.length; k++) {
             const v = this.vehicles[k];
             this.setObject(k, v.matrix, originZ, v);
@@ -910,9 +915,9 @@ export class TrainRenderer {
         const swing = sw * sw;
         // three's Euler XYZ about the hips (R = Rx Ry), the mesh placed so that the hips stay put
         const turn = trnMul(trnRotX(0.11 * swing + 0.008 * Math.sin(time * 1.9)), trnRotY(-0.09 * swing));
-        const hips = CAB_FIREMAN_PIVOT;
-        const moved = trnPoint(turn, hips[0], hips[1], hips[2]);
-        const at = trnTranslate(hips[0] - moved[0], hips[1] - moved[1], hips[2] - moved[2]);
+        const hx = CAB_FIREMAN_PIVOT[0], hy = CAB_FIREMAN_PIVOT[1], hz = CAB_FIREMAN_PIVOT[2];
+        const moved = trnPoint(turn, hx, hy, hz);
+        const at = trnTranslate(hx - moved[0], hy - moved[1], hz - moved[2]);
         this.setObject(this.firemanObject, trnMul(engine.matrix, trnMul(at, turn)), originZ, engine);
         this.objects[this.firemanObject * TRN_OBJ_FLOATS + 18] = <f32>hearth;
 
@@ -1049,7 +1054,7 @@ export class TrainRenderer {
 
     private rebuildRows(row0: int) {
         const f = new TrackFrame();
-        const track = this.world.track;
+        const track = this.world.value.track;
         const rd = this.rowData;
         this.rowTrueZ = [];
         for (let j = 0; j < this.contactRows; j++) {

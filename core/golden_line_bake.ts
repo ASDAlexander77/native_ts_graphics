@@ -44,6 +44,7 @@ function BAKE_round(v: number): int {
     return f;
 }
 
+@final
 export class BAKE_Baker {
     /** bins[k + BAKE_BIN_OFFSET]: boxes [x0, y0, z0, x1, y1, z1] overlapping that slice of z. */
     bins: number[][][] = [];
@@ -98,10 +99,10 @@ export class BAKE_Baker {
         const reach = 0.42;
         let occ = 0.0;
         for (let q = 0; q < this.dirs.length; q++) {
-            const d = this.dirs[q];
-            const dx = (tx * d[0] + bx * d[1] + nx * d[2]) * reach;
-            const dy = (ty * d[0] + by * d[1] + ny * d[2]) * reach;
-            const dz = (tz * d[0] + bz * d[1] + nz * d[2]) * reach;
+            const dd0 = this.dirs[q][0], dd1 = this.dirs[q][1], dd2 = this.dirs[q][2];
+            const dx = (tx * dd0 + bx * dd1 + nx * dd2) * reach;
+            const dy = (ty * dd0 + by * dd1 + ny * dd2) * reach;
+            const dz = (tz * dd0 + bz * dd1 + nz * dd2) * reach;
             let t = this.hit(px, py, pz, dx, dy, dz);
             // the shell: walls, floor and ceiling
             if (dx > 1e-6) t = Math.min(t, (COACH_INNER_HALF - px) / dx);
@@ -199,7 +200,7 @@ export function BAKE_createBaker(boxes: number[][], lamps: BAKE_Lamp[]): BAKE_Ba
         const box = boxes[q];
         for (let k = BAKE_floorInt(box[2] / BAKE_BIN); k <= BAKE_floorInt(box[5] / BAKE_BIN); k++) {
             const slot: int = k + BAKE_BIN_OFFSET;
-            if (slot >= 0 && slot < b.bins.length) b.bins[slot].push(box);
+            if (slot >= 0 && slot < b.bins.length) b.bins[slot].push([box[0], box[1], box[2], box[3], box[4], box[5]]);
         }
     }
     // cosine-weighted directions on a hemisphere (golden spiral)
@@ -207,7 +208,10 @@ export function BAKE_createBaker(boxes: number[][], lamps: BAKE_Lamp[]): BAKE_Ba
         const r = Math.sqrt((i + 0.5) / BAKE_RAYS), a = i * 2.39996;
         b.dirs.push([Math.cos(a) * r, Math.sin(a) * r, Math.sqrt(1.0 - r * r)]);
     }
-    for (let q = 0; q < lamps.length; q++) b.lamps.push(lamps[q]);
+    for (let q = 0; q < lamps.length; q++) {
+        const l = lamps[q];
+        b.lamps.push(BAKE_lamp(l.x, l.y, l.z, l.power, l.soft, l.range, l.reach, l.shade, l.down));
+    }
     return b;
 }
 

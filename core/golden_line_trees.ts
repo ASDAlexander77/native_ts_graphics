@@ -74,28 +74,35 @@ export class TreeChunk {
 
 class Planter {
     list: TreeItem[] = [];
-    private terrain: Terrain;
-    private track: Track;
-    private noise: Noise;
-    private bridges: Feature[] = [];
-    private lakes: Feature[] = [];
+    // The bridge decks' [spanA, spanB] and the lakes' [offset, rx, fz, rz] (sides apart), copied out of the
+    // terrain's features, which do not change once worked out.
+    private bridges: number[] = [];
+    private lakes: number[] = [];
+    private lakeSides: int[] = [];
 
-    constructor(private world: World, private z0: number, private z1: number) {
-        this.terrain = world.terrain;
-        this.track = world.track;
-        this.noise = world.noise;
-        for (const s of world.layout.inRange(z0 - 500.0, z1 + 500.0)) {
+    constructor(private world: Shared<World>, private z0: number, private z1: number) {
+        const w = world.value;
+        const terrain = w.terrain;
+        for (const sIndex of w.layout.inRange(z0 - 500.0, z1 + 500.0)) {
+            const s = w.layout.segments[sIndex];
             if (s.type == SEG_VIADUCT || s.type == SEG_RIVER) {
-                this.bridges.push(this.terrain.bridgeSpan(s));
+                const f = terrain.bridgeSpan(s);
+                this.bridges.push(f.spanA);
+                this.bridges.push(f.spanB);
             } else if (s.type == SEG_LAKE) {
-                this.lakes.push(this.terrain.features(s));
+                const f = terrain.features(s);
+                this.lakeSides.push(f.side);
+                this.lakes.push(f.offset);
+                this.lakes.push(f.rx);
+                this.lakes.push(f.fz);
+                this.lakes.push(f.rz);
             }
         }
     }
 
     biomeAt(z: number): Biome {
         const key = Math.floor(z / 20.0);
-        return this.terrain.biomeAt(key * 20.0 + 10.0);
+        return this.world.value.terrain.biomeAt(key * 20.0 + 10.0);
     }
 
     // The composed parcels of the opening: nothing grows there by chance.
@@ -105,9 +112,10 @@ class Planter {
 
     // Between the carriage and the water only low growth, so the lake is seen from the line.
     lakeView(z: number, d: number): boolean {
-        for (const f of this.lakes) {
-            const sd = f.side * d;
-            if (sd > 9.0 && sd < f.offset - 0.6 * f.rx && Math.abs(z - f.fz) < 0.9 * f.rz) {
+        const lakes = this.lakes;
+        for (let i = 0; i < this.lakeSides.length; i++) {
+            const sd = this.lakeSides[i] * d;
+            if (sd > 9.0 && sd < lakes[i * 4] - 0.6 * lakes[i * 4 + 1] && Math.abs(z - lakes[i * 4 + 2]) < 0.9 * lakes[i * 4 + 3]) {
                 return true;
             }
         }
@@ -115,19 +123,19 @@ class Planter {
     }
 
     blocked(x: number, z: number, h: number, d: number): boolean {
-        const terrain = this.terrain;
+        const terrain = this.world.value.terrain;
         const ad = Math.abs(terrain.perpendicularD(x, z));
         if (ad < 8.4) {
             // Under a high bridge deck low trees may grow beneath the line, and the hill over a tunnel is just hill.
             let under = false;
-            for (const b of this.bridges) {
-                if (z > b.spanA + 4.0 && z < b.spanB - 4.0) {
+            for (let i = 0; i < this.bridges.length; i += 2) {
+                if (z > this.bridges[i] + 4.0 && z < this.bridges[i + 1] - 4.0) {
                     under = true;
                     break;
                 }
             }
             const buried = !under && terrain.lineStateAt(z) == LINE_TUNNEL;
-            if (!buried && (!under || this.track.Y(z) - h < 15.0 || ad < 6.0)) {
+            if (!buried && (!under || this.world.value.track.Y(z) - h < 15.0 || ad < 6.0)) {
                 return true;
             }
         }
@@ -182,9 +190,9 @@ class Planter {
 
     // Woodland and scattered trees on jittered grids that get coarser with distance from the line.
     woodland(chunkIndex: int) {
-        const terrain = this.terrain;
-        const track = this.track;
-        const noise = this.noise;
+        const terrain = this.world.value.terrain;
+        const track = this.world.value.track;
+        const noise = this.world.value.noise;
         const z0 = this.z0;
         const z1 = this.z1;
         const bandMin: number[] = [0.0, 330.0, 1000.0];
@@ -254,8 +262,8 @@ class Planter {
     // Scrub on the open sides of the viaduct valley and the fells: gorse, hawthorn and bracken in clumps,
     // thick in some folds of the ground and missing from the next.
     scrub() {
-        const terrain = this.terrain;
-        const track = this.track;
+        const terrain = this.world.value.terrain;
+        const track = this.world.value.track;
         const SCRUB = 12.0;
         for (let z = this.z0 + SCRUB * 0.5; z < this.z1; z += SCRUB) {
             const biome = this.biomeAt(z);
@@ -270,7 +278,7 @@ class Planter {
                     continue;
                 }
                 const cx = track.X(cz) + d;
-                if (this.noise.noise2(cx / 57.0 - 11.0, cz / 57.0 + 3.0) < 0.03 || hashFloat(key, 53, 0) > 0.7) {
+                if (this.world.value.noise.noise2(cx / 57.0 - 11.0, cz / 57.0 + 3.0) < 0.03 || hashFloat(key, 53, 0) > 0.7) {
                     continue;
                 }
                 const size: int = 2 + Math.floor(hashFloat(key, 54, 0) * 5.0);
@@ -294,8 +302,8 @@ class Planter {
 
     // Hedgerows follow field boundaries, with the odd standard tree.
     hedgerows() {
-        const terrain = this.terrain;
-        const track = this.track;
+        const terrain = this.world.value.terrain;
+        const track = this.world.value.track;
         const HS = 2.7;
         for (let z = this.z0 + HS * 0.5; z < this.z1; z += HS) {
             const biome = this.biomeAt(z);
@@ -350,9 +358,9 @@ class Planter {
             if (z < this.z0 || z >= this.z1) {
                 continue;
             }
-            const x = this.track.X(z) + d;
+            const x = this.world.value.track.X(z) + d;
             const key: int = 90001 + i;
-            this.list.push(new TreeItem(x, this.terrain.height(x, z, false) - 0.12, z, d, oak ? TREE_OAK : TREE_POPLAR, scale,
+            this.list.push(new TreeItem(x, this.world.value.terrain.height(x, z, false) - 0.12, z, d, oak ? TREE_OAK : TREE_POPLAR, scale,
                 hashFloat(key, 1, 0) * Math.PI * 2.0, 0.25 + 0.6 * hashFloat(key, 2, 0), oak ? 0.0075 : 0.0101));
         }
     }
@@ -360,9 +368,9 @@ class Planter {
     // Along the near side of the line: ragged clumps of thorn, bracken and bramble, bunched in places and
     // missing for long stretches. Not by the opening shot, by towns, nor at tunnels and bridges.
     lineside() {
-        const terrain = this.terrain;
-        const track = this.track;
-        const noise = this.noise;
+        const terrain = this.world.value.terrain;
+        const track = this.world.value.track;
+        const noise = this.world.value.noise;
         for (let z = this.z0 + 1.6; z < this.z1; z += 3.2) {
             if (z > OPENING_Z0 - 20.0 && z < OPENING_Z1 + 20.0) {
                 continue;
@@ -400,9 +408,10 @@ class Planter {
 
     // Under the viaduct the river banks are thick with alder and willow scrub.
     bankScrub() {
-        const terrain = this.terrain;
-        const track = this.track;
-        for (const seg of this.world.layout.inRange(this.z0 - 700.0, this.z1 + 700.0)) {
+        const terrain = this.world.value.terrain;
+        const track = this.world.value.track;
+        for (const segIndex of this.world.value.layout.inRange(this.z0 - 700.0, this.z1 + 700.0)) {
+            const seg = this.world.value.layout.segments[segIndex];
             if (seg.type != SEG_VIADUCT) {
                 continue;
             }
@@ -415,7 +424,7 @@ class Planter {
                 if (z < this.z0 || z >= this.z1 || this.list.length >= 5600) {
                     continue;
                 }
-                if (this.noise.noise2(x / 41.0 - 7.0, z / 41.0 + 5.0) < -0.05) {
+                if (this.world.value.noise.noise2(x / 41.0 - 7.0, z / 41.0 + 5.0) < -0.05) {
                     continue;
                 }
                 const h = terrain.height(x, z, false);
@@ -430,9 +439,10 @@ class Planter {
 
     // Waterside growth: willowy clumps and poplar stands along banks.
     waterside() {
-        const terrain = this.terrain;
-        const track = this.track;
-        for (const seg of this.world.layout.inRange(this.z0 - 500.0, this.z1 + 500.0)) {
+        const terrain = this.world.value.terrain;
+        const track = this.world.value.track;
+        for (const segIndex of this.world.value.layout.inRange(this.z0 - 500.0, this.z1 + 500.0)) {
+            const seg = this.world.value.layout.segments[segIndex];
             if (seg.type != SEG_RIVER && seg.type != SEG_LAKE) {
                 continue;
             }
@@ -454,7 +464,7 @@ class Planter {
                 if (z < this.z0 || z >= this.z1) {
                     continue;
                 }
-                if (this.noise.noise2(x / 55.0 + 19.0, z / 55.0) < 0.08) {
+                if (this.world.value.noise.noise2(x / 55.0 + 19.0, z / 55.0) < 0.08) {
                     continue;
                 }
                 const h = terrain.height(x, z, false);
@@ -471,17 +481,18 @@ class Planter {
 
     // Gardens and churchyard trees in the towns.
     gardens() {
-        const terrain = this.terrain;
-        const track = this.track;
-        for (const seg of this.world.layout.inRange(this.z0 - 300.0, this.z1 + 300.0)) {
+        const terrain = this.world.value.terrain;
+        const track = this.world.value.track;
+        for (const segIndex of this.world.value.layout.inRange(this.z0 - 300.0, this.z1 + 300.0)) {
+            const seg = this.world.value.layout.segments[segIndex];
             if (seg.type != SEG_TOWN) {
                 continue;
             }
-            const plan = terrain.features(seg).plan as TownPlan;
+            const planZc = (terrain.features(seg).plan as TownPlan).zc;
             for (let i = 0; i < 260; i++) {
                 const key: int = toInt32(seg.index * 32452843.0 + i);
                 const d = (hashFloat(key, 41, 0) - 0.5) * 340.0;
-                const z = plan.zc + (hashFloat(key, 42, 0) - 0.5) * 430.0;
+                const z = planZc + (hashFloat(key, 42, 0) - 0.5) * 430.0;
                 if (z < this.z0 || z >= this.z1) {
                     continue;
                 }
@@ -502,7 +513,7 @@ class Planter {
         let best = -0.2;
         for (let i = 1; i < CROWN_HORIZON_STEPS.length; i++) {
             const dist = CROWN_HORIZON_STEPS[i];
-            const h = this.terrain.naturalRaw(t.x + SUN_DIR_X * dist, t.z + SUN_DIR_Z * dist, false);
+            const h = this.world.value.terrain.naturalRaw(t.x + SUN_DIR_X * dist, t.z + SUN_DIR_Z * dist, false);
             best = Math.max(best, (h - y) / dist);
         }
         return best;
@@ -510,10 +521,10 @@ class Planter {
 }
 
 // The trees of chunk `index` (chunk.js's buildTrees).
-export function buildTrees(world: World, index: int): TreeChunk {
+export function buildTrees(world: Shared<World>, index: int): TreeChunk {
     const z0 = index * CHUNK_LEN;
     const z1 = z0 + CHUNK_LEN;
-    world.layout.ensure(z1 + 900.0);
+    world.value.layout.ensure(z1 + 900.0);
     const planter = new Planter(world, z0, z1);
     const chunkIndex: int = Math.round(z0 / CHUNK_LEN);
     planter.woodland(chunkIndex);

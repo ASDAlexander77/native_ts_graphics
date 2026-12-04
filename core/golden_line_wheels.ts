@@ -78,7 +78,7 @@ export function decalRect(k: int): number[] {
 export const RAIL_X: number = 0.752;
 
 function wheelRing(profile: number[][], seg: int): Part {
-    return toAxis(lathe(profile, seg, 0.55), AX_X);
+    return lathe(profile, seg, 0.55).axis(AX_X);
 }
 
 function putSide(bucket: Bucket, part: Part, style: Style, side: number): void {

@@ -16,6 +16,7 @@ import { FOLIAGE_CELL, FOLIAGE_GRID } from "./golden_line_treegen";
 
 @final
 export class MipLevel {
+    @keeps("data")
     constructor(public data: u8[], public width: int, public height: int) {
     }
 }
@@ -38,8 +39,8 @@ function u8Array(n: int): u8[] {
 // Plain box-filtered alpha makes alpha-tested foliage thin out and vanish with distance, so every level
 // is re-scaled per cell until it keeps the same share of opaque texels as the full-size art (atlas.js's
 // makeCoverageTexture). Colour is averaged by alpha and dilated into transparent texels.
+@keeps("rgba")
 export function coverageChain(rgba: u8[], width: int, height: int, cells: CoverageCell[], levels: int, cutoff: number): MipLevel[] {
-    const chain: MipLevel[] = [new MipLevel(rgba, width, height)];
     const cut = cutoff * 255.0;
     const target: number[] = [];
     for (const c of cells) {
@@ -53,8 +54,10 @@ export function coverageChain(rgba: u8[], width: int, height: int, cells: Covera
         }
         target.push(n / (c.w * c.h));
     }
-    let prev = chain[0];
+    // level 0 is rgba itself (made after the targets are read out of it)
+    const chain: MipLevel[] = [new MipLevel(rgba, width, height)];
     for (let l = 1; l < levels; l++) {
+        const prev = chain[l - 1];
         const w: int = Math.max(1, prev.width >> 1);
         const h: int = Math.max(1, prev.height >> 1);
         const out = u8Array(w * h * 4);
@@ -100,9 +103,7 @@ export function coverageChain(rgba: u8[], width: int, height: int, cells: Covera
                 out[o + 3] = <u8>(<int>(a / 4.0));
             }
         }
-        const level = new MipLevel(out, w, h);
-        chain.push(level);
-        prev = level;
+        chain.push(new MipLevel(out, w, h));
     }
     // Dilate colour into fully transparent texels from the next coarser level.
     for (let l = chain.length - 2; l >= 0; l--) {
@@ -641,8 +642,9 @@ class Canvas {
             }
             for (let k = 0; k < SUBROWS; k++) {
                 const sy = row + (k + 0.5) / SUBROWS;
-                crossX.length = 0;
-                crossW.length = 0;
+                // through the fields: tslang -mm=own (pre-alpha145) takes `local.length = 0` on a borrowed array for a store
+                this.crossX.length = 0;
+                this.crossW.length = 0;
                 for (let i = 0; i < n; i++) {
                     const ax = pts[i * 2];
                     const ay = pts[i * 2 + 1];
