@@ -1105,3 +1105,134 @@ float4 strawbank_ps(LeafVaryings i) : SV_Target
     s.emissive = tone * g.sunColor.rgb * ((into * 0.9 + 0.04) * along * g.lightDir.w * horizon);
     return float4(shade(s, i.world), 1);
 }
+
+// ---------------------------------------------------------------------------------------------
+// The station town: the enamel name boards (materials.js's signMaterials over textures.js's
+// createSignTexture) and the warm pools of light under the lamps at dusk (materials.js's glow).
+
+StructuredBuffer<float4> t_signs : register(t22);   // per board slot, 64 rows: golden_line_signs.ts's sgLayout
+Texture2D t_glyphs : register(t23);                 // the name lettering (coverage), mipped
+
+static const float SIGN_ATLAS_W = 6336;
+static const float SIGN_ATLAS_H = 320;
+static const float SIGN_PAD = 40;
+
+struct PlainVertex
+{
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+};
+
+struct PlainVaryings
+{
+    float4 position : SV_Position;
+    float3 world : WORLD;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float clip : SV_ClipDistance;
+};
+
+void plain_vs(PlainVertex v, out PlainVaryings o)
+{
+    float3 world = v.position;
+    world.z += draw.p.y;
+    o.position = mul(g.worldToClip, float4(world, 1));
+    o.world = world;
+    o.normal = v.normal;
+    o.uv = v.uv;
+    o.clip = mirrorClip(world);
+}
+
+// How much of a box filter `fw` wide about p falls inside [a, b] (one axis).
+float boxCover(float p, float fw, float a, float b)
+{
+    return saturate((min(p + fw * 0.5, b) - max(p - fw * 0.5, a)) / fw);
+}
+
+float rectCover(float2 p, float2 fw, float4 r)
+{
+    return boxCover(p.x, fw.x, r.x, r.z) * boxCover(p.y, fw.y, r.y, r.w);
+}
+
+// A colour as the canvas holds it (sRGB, blended there), and the decoding the texture sampler does.
+float3 hexS(uint hex)
+{
+    return float3((hex >> 16) & 255, (hex >> 8) & 255, hex & 255) / 255.0;
+}
+
+float3 srgbLin(float3 c)
+{
+    float3 lo = c / 12.92, hi = pow((c + 0.055) / 1.055, 2.4);
+    return float3(c.x <= 0.04045 ? lo.x : hi.x, c.y <= 0.04045 ? lo.y : hi.y, c.z <= 0.04045 ? lo.z : hi.z);
+}
+
+// The board as the canvas draws it (in sRGB, y down, 1024 x 192 px), filtered over the pixel's footprint.
+float3 signBoard(float2 uv, uint slot)
+{
+    // three flips a canvas texture: v = 0 is the canvas's bottom row
+    float2 p = float2(uv.x, 1 - uv.y) * float2(1024, 192);
+    float2 fw = max(fwidth(p), 1.0);
+    float3 c = hexS(0xe9e1c8);
+    float3 green = hexS(0x1f3a2c);
+    // c.strokeRect(13, 13, 998, 166) at 14 px, then (30, 30, 964, 132) at 3 px
+    float outer = rectCover(p, fw, float4(6, 6, 1018, 186)) - rectCover(p, fw, float4(20, 20, 1004, 172));
+    c = lerp(c, green, outer);
+    float inner = rectCover(p, fw, float4(28.5, 28.5, 995.5, 163.5)) - rectCover(p, fw, float4(31.5, 31.5, 992.5, 160.5));
+    c = lerp(c, green, inner);
+    // the name, centred on (512, 101) with its middle baseline
+    uint base = slot * 64;
+    float4 head = t_signs[base];
+    float s = head.y;
+    float2 dx = ddx(p) / s / float2(SIGN_ATLAS_W, SIGN_ATLAS_H);
+    float2 dy = ddy(p) / s / float2(SIGN_ATLAS_W, SIGN_ATLAS_H);
+    float ink = 0;
+    float ay = SIGN_ATLAS_H * 0.5 + (p.y - 101) / s;
+    if (ay > 0 && ay < SIGN_ATLAS_H)
+    {
+        for (uint k = 0; k < uint(head.x); k++)
+        {
+            float4 gl = t_signs[base + 1 + k];
+            float ax = (p.x - gl.x) / s + SIGN_PAD;
+            if (gl.w > 0 && ax > 0 && ax < gl.z)
+            {
+                float a = t_glyphs.SampleGrad(s_aniso, float2(gl.y + ax, ay) / float2(SIGN_ATLAS_W, SIGN_ATLAS_H), dx, dy).a;
+                ink = max(ink, a);
+            }
+        }
+    }
+    c = lerp(c, hexS(0x1d2f25), ink);
+    // years of rain: grime toward the bottom, and rust spots
+    float grime = 0.3 * saturate((p.y - 110) / 82) * boxCover(p.y, fw.y, 110, 192);
+    c = lerp(c, hexS(0x5a4628), grime);
+    for (uint j = 0; j < 26; j++)
+    {
+        float4 spot = t_signs[base + 25 + j];
+        float cover = saturate((spot.z - length(p - spot.xy)) / max(fw.x, fw.y) + 0.5);
+        c = lerp(c, hexS(0x783e18), spot.w * cover);
+    }
+    return srgbLin(c);
+}
+
+float4 sign_ps(PlainVaryings i, bool front : SV_IsFrontFace) : SV_Target
+{
+    float3 tex = signBoard(i.uv, uint(draw.p.z));
+    float lamps = g.mirror.z;
+    Surface s = newSurface();
+    s.albedo = tex * 0.78;
+    s.roughness = 0.42;
+    s.metalness = 0;
+    s.n = normalize(front ? i.normal : -i.normal);
+    s.geometric = s.n;
+    s.emissive = tex * float3(1.0, 0.7, 0.4) * (lamps * 0.16);
+    return float4(shade(s, i.world), 1);
+}
+
+// The pools of lamp light: added over the ground, faded by the air between (never fogged).
+float4 glow_ps(PlainVaryings i) : SV_Target
+{
+    float r = length((i.uv - 0.5) * 2);
+    float fall = pow(max(1 - r * r, 0), 2.2);
+    float4 air = aerialAt(i.world);
+    return float4(float3(1.0, 0.55, 0.2) * (fall * g.mirror.z * 0.2) * air.a, 0);
+}

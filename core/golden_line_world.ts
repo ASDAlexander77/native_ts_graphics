@@ -755,8 +755,7 @@ export class Track {
     }
 }
 
-// --- A town's streets and lanes (src/world/town.js), in (d, z): d is the offset from the line ------
-// Only what the ground needs, its painted roads: the houses, church and lamps aren't placed yet.
+// --- A town's plan (src/world/town.js): streets, lanes, houses, church, lamps, in (d, z): d is the offset from the line
 
 @final
 export class Street {
@@ -777,15 +776,27 @@ export class House {
     }
 }
 
+// A gas lamp: on the platform, or along a street.
+export const LAMP_PLATFORM: int = 0;
+export const LAMP_STREET: int = 1;
+
+@final
+export class Lamp {
+    constructor(public d: number, public z: number, public kind: int) {
+    }
+}
+
 const HOUSE_VARIANTS: int = 6;
 
 @final
 export class TownPlan {
+    name: string;
     zc: number;
     side: int;
     streets: Street[] = [];
     lanes: Lane[] = [];
     houses: House[] = [];
+    lamps: Lamp[] = [];
     churchD: number;
     churchZ: number;
     churchYaw: number;
@@ -796,6 +807,7 @@ export class TownPlan {
         const r = new Rng(hash32(toInt32(seg.seed), 99, 0));
         const zc = seg.featureZ;
         const side = seg.side;
+        this.name = seg.townName;
         this.zc = zc;
         this.side = side;
         this.buildingD = side * 12.4;
@@ -843,6 +855,17 @@ export class TownPlan {
             const yaw = r.range(0.0, Math.PI * 2.0);
             const scale = r.range(0.85, 1.05);
             this.houses.push(new House(d, z, radius, variant, yaw, scale, r.next()));
+        }
+
+        // platform lamps, then the street lamps (the station's platform is 92 m long)
+        for (let z = zc - 92.0 / 2.0 + 8.0; z <= zc + 92.0 / 2.0 - 6.0; z += 15.5) {
+            this.lamps.push(new Lamp(side * 6.4, z, LAMP_PLATFORM));
+        }
+        for (let si = 0; si < this.streets.length; si++) {
+            const s = this.streets[si];
+            for (let z = s.z0 + 10.0; z < s.z1; z += 34.0) {
+                this.lamps.push(new Lamp(s.d + s.width / 2.0 + 0.6, z + r.range(-3.0, 3.0), LAMP_STREET));
+            }
         }
     }
 
