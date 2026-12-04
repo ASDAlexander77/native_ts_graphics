@@ -2032,6 +2032,13 @@ export class Frame {
         Donut_DrawIndexedIndirect(this.handle, offsetBytes, drawCount);
     }
 
+    // Same, with byteSize bytes of push constants from data (the binding set's Donut_BindPushConstants
+    // item): e.g. where in a buffer the instances of these draws start, which a D3D12 shader can't see as
+    // the arguments' first instance.
+    drawIndexedIndirectWithPushConstants(offsetBytes: int, drawCount: int, data: Opaque, byteSize: int): void {
+        Donut_DrawIndexedIndirectWithPushConstants(this.handle, offsetBytes, drawCount, data, byteSize);
+    }
+
     // Up to maxDrawCount indexed draws from the indirect buffer at offsetBytes, their count a uint in
     // countBuffer at countOffsetBytes. Needs IndirectDrawSupport.Count.
     drawIndexedIndirectCount(countBuffer: BufferHandle, offsetBytes: int, countOffsetBytes: int, maxDrawCount: int): void {

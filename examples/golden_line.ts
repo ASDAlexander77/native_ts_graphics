@@ -7,13 +7,19 @@ import {
     World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, linearFromHex,
     lerp, smoothstep, deg,
 } from "../core/golden_line_world";
+import { TreeRenderer } from "../core/golden_line_vegetation";
+import { WaterRenderer } from "../core/golden_line_water";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
 // Prasenjit (StarKnightt)), a three.js WebGPU page. Its world is generated on the CPU as the
 // original's is (core/golden_line_world.ts, the same arrays to the last bit); its node materials are
-// HLSL here (shaders/golden_line.hlsl). The train, trees, crops, water, structures and the rest
-// aren't ported yet.
+// HLSL here (shaders/golden_line.hlsl, golden_line_trees.hlsl). Its trees are planted, grown and
+// textured as the original's are (core/golden_line_trees.ts, golden_line_treegen.ts,
+// golden_line_textures.ts) and culled and drawn on the GPU (core/golden_line_vegetation.ts); its lakes
+// and rivers too (core/golden_line_water.ts, shaders/golden_line_water.hlsl), with the planar mirror
+// the original gives the one body that fills most of the view. The train, crops, grass, structures and
+// the rest aren't ported yet, nor are shadows and bloom.
 namespace GoldenLine {
     // Test mode: the frames rendered.
     const TEST_FRAMES = 30;
@@ -79,7 +85,8 @@ namespace GoldenLine {
     const G_HEMI_GROUND = 100;
     const G_RIDGE_SHIFT = 104;
     const G_TONE = 112;
-    const G_FLOATS = 116;
+    const G_MIRROR = 116;
+    const G_FLOATS = 120;
 
     // --- Time of day (src/render/timeofday.js) ---------------------------------------------------
     // golden hour -> sunset -> dusk -> blue hour, every value that depends on the hour keyed here.
@@ -299,6 +306,14 @@ namespace GoldenLine {
         private tonemapPipeline: GraphicsPipelineHandle | null = null;
 
         private chunks: ChunkMesh[] = [];
+        private trees: TreeRenderer;
+        private water: WaterRenderer;
+        // The water's mirror image (half the frame's size) and the globals it is drawn with.
+        private mirror: TextureHandle | null = null;
+        private mirrorDepth: TextureHandle | null = null;
+        private mirrorFramebuffer: FramebufferHandle | null = null;
+        private mirrorConstants: f32[] = [];
+        private lastDt = 0.0;
         private constants: f32[] = [];
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
 
@@ -308,10 +323,13 @@ namespace GoldenLine {
             this.world = new World(SEED);
             this.tod = new TimeOfDay(args.time);
             this.tod.speed = args.daySpeed;
+            this.trees = new TreeRenderer(app, this.world);
+            this.water = new WaterRenderer(app, this.world);
             this.s = this.world.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
             this.riding = args.eye.length != 3 || args.target.length != 3;
             for (let i = 0; i < G_FLOATS; i++) {
                 this.constants.push(<f32>0.0);
+                this.mirrorConstants.push(<f32>0.0);
             }
         }
 
@@ -396,6 +414,13 @@ namespace GoldenLine {
             this.envSet = app.createBindingSetForLayout(envSetDesc, envLayout);
             this.envPipeline = app.createComputePipelineWithLayout(envCS, envLayout);
 
+            if (!this.trees.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
+                return false;
+            }
+            if (!this.water.init(this.constantBuffer, this.noiseTexture)) {
+                return false;
+            }
+
             const tonemapLayoutDesc = BindingLayoutDesc.create();
             tonemapLayoutDesc.layoutVolatileConstantBuffer(0);
             tonemapLayoutDesc.layoutTextureSRV(0);
@@ -410,6 +435,7 @@ namespace GoldenLine {
 
         onAnimate(elapsedSeconds: number) {
             this.time += elapsedSeconds;
+            this.lastDt = elapsedSeconds;
             this.tod.update(elapsedSeconds);
             if (this.riding) {
                 this.s += CRUISE * elapsedSeconds;
@@ -420,8 +446,14 @@ namespace GoldenLine {
         }
 
         releaseTargets() {
+            this.water.releasePipelines();
             this.app.releaseResources([this.terrainPipeline, this.skyPipeline, this.tonemapPipeline,
-                this.hdrFramebuffer, this.ldrFramebuffer, this.hdr, this.depth, this.ldr]);
+                this.hdrFramebuffer, this.ldrFramebuffer, this.hdr, this.depth, this.ldr, this.mirrorFramebuffer,
+                this.mirror, this.mirrorDepth]);
+            this.mirrorFramebuffer = null;
+            this.mirror = null;
+            this.mirrorDepth = null;
+            this.trees.releasePipelines();
             this.terrainPipeline = null;
             this.skyPipeline = null;
             this.tonemapPipeline = null;
@@ -458,6 +490,16 @@ namespace GoldenLine {
             terrainDesc.setDepthState(1, 1, ComparisonFunc.Greater);
             terrainDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
             this.terrainPipeline = app.createGraphicsPipelineFromDesc(terrainDesc, hdrFramebuffer);
+            this.trees.createPipelines(hdrFramebuffer);
+            // The water's mirror: half the frame's size (three's reflector, resolutionScale 0.5).
+            const mirrorWidth: int = Math.max(1, width >> 1);
+            const mirrorHeight: int = Math.max(1, height >> 1);
+            const mirror = app.createRenderTargetTexture(mirrorWidth, mirrorHeight, Format.RGBA16_FLOAT, "WaterMirror");
+            const mirrorDepth = app.createDepthTexture(mirrorWidth, mirrorHeight, Format.D32, 0.0, "WaterMirrorDepth");
+            this.mirror = mirror;
+            this.mirrorDepth = mirrorDepth;
+            this.mirrorFramebuffer = app.createFramebuffer(mirror, mirrorDepth);
+            this.water.createPipelines(hdrFramebuffer, mirror);
 
             // The sky after the ground, only where nothing was drawn.
             const skyDesc = GraphicsPipelineDesc.create(this.skyVS, this.skyPS);
@@ -514,6 +556,7 @@ namespace GoldenLine {
                 if (z < cameraZ - BEHIND - KEEP_MARGIN || z > cameraZ + AHEAD + KEEP_MARGIN) {
                     this.app.releaseResource(chunk.vertexBuffer);
                     this.app.releaseResource(chunk.indexBuffer);
+                    this.trees.removeChunk(chunk.index);
                 } else {
                     kept.push(chunk);
                 }
@@ -583,6 +626,7 @@ namespace GoldenLine {
             const vertexBuffer = this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "GroundVertices");
             const indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(indices[0]), indices.length * 4, "GroundIndices");
             this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
+            this.trees.addChunk(commandList, index, mesh);
         }
 
         // The globals for the frame: camera, sun, sky and haze (atmosphere.js apply and follow).
@@ -670,6 +714,37 @@ namespace GoldenLine {
                 c[G_RIDGE_SHIFT + i * 2 + 1] = <f32>(z - Math.floor(z));
             }
             this.set4(G_TONE, p[EXPOSURE], width, height, 0.0);
+            this.set4(G_MIRROR, 0.0, 0.0, 0.0, 0.0);
+            this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
+        }
+
+        // The globals for the water's mirror image at `level` (render space): the frame's camera mirrored
+        // in the water, drawing only what stands above it, with the valley mist's floor lowered by `mistDrop`.
+        updateMirrorConstants(level: number, mistDrop: number) {
+            const c = this.constants;
+            const m = this.mirrorConstants;
+            for (let i = 0; i < G_FLOATS; i++) {
+                m[i] = c[i];
+            }
+            // worldToClip * reflection across y = level, by rows.
+            for (let r = 0; r < 4; r++) {
+                const y: number = c[r * 4 + 1];
+                const w: number = c[r * 4 + 3];
+                m[r * 4 + 1] = <f32>(-y);
+                m[r * 4 + 3] = <f32>(w + 2.0 * level * y);
+            }
+            const camY: number = c[G_CAMERA_POS + 1];
+            m[G_CAMERA_POS + 1] = <f32>(2.0 * level - camY);
+            const rightY: number = c[G_CAMERA_RIGHT + 1];
+            const upY: number = c[G_CAMERA_UP + 1];
+            const forwardY: number = c[G_CAMERA_FORWARD + 1];
+            const valley: number = c[G_VALLEY];
+            m[G_CAMERA_RIGHT + 1] = <f32>(-rightY);
+            m[G_CAMERA_UP + 1] = <f32>(-upY);
+            m[G_CAMERA_FORWARD + 1] = <f32>(-forwardY);
+            m[G_VALLEY] = <f32>(valley - mistDrop);
+            m[G_MIRROR] = <f32>level;
+            m[G_MIRROR + 1] = <f32>1.0;
         }
 
         private set4(offset: int, x: number, y: number, z: number, w: number) {
@@ -711,32 +786,61 @@ namespace GoldenLine {
             const focusZ = this.riding ? this.world.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : this.cameraEye[2]);
             const originZ = Math.floor(focusZ / ORIGIN_STEP) * ORIGIN_STEP;
             this.streamChunks(commandList, this.cameraEye[2], firstFrame || this.args.test);
+            this.water.stream(commandList, this.cameraEye[2], firstFrame || this.args.test);
 
             this.updateConstants(width, height, originZ);
             commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
 
             // The sky's light, for the ground's environment term.
             commandList.dispatch(this.envPipeline, this.envSet, 1, 1, 1);
+            // The trees in view, sorted into their draw lists.
+            this.trees.cull(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
+                deg(this.args.fov), this.time);
 
-            commandList.clearDepth(depth, 0.0);
-            for (const chunk of this.chunks) {
-                frame.beginDrawToFramebuffer(terrainPipeline, hdrFramebuffer);
-                frame.drawAddBindingSet(this.drawSet);
-                frame.drawAddVertexBuffer(chunk.vertexBuffer, 0, 0);
-                frame.drawSetIndexBuffer(chunk.indexBuffer);
-                this.pushConstants[2] = <f32>(chunk.z0 - originZ);
-                frame.drawIndexedWithPushConstants(chunk.indexCount, Ref(this.pushConstants[0]), 16);
+            // The water's mirror image: the ground, the middle and far trees and the sky, seen in the body of
+            // water that fills most of the view.
+            this.water.choose(this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ, originZ, this.lastDt);
+            const mirrorFramebuffer = this.mirrorFramebuffer;
+            const mirrorDepth = this.mirrorDepth;
+            if (this.water.mirrorOn && mirrorFramebuffer && mirrorDepth) {
+                this.updateMirrorConstants(this.water.mirrorLevel, this.water.mirrorMistDrop(this.cameraEye[1]));
+                commandList.writeBuffer(this.constantBuffer, Ref(this.mirrorConstants[0]), G_FLOATS * 4);
+                commandList.clearDepth(mirrorDepth, 0.0);
+                this.drawWorld(frame, mirrorFramebuffer, originZ, false);
+                commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
             }
 
-            frame.beginDrawToFramebuffer(skyPipeline, hdrFramebuffer);
-            frame.drawAddBindingSet(this.drawSet);
-            frame.drawVerticesWithPushConstants(3, Ref(this.pushConstants[0]), 16);
+            commandList.clearDepth(depth, 0.0);
+            this.drawWorld(frame, hdrFramebuffer, originZ, true);
+            // The water over the lit bed, after the sky (three draws transparent things last).
+            this.water.draw(commandList, frame, hdrFramebuffer, originZ);
 
             frame.beginDrawToFramebuffer(tonemapPipeline, ldrFramebuffer);
             frame.drawAddBindingSet(this.tonemapSet);
             frame.drawVertices(3);
 
             this.app.blitTexture(frame, ldr);
+        }
+
+        // The ground, the trees and the sky into a framebuffer of the HDR target's formats.
+        drawWorld(frame: Frame, framebuffer: FramebufferHandle, originZ: number, nearTrees: boolean) {
+            const terrainPipeline = this.terrainPipeline;
+            const skyPipeline = this.skyPipeline;
+            if (!terrainPipeline || !skyPipeline) {
+                return;
+            }
+            for (const chunk of this.chunks) {
+                frame.beginDrawToFramebuffer(terrainPipeline, framebuffer);
+                frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddVertexBuffer(chunk.vertexBuffer, 0, 0);
+                frame.drawSetIndexBuffer(chunk.indexBuffer);
+                this.pushConstants[2] = <f32>(chunk.z0 - originZ);
+                frame.drawIndexedWithPushConstants(chunk.indexCount, Ref(this.pushConstants[0]), 16);
+            }
+            this.trees.draw(frame, framebuffer, nearTrees);
+            frame.beginDrawToFramebuffer(skyPipeline, framebuffer);
+            frame.drawAddBindingSet(this.drawSet);
+            frame.drawVerticesWithPushConstants(3, Ref(this.pushConstants[0]), 16);
         }
     }
 
