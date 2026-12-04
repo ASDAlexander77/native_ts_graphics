@@ -3700,6 +3700,20 @@ endif()
 add_tslang_example_test(hologram)
 add_tslang_example_test(hologram SUFFIX single_threaded ARGS -s)
 
+# Port of golden-line (github.com/StarKnightt/golden-line, MIT), a three.js WebGPU page: an endless
+# railway through countryside at golden hour. Its ground and sky so far: the world generated on the
+# CPU as the original does (core/golden_line_world.ts, checked against the original's arrays), its
+# terrain and atmosphere node materials in shaders/golden_line.hlsl.
+donut_compile_shaders_all_platforms(
+    TARGET golden_line_shaders
+    PROJECT_NAME "Golden Line"
+    CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line.cfg
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line.hlsl
+    OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
+)
+add_tslang_example(golden_line core/golden_line_world.ts)
+add_tslang_example_test(golden_line)
+
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,
 # sampled with a level of detail bias set in the UI. It reads fragment_shading_rate's copy of the
 # texture (see VULKAN_SAMPLES_ASSETS_DIR above).

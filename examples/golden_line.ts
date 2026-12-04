@@ -1,0 +1,812 @@
+// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
+// would load it twice if this file referenced it too.
+import { InputPass } from "../core/input_pass";
+import { Args } from "../core/args";
+import { TestCheck } from "../core/test_check";
+import {
+    World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, linearFromHex,
+    lerp, smoothstep, deg,
+} from "../core/golden_line_world";
+
+// The Golden Line's ground and sky: an endless line through European-style countryside at golden
+// hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
+// Prasenjit (StarKnightt)), a three.js WebGPU page. Its world is generated on the CPU as the
+// original's is (core/golden_line_world.ts, the same arrays to the last bit); its node materials are
+// HLSL here (shaders/golden_line.hlsl). The train, trees, crops, water, structures and the rest
+// aren't ported yet.
+namespace GoldenLine {
+    // Test mode: the frames rendered.
+    const TEST_FRAMES = 30;
+
+    // -test: checks the last frame: the sky over the land, blue overhead, the ground warm below.
+    function checkFrame(app: App) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const total = check.width * check.height;
+        const sky = check.rgb(check.width / 2, 2);
+        if (((sky >> 16) & 0xFF) <= (sky & 0xFF)) {
+            return "the sky overhead isn't blue";
+        }
+        const ground = check.rgb(check.width / 2, check.height - 3);
+        if ((ground & 0xFF) <= ((ground >> 16) & 0xFF)) {
+            return "the ground isn't warm";
+        }
+        return check.share(total - check.countInRange(0, 8, 0, 8, 0, 8, 0, 0, check.width, check.height), total,
+            99.0, 100.0, "Lit");
+    }
+
+    const WINDOW_TITLE = "Donut Example: The Golden Line";
+
+    // The ride: the original's cruising speed, 65 km/h.
+    const CRUISE = 65.0 / 3.6;
+
+    // How far ahead of and behind the camera the ground is kept (the original's streamer).
+    const BEHIND = 1100.0;
+    const AHEAD = 2500.0;
+    const KEEP_MARGIN = 220.0;
+
+    // The original's camera: 0.5 m to 14 km.
+    const Z_NEAR = 0.5;
+    const Z_FAR = 14000.0;
+
+    // Interleaved vertex: position, normal, colour (3 floats each), weights, extra (4), field (2).
+    const VERTEX_FLOATS = 19;
+
+    // struct Globals in golden_line.hlsl, as f32 offsets: worldToClip, then float4s.
+    const G_CAMERA_POS = 16;
+    const G_CAMERA_RIGHT = 20;
+    const G_CAMERA_UP = 24;
+    const G_CAMERA_FORWARD = 28;
+    const G_SUN_DIR = 32;
+    const G_LIGHT_DIR = 36;
+    const G_SUN_COLOR = 40;
+    const G_ZENITH = 44;
+    const G_MID = 48;
+    const G_HORIZON_SUN = 52;
+    const G_HORIZON_AWAY = 56;
+    const G_GLOW = 60;
+    const G_FOG_SUN = 64;
+    const G_FOG_AWAY = 68;
+    const G_VALLEY = 72;
+    const G_CLOUD_LIT = 76;
+    const G_CLOUD_SHADE = 80;
+    const G_CLOUD_SHIFT = 84;
+    const G_GROUND_BOUNCE = 88;
+    const G_BOUNCE = 92;
+    const G_HEMI_SKY = 96;
+    const G_HEMI_GROUND = 100;
+    const G_RIDGE_SHIFT = 104;
+    const G_TONE = 112;
+    const G_FLOATS = 116;
+
+    // --- Time of day (src/render/timeofday.js) ---------------------------------------------------
+    // golden hour -> sunset -> dusk -> blue hour, every value that depends on the hour keyed here.
+
+    // Per key: t, sunElevation, sunIntensity, hemiIntensity, groundFill, fogDensity, valleyDensity,
+    // exposure, lamps, cloudAmount, glow, stars.
+    const KEY_NUMBERS = 12;
+    const KEYS: number[] = [
+        0.0, 11.0, 5.4, 1.0, 0.64, 0.00019, 0.0017, 0.98, 0.0, 0.46, 1.0, 0.0,
+        0.24, 6.2, 5.0, 0.92, 0.68, 0.00021, 0.0021, 1.02, 0.0, 0.48, 1.15, 0.0,
+        0.46, 1.8, 2.9, 1.12, 0.84, 0.00022, 0.0022, 1.12, 0.3, 0.5, 1.25, 0.0,
+        0.6, -1.2, 0.62, 0.9, 1.0, 0.00022, 0.002, 1.24, 0.78, 0.5, 0.9, 0.08,
+        0.78, -4.2, 0.3, 0.84, 1.0, 0.0002, 0.0017, 1.38, 1.0, 0.46, 0.55, 0.4,
+        1.0, -7.5, 0.26, 0.76, 1.0, 0.00018, 0.0014, 1.5, 1.0, 0.42, 0.28, 0.85,
+    ];
+    // Per key: sunColor, skyZenith, skyMid, skyHorizonSun, skyHorizonAway, skyGlow, fogSun, fogAway,
+    // hemiSky, hemiGround, cloudLit, cloudShade (sRGB).
+    const KEY_COLORS = 12;
+    const COLORS: int[] = [
+        0xffc683, 0x537aa9, 0xa8b2bb, 0xf6cd98, 0xe3cbac, 0xffbd72, 0xe9bd8c, 0xc3b1a6, 0xb3bbd2, 0x97744a, 0xffe0b6, 0x93929f,
+        0xffac5e, 0x48699c, 0x949db2, 0xffbd78, 0xc4aca8, 0xffa653, 0xea9f68, 0xa19dac, 0x93a8d2, 0x7f5b3c, 0xffc08a, 0x7f7890,
+        0xff7a34, 0x3d5880, 0x8a8b92, 0xff8c44, 0x93809e, 0xff7a30, 0xd57a52, 0x7a7494, 0x978cb4, 0x77492f, 0xff8d58, 0x584f73,
+        0xff6a46, 0x233763, 0x51598a, 0xe8784e, 0x5d628c, 0xf2663a, 0x9c6366, 0x51587c, 0x6674ae, 0x332a33, 0xe97a6a, 0x353a5c,
+        0x8a8fd0, 0x142348, 0x2e3d6c, 0x9c6270, 0x34426c, 0xb05a58, 0x584a66, 0x2f3b61, 0x4d609c, 0x1d1c28, 0x84607a, 0x222b4a,
+        0x7c8cc8, 0x0b1634, 0x1c2a54, 0x574a6c, 0x212e55, 0x5c4668, 0x35344f, 0x1f2a4a, 0x394c86, 0x141520, 0x453e60, 0x161d38,
+    ];
+    const KEY_COUNT = 6;
+
+    // Indices into TimeOfDay.numbers and (x 3) TimeOfDay.colors.
+    const SUN_ELEVATION = 1;
+    const SUN_INTENSITY = 2;
+    const HEMI_INTENSITY = 3;
+    const GROUND_FILL = 4;
+    const FOG_DENSITY = 5;
+    const VALLEY_DENSITY = 6;
+    const EXPOSURE = 7;
+    const CLOUD_AMOUNT = 9;
+    const GLOW = 10;
+    const STARS = 11;
+    const C_SUN = 0;
+    const C_ZENITH = 1;
+    const C_MID = 2;
+    const C_HORIZON_SUN = 3;
+    const C_HORIZON_AWAY = 4;
+    const C_GLOW = 5;
+    const C_FOG_SUN = 6;
+    const C_FOG_AWAY = 7;
+    const C_HEMI_SKY = 8;
+    const C_HEMI_GROUND = 9;
+    const C_CLOUD_LIT = 10;
+    const C_CLOUD_SHADE = 11;
+
+    // Seconds spent crossing each stretch of the day (golden hour lingers).
+    const PACE_TO: number[] = [0.46, 0.78, 1.0];
+    const PACE_SECONDS: number[] = [235.0, 165.0, 110.0];
+
+    @final
+    class TimeOfDay {
+        t: number;
+        speed = 1.0;
+        numbers: number[] = [];
+        colors: number[] = [];
+        // The keys' colours in linear RGB.
+        private linear: number[] = [];
+
+        constructor(start: number) {
+            for (let i = 0; i < KEY_COUNT * KEY_COLORS * 3; i++) {
+                this.linear.push(0.0);
+            }
+            for (let i = 0; i < KEY_COUNT * KEY_COLORS; i++) {
+                linearFromHex(COLORS[i], this.linear, i * 3);
+            }
+            for (let i = 0; i < KEY_NUMBERS; i++) {
+                this.numbers.push(0.0);
+            }
+            for (let i = 0; i < KEY_COLORS * 3; i++) {
+                this.colors.push(0.0);
+            }
+            this.t = start;
+            this.evaluate();
+        }
+
+        set(t: number) {
+            this.t = Math.max(0.0, Math.min(1.0, t));
+            this.evaluate();
+        }
+
+        update(dt: number) {
+            const step = dt * this.speed;
+            if (this.t >= 1.0) {
+                return;
+            }
+            let leg = 0;
+            while (leg < 2 && this.t >= PACE_TO[leg]) {
+                leg++;
+            }
+            const from = leg == 0 ? 0.0 : PACE_TO[leg - 1];
+            this.t = Math.min(1.0, this.t + (step * (PACE_TO[leg] - from)) / PACE_SECONDS[leg]);
+            this.evaluate();
+        }
+
+        private evaluate() {
+            const v = Math.max(0.0, Math.min(1.0, this.t));
+            let i = 0;
+            while (i < KEY_COUNT - 2 && v > KEYS[(i + 1) * KEY_NUMBERS]) {
+                i++;
+            }
+            const a = i * KEY_NUMBERS;
+            const b = (i + 1) * KEY_NUMBERS;
+            const raw = (v - KEYS[a]) / (KEYS[b] - KEYS[a]);
+            const mixF = lerp(raw, smoothstep(0.0, 1.0, raw), 0.35);
+            for (let k = 0; k < KEY_NUMBERS; k++) {
+                this.numbers[k] = lerp(KEYS[a + k], KEYS[b + k], mixF);
+            }
+            for (let k = 0; k < KEY_COLORS * 3; k++) {
+                this.colors[k] = lerp(this.linear[i * KEY_COLORS * 3 + k], this.linear[(i + 1) * KEY_COLORS * 3 + k], mixF);
+            }
+            this.numbers[0] = v;
+        }
+    }
+
+    // The far ridges (src/render/ridges.js): the share of the camera's travel each ring follows, the
+    // metres of country one noise tile stands for, and where each ring starts.
+    const RIDGE_DRIFT: number[] = [0.5, 0.4, 0.32, 0.26];
+    const RIDGE_TILE: number[] = [9200.0, 11500.0, 15000.0, 19000.0];
+    const RIDGE_AT: number[] = [0.13, 0.71, 0.57, 0.23, 0.31, 0.47, 0.83, 0.05];
+
+    // --- The program ------------------------------------------------------------------------------
+
+    class GoldenLineArgs extends Args {
+        // -time <0..1>: the hour to start at, 0 golden hour to 1 blue hour (0.1 by default).
+        time = 0.1;
+        // -dayspeed <x>: how fast the day passes (1 by default; 0 holds the hour).
+        daySpeed = 1.0;
+        // -eye <x> <y> <z> -target <x> <y> <z>: a still camera, in world metres (the original's
+        // inspect shot with space 'world'), instead of the ride along the line.
+        eye: number[] = [];
+        target: number[] = [];
+        // -fov <degrees>: the vertical field of view (40 by default).
+        fov = 40.0;
+        // -base <z>: where the ride starts (the opening, by default); with -eye, the z the floating
+        // origin follows (the eye's, by default).
+        base = -1.0;
+
+        protected parseOptions() {
+            for (let i = 1; i < this.argc; i++) {
+                const arg = this[i];
+                if (arg == "-time" && i + 1 < this.argc) {
+                    this.time = parseFloat(this[i + 1]);
+                    i++;
+                } else if (arg == "-dayspeed" && i + 1 < this.argc) {
+                    this.daySpeed = parseFloat(this[i + 1]);
+                    i++;
+                } else if (arg == "-eye" && i + 3 < this.argc) {
+                    this.eye = [parseFloat(this[i + 1]), parseFloat(this[i + 2]), parseFloat(this[i + 3])];
+                    i += 3;
+                } else if (arg == "-target" && i + 3 < this.argc) {
+                    this.target = [parseFloat(this[i + 1]), parseFloat(this[i + 2]), parseFloat(this[i + 3])];
+                    i += 3;
+                } else if (arg == "-fov" && i + 1 < this.argc) {
+                    this.fov = parseFloat(this[i + 1]);
+                    i++;
+                } else if (arg == "-base" && i + 1 < this.argc) {
+                    this.base = parseFloat(this[i + 1]);
+                    i++;
+                }
+            }
+        }
+    }
+
+    // One streamed chunk's ground on the GPU.
+    @final
+    class ChunkMesh {
+        constructor(public index: int, public z0: number, public vertexBuffer: BufferHandle, public indexBuffer: BufferHandle,
+            public indexCount: int) {
+        }
+    }
+
+    class GroundAndSkyPass {
+        private app: App;
+        private args: GoldenLineArgs;
+        private world: World;
+        tod: TimeOfDay;
+        // The ride: distance along the line, and whether it moves.
+        private s: number;
+        riding = true;
+        private time = 0.0;
+        private cloudShiftX = 0.0;
+        private cloudShiftY = 0.0;
+
+        private terrainVS: ShaderHandle;
+        private terrainPS: ShaderHandle;
+        private skyVS: ShaderHandle;
+        private skyPS: ShaderHandle;
+        private tonemapVS: ShaderHandle;
+        private tonemapPS: ShaderHandle;
+        private envPipeline: ComputePipelineHandle;
+        private inputLayout: InputLayoutHandle;
+        private drawLayout: BindingLayoutHandle;
+        private tonemapLayout: BindingLayoutHandle;
+        private constantBuffer: BufferHandle;
+        private shBuffer: BufferHandle;
+        private noiseTexture: TextureHandle;
+        private normalTexture: TextureHandle;
+        private drawSet: BindingSet;
+        private envSet: BindingSet;
+        private tonemapSet: BindingSet;
+
+        // Created on the first frame (the size of the back buffer), dropped on resize.
+        private hdr: TextureHandle | null = null;
+        private depth: TextureHandle | null = null;
+        private ldr: TextureHandle | null = null;
+        private hdrFramebuffer: FramebufferHandle | null = null;
+        private ldrFramebuffer: FramebufferHandle | null = null;
+        private terrainPipeline: GraphicsPipelineHandle | null = null;
+        private skyPipeline: GraphicsPipelineHandle | null = null;
+        private tonemapPipeline: GraphicsPipelineHandle | null = null;
+
+        private chunks: ChunkMesh[] = [];
+        private constants: f32[] = [];
+        private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
+
+        constructor(app: App, args: GoldenLineArgs) {
+            this.app = app;
+            this.args = args;
+            this.world = new World(SEED);
+            this.tod = new TimeOfDay(args.time);
+            this.tod.speed = args.daySpeed;
+            this.s = this.world.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
+            this.riding = args.eye.length != 3 || args.target.length != 3;
+            for (let i = 0; i < G_FLOATS; i++) {
+                this.constants.push(<f32>0.0);
+            }
+        }
+
+        init() {
+            const app = this.app;
+            this.terrainVS = app.createShader("golden_line.hlsl", "terrain_vs", ShaderType.Vertex);
+            this.terrainPS = app.createShader("golden_line.hlsl", "terrain_ps", ShaderType.Pixel);
+            this.skyVS = app.createShader("golden_line.hlsl", "sky_vs", ShaderType.Vertex);
+            this.skyPS = app.createShader("golden_line.hlsl", "sky_ps", ShaderType.Pixel);
+            this.tonemapVS = app.createShader("golden_line.hlsl", "tonemap_vs", ShaderType.Vertex);
+            this.tonemapPS = app.createShader("golden_line.hlsl", "tonemap_ps", ShaderType.Pixel);
+            const envCS = app.createShaderWithDefine("golden_line.hlsl", "env_cs", ShaderType.Compute, "SKY_IN_COMPUTE", "1");
+            if (!this.terrainVS || !this.terrainPS || !this.skyVS || !this.skyPS || !this.tonemapVS || !this.tonemapPS || !envCS) {
+                return false;
+            }
+
+            const stride = VERTEX_FLOATS * 4;
+            const layoutDesc = InputLayoutDesc.create();
+            layoutDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, stride);
+            layoutDesc.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, stride);
+            layoutDesc.addVertexAttribute("COLOR", Format.RGB32_FLOAT, 24, 0, stride);
+            layoutDesc.addVertexAttribute("WEIGHTS", Format.RGBA32_FLOAT, 36, 0, stride);
+            layoutDesc.addVertexAttribute("EXTRA", Format.RGBA32_FLOAT, 52, 0, stride);
+            layoutDesc.addVertexAttribute("FIELD", Format.RG32_FLOAT, 68, 0, stride);
+            this.inputLayout = app.createInputLayout(layoutDesc, this.terrainVS);
+
+            // The noise textures (src/render/noise-textures.js), every level, RGBA8 (linear).
+            const textures = new NoiseTextures();
+            let levels = 0;
+            for (let size = NOISE_SIZE; size >= 1; size = size >> 1) {
+                levels++;
+            }
+            const commandList = app.createCommandList();
+            commandList.open();
+            this.noiseTexture = app.createTextureWithLevels(NOISE_SIZE, NOISE_SIZE, levels, Format.RGBA8_UNORM, "Noise");
+            this.normalTexture = app.createTextureWithLevels(NOISE_SIZE, NOISE_SIZE, levels, Format.RGBA8_UNORM, "NoiseSlopes");
+            let offset = 0;
+            let size = NOISE_SIZE;
+            for (let level = 0; level < levels; level++) {
+                commandList.writeTextureLevel(this.noiseTexture, level, Ref(textures.noise[offset]), size * 4);
+                commandList.writeTextureLevel(this.normalTexture, level, Ref(textures.normal[offset]), size * 4);
+                offset += size * size;
+                size = size >> 1;
+            }
+            commandList.close();
+            app.executeCommandList(commandList);
+            app.waitForIdle();
+            app.releaseResource(commandList.handle);
+
+            this.constantBuffer = app.createVolatileConstantBuffer(G_FLOATS * 4, "Globals");
+            this.shBuffer = app.createRWStructuredBuffer(16, 9, "SkyHarmonics");
+            const sampler = app.getCommonSampler(CommonSampler.AnisotropicWrap);
+
+            const drawLayoutDesc = BindingLayoutDesc.create();
+            drawLayoutDesc.layoutVolatileConstantBuffer(0);
+            drawLayoutDesc.layoutPushConstants(1, 16);
+            drawLayoutDesc.layoutTextureSRV(0);
+            drawLayoutDesc.layoutTextureSRV(1);
+            drawLayoutDesc.layoutStructuredBufferSRV(2);
+            drawLayoutDesc.layoutSampler(0);
+            this.drawLayout = app.createBindingLayout(drawLayoutDesc, ShaderType.All);
+            const drawSetDesc = BindingSetDesc.create();
+            drawSetDesc.bindEntireConstantBuffer(0, this.constantBuffer);
+            drawSetDesc.bindPushConstants(1, 16);
+            drawSetDesc.bindTextureSRV(0, this.noiseTexture);
+            drawSetDesc.bindTextureSRV(1, this.normalTexture);
+            drawSetDesc.bindStructuredBufferSRV(2, this.shBuffer);
+            drawSetDesc.bindSampler(0, sampler);
+            this.drawSet = app.createBindingSetForLayout(drawSetDesc, this.drawLayout);
+
+            const envLayoutDesc = BindingLayoutDesc.create();
+            envLayoutDesc.layoutVolatileConstantBuffer(0);
+            envLayoutDesc.layoutTextureSRV(0);
+            envLayoutDesc.layoutStructuredBufferUAV(0);
+            envLayoutDesc.layoutSampler(0);
+            const envLayout = app.createBindingLayout(envLayoutDesc, ShaderType.Compute);
+            const envSetDesc = BindingSetDesc.create();
+            envSetDesc.bindEntireConstantBuffer(0, this.constantBuffer);
+            envSetDesc.bindTextureSRV(0, this.noiseTexture);
+            envSetDesc.bindStructuredBufferUAV(0, this.shBuffer);
+            envSetDesc.bindSampler(0, sampler);
+            this.envSet = app.createBindingSetForLayout(envSetDesc, envLayout);
+            this.envPipeline = app.createComputePipelineWithLayout(envCS, envLayout);
+
+            const tonemapLayoutDesc = BindingLayoutDesc.create();
+            tonemapLayoutDesc.layoutVolatileConstantBuffer(0);
+            tonemapLayoutDesc.layoutTextureSRV(0);
+            this.tonemapLayout = app.createBindingLayout(tonemapLayoutDesc, ShaderType.All);
+
+            const pass = app.addPass();
+            pass.setAnimateCallback(this.onAnimate);
+            pass.setBackBufferResizingCallback(this.onBackBufferResizing);
+            pass.setRenderCallback(this.onRender);
+            return true;
+        }
+
+        onAnimate(elapsedSeconds: number) {
+            this.time += elapsedSeconds;
+            this.tod.update(elapsedSeconds);
+            if (this.riding) {
+                this.s += CRUISE * elapsedSeconds;
+            }
+            this.cloudShiftX += elapsedSeconds * 0.00042;
+            this.cloudShiftY += elapsedSeconds * 0.00017;
+            this.app.setInformativeWindowTitle(WINDOW_TITLE);
+        }
+
+        releaseTargets() {
+            this.app.releaseResources([this.terrainPipeline, this.skyPipeline, this.tonemapPipeline,
+                this.hdrFramebuffer, this.ldrFramebuffer, this.hdr, this.depth, this.ldr]);
+            this.terrainPipeline = null;
+            this.skyPipeline = null;
+            this.tonemapPipeline = null;
+            this.hdrFramebuffer = null;
+            this.ldrFramebuffer = null;
+            this.hdr = null;
+            this.depth = null;
+            this.ldr = null;
+        }
+
+        onBackBufferResizing() {
+            this.releaseTargets();
+            // The blit's cached binding sets still reference the old color buffer.
+            this.app.clearBindingCache();
+        }
+
+        createTargets(width: int, height: int) {
+            const app = this.app;
+            const hdr = app.createRenderTargetTexture(width, height, Format.RGBA16_FLOAT, "HDR");
+            // Reversed depth: cleared to 0, the far plane.
+            const depth = app.createDepthTexture(width, height, Format.D32, 0.0, "Depth");
+            const ldr = app.createRenderTargetTexture(width, height, Format.SRGBA8_UNORM, "LDR");
+            const hdrFramebuffer = app.createFramebuffer(hdr, depth);
+            const ldrFramebuffer = app.createFramebuffer(ldr, null);
+            this.hdr = hdr;
+            this.depth = depth;
+            this.ldr = ldr;
+            this.hdrFramebuffer = hdrFramebuffer;
+            this.ldrFramebuffer = ldrFramebuffer;
+
+            const terrainDesc = GraphicsPipelineDesc.create(this.terrainVS, this.terrainPS);
+            terrainDesc.setInputLayout(this.inputLayout);
+            terrainDesc.addBindingLayout(this.drawLayout);
+            terrainDesc.setDepthState(1, 1, ComparisonFunc.Greater);
+            terrainDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
+            this.terrainPipeline = app.createGraphicsPipelineFromDesc(terrainDesc, hdrFramebuffer);
+
+            // The sky after the ground, only where nothing was drawn.
+            const skyDesc = GraphicsPipelineDesc.create(this.skyVS, this.skyPS);
+            skyDesc.addBindingLayout(this.drawLayout);
+            skyDesc.setDepthState(1, 0, ComparisonFunc.GreaterOrEqual);
+            skyDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
+            this.skyPipeline = app.createGraphicsPipelineFromDesc(skyDesc, hdrFramebuffer);
+
+            const tonemapDesc = GraphicsPipelineDesc.create(this.tonemapVS, this.tonemapPS);
+            tonemapDesc.addBindingLayout(this.tonemapLayout);
+            tonemapDesc.setDepthState(0, 0, ComparisonFunc.Always);
+            tonemapDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
+            this.tonemapPipeline = app.createGraphicsPipelineFromDesc(tonemapDesc, ldrFramebuffer);
+
+            const setDesc = BindingSetDesc.create();
+            setDesc.bindEntireConstantBuffer(0, this.constantBuffer);
+            setDesc.bindTextureSRV(0, hdr);
+            this.tonemapSet = app.createBindingSetForLayout(setDesc, this.tonemapLayout);
+        }
+
+        // The camera: eye and target in world metres (true z).
+        private cameraEye: number[] = [0.0, 0.0, 0.0];
+        private cameraTarget: number[] = [0.0, 0.0, 0.0];
+
+        // Riding: from the sun side of the line, a little above the rails, looking down the line.
+        placeCamera() {
+            const track = this.world.track;
+            if (!this.riding) {
+                for (let k = 0; k < 3; k++) {
+                    this.cameraEye[k] = this.args.eye[k];
+                    this.cameraTarget[k] = this.args.target[k];
+                }
+                return;
+            }
+            const z = track.zOfS(this.s);
+            const ahead = track.zOfS(this.s + 140.0);
+            this.cameraEye[0] = track.X(z) + 9.0;
+            this.cameraEye[1] = track.Y(z) + 5.5;
+            this.cameraEye[2] = z;
+            this.cameraTarget[0] = track.X(ahead) + 4.0;
+            this.cameraTarget[1] = track.Y(ahead) + 1.5;
+            this.cameraTarget[2] = ahead;
+        }
+
+        // Keeps the chunks about the camera on the GPU: all of them at once at the start, then at
+        // most one new chunk a frame.
+        streamChunks(commandList: CommandList, cameraZ: number, all: boolean) {
+            const first: int = Math.floor((cameraZ - BEHIND) / CHUNK_LEN);
+            const last: int = Math.floor((cameraZ + AHEAD) / CHUNK_LEN);
+            // Drop the chunks well out of reach.
+            const kept: ChunkMesh[] = [];
+            for (const chunk of this.chunks) {
+                const z = (chunk.index + 0.5) * CHUNK_LEN;
+                if (z < cameraZ - BEHIND - KEEP_MARGIN || z > cameraZ + AHEAD + KEEP_MARGIN) {
+                    this.app.releaseResource(chunk.vertexBuffer);
+                    this.app.releaseResource(chunk.indexBuffer);
+                } else {
+                    kept.push(chunk);
+                }
+            }
+            this.chunks = kept;
+            // Build the missing ones, nearest first.
+            let built = 0;
+            for (;;) {
+                let best = -1;
+                let bestDistance = 1e30;
+                for (let index = first; index <= last; index++) {
+                    if (this.hasChunk(index)) {
+                        continue;
+                    }
+                    const distance = Math.abs((index + 0.5) * CHUNK_LEN - cameraZ);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = index;
+                    }
+                }
+                if (best < 0 || (!all && built >= 1)) {
+                    return;
+                }
+                this.buildChunk(commandList, best);
+                built++;
+            }
+        }
+
+        hasChunk(index: int): boolean {
+            for (const chunk of this.chunks) {
+                if (chunk.index == index) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        buildChunk(commandList: CommandList, index: int) {
+            const mesh = this.world.buildChunk(index);
+            const vertices: f32[] = [];
+            for (let v = 0; v < mesh.vertexCount; v++) {
+                for (let k = 0; k < 3; k++) {
+                    vertices.push(mesh.position[v * 3 + k]);
+                }
+                for (let k = 0; k < 3; k++) {
+                    vertices.push(mesh.normal[v * 3 + k]);
+                }
+                for (let k = 0; k < 3; k++) {
+                    vertices.push(mesh.color[v * 3 + k]);
+                }
+                for (let k = 0; k < 4; k++) {
+                    vertices.push(mesh.weights[v * 4 + k]);
+                }
+                for (let k = 0; k < 4; k++) {
+                    vertices.push(mesh.extra[v * 4 + k]);
+                }
+                for (let k = 0; k < 2; k++) {
+                    vertices.push(mesh.furrows[v * 2 + k]);
+                }
+            }
+            const indices: int[] = [];
+            for (const part of mesh.parts) {
+                for (const i of part.indices) {
+                    indices.push(i);
+                }
+            }
+            const vertexBuffer = this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "GroundVertices");
+            const indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(indices[0]), indices.length * 4, "GroundIndices");
+            this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
+        }
+
+        // The globals for the frame: camera, sun, sky and haze (atmosphere.js apply and follow).
+        updateConstants(width: int, height: int, originZ: number) {
+            const c = this.constants;
+            const p = this.tod.numbers;
+            const col = this.tod.colors;
+            const eye = this.cameraEye;
+            const target = this.cameraTarget;
+            const ex = eye[0];
+            const ey = eye[1];
+            const ez = eye[2] - originZ;
+
+            // A right-handed look-at, y up, the camera looking down -z in view space (three's).
+            let fx = target[0] - eye[0];
+            let fy = target[1] - eye[1];
+            let fz = target[2] - eye[2];
+            const fl = Math.sqrt(fx * fx + fy * fy + fz * fz);
+            fx /= fl;
+            fy /= fl;
+            fz /= fl;
+            // right = forward x up(0, 1, 0)
+            let rx = -fz;
+            let rz = fx;
+            const rl = Math.sqrt(rx * rx + rz * rz);
+            rx /= rl;
+            rz /= rl;
+            // up = right x forward
+            const ux = -rz * fy;
+            const uy = rz * fx - rx * fz;
+            const uz = rx * fy;
+            const tanY = Math.tan(deg(this.args.fov) / 2.0);
+            const tanX = tanY * width / height;
+            // Reversed depth: 1 at the near plane, 0 at the far.
+            const a = Z_NEAR / (Z_FAR - Z_NEAR);
+            const b = Z_NEAR * Z_FAR / (Z_FAR - Z_NEAR);
+            // worldToClip = projection * view, by rows.
+            const view: number[] = [
+                rx, 0.0, rz, -(rx * ex + rz * ez),
+                ux, uy, uz, -(ux * ex + uy * ey + uz * ez),
+                -fx, -fy, -fz, fx * ex + fy * ey + fz * ez,
+            ];
+            for (let k = 0; k < 4; k++) {
+                c[k] = <f32>(view[k] / tanX);
+                c[4 + k] = <f32>(view[4 + k] / tanY);
+                c[8 + k] = <f32>(view[8 + k] * a + (k == 3 ? b : 0.0));
+                c[12 + k] = <f32>(-view[8 + k]);
+            }
+            this.set4(G_CAMERA_POS, ex, ey, ez, this.time);
+            this.set4(G_CAMERA_RIGHT, rx * tanX, 0.0, rz * tanX, 0.0);
+            this.set4(G_CAMERA_UP, ux * tanY, uy * tanY, uz * tanY, 0.0);
+            this.set4(G_CAMERA_FORWARD, fx, fy, fz, (tanY * 2.0) / Math.max(1, height));
+
+            const elevation = p[SUN_ELEVATION];
+            const sunVisible = Math.max(0.0, Math.min(1.0, (elevation + 1.0) / 2.0));
+            const el = deg(elevation);
+            this.set4(G_SUN_DIR, Math.sin(SUN_AZIMUTH) * Math.cos(el), Math.sin(el), Math.cos(SUN_AZIMUTH) * Math.cos(el), Math.tan(el));
+            const lightEl = deg(Math.max(elevation, 1.8));
+            this.set4(G_LIGHT_DIR, Math.sin(SUN_AZIMUTH) * Math.cos(lightEl), Math.sin(lightEl), Math.cos(SUN_AZIMUTH) * Math.cos(lightEl), sunVisible);
+            this.setColor(G_SUN_COLOR, C_SUN, 1.0, p[SUN_INTENSITY]);
+            this.setColor(G_ZENITH, C_ZENITH, 1.0, 0.0);
+            this.setColor(G_MID, C_MID, 1.0, 0.0);
+            this.setColor(G_HORIZON_SUN, C_HORIZON_SUN, 1.12, 0.0);
+            this.setColor(G_HORIZON_AWAY, C_HORIZON_AWAY, 1.0, 0.0);
+            this.setColor(G_GLOW, C_GLOW, 1.0, p[GLOW]);
+            this.setColor(G_FOG_SUN, C_FOG_SUN, 1.0, p[FOG_DENSITY]);
+            this.setColor(G_FOG_AWAY, C_FOG_AWAY, 1.0, p[VALLEY_DENSITY]);
+            // The valley mist lies about 33 m below the line at the ride's position.
+            const rideZ = this.riding ? this.world.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : eye[2]);
+            this.set4(G_VALLEY, this.world.track.Y(rideZ) - 33.0, 1.0 / 19.0, 1.0, p[CLOUD_AMOUNT]);
+            this.setColor(G_CLOUD_LIT, C_CLOUD_LIT, 1.0, p[STARS]);
+            this.setColor(G_CLOUD_SHADE, C_CLOUD_SHADE, 1.0, p[GROUND_FILL]);
+            this.set4(G_CLOUD_SHIFT, this.cloudShiftX, this.cloudShiftY, 0.0, 0.0);
+            this.setColor(G_GROUND_BOUNCE, C_HEMI_GROUND, 0.8, 0.0);
+            const bounce = p[SUN_INTENSITY] * 0.036 * sunVisible;
+            // scene.environmentIntensity
+            this.setColor(G_BOUNCE, C_SUN, bounce, 0.55);
+            this.setColor(G_HEMI_SKY, C_HEMI_SKY, p[HEMI_INTENSITY], 0.0);
+            this.setColor(G_HEMI_GROUND, C_HEMI_GROUND, p[HEMI_INTENSITY], 0.0);
+            // The far ridges' rings move with the camera, wrapped in double precision.
+            for (let i = 0; i < 4; i++) {
+                const x = (eye[0] * RIDGE_DRIFT[i]) / RIDGE_TILE[i] + RIDGE_AT[i * 2];
+                const z = (eye[2] * RIDGE_DRIFT[i]) / RIDGE_TILE[i] + RIDGE_AT[i * 2 + 1];
+                c[G_RIDGE_SHIFT + i * 2] = <f32>(x - Math.floor(x));
+                c[G_RIDGE_SHIFT + i * 2 + 1] = <f32>(z - Math.floor(z));
+            }
+            this.set4(G_TONE, p[EXPOSURE], width, height, 0.0);
+        }
+
+        private set4(offset: int, x: number, y: number, z: number, w: number) {
+            const c = this.constants;
+            c[offset] = <f32>x;
+            c[offset + 1] = <f32>y;
+            c[offset + 2] = <f32>z;
+            c[offset + 3] = <f32>w;
+        }
+
+        private setColor(offset: int, color: int, scale: number, w: number) {
+            const col = this.tod.colors;
+            this.set4(offset, col[color * 3] * scale, col[color * 3 + 1] * scale, col[color * 3 + 2] * scale, w);
+        }
+
+        onRender(frameHandle: FrameHandle) {
+            const frame = new Frame(frameHandle);
+            const width = frame.getWidth();
+            const height = frame.getHeight();
+            const commandList = frame.getCommandList();
+
+            const firstFrame = !this.hdr;
+            if (!this.hdrFramebuffer) {
+                this.createTargets(width, height);
+            }
+            const hdrFramebuffer = this.hdrFramebuffer;
+            const ldrFramebuffer = this.ldrFramebuffer;
+            const depth = this.depth;
+            const ldr = this.ldr;
+            const terrainPipeline = this.terrainPipeline;
+            const skyPipeline = this.skyPipeline;
+            const tonemapPipeline = this.tonemapPipeline;
+            if (!hdrFramebuffer || !ldrFramebuffer || !depth || !ldr || !terrainPipeline || !skyPipeline || !tonemapPipeline) {
+                return;
+            }
+
+            this.placeCamera();
+            // The floating origin follows the ride in 1024 m steps.
+            const focusZ = this.riding ? this.world.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : this.cameraEye[2]);
+            const originZ = Math.floor(focusZ / ORIGIN_STEP) * ORIGIN_STEP;
+            this.streamChunks(commandList, this.cameraEye[2], firstFrame || this.args.test);
+
+            this.updateConstants(width, height, originZ);
+            commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
+
+            // The sky's light, for the ground's environment term.
+            commandList.dispatch(this.envPipeline, this.envSet, 1, 1, 1);
+
+            commandList.clearDepth(depth, 0.0);
+            for (const chunk of this.chunks) {
+                frame.beginDrawToFramebuffer(terrainPipeline, hdrFramebuffer);
+                frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddVertexBuffer(chunk.vertexBuffer, 0, 0);
+                frame.drawSetIndexBuffer(chunk.indexBuffer);
+                this.pushConstants[2] = <f32>(chunk.z0 - originZ);
+                frame.drawIndexedWithPushConstants(chunk.indexCount, Ref(this.pushConstants[0]), 16);
+            }
+
+            frame.beginDrawToFramebuffer(skyPipeline, hdrFramebuffer);
+            frame.drawAddBindingSet(this.drawSet);
+            frame.drawVerticesWithPushConstants(3, Ref(this.pushConstants[0]), 16);
+
+            frame.beginDrawToFramebuffer(tonemapPipeline, ldrFramebuffer);
+            frame.drawAddBindingSet(this.tonemapSet);
+            frame.drawVertices(3);
+
+            this.app.blitTexture(frame, ldr);
+        }
+    }
+
+    // The settings window: the hour, and whether the clock and the ride run.
+    class UserInterface {
+        private pass: GroundAndSkyPass;
+
+        constructor(pass: GroundAndSkyPass) {
+            this.pass = pass;
+        }
+
+        init(app: App) {
+            return !app.addImGuiPass(this.buildUI).isNull();
+        }
+
+        buildUI() {
+            const tod = this.pass.tod;
+            ImGui.setNextWindowPos(10.0, 10.0);
+            ImGui.begin("The Golden Line", true);
+            const t = ImGui.sliderFloat("Hour", tod.t, 0.0, 1.0);
+            if (t != tod.t) {
+                tod.set(t);
+            }
+            tod.speed = ImGui.sliderFloat("Day speed", tod.speed, 0.0, 20.0);
+            this.pass.riding = ImGui.checkbox("Ride", this.pass.riding);
+            ImGui.end();
+        }
+    }
+
+    export function main(argc: int, argv: Ref<string>) {
+        // Under the JIT the shaders can't be found from the executable's name (see Donut_SetAppName).
+        Program.setAppName("golden_line");
+
+        const args = new GoldenLineArgs(argc, argv, TEST_FRAMES);
+        args.parseArgs();
+
+        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, args.options);
+        if (app.isNull()) {
+            console.log("Cannot initialize a graphics device with the requested parameters");
+            return 1;
+        }
+
+        console.log(`Renderer: ${app.getRendererString()}`);
+
+        const pass = new GroundAndSkyPass(app, args);
+        if (!pass.init()) {
+            app.destroy();
+            return 1;
+        }
+
+        const gui = new UserInterface(pass);
+        if (!args.noUI && !gui.init(app)) {
+            console.log("Cannot initialize the user interface");
+            app.destroy();
+            return 1;
+        }
+
+        const input = new InputPass(app.handle);
+
+        app.run();
+        let result = 0;
+        if (args.test) {
+            result = app.finishTest(checkFrame(app));
+        }
+        app.destroy();
+        return result;
+    }
+}
+
+// tslang starts the program at a global main.
+function main(argc: int, argv: Ref<string>) {
+    return GoldenLine.main(argc, argv);
+}
