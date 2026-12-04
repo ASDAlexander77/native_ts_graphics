@@ -524,6 +524,94 @@ export function skCos(x: number): number {
         : q == 2 ? -skKernelCos(y[0], y[1]) : skKernelSin(y[0], y[1], 1);
 }
 
+/** v with the low 32 bits of its mantissa cleared (fdlibm's SET_LOW_WORD(v, 0)), v finite and normal or 0. */
+function skClearLow(v: number): number {
+    if (v == 0.0) {
+        return v;
+    }
+    const t = skFromHiWord(skHiWord(v));
+    return v < 0.0 ? -t : t;
+}
+
+/** fdlibm's __kernel_tan: tan(x + y) for |x| <= pi/4 (iy 1), or -1 / tan(x + y) (iy -1). */
+function skKernelTan(x0: number, y0: number, iy: int): number {
+    const PIO4 = 7.85398163397448278999e-01;
+    const PIO4LO = 3.06161699786838301793e-17;
+    let x = x0;
+    let y = y0;
+    const neg = x < 0.0;
+    const ix = skHiWord(x);
+    if (ix < 0x3e300000) {
+        if (x == 0.0 && iy == -1) {
+            return 1.0 / Math.abs(x);
+        }
+        if (iy == 1) {
+            return x;
+        }
+        const w0 = x + y;
+        const z0 = skClearLow(w0);
+        const v0 = y - (z0 - x);
+        const a0 = -1.0 / w0;
+        const t0 = skClearLow(a0);
+        const s0 = 1.0 + t0 * z0;
+        return t0 + a0 * (s0 + t0 * v0);
+    }
+    const big = ix >= 0x3fe59428;
+    if (big) {
+        if (neg) {
+            x = -x;
+            y = -y;
+        }
+        const z1 = PIO4 - x;
+        const w1 = PIO4LO - y;
+        x = z1 + w1;
+        y = 0.0;
+    }
+    const z = x * x;
+    let w = z * z;
+    let r = 1.33333333333201242699e-01 + w * (2.18694882948595424599e-02 + w * (3.59207910759131235356e-03
+        + w * (5.88041240820264096874e-04 + w * (7.81794442939557092300e-05 + w * -1.85586374855275456654e-05))));
+    let v = z * (5.39682539762260521377e-02 + w * (8.86323982359930005737e-03 + w * (1.45620945432529025516e-03
+        + w * (2.46463134818469906812e-04 + w * (7.14072491382608190305e-05 + w * 2.59073051863633712884e-05)))));
+    let s = z * x;
+    r = y + z * (s * (r + v) + y);
+    r += 3.33333333333334091986e-01 * s;
+    w = x + r;
+    if (big) {
+        const fv: number = iy;
+        const res = fv - 2.0 * (x - (w * w / (w + fv) - r));
+        return neg ? -res : res;
+    }
+    if (iy == 1) {
+        return w;
+    }
+    const zz = skClearLow(w);
+    v = r - (zz - x);
+    const a = -1.0 / w;
+    const t = skClearLow(a);
+    s = 1.0 + t * zz;
+    return t + a * (s + t * v);
+}
+
+/** Math.tan as V8 computes it (|x| up to 2^19 pi/2; beyond, tslang's own). */
+export function skTan(x: number): number {
+    if (x != x) {
+        return x;
+    }
+    if (skHiWord(x) <= 0x3fe921fb) {
+        return skKernelTan(x, 0.0, 1);
+    }
+    if (skHiWord(x) >= 0x7ff00000) {
+        return x - x;
+    }
+    const y: number[] = [0.0, 0.0];
+    const n = skRemPio2(x, y);
+    if (n == 0x7fffffff) {
+        return Math.tan(x);
+    }
+    return skKernelTan(y[0], y[1], 1 - ((n & 1) << 1));
+}
+
 /** Math.exp as V8 computes it (fdlibm's __ieee754_exp, V8's variant with exp(1) == E). */
 export function skExp(x0: number): number {
     const LN2_HI = 6.93147180369123816490e-01;

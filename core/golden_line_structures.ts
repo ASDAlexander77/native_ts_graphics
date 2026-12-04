@@ -1,21 +1,22 @@
 // The Golden Line's structures on the GPU: a port of the streaming and drawing parts of golden-line's
 // src/structures/index.js, trackway.js and lineside.js (github.com/StarKnightt/golden-line, MIT License,
 // Copyright (c) 2026 Prasenjit (StarKnightt)). Per streamed chunk: the ballast and rails (one mesh), a slot
-// of sleepers with their baseplates, and the lineside items planned for it; about the camera, a window of
-// loose stones; instanced pools re-packed with whatever lineside items lie within reach of the camera; the
-// telegraph wires; and per streamed segment, its viaduct or river bridge, or its tunnel (both portals with
-// their planting, and the bore, built a stage a frame), lit inside by its mouths, its lamps and the engine.
-// Geometry comes from golden_line_trackway.ts, golden_line_lineside.ts, golden_line_bridges.ts,
-// golden_line_tunnel.ts and golden_line_portal.ts, the surface textures from golden_line_surfaces.ts;
-// shaders/golden_line_structures.hlsl draws it all.
+// of sleepers with their baseplates, and the lineside items planned for it (its farm among them); about the
+// camera, a window of loose stones; instanced pools re-packed with whatever lineside items lie within reach
+// of the camera; the telegraph wires; and per streamed segment, its viaduct or river bridge, or its tunnel
+// (both portals with their planting, and the bore, built a stage a frame), lit inside by its mouths, its
+// lamps and the engine. Geometry comes from golden_line_trackway.ts, golden_line_lineside.ts,
+// golden_line_houses.ts, golden_line_bridges.ts, golden_line_tunnel.ts and golden_line_portal.ts, the
+// surface textures from golden_line_surfaces.ts; shaders/golden_line_structures.hlsl draws it all.
 //
-// Not ported yet: farms, the station town, and structure shadows (the port has no shadow maps).
+// Not ported yet: the station town, and structure shadows (the port has no shadow maps).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "./donut";
 import { World, TerrainMesh, Terrain, smoothstep, hypot2, CHUNK_LEN, SEG_TUNNEL, SEG_VIADUCT, SEG_RIVER, LINE_TUNNEL } from "./golden_line_world";
 import { buildBridge } from "./golden_line_bridges";
 import { buildLining, TN_STRIDE } from "./golden_line_tunnel";
 import { buildPortal } from "./golden_line_portal";
+import { hsHousePrefab, HS_HOUSE_COUNT } from "./golden_line_houses";
 import { SkWriter, SkGround, SkItem, skBuildGround, skComposeInto } from "./golden_line_structkit";
 import { surfaceLayer, surfaceChain, SURF_SIZE, SURF_LAYERS } from "./golden_line_surfaces";
 import { MipLevel } from "./golden_line_textures";
@@ -24,7 +25,7 @@ import {
     TW_SLEEPERS_PER_SLOT, TW_CELL, TW_CELLS, TW_PER_CELL,
 } from "./golden_line_trackway";
 import {
-    LsPlanner, LsItems, lsPolePrefab, lsFencePostPrefab, lsFenceRailPrefab, lsMilepostPrefab, lsBalePrefab,
+    LsPlanner, LsItems, LsFarmSite, lsPolePrefab, lsFencePostPrefab, lsFenceRailPrefab, lsMilepostPrefab, lsBalePrefab,
     lsToePrefab, lsGritPrefab, lsWallPrefab, lsWallFarPrefab,
 } from "./golden_line_lineside";
 
@@ -63,7 +64,8 @@ const PF_TOE: int = 9;
 const PF_GRIT: int = 10;
 const PF_WALL: int = 11;
 const PF_WALL_FAR: int = 12;
-const PF_COUNT: int = 13;
+const PF_FARM0: int = 13;             // the six house prefabs (golden_line_houses.ts)
+const PF_COUNT: int = 19;
 
 // materials (the push constant's z)
 const MAT_BUILT = 0.0;
@@ -79,6 +81,7 @@ export const LS_BALES: int = 4;
 export const LS_OLD_BALES: int = 5;
 export const LS_TOE: int = 6;
 export const LS_WALLS: int = 7;
+export const LS_FARM0: int = 8;          // farm0 .. farm5
 
 /** A pool pair: items near the camera (which cast shadows in the original), the rest beyond. */
 @final
@@ -401,6 +404,9 @@ export class StructuresRenderer {
         this.addRing(LS_TOE, PF_TOE, PF_TOE, 0, 560, 0.0, 38.0, MAT_GRIT);
         this.addRing(LS_TOE, PF_GRIT, PF_GRIT, 0, 220, 0.0, 30.0, MAT_GRIT);
         this.addRing(LS_WALLS, PF_WALL, PF_WALL_FAR, 230, 1300, 150.0, 1100.0, MAT_BUILT);
+        for (let v = 0; v < HS_HOUSE_COUNT; v++) {
+            this.addRing(LS_FARM0 + v, PF_FARM0 + v, PF_FARM0 + v, 6, 24, 330.0, 2300.0, MAT_BUILT);
+        }
         this.instanceBuffer = app.createStructuredBuffer(16, this.instanceTotal * 4, "StructureInstances");
         this.wireBuffer = app.createStructuredBuffer(16, ST_WIRE_CAP * 2, "TelegraphWires");
         this.globalsBuffer = app.createVolatileConstantBuffer(48, "StructureGlobals");
@@ -517,7 +523,8 @@ export class StructuresRenderer {
         if (p == PF_TOE) return lsToePrefab();
         if (p == PF_GRIT) return lsGritPrefab();
         if (p == PF_WALL) return lsWallPrefab();
-        return lsWallFarPrefab();
+        if (p == PF_WALL_FAR) return lsWallFarPrefab();
+        return hsHousePrefab(p - PF_FARM0);
     }
 
     private uploadPrefab(commandList: CommandList, w: SkWriter): void {
@@ -642,7 +649,8 @@ export class StructuresRenderer {
     // ---------------------------------------------------------------- streaming
 
     /** Build a streamed chunk's track, sleepers and lineside plan (index.js's addChunk). */
-    addChunk(commandList: CommandList, index: int, shared: Shared<TerrainMesh>) {
+    addChunk(commandList: CommandList, index: int, shared: Shared<TerrainMesh>, farm: LsFarmSite) {
+        this.planner.setFarm(farm);
         const terrain = this.world.value.terrain;
         const mesh = shared.value;
         const ground = skBuildGround(terrain, mesh, index);

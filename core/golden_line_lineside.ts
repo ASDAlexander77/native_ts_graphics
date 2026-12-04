@@ -2,8 +2,9 @@
 // (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026 Prasenjit (StarKnightt)).
 // Everything beside the line in open country: telegraph poles carrying sagging wires, post-and-rail
 // fences, quarter-mile posts, round bales in the stubble, loose stones along the ballast and dry-stone
-// walls. Geometry (the prefabs) and planning (each chunk's items) only: the renderer packs them.
-// (The original's outlying farms are not ported yet: planFarm and its yards are left out.)
+// walls, and here and there a farm: a house, its barns and a walled yard looking across at the railway.
+// Geometry (the prefabs; the houses are golden_line_houses.ts) and planning (each chunk's items) only: the
+// renderer packs them.
 
 import {
     Terrain, TerrainMesh, hashFloat, hypot2, hypot3, terrainColumns,
@@ -435,6 +436,12 @@ export class LsItems {
     oldBales: SkItem[] = [];
     toe: SkItem[] = [];
     walls: SkItem[] = [];
+    farm0: SkItem[] = [];
+    farm1: SkItem[] = [];
+    farm2: SkItem[] = [];
+    farm3: SkItem[] = [];
+    farm4: SkItem[] = [];
+    farm5: SkItem[] = [];
     wires: LsWire[] = [];
 
     /** The list of kind k (the renderer's LS_POLES .. LS_WALLS order). */
@@ -447,7 +454,13 @@ export class LsItems {
         if (k == 4) return this.bales;
         if (k == 5) return this.oldBales;
         if (k == 6) return this.toe;
-        return this.walls;
+        if (k == 7) return this.walls;
+        if (k == 8) return this.farm0;
+        if (k == 9) return this.farm1;
+        if (k == 10) return this.farm2;
+        if (k == 11) return this.farm3;
+        if (k == 12) return this.farm4;
+        return this.farm5;
     }
 }
 
@@ -575,6 +588,8 @@ export class LsPlanner {
     private fenceKey: int[] = [];
     private fenceState: int[] = [];     // 0 unset, 1 no fence, 2 fence
     private town: number[] = [0.0, 0.0];
+    // the next chunk's farm (setFarm)
+    private farm = new LsFarmSite();
 
     constructor() {
         for (let i = 0; i < POLE_SLOTS; i++) {
@@ -673,12 +688,29 @@ export class LsPlanner {
         return run >= FENCE_RUN;
     }
 
+    /** The farm the next planChunk plants (sited on the chunk's trees before they were cleared). */
+    setFarm(site: LsFarmSite): void {
+        this.farm.ok = site.ok;
+        this.farm.attempt = site.attempt;
+        this.farm.x = site.x;
+        this.farm.z = site.z;
+        this.farm.base = site.base;
+        this.farm.rx = site.rx;
+        this.farm.rz = site.rz;
+        this.farm.fx = site.fx;
+        this.farm.fz = site.fz;
+    }
+
     /** Everything beside the line in the chunk of this ground strip (mesh: the chunk's terrain mesh). */
     planChunk(terrain: Terrain, sample: SkGround, mesh: TerrainMesh): LsItems {
         const items = new LsItems();
         const index = sample.index;
         const z0 = sample.z0, z1 = z0 + CHUNK_LEN;
         const track = terrain.track;
+        // the farm first: the original sites it before anything else
+        if (this.farm.ok) {
+            lsPlanFarm(terrain, items, index, this.farm);
+        }
 
         // poles and the wires that leave them toward the next pole
         const p = new LsPole();
@@ -1025,8 +1057,87 @@ function lsPlanToe(terrain: Terrain, items: LsItems, sample: SkGround, mesh: Ter
     }
 }
 
+/** A farm's buildings, its walled yard (open toward the lane) and the bales stacked behind the barn. */
+function lsPlanFarm(terrain: Terrain, items: LsItems, index: int, site: LsFarmSite): void {
+    const a = site.attempt;
+    const half = Math.PI / 2.0;
+    lsPutFarm(terrain, items, index, site, lsFarmR(index, a, 5) < 0.6 ? 4 : 2, 0.0, 0.0, 0.0, 1.02, 6);
+    lsPutFarm(terrain, items, index, site, 5, 13.5, 8.0, -half, 1.0, 8);
+    if (lsFarmR(index, a, 10) < 0.55) {
+        lsPutFarm(terrain, items, index, site, 5, -4.0, 21.0, Math.PI, 0.78, 11);
+    }
+    if (lsFarmR(index, a, 13) < 0.4) {
+        lsPutFarm(terrain, items, index, site, 1, -14.0, 3.0, half, 0.92, 14);
+    }
+    const x = site.x, z = site.z, rx = site.rx, rz = site.rz, fx = site.fx, fz = site.fz;
+    const corners: number[] = [-21.0, -7.0, 22.0, -7.0, 22.0, 27.0, -21.0, 27.0];
+    const cx: number[] = [];
+    const cz: number[] = [];
+    for (let k = 0; k < 4; k++) {
+        cx.push(x + rx * corners[k * 2] + fx * corners[k * 2 + 1]);
+        cz.push(z + rz * corners[k * 2] + fz * corners[k * 2 + 1]);
+    }
+    for (let k = 0; k < 3; k++) {
+        lsWallLineGap(terrain, items, cx[k], cz[k], cx[k + 1], cz[k + 1], k == 2 ? 0.18 : 0.0, -0.2);
+    }
+    for (let i = 0; i < 7; i++) {
+        const along = 20.0 - (i % 4) * 1.35;
+        const ahead = -1.0 + Math.floor(i / 4) * 1.5;
+        const px = x + rx * along + fx * ahead, pz = z + rz * along + fz * ahead;
+        const it = new SkItem();
+        it.x = px;
+        it.y = terrain.height(px, pz, true) - 0.1 + (i >= 4 ? 0.04 : 0.0);
+        it.z = pz;
+        it.yaw = site.base + (lsFarmR(index, a, 20 + i) - 0.5) * 0.3;
+        it.sy = 0.93 + lsFarmR(index, a, 40 + i) * 0.12;
+        it.d0 = lsFarmR(index, a, 30 + i);
+        it.d1 = -0.2;
+        if (i % 3 == 1) {
+            items.oldBales.push(it);
+        } else {
+            items.bales.push(it);
+        }
+    }
+}
+
+/** One of a farm's buildings: house variant v, placed in the yard's frame, its seed and tint from the hash. */
+function lsPutFarm(terrain: Terrain, items: LsItems, index: int, site: LsFarmSite, v: int, along: number, ahead: number,
+    turn: number, scale: number, seedKey: int): void {
+    const px = site.x + site.rx * along + site.fx * ahead, pz = site.z + site.rz * along + site.fz * ahead;
+    const y = terrain.height(px, pz, true) - 0.05;
+    const it = new SkItem();
+    it.x = px;
+    it.y = y;
+    it.z = pz;
+    it.yaw = site.base + turn;
+    it.sx = scale;
+    it.sy = scale;
+    it.sz = scale;
+    it.d0 = lsFarmR(index, site.attempt, seedKey);
+    it.d1 = skHorizonTan(terrain, px, y + 4.0, pz);
+    it.d3 = lsFarmR(index, site.attempt, seedKey + 1);
+    if (v == 0) {
+        items.farm0.push(it);
+    } else if (v == 1) {
+        items.farm1.push(it);
+    } else if (v == 2) {
+        items.farm2.push(it);
+    } else if (v == 3) {
+        items.farm3.push(it);
+    } else if (v == 4) {
+        items.farm4.push(it);
+    } else {
+        items.farm5.push(it);
+    }
+}
+
 /** Walls follow the ground between two points (the original's wallLine with no gap). */
 function lsWallLine(terrain: Terrain, items: LsItems, ax: number, az: number, bx: number, bz: number, horizon: number): void {
+    lsWallLineGap(terrain, items, ax, az, bx, bz, 0.0, horizon);
+}
+
+/** wallLine: a gap (a share of the run) left open in its middle when gap > 0. */
+function lsWallLineGap(terrain: Terrain, items: LsItems, ax: number, az: number, bx: number, bz: number, gap: number, horizon: number): void {
     const len = hypot2(bx - ax, bz - az);
     let n: int = Math.floor(len / 2.0 + 0.5);
     if (n < 1) {
@@ -1036,6 +1147,10 @@ function lsWallLine(terrain: Terrain, items: LsItems, ax: number, az: number, bx
     let prevY = 0.0;
     for (let i = 0; i < n; i++) {
         const t0 = i / n, t1 = (i + 1) / n;
+        if (gap > 0.0 && Math.abs((t0 + t1) / 2.0 - 0.5) < gap / 2.0) {
+            hasPrev = false;
+            continue;
+        }
         const x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0;
         const x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
         const y0 = hasPrev ? prevY : terrain.height(x0, z0, false);
@@ -1058,4 +1173,104 @@ function lsWallLine(terrain: Terrain, items: LsItems, ax: number, az: number, bx
         it.d1 = horizon;
         items.walls.push(it);
     }
+}
+
+/**
+ * Where a chunk's farm stands, if it has one (lineside.js's planFarm): the attempt that found open ground,
+ * the house's position and its frame (r: along the yard, f: toward the railway).
+ */
+@final
+export class LsFarmSite {
+    ok = false;
+    attempt: int = 0;
+    x = 0.0;
+    z = 0.0;
+    base = 0.0;
+    rx = 0.0;
+    rz = 0.0;
+    fx = 0.0;
+    fz = 0.0;
+}
+
+/** How many of the chunk's trees (local z) stand within radius of (x, z), counting no further than 2. */
+function lsTreesNear(trees: number[], z0: number, x: number, z: number, radius: number): int {
+    let n = 0;
+    const lz = z - z0, r2 = radius * radius;
+    for (let i = 0; i < trees.length; i += 8) {
+        const dx = trees[i] - x, dz = trees[i + 2] - lz;
+        if (dx * dx + dz * dz < r2) {
+            n++;
+            if (n > 1) {
+                break;
+            }
+        }
+    }
+    return n;
+}
+
+/** Level, dry open ground away from towns and woods (lineside.js's openGround, as a test). */
+function lsOpenGround(terrain: Terrain, x: number, z: number, d: number, reach: number): boolean {
+    const h = terrain.height(x, z, false);
+    const slope = Math.max(Math.max(Math.max(
+        Math.abs(terrain.height(x + reach, z, false) - h), Math.abs(terrain.height(x - reach, z, false) - h)),
+        Math.abs(terrain.height(x, z + reach, false) - h)), Math.abs(terrain.height(x, z - reach, false) - h)) / reach;
+    if (slope > 0.11) {
+        return false;
+    }
+    const offsets: number[] = [0.0, 0.0, reach * 2.0, 0.0, -reach * 2.0, 0.0, 0.0, reach * 2.0, 0.0, -reach * 2.0];
+    for (let k = 0; k < 10; k += 2) {
+        const ox = offsets[k], oz = offsets[k + 1];
+        const level = terrain.waterLevelAt(x + ox, z + oz);
+        if (level != NO_WATER && terrain.height(x + ox, z + oz, false) < level + 1.2) {
+            return false;
+        }
+    }
+    if (terrain.townInfluence(x, z)) {
+        return false;
+    }
+    return terrain.forestAt(x, z, h, slope, d, terrain.biomeAt(z)) <= 0.28;
+}
+
+function lsFarmR(index: int, attempt: int, k: int): number {
+    return hashFloat(index, attempt * 31 + k, 402);
+}
+
+/**
+ * Sites chunk index's farm, if it has one, on open ground clear of its trees (the chunk's tree data before
+ * any is cleared: TREE_STRIDE floats each, z local to z0). The planner and the tree clearing both use it.
+ */
+export function lsSiteFarm(terrain: Terrain, index: int, z0: number, trees: number[]): LsFarmSite {
+    const site = new LsFarmSite();
+    if (hashFloat(index, 401, 0) > 0.55) {
+        return site;
+    }
+    const track = terrain.track;
+    const town: number[] = [0.0, 0.0];
+    for (let attempt = 0; attempt < 7; attempt++) {
+        const sideSign = lsFarmR(index, attempt, 1) < 0.5 ? -1.0 : 1.0;
+        const r2 = lsFarmR(index, attempt, 2);
+        const d = sideSign * (52.0 + r2 * r2 * 230.0);
+        const z = z0 + 30.0 + lsFarmR(index, attempt, 3) * 140.0;
+        if (lsSpanNear(terrain, z, 90.0) || lsTownAt(terrain, z, 330.0, town)) {
+            continue;
+        }
+        const x = track.X(z) + d;
+        if (!lsOpenGround(terrain, x, z, d, 14.0) || lsTreesNear(trees, z0, x, z, 17.0) > 1) {
+            continue;
+        }
+        // the house looks across its yard toward the railway
+        const base = (sideSign > 0.0 ? -Math.PI / 2.0 : Math.PI / 2.0) + (lsFarmR(index, attempt, 4) - 0.5) * 1.1;
+        const fx = skSin(base), fz = skCos(base);
+        site.ok = true;
+        site.attempt = attempt;
+        site.x = x;
+        site.z = z;
+        site.base = base;
+        site.fx = fx;
+        site.fz = fz;
+        site.rx = fz;
+        site.rz = -fx;
+        return site;
+    }
+    return site;
 }

@@ -30,10 +30,10 @@ import { StructuresRenderer } from "../core/golden_line_structures";
 // -shot cab (the driver's view) and -shot seat (the window seat); and beside the line its permanent way and
 // lineside (core/golden_line_structures.ts, golden_line_trackway.ts, golden_line_lineside.ts,
 // shaders/golden_line_structures.hlsl): ballast, rails and sleepers, telegraph poles and wires, fences,
-// quarter-mile posts, bales and dry-stone walls; the viaducts and river bridges (golden_line_bridges.ts);
-// and the tunnels, their portals and planting, lit inside by their mouths, oil lamps and the engine
-// (golden_line_tunnel.ts, golden_line_portal.ts). Farms, the station town, shadows, bloom and the eye's
-// adaptation to the dark of a bore aren't ported yet.
+// quarter-mile posts, bales, dry-stone walls and the outlying farms (golden_line_houses.ts); the viaducts
+// and river bridges (golden_line_bridges.ts); and the tunnels, their portals and planting, lit inside by
+// their mouths, oil lamps and the engine (golden_line_tunnel.ts, golden_line_portal.ts). The station town,
+// shadows and bloom aren't ported yet.
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -842,7 +842,8 @@ namespace GoldenLine {
             this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
             this.trees.addChunk(commandList, index, mesh);
             this.grass.addChunk(index, shared);
-            this.structures.addChunk(commandList, index, shared);
+            // (its farm, if it has one, sited by the tree planting on the trees before any were cleared)
+            this.structures.addChunk(commandList, index, shared, this.trees.farmSite());
             this.train.addChunk(index, shared);
         }
 

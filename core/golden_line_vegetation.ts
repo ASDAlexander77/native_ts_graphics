@@ -9,6 +9,7 @@
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "./donut";
 import { World, TerrainMesh, terrainColumns, deg, SEG_VIADUCT, SEG_RIVER, SEG_TUNNEL, SUN_DIR_X, SUN_DIR_Z } from "./golden_line_world";
 import { buildTrees, TREE_TYPES, TREE_STRIDE, TREE_BUSH } from "./golden_line_trees";
+import { LsFarmSite, lsSiteFarm } from "./golden_line_lineside";
 import { Geo, Prototype, buildPrototype, PROTO_COUNT } from "./golden_line_treegen";
 import { MipLevel, CoverageCell, coverageChain, barkChain, foliageChain, BARK_SIZE, FOLIAGE_SIZE } from "./golden_line_textures";
 
@@ -204,10 +205,10 @@ export function frustumPlanes(worldToClip: f32[], out: f32[]) {
 }
 
 /**
- * terrainfix.js's clearSites: the trees standing where a tunnel's portal or a bridge's abutment goes are
- * removed (shrunk to nothing): the planter knows nothing of the masonry. (The farm yards come with the farms.)
+ * terrainfix.js's clearSites: the trees standing where a tunnel's portal, a bridge's abutment or the chunk's
+ * farm yard goes are removed (shrunk to nothing): the planter knows nothing of them.
  */
-function vegClearSites(world: World, data: number[], z0: number): void {
+function vegClearSites(world: World, data: number[], z0: number, yard: LsFarmSite): void {
     const sites: number[] = [];   // zFrom, zTo, half width
     for (const i of world.layout.inRange(z0 - 600.0, z0 + 800.0)) {
         const seg = world.layout.segments[i];
@@ -231,17 +232,26 @@ function vegClearSites(world: World, data: number[], z0: number): void {
             sites.push(11.5);
         }
     }
-    if (sites.length == 0) {
+    if (sites.length == 0 && !yard.ok) {
         return;
     }
     const track = world.track;
     for (let i = 0; i < data.length; i += TREE_STRIDE) {
         const x = data[i], z = data[i + 2] + z0;
+        let out = false;
         for (let k = 0; k < sites.length; k += 3) {
             if (z > sites[k] && z < sites[k + 1] && Math.abs(x - track.X(z)) < sites[k + 2]) {
-                data[i + 3] = 0.001;
+                out = true;
                 break;
             }
+        }
+        if (!out && yard.ok) {
+            const dx = x - yard.x, dz = z - yard.z;
+            const along = dx * yard.rx + dz * yard.rz, ahead = dx * yard.fx + dz * yard.fz;
+            out = along > -24.0 && along < 25.0 && ahead > -10.0 && ahead < 30.0;
+        }
+        if (out) {
+            data[i + 3] = 0.001;
         }
     }
 }
@@ -290,6 +300,18 @@ function vegClearExitGlade(world: World, data: number[], ranges: int[], cells: i
     }
 }
 
+function vegCopySite(dst: LsFarmSite, src: LsFarmSite): void {
+    dst.ok = src.ok;
+    dst.attempt = src.attempt;
+    dst.x = src.x;
+    dst.z = src.z;
+    dst.base = src.base;
+    dst.rx = src.rx;
+    dst.rz = src.rz;
+    dst.fx = src.fx;
+    dst.fz = src.fz;
+}
+
 @final
 class TreeSlot {
     constructor(public index: int, public z0: number, public slot: int, public count: int) {
@@ -307,6 +329,8 @@ class MeshRange {
 export class TreeRenderer {
     private app: App;
     private world: Shared<World>;
+    // the last chunk's farm, sited on its trees before any were cleared (for the lineside planner)
+    private farm = new LsFarmSite();
     private protos: Prototype[] = [];
     private wood: MeshRange[] = [];
     private leaf: MeshRange[] = [];
@@ -804,15 +828,26 @@ export class TreeRenderer {
     }
 
     // Plants chunk `index`'s trees (trees.js's addChunk) on its terrain mesh.
+    /** The farm sited by the last addChunk (none if it planted nothing), for the lineside planner. */
+    farmSite(): LsFarmSite {
+        const f = new LsFarmSite();
+        vegCopySite(f, this.farm);
+        return f;
+    }
+
     addChunk(commandList: CommandList, index: int, mesh: TerrainMesh) {
         this.removeChunk(index);
+        this.farm.ok = false;
         if (this.free.length == 0) {
             return;
         }
         const slot = this.free.pop();
         const world = this.world.value;
         const trees = buildTrees(this.world, index);
-        vegClearSites(world, trees.data, mesh.z0);
+        // the farm is sited at once, so that its yard can be cleared before anything is planted there
+        const site = lsSiteFarm(world.terrain, index, mesh.z0, trees.data);
+        vegCopySite(this.farm, site);
+        vegClearSites(world, trees.data, mesh.z0, site);
         vegClearExitGlade(world, trees.data, trees.ranges, trees.cellCount, mesh.z0);
         const source = trees.data;
         const heights = new TerrainHeights(mesh);
