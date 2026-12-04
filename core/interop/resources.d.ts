@@ -105,6 +105,9 @@ enum CommonSampler {
 // For cbuffers rewritten with Donut_WriteBuffer before each use (up to 16 times per frame); bind
 // it with Donut_BindEntireConstantBuffer and Donut_LayoutVolatileConstantBuffer.
 @nodrops declare function Donut_CreateVolatileConstantBuffer(app: AppHandle, byteSize: int, debugName: string): BufferHandle;
+// Same, for a buffer rewritten more often: up to maxVersions writes in flight at once (on Vulkan, across
+// all the frames the GPU has not finished).
+@nodrops declare function Donut_CreateVolatileConstantBufferWithVersions(app: AppHandle, byteSize: int, debugName: string, maxVersions: int): BufferHandle;
 // StructuredBuffer of count elements of stride bytes, filled with Donut_WriteBuffer.
 @nodrops declare function Donut_CreateStructuredBuffer(app: AppHandle, stride: int, count: int, debugName: string): BufferHandle;
 // Same, that shaders can also write (RWStructuredBuffer).

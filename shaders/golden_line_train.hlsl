@@ -254,9 +254,9 @@ float4 paint_ps(PaintVaryings i) : SV_Target
     float3 single_ = lerp(singleD, singleM, metal);
     float3 multi = lerp(multiD, multiM, metal);
 
-    // the sun (no shadow map here: a tunnel's own darkness stands in for it)
+    // the sun, through its shadow cascades (and a tunnel's own darkness)
     float3 L = g.lightDir.xyz;
-    float3 lightColor = g.sunColor.rgb * g.sunColor.w * horizonVisibility(o.horizon) * o.skyOpen;
+    float3 lightColor = g.sunColor.rgb * g.sunColor.w * horizonVisibility(o.horizon) * o.skyOpen * sunShadow(i.world, i.position.xy);
     float dotNL = saturate(dot(n, L));
     float3 irradiance = dotNL * lightColor;
     float3 F = F_Schlick(specularColor, specularF90, saturate(dot(V, normalize(L + V))));

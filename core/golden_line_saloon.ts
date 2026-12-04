@@ -7,13 +7,13 @@
 // old-gold curtains and a cream vaulted ceiling. Everything is in the coach's local frame. Daylight and
 // lamplight are baked per vertex (core/golden_line_bake.ts).
 //
-// shadowProxy (saloon.js's low-poly shadow caster for the furniture) is not ported: the native renderer has
-// no shadow maps for the interior.
+// shadowProxy, saloon.js's low-poly shadow caster for the furniture, is buildSaloonShadow: it feeds the
+// shadow maps.
 
 import {
     Part, Bucket, Style, VFn, PFn, AX_X, AX_Y, AX_Z, fromRaw, boxGeometry, box, slab, slabS, toAxis, tubeFull,
-    torus, sphere, rodBetween, surface, surfaceRaw, strip, stripFull, polygon, extrudeSide, roundedRect, moulding,
-    ellipsePts, mRotY, geoSign,
+    torus, sphere, cyl, lathe7, extrude, rodBetween, surface, surfaceRaw, strip, stripFull, polygon, extrudeSide,
+    roundedRect, moulding, ellipsePts, mRotY, geoSign,
 } from "./golden_line_traingeo";
 import { CatmullRomCurve3 } from "./golden_line_extrude";
 import { windowOutline } from "./golden_line_coach";
@@ -112,6 +112,54 @@ const SAL_TOP_X1: number = COACH_INNER_HALF - 0.012;
 const SAL_TIE: number = 2.36;
 
 const SAL_CEIL: number[][] = [[1.31, 3.34], [1.265, 3.49], [1.12, 3.61], [0.86, 3.705], [0.55, 3.762], [0.28, 3.785], [0.0, 3.792]];
+
+/**
+ * What casts the furniture's shadows (saloon.js's shadowProxy): a few hundred triangles standing in for half
+ * a million. Positions only: it is drawn depth-only.
+ */
+export function buildSaloonShadow(): Bucket {
+    const b = new Bucket();
+    const chair = new Part();
+    chair.append(slab(-0.3, 0.3, 0.13, 0.43, -0.245, 0.24, 0.0, 2));
+    chair.append(extrude([[-0.268, 0.42], [0.268, 0.42], [0.268, 1.03], [0.19, 1.082], [0.0, 1.108], [-0.19, 1.082], [-0.268, 1.03]], 0.05, 0.0, 1).at(0.0, 0.0, -0.234));
+    for (let q = 0; q < 2; q++) {
+        const s = q === 0 ? 1.0 : -1.0;
+        const wing = extrudeSide([[-0.262, 0.62], [-0.09, 0.66], [-0.062, 0.84], [-0.14, 1.0], [-0.22, 1.055], [-0.262, 1.055]], 0.29, 0.326, 0.0, 1);
+        chair.append(s > 0.0 ? wing : wing.mirrorX());
+        chair.append(cyl(0.042, 0.43, 8, AX_Z).at(s * 0.31, 0.605, 0.01));
+        chair.append(slab(s * 0.285, s * 0.33, 0.42, 0.6, -0.23, 0.22, 0.0, 2));
+    }
+    for (let q = 0; q < 2; q++) {
+        const s = q === 0 ? 1.0 : -1.0;
+        for (let k = 0; k < COACH_WINDOW_CENTRES.length; k++) {
+            const zk = COACH_WINDOW_CENTRES[k];
+            for (let tn = 0; tn < 2; tn++) {
+                const turned = tn === 1;
+                const m = mRotY(turned ? Math.PI : 0.0);
+                m[3] = s * SAL_SEAT_X; m[7] = SAL_FLOOR; m[11] = zk + (turned ? SAL_SEAT_Z : -SAL_SEAT_Z);
+                b.add(chair.clone().apply(m), new Style());
+            }
+            b.add(slab(s * 0.5, s * 1.29, SAL_TABLE_TOP - 0.03, SAL_TABLE_TOP - 0.012, zk - 0.265, zk + 0.265, 0.0, 2), new Style());
+            b.add(rodBetween([s * 0.9, SAL_FLOOR, zk], [s * 0.9, SAL_TABLE_TOP - 0.03, zk], 0.026, 6), new Style());
+            b.add(lathe7([[0.1, 0.255], [0.048, 0.378]], 12).at(s * SAL_LAMP_X, SAL_TABLE_TOP + 0.006, zk), new Style());
+            b.add(rodBetween([s * SAL_LAMP_X, SAL_TABLE_TOP, zk], [s * SAL_LAMP_X, SAL_TABLE_TOP + 0.27, zk], 0.008, 4), new Style());
+            b.add(cyl(0.062, 0.012, 10, AX_Y).at(s * SAL_LAMP_X, SAL_TABLE_TOP + 0.012, zk), new Style());
+            b.add(sphere(0.048, 8, 6).at(s * 0.96, SAL_TABLE_TOP + 0.062, zk - 0.04), new Style());
+            b.add(cyl(0.028, 0.045, 8, AX_Y).at(s * 0.59, SAL_TABLE_TOP + 0.032, zk + 0.055), new Style());
+        }
+        // the luggage racks: two rails and their cross bars
+        const rails: number[] = [1.045, 1.17];
+        for (let r = 0; r < 2; r++) b.add(rodBetween([s * rails[r], 3.105, -7.45], [s * rails[r], 3.105, 7.45], 0.01, 4), new Style());
+        for (let z = -7.4; z <= 7.41; z += 0.23) b.add(rodBetween([s * 1.3, 3.11, z], [s * 1.045, 3.103, z], 0.006, 3), new Style());
+    }
+    // the luggage on the racks: [side, z, length]
+    const cases: number[][] = [[1.0, 1.62, 0.46], [1.0, -3.55, 0.5], [-1.0, 0.55, 0.58], [-1.0, 2.55, 0.38], [-1.0, -2.2, 0.46], [1.0, 4.7, 0.42]];
+    for (let k = 0; k < cases.length; k++) {
+        const s = cases[k][0], z = cases[k][1], len = cases[k][2];
+        b.add(slab(s * 1.08, s * 1.26, 3.14, 3.22, z - len / 2.0, z + len / 2.0, 0.0, 2), new Style());
+    }
+    return b;
+}
 
 /** Bucket indices, in saloon.js's `names` order. */
 export const SAL_WOOD: int = 0;

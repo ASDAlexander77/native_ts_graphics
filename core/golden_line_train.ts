@@ -16,9 +16,9 @@ import {
 } from "./golden_line_wheels";
 import { buildLoco, LocoMeshes, AY, CRANK, MAIN_ROD, DRIVERS, MAIN_AXLE, BOGIE, CONNECTING_X } from "./golden_line_loco";
 import { buildTender, TenderMeshes, TENDER_AXLES } from "./golden_line_tender";
-import { buildCoach, CoachMeshes } from "./golden_line_coach";
+import { buildCoach, CoachMeshes, buildCoachShadow, COACH_SHADOW_SOLID, COACH_SHADOW_OPEN, COACH_SHADOW_SEATED } from "./golden_line_coach";
 import { buildCab, CAB_FIREMAN_PIVOT } from "./golden_line_cab";
-import { SAL_buildSaloon, SAL_Mesh, SAL_CRYSTAL } from "./golden_line_saloon";
+import { SAL_buildSaloon, SAL_Mesh, SAL_CRYSTAL, buildSaloonShadow } from "./golden_line_saloon";
 
 const TRN_VEHICLES: int = 7;
 const TRN_OBJ_FLOATS: int = 24;           // 6 float4 per object (see TrainObject in the shader)
@@ -143,7 +143,8 @@ class TrnGeometry {
                 const ch = channels[c];
                 const size: int = ch == CH_COLOR ? 3 : ch == CH_UV ? 2 : 4;
                 const d = data[c];
-                for (let k = 0; k < size; k++) this.vertices.push(<f32>d[v * size + k]);
+                // (a bucket without the channel, as the shadow stand-ins: zeros)
+                for (let k = 0; k < size; k++) this.vertices.push(d.length > 0 ? <f32>d[v * size + k] : <f32>0.0);
             }
         }
         const first = this.indices.length;
@@ -154,6 +155,16 @@ class TrnGeometry {
 
 @final
 export class TrainRenderer {
+    // the sun's shadow cascades (golden_line_shadows.ts), read in register space 1 by every pipeline here
+    private shadowLayout: BindingLayoutHandle | null = null;
+    private shadowSet: BindingSet = new BindingSet(null);
+
+    /** The shadow cascades' binding layout and set; before createPipelines. */
+    setShadows(layout: BindingLayoutHandle, set: BindingSetHandle): void {
+        this.shadowLayout = layout;
+        this.shadowSet = new BindingSet(set);
+    }
+
     private app: App;
     private world: Shared<World>;
     private vehicles: TrnVehicle[] = [];
@@ -193,6 +204,10 @@ export class TrainRenderer {
     private spillPipeline: GraphicsPipelineHandle | null = null;
     private cabPipeline: GraphicsPipelineHandle | null = null;
     private cabMirrorPipeline: GraphicsPipelineHandle | null = null;
+    // into the sun's cascades (depth only; three draws a front-sided material's back faces there)
+    private paintShadowPipeline: GraphicsPipelineHandle | null = null;
+    private cabShadowPipeline: GraphicsPipelineHandle | null = null;
+    private proxyShadowPipeline: GraphicsPipelineHandle | null = null;
     private saloonPipeline: GraphicsPipelineHandle | null = null;
     private saloonTwoPipeline: GraphicsPipelineHandle | null = null;
     private crystalPipeline: GraphicsPipelineHandle | null = null;
@@ -220,6 +235,17 @@ export class TrainRenderer {
     private artTexture: TextureHandle;
 
     private paintDraws: TrnDraw[] = [];
+    // the paint draws that cast into the sun's cascades (index.js: not the coach bodies, which their shadow
+    // stand-ins replace, nor the coaches' bogies and wheelsets)
+    private castDraws: TrnDraw[] = [];
+    // the shadow stand-ins (index.js; drawn into the cascades only, double sided): a solid shell for every
+    // coach but the camera's, whose shell has its windows open (only the sills and the seat backs' line
+    // while the camera sits inside), and the saloon furniture's while it is near
+    private proxyDraws: TrnDraw[] = [];
+    private openProxy: TrnRange = new TrnRange(0, 0);
+    private seatedProxy: TrnRange = new TrnRange(0, 0);
+    private furnitureProxy: TrnRange = new TrnRange(0, 0);
+    private interior = false;
     private lampDraws: TrnDraw[] = [];
     private glassDraws: TrnDraw[] = [];
     private cabDraws: TrnDraw[] = [];
@@ -280,6 +306,12 @@ export class TrainRenderer {
             offset += spec[0] + TRAIN_GAP;
         }
         this.length = offset - TRAIN_GAP;
+    }
+
+    /** A paint draw that also casts into the sun's cascades. */
+    private castPaint(d: TrnDraw): void {
+        this.castDraws.push(new TrnDraw(d.range, d.object));
+        this.paintDraws.push(d);
     }
 
     private newObject(): int {
@@ -385,20 +417,20 @@ export class TrainRenderer {
         // vehicles 0..6 are objects 0..6
         for (let k = 0; k < TRN_VEHICLES; k++) this.newObject();
         // engine
-        this.paintDraws.push(new TrnDraw(P.add(loco.body, paintCh), 0));
+        this.castPaint(new TrnDraw(P.add(loco.body, paintCh), 0));
         if (loco.lamps.count() > 0) this.lampDraws.push(new TrnDraw(Lm.add(loco.lamps, lampCh), 0));
         const driverRange = P.add(loco.driver, paintCh);
         const driverMainRange = P.add(loco.driverMain, paintCh);
         for (let k = 0; k < DRIVERS.length; k++) {
             const o = this.newObject();
             this.driverObjects.push(o);
-            this.paintDraws.push(new TrnDraw(DRIVERS[k] == MAIN_AXLE ? driverMainRange : driverRange, o));
+            this.castPaint(new TrnDraw(DRIVERS[k] == MAIN_AXLE ? driverMainRange : driverRange, o));
         }
         const bogieRange = P.add(loco.bogie, paintCh);
         for (let k = 0; k < BOGIE.length; k++) {
             const o = this.newObject();
             this.bogieWheelObjects.push(o);
-            this.paintDraws.push(new TrnDraw(bogieRange, o));
+            this.castPaint(new TrnDraw(bogieRange, o));
         }
         for (let k = 0; k < loco.rods.length; k++) {
             const r = loco.rods[k];
@@ -408,18 +440,18 @@ export class TrainRenderer {
             for (let q = 0; q < 3; q++) {
                 const o = this.newObject();
                 this.rodObjects.push(o);
-                this.paintDraws.push(new TrnDraw(P.add(pieces[q], paintCh), o));
+                this.castPaint(new TrnDraw(P.add(pieces[q], paintCh), o));
             }
         }
         // tender
-        this.paintDraws.push(new TrnDraw(P.add(tender.body, paintCh), 1));
+        this.castPaint(new TrnDraw(P.add(tender.body, paintCh), 1));
         const tenderLamps = tender.lamps;
         if (tenderLamps) this.lampDraws.push(new TrnDraw(Lm.add(tenderLamps as Bucket, lampCh), 1));
         const tenderWheelRange = P.add(tender.wheel, paintCh);
         for (let k = 0; k < TENDER_AXLES.length; k++) {
             const o = this.newObject();
             this.tenderWheelObjects.push(o);
-            this.paintDraws.push(new TrnDraw(tenderWheelRange, o));
+            this.castPaint(new TrnDraw(tenderWheelRange, o));
         }
         // coaches: bodies and glass, bogies and wheelsets on the rails
         const coachRange = P.add(coach.body, paintCh);
@@ -450,8 +482,16 @@ export class TrainRenderer {
             const spill = this.newObject();
             this.spills.push(spill);
         }
+        // the shadow stand-ins
+        const solidProxy = P.add(buildCoachShadow(COACH_SHADOW_SOLID), paintCh);
+        for (let k = 0; k < TRN_VEHICLES; k++) {
+            if (this.vehicles[k].type == VT_COACH && k != TRN_CAMERA_COACH) this.proxyDraws.push(new TrnDraw(solidProxy, k));
+        }
+        this.openProxy = P.add(buildCoachShadow(COACH_SHADOW_OPEN), paintCh);
+        this.seatedProxy = P.add(buildCoachShadow(COACH_SHADOW_SEATED), paintCh);
+        this.furnitureProxy = P.add(buildSaloonShadow(), paintCh);
         this.tailObject = this.newObject();
-        this.paintDraws.push(new TrnDraw(P.add(coach.tail.body, paintCh), this.tailObject));
+        this.castPaint(new TrnDraw(P.add(coach.tail.body, paintCh), this.tailObject));
         this.tailLensObject = this.newObject();
         this.lampDraws.push(new TrnDraw(Lm.add(coach.tail.lens, lampCh), this.tailLensObject));
         // halos: vehicle, position, size, colour, strength, facing
@@ -537,6 +577,8 @@ export class TrainRenderer {
         layoutDesc.layoutTextureSRV(10);
         layoutDesc.layoutSampler(0);
         layoutDesc.layoutSampler(1);
+        // (descriptor set 0: the sun's shadow layout beside it is set 1, and NVRHI wants them alike)
+        layoutDesc.setDescriptorSet(0);
         this.drawLayout = app.createBindingLayout(layoutDesc, ShaderType.All);
         const setDesc = BindingSetDesc.create();
         setDesc.bindEntireConstantBuffer(0, sceneGlobals);
@@ -637,6 +679,7 @@ export class TrainRenderer {
         const paint = GraphicsPipelineDesc.create(this.paintVS, this.paintPS);
         paint.setInputLayout(this.paintLayout);
         paint.addBindingLayout(this.drawLayout);
+        paint.addBindingLayout(this.shadowLayout);
         paint.setDepthState(1, 1, ComparisonFunc.Greater);
         paint.setRasterState(CullMode.Back, FillMode.Solid, 1);
         this.paintPipeline = app.createGraphicsPipelineFromDesc(paint, framebuffer);
@@ -644,24 +687,28 @@ export class TrainRenderer {
         const mirror = GraphicsPipelineDesc.create(this.paintVS, this.paintPS);
         mirror.setInputLayout(this.paintLayout);
         mirror.addBindingLayout(this.drawLayout);
+        mirror.addBindingLayout(this.shadowLayout);
         mirror.setDepthState(1, 1, ComparisonFunc.Greater);
         mirror.setRasterState(CullMode.Back, FillMode.Solid, 0);
         this.paintMirrorPipeline = app.createGraphicsPipelineFromDesc(mirror, framebuffer);
         const cabDesc = GraphicsPipelineDesc.create(this.cabVS, this.cabPS);
         cabDesc.setInputLayout(this.cabLayout);
         cabDesc.addBindingLayout(this.drawLayout);
+        cabDesc.addBindingLayout(this.shadowLayout);
         cabDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         cabDesc.setRasterState(CullMode.Back, FillMode.Solid, 1);
         this.cabPipeline = app.createGraphicsPipelineFromDesc(cabDesc, framebuffer);
         const cabMirror = GraphicsPipelineDesc.create(this.cabVS, this.cabPS);
         cabMirror.setInputLayout(this.cabLayout);
         cabMirror.addBindingLayout(this.drawLayout);
+        cabMirror.addBindingLayout(this.shadowLayout);
         cabMirror.setDepthState(1, 1, ComparisonFunc.Greater);
         cabMirror.setRasterState(CullMode.Back, FillMode.Solid, 0);
         this.cabMirrorPipeline = app.createGraphicsPipelineFromDesc(cabMirror, framebuffer);
         const saloonDesc = GraphicsPipelineDesc.create(this.saloonVS, this.saloonPS);
         saloonDesc.setInputLayout(this.saloonLayout);
         saloonDesc.addBindingLayout(this.drawLayout);
+        saloonDesc.addBindingLayout(this.shadowLayout);
         saloonDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         saloonDesc.setRasterState(CullMode.Back, FillMode.Solid, 1);
         this.saloonPipeline = app.createGraphicsPipelineFromDesc(saloonDesc, framebuffer);
@@ -669,6 +716,7 @@ export class TrainRenderer {
         const saloonTwo = GraphicsPipelineDesc.create(this.saloonVS, this.saloonPS);
         saloonTwo.setInputLayout(this.saloonLayout);
         saloonTwo.addBindingLayout(this.drawLayout);
+        saloonTwo.addBindingLayout(this.shadowLayout);
         saloonTwo.setDepthState(1, 1, ComparisonFunc.Greater);
         saloonTwo.setRasterState(CullMode.None, FillMode.Solid, 1);
         this.saloonTwoPipeline = app.createGraphicsPipelineFromDesc(saloonTwo, framebuffer);
@@ -676,6 +724,7 @@ export class TrainRenderer {
         const crystal = GraphicsPipelineDesc.create(this.saloonVS, this.crystalPS);
         crystal.setInputLayout(this.saloonLayout);
         crystal.addBindingLayout(this.drawLayout);
+        crystal.addBindingLayout(this.shadowLayout);
         crystal.setDepthState(1, 0, ComparisonFunc.Greater);
         crystal.setRasterState(CullMode.Back, FillMode.Solid, 1);
         crystal.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
@@ -683,6 +732,7 @@ export class TrainRenderer {
         const clear = GraphicsPipelineDesc.create(this.clearVS, this.clearPS);
         clear.setInputLayout(this.clearLayout);
         clear.addBindingLayout(this.drawLayout);
+        clear.addBindingLayout(this.shadowLayout);
         clear.setDepthState(1, 0, ComparisonFunc.Greater);
         clear.setRasterState(CullMode.None, FillMode.Solid, 1);
         clear.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
@@ -690,24 +740,28 @@ export class TrainRenderer {
         const glass = GraphicsPipelineDesc.create(this.glassVS, this.glassPS);
         glass.setInputLayout(this.glassLayout);
         glass.addBindingLayout(this.drawLayout);
+        glass.addBindingLayout(this.shadowLayout);
         glass.setDepthState(1, 1, ComparisonFunc.Greater);
         glass.setRasterState(CullMode.None, FillMode.Solid, 1);
         this.glassPipeline = app.createGraphicsPipelineFromDesc(glass, framebuffer);
         const lens = GraphicsPipelineDesc.create(this.lensVS, this.lensPS);
         lens.setInputLayout(this.lampLayout);
         lens.addBindingLayout(this.drawLayout);
+        lens.addBindingLayout(this.shadowLayout);
         lens.setDepthState(1, 1, ComparisonFunc.Greater);
         lens.setRasterState(CullMode.None, FillMode.Solid, 1);
         this.lensPipeline = app.createGraphicsPipelineFromDesc(lens, framebuffer);
         // additive: halos and window light
         const halo = GraphicsPipelineDesc.create(this.haloVS, this.haloPS);
         halo.addBindingLayout(this.drawLayout);
+        halo.addBindingLayout(this.shadowLayout);
         halo.setDepthState(1, 0, ComparisonFunc.Greater);
         halo.setRasterState(CullMode.None, FillMode.Solid, 1);
         halo.setBlendState(true, BlendFactor.One, BlendFactor.One, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
         this.haloPipeline = app.createGraphicsPipelineFromDesc(halo, framebuffer);
         const spill = GraphicsPipelineDesc.create(this.spillVS, this.spillPS);
         spill.addBindingLayout(this.drawLayout);
+        spill.addBindingLayout(this.shadowLayout);
         spill.setDepthState(1, 0, ComparisonFunc.Greater);
         spill.setRasterState(CullMode.None, FillMode.Solid, 1);
         spill.setBlendState(true, BlendFactor.One, BlendFactor.One, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
@@ -715,13 +769,84 @@ export class TrainRenderer {
         // the contact shadow multiplies what is there
         const contact = GraphicsPipelineDesc.create(this.contactVS, this.contactPS);
         contact.addBindingLayout(this.drawLayout);
+        contact.addBindingLayout(this.shadowLayout);
         contact.setDepthState(1, 0, ComparisonFunc.Greater);
         contact.setRasterState(CullMode.None, FillMode.Solid, 1);
         contact.setBlendState(true, BlendFactor.Zero, BlendFactor.SrcColor, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
         this.contactPipeline = app.createGraphicsPipelineFromDesc(contact, framebuffer);
     }
 
+    /** The depth-only pipelines that draw the train into the sun's cascades (any one of their framebuffers). */
+    createShadowPipelines(framebuffer: FramebufferHandle) {
+        const app = this.app;
+        const paint = GraphicsPipelineDesc.create(this.paintVS, null);
+        paint.setInputLayout(this.paintLayout);
+        paint.addBindingLayout(this.drawLayout);
+        paint.setDepthState(1, 1, ComparisonFunc.Less);
+        paint.setRasterState(CullMode.Front, FillMode.Solid, 1);
+        this.paintShadowPipeline = app.createGraphicsPipelineFromDesc(paint, framebuffer);
+        const cab = GraphicsPipelineDesc.create(this.cabVS, null);
+        cab.setInputLayout(this.cabLayout);
+        cab.addBindingLayout(this.drawLayout);
+        cab.setDepthState(1, 1, ComparisonFunc.Less);
+        cab.setRasterState(CullMode.Front, FillMode.Solid, 1);
+        this.cabShadowPipeline = app.createGraphicsPipelineFromDesc(cab, framebuffer);
+        const proxy = GraphicsPipelineDesc.create(this.paintVS, null);
+        proxy.setInputLayout(this.paintLayout);
+        proxy.addBindingLayout(this.drawLayout);
+        proxy.setDepthState(1, 1, ComparisonFunc.Less);
+        proxy.setRasterState(CullMode.None, FillMode.Solid, 1);
+        this.proxyShadowPipeline = app.createGraphicsPipelineFromDesc(proxy, framebuffer);
+    }
+
+    /** The train into a sun cascade: the engine, tender and tail lamp as drawn, the footplate and its crew. */
+    drawShadows(frame: Frame, framebuffer: FramebufferHandle) {
+        const paint = this.paintShadowPipeline;
+        const cab = this.cabShadowPipeline;
+        const proxy = this.proxyShadowPipeline;
+        if (!paint || !cab || !proxy) {
+            return;
+        }
+        this.beginCaster(frame, cab, framebuffer, this.cabVB, this.cabIB);
+        for (let k = 0; k < this.cabDraws.length; k++) {
+            const d = this.cabDraws[k];
+            this.push[0] = d.object;
+            frame.drawIndexedRangeWithPushConstants(d.range.indexCount, d.range.firstIndex, 0, Ref(this.push[0]), 16);
+        }
+        this.beginCaster(frame, paint, framebuffer, this.paintVB, this.paintIB);
+        for (let k = 0; k < this.castDraws.length; k++) {
+            const d = this.castDraws[k];
+            this.push[0] = d.object;
+            frame.drawIndexedRangeWithPushConstants(d.range.indexCount, d.range.firstIndex, 0, Ref(this.push[0]), 16);
+        }
+        this.beginCaster(frame, proxy, framebuffer, this.paintVB, this.paintIB);
+        for (let k = 0; k < this.proxyDraws.length; k++) {
+            const d = this.proxyDraws[k];
+            this.push[0] = d.object;
+            frame.drawIndexedRangeWithPushConstants(d.range.indexCount, d.range.firstIndex, 0, Ref(this.push[0]), 16);
+        }
+        this.push[0] = TRN_CAMERA_COACH;
+        const shell = this.interior ? this.seatedProxy : this.openProxy;
+        frame.drawIndexedRangeWithPushConstants(shell.indexCount, shell.firstIndex, 0, Ref(this.push[0]), 16);
+        if (this.nearInterior && !this.interior) {
+            frame.drawIndexedRangeWithPushConstants(this.furnitureProxy.indexCount, this.furnitureProxy.firstIndex, 0,
+                Ref(this.push[0]), 16);
+        }
+    }
+
+    private beginCaster(frame: Frame, pipeline: GraphicsPipelineHandle, framebuffer: FramebufferHandle, vb: BufferHandle | null,
+        ib: BufferHandle | null) {
+        frame.beginDrawToFramebuffer(pipeline, framebuffer);
+        frame.drawAddBindingSet(this.drawSet);
+        if (vb) frame.drawAddVertexBuffer(vb as BufferHandle, 0, 0);
+        if (ib) frame.drawSetIndexBuffer(ib as BufferHandle);
+    }
+
     releasePipelines() {
+        this.app.releaseResources([this.paintShadowPipeline, this.cabShadowPipeline, this.proxyShadowPipeline]);
+        this.proxyShadowPipeline = null;
+        this.paintShadowPipeline = null;
+        this.cabShadowPipeline = null;
         this.app.releaseResources([this.paintPipeline, this.paintMirrorPipeline, this.glassPipeline, this.lensPipeline,
             this.haloPipeline, this.spillPipeline, this.contactPipeline, this.cabPipeline, this.cabMirrorPipeline,
             this.saloonPipeline, this.saloonTwoPipeline, this.crystalPipeline, this.clearPipeline]);
@@ -901,6 +1026,7 @@ export class TrainRenderer {
         const dx = eyeX - seat[3], dy = eyeY - seat[7], dz = eyeZ + originZ - seat[11];
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
         this.nearInterior = interior || d < (this.nearInterior ? TRN_LOD_NEAR + 3.0 : TRN_LOD_NEAR - 3.0);
+        this.interior = interior;
         const engine = this.vehicles[0];
         const flicker = 0.82 + 0.11 * Math.sin(time * 7.3) * Math.sin(time * 3.1 + 1.7) + 0.07 * Math.sin(time * 17.9 + 0.6) * Math.sin(time * 11.3);
         const fire = flicker * (0.55 + 0.45 * engine.lamps);
@@ -1070,6 +1196,7 @@ export class TrainRenderer {
     private begin(frame: Frame, pipeline: GraphicsPipelineHandle, framebuffer: FramebufferHandle, vb: BufferHandle | null, ib: BufferHandle | null) {
         frame.beginDrawToFramebuffer(pipeline, framebuffer);
         frame.drawAddBindingSet(this.drawSet);
+        frame.drawAddBindingSet(this.shadowSet);
         if (vb) frame.drawAddVertexBuffer(vb as BufferHandle, 0, 0);
         if (ib) frame.drawSetIndexBuffer(ib as BufferHandle);
     }

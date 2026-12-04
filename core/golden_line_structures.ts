@@ -137,6 +137,9 @@ class StChunk {
 class StBridge {
     segIndex: int = 0;
     zRef = 0.0;
+    // its span of the line (index.js's cullBridge: it casts within 750 m of it)
+    a = 0.0;
+    b = 0.0;
     vertexBuffers: BufferHandle[] = [];
     indexBuffers: BufferHandle[] = [];
     counts: int[] = [];
@@ -228,6 +231,16 @@ function stZeros(n: int): f32[] {
 
 @final
 export class StructuresRenderer {
+    // the sun's shadow cascades (golden_line_shadows.ts), read in register space 1 by every pipeline here
+    private shadowLayout: BindingLayoutHandle | null = null;
+    private shadowSet: BindingSet = new BindingSet(null);
+
+    /** The shadow cascades' binding layout and set; before createPipelines. */
+    setShadows(layout: BindingLayoutHandle, set: BindingSetHandle): void {
+        this.shadowLayout = layout;
+        this.shadowSet = new BindingSet(set);
+    }
+
     private app: App;
     private world: Shared<World>;
     private planner = new LsPlanner();
@@ -241,6 +254,8 @@ export class StructuresRenderer {
     private mergedVS: ShaderHandle | null = null;
     private masonryPS: ShaderHandle | null = null;
     private liningVS: ShaderHandle | null = null;
+    private trackShadowVS: ShaderHandle | null = null;
+    private ivyShadowPS: ShaderHandle | null = null;
     private plainVS: ShaderHandle | null = null;
     private signPS: ShaderHandle | null = null;
     private glowPS: ShaderHandle | null = null;
@@ -252,6 +267,7 @@ export class StructuresRenderer {
     private strawPS: ShaderHandle | null = null;
     private builtLayout: InputLayoutHandle | null = null;
     private trackLayout: InputLayoutHandle | null = null;
+    private trackShadowLayout: InputLayoutHandle | null = null;
     private liningLayout: InputLayoutHandle | null = null;
     private plainLayout: InputLayoutHandle | null = null;
     private leafLayout: InputLayoutHandle | null = null;
@@ -273,6 +289,13 @@ export class StructuresRenderer {
     private turfPipeline: GraphicsPipelineHandle | null = null;
     private strawPipeline: GraphicsPipelineHandle | null = null;
     private signPipeline: GraphicsPipelineHandle | null = null;
+    // into the sun's cascades (depth only; three draws a front-sided material's back faces there)
+    private builtShadowPipeline: GraphicsPipelineHandle | null = null;
+    private twoShadowPipeline: GraphicsPipelineHandle | null = null;
+    private trackShadowPipeline: GraphicsPipelineHandle | null = null;
+    private mergedShadowPipeline: GraphicsPipelineHandle | null = null;
+    private liningShadowPipeline: GraphicsPipelineHandle | null = null;
+    private ivyShadowPipeline: GraphicsPipelineHandle | null = null;
     private glowPipeline: GraphicsPipelineHandle | null = null;
 
     private textures: TextureHandle[] = [];
@@ -367,6 +390,8 @@ export class StructuresRenderer {
         const app = this.app;
         const file = "golden_line_structures.hlsl";
         this.liningVS = app.createShader(file, "lining_vs", ShaderType.Vertex);
+        this.trackShadowVS = app.createShader(file, "track_shadow_vs", ShaderType.Vertex);
+        this.ivyShadowPS = app.createShader(file, "ivy_shadow_ps", ShaderType.Pixel);
         this.liningPS = app.createShader(file, "lining_ps", ShaderType.Pixel);
         this.leafVS = app.createShader(file, "leaf_vs", ShaderType.Vertex);
         this.bankVS = app.createShader(file, "bank_vs", ShaderType.Vertex);
@@ -410,6 +435,10 @@ export class StructuresRenderer {
         trackDesc.addVertexAttribute("TRACK", Format.RGBA32_FLOAT, 32, 0, ts);
         trackDesc.addVertexAttribute("SIDE", Format.RG32_FLOAT, 48, 0, ts);
         this.trackLayout = app.createInputLayout(trackDesc, this.trackVS);
+        // (into the cascades the track is read for its positions alone)
+        const trackShadowDesc = InputLayoutDesc.create();
+        trackShadowDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, ts);
+        this.trackShadowLayout = app.createInputLayout(trackShadowDesc, this.trackShadowVS);
         const ls = (8 + TN_STRIDE) * 4;
         const liningDesc = InputLayoutDesc.create();
         liningDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, ls);
@@ -554,6 +583,8 @@ export class StructuresRenderer {
         desc.layoutTextureSRV(23);
         desc.layoutSampler(0);
         desc.layoutSampler(1);
+        // (descriptor set 0: the sun's shadow layout beside it is set 1, and NVRHI wants them alike)
+        desc.setDescriptorSet(0);
         this.drawLayout = app.createBindingLayout(desc, ShaderType.All);
         const setDesc = BindingSetDesc.create();
         setDesc.bindEntireConstantBuffer(0, sceneGlobals);
@@ -622,6 +653,7 @@ export class StructuresRenderer {
             const d = GraphicsPipelineDesc.create(this.builtVS, this.builtPS);
             d.setInputLayout(this.builtLayout);
             d.addBindingLayout(this.drawLayout);
+            d.addBindingLayout(this.shadowLayout);
             d.setDepthState(1, 1, ComparisonFunc.Greater);
             d.setRasterState(k == 2 ? CullMode.None : CullMode.Back, FillMode.Solid, k == 1 ? 0 : 1);
             const pipeline = app.createGraphicsPipelineFromDesc(d, framebuffer);
@@ -637,6 +669,7 @@ export class StructuresRenderer {
             const d = GraphicsPipelineDesc.create(this.trackVS, this.trackPS);
             d.setInputLayout(this.trackLayout);
             d.addBindingLayout(this.drawLayout);
+            d.addBindingLayout(this.shadowLayout);
             d.setDepthState(1, 1, ComparisonFunc.Greater);
             d.setRasterState(CullMode.Back, FillMode.Solid, k == 0 ? 1 : 0);
             const pipeline = app.createGraphicsPipelineFromDesc(d, framebuffer);
@@ -651,6 +684,7 @@ export class StructuresRenderer {
             const d = GraphicsPipelineDesc.create(this.mergedVS, k < 2 ? this.masonryPS : this.builtPS);
             d.setInputLayout(this.builtLayout);
             d.addBindingLayout(this.drawLayout);
+            d.addBindingLayout(this.shadowLayout);
             d.setDepthState(1, 1, ComparisonFunc.Greater);
             d.setRasterState(CullMode.Back, FillMode.Solid, k % 2 == 0 ? 1 : 0);
             const pipeline = app.createGraphicsPipelineFromDesc(d, framebuffer);
@@ -670,18 +704,21 @@ export class StructuresRenderer {
         const ld = GraphicsPipelineDesc.create(this.liningVS, this.liningPS);
         ld.setInputLayout(this.liningLayout);
         ld.addBindingLayout(this.drawLayout);
+        ld.addBindingLayout(this.shadowLayout);
         ld.setDepthState(1, 1, ComparisonFunc.Greater);
         ld.setRasterState(CullMode.Back, FillMode.Solid, 1);
         this.liningPipeline = app.createGraphicsPipelineFromDesc(ld, framebuffer);
         const id = GraphicsPipelineDesc.create(this.leafVS, this.ivyPS);
         id.setInputLayout(this.leafLayout);
         id.addBindingLayout(this.drawLayout);
+        id.addBindingLayout(this.shadowLayout);
         id.setDepthState(1, 1, ComparisonFunc.Greater);
         id.setRasterState(CullMode.None, FillMode.Solid, 1);
         this.ivyPipeline = app.createGraphicsPipelineFromDesc(id, framebuffer);
         const td = GraphicsPipelineDesc.create(this.leafVS, this.turfPS);
         td.setInputLayout(this.leafLayout);
         td.addBindingLayout(this.drawLayout);
+        td.addBindingLayout(this.shadowLayout);
         td.setDepthState(1, 1, ComparisonFunc.Greater);
         td.setRasterState(CullMode.Back, FillMode.Solid, 1);
         td.setDepthBias(2, 0.0, 1.0);
@@ -689,6 +726,7 @@ export class StructuresRenderer {
         const sd = GraphicsPipelineDesc.create(this.bankVS, this.strawPS);
         sd.setInputLayout(this.bankLayout);
         sd.addBindingLayout(this.drawLayout);
+        sd.addBindingLayout(this.shadowLayout);
         sd.setDepthState(1, 1, ComparisonFunc.Greater);
         sd.setRasterState(CullMode.None, FillMode.Solid, 1);
         this.strawPipeline = app.createGraphicsPipelineFromDesc(sd, framebuffer);
@@ -697,12 +735,14 @@ export class StructuresRenderer {
         const nd = GraphicsPipelineDesc.create(this.plainVS, this.signPS);
         nd.setInputLayout(this.plainLayout);
         nd.addBindingLayout(this.drawLayout);
+        nd.addBindingLayout(this.shadowLayout);
         nd.setDepthState(1, 1, ComparisonFunc.Greater);
         nd.setRasterState(CullMode.None, FillMode.Solid, 1);
         this.signPipeline = app.createGraphicsPipelineFromDesc(nd, framebuffer);
         const gd = GraphicsPipelineDesc.create(this.plainVS, this.glowPS);
         gd.setInputLayout(this.plainLayout);
         gd.addBindingLayout(this.drawLayout);
+        gd.addBindingLayout(this.shadowLayout);
         gd.setDepthState(1, 0, ComparisonFunc.Greater);
         gd.setRasterState(CullMode.None, FillMode.Solid, 1);
         gd.setDepthBias(4, 0.0, 2.0);
@@ -711,13 +751,43 @@ export class StructuresRenderer {
         // the wires: blended by their coverage, after the sky (they leave the depth alone)
         const wd = GraphicsPipelineDesc.create(this.wireVS, this.wirePS);
         wd.addBindingLayout(this.drawLayout);
+        wd.addBindingLayout(this.shadowLayout);
         wd.setDepthState(1, 0, ComparisonFunc.Greater);
         wd.setRasterState(CullMode.None, FillMode.Solid, 1);
         wd.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
         this.wirePipeline = app.createGraphicsPipelineFromDesc(wd, framebuffer);
     }
 
+    /** The depth-only pipelines that draw into the sun's cascades (any one of their framebuffers). */
+    createShadowPipelines(framebuffer: FramebufferHandle) {
+        this.builtShadowPipeline = this.shadowPipeline(this.builtVS, null, this.builtLayout, CullMode.Front, framebuffer);
+        this.twoShadowPipeline = this.shadowPipeline(this.builtVS, null, this.builtLayout, CullMode.None, framebuffer);
+        this.trackShadowPipeline = this.shadowPipeline(this.trackShadowVS, null, this.trackShadowLayout, CullMode.Front, framebuffer);
+        this.mergedShadowPipeline = this.shadowPipeline(this.mergedVS, null, this.builtLayout, CullMode.Front, framebuffer);
+        // (the lining: shadowSide DoubleSide; the ivy: double sided, alpha tested)
+        this.liningShadowPipeline = this.shadowPipeline(this.liningVS, null, this.liningLayout, CullMode.None, framebuffer);
+        this.ivyShadowPipeline = this.shadowPipeline(this.leafVS, this.ivyShadowPS, this.leafLayout, CullMode.None, framebuffer);
+    }
+
+    private shadowPipeline(vs: ShaderHandle | null, ps: ShaderHandle | null, layout: InputLayoutHandle | null, cull: CullMode,
+        framebuffer: FramebufferHandle): GraphicsPipelineHandle | null {
+        const d = GraphicsPipelineDesc.create(vs, ps);
+        d.setInputLayout(layout);
+        d.addBindingLayout(this.drawLayout);
+        d.setDepthState(1, 1, ComparisonFunc.Less);
+        d.setRasterState(cull, FillMode.Solid, 1);
+        return this.app.createGraphicsPipelineFromDesc(d, framebuffer);
+    }
+
     releasePipelines() {
+        this.app.releaseResources([this.builtShadowPipeline, this.twoShadowPipeline, this.trackShadowPipeline,
+            this.mergedShadowPipeline, this.liningShadowPipeline, this.ivyShadowPipeline]);
+        this.builtShadowPipeline = null;
+        this.twoShadowPipeline = null;
+        this.trackShadowPipeline = null;
+        this.mergedShadowPipeline = null;
+        this.liningShadowPipeline = null;
+        this.ivyShadowPipeline = null;
         this.app.releaseResources([this.builtPipeline, this.builtMirrorPipeline, this.twoPipeline, this.trackPipeline,
             this.trackMirrorPipeline, this.wirePipeline, this.masonryPipeline, this.masonryMirrorPipeline, this.mergedPipeline,
             this.mergedMirrorPipeline, this.liningPipeline, this.ivyPipeline, this.turfPipeline, this.strawPipeline,
@@ -1007,6 +1077,9 @@ export class StructuresRenderer {
         const bridge = new StBridge();
         bridge.segIndex = segIndex;
         bridge.zRef = build.zRef;
+        const span = this.world.value.terrain.bridgeSpan(this.world.value.terrain.layout.segments[segIndex]);
+        bridge.a = span.spanA;
+        bridge.b = span.spanB;
         for (let k = 0; k < build.pieces.length; k++) {
             const w = build.pieces[k];
             const vertices: f32[] = [];
@@ -1373,13 +1446,16 @@ export class StructuresRenderer {
     // ---------------------------------------------------------------- drawing
 
     private drawPrefab(frame: Frame, framebuffer: FramebufferHandle, pipeline: GraphicsPipelineHandle, prefab: int, base: int,
-        count: int, zOffset: number, material: number): void {
+        count: int, zOffset: number, material: number, caster = false): void {
         if (count <= 0) {
             return;
         }
         const pc = this.pushConstants;
         frame.beginDrawToFramebuffer(pipeline, framebuffer);
         frame.drawAddBindingSet(this.drawSet);
+        if (!caster) {
+            frame.drawAddBindingSet(this.shadowSet);
+        }
         frame.drawAddVertexBuffer(this.prefabVB[prefab], 0, 0);
         frame.drawSetIndexBuffer(this.prefabIB[prefab]);
         pc[0] = <f32>base;
@@ -1408,6 +1484,7 @@ export class StructuresRenderer {
             }
             frame.beginDrawToFramebuffer(trackPipeline, framebuffer);
             frame.drawAddBindingSet(this.drawSet);
+            frame.drawAddBindingSet(this.shadowSet);
             frame.drawAddVertexBuffer(chunk.vertexBuffer, 0, 0);
             frame.drawSetIndexBuffer(chunk.indexBuffer);
             pc[0] = 0.0;
@@ -1431,6 +1508,7 @@ export class StructuresRenderer {
                 for (let k = 0; k < b.counts.length; k++) {
                     frame.beginDrawToFramebuffer(b.built[k] ? mergedPipeline : masonryPipeline, framebuffer);
                     frame.drawAddBindingSet(this.drawSet);
+                    frame.drawAddBindingSet(this.shadowSet);
                     frame.drawAddVertexBuffer(b.vertexBuffers[k], 0, 0);
                     frame.drawSetIndexBuffer(b.indexBuffers[k]);
                     pc[0] = 0.0;
@@ -1456,6 +1534,102 @@ export class StructuresRenderer {
             this.drawPrefab(frame, framebuffer, pipeline, r.nearPrefab, r.nearBase, r.nearCount, this.anchorZ - originZ, r.material);
             this.drawPrefab(frame, framebuffer, pipeline, r.farPrefab, r.farBase, r.farCount, this.anchorZ - originZ, r.material);
         }
+    }
+
+    /**
+     * What of the structures casts into a sun cascade (depth only), by the original's rules: the track within
+     * 170 m and its sleepers within 60 m (trackway.js), the bridges within 750 m (index.js's cullBridge), a
+     * town within 420 m of its station (town.js), a bore's lining within 260 m and its portals' masonry and
+     * ivy (index.js, tunnel.js), and the near ring of each lineside pool (lineside.js; the ballast toe and
+     * grit have none).
+     */
+    drawShadows(frame: Frame, framebuffer: FramebufferHandle, originZ: number) {
+        const built = this.builtShadowPipeline;
+        const two = this.twoShadowPipeline;
+        const trackShadow = this.trackShadowPipeline;
+        const merged = this.mergedShadowPipeline;
+        const lining = this.liningShadowPipeline;
+        const ivy = this.ivyShadowPipeline;
+        if (!built || !two || !trackShadow || !merged || !lining || !ivy) {
+            return;
+        }
+        const track = this.world.value.track;
+        const camZ = this.cameraZ;
+        for (const chunk of this.chunks) {
+            const dz = Math.max(Math.max(chunk.z0 - camZ, camZ - chunk.z0 - CHUNK_LEN), 0.0);
+            const dx = Math.abs(this.cameraX - track.X(chunk.z0 + 100.0));
+            const dist = hypot2(dz, Math.max(0.0, dx - 12.0));
+            if (dist >= 170.0) {
+                continue;
+            }
+            this.drawPiece(frame, framebuffer, trackShadow, chunk.vertexBuffer, chunk.indexBuffer, chunk.indexCount,
+                chunk.z0 - originZ, 0.0, 0.0);
+            if (chunk.slot >= 0 && dist < 60.0) {
+                this.drawPrefab(frame, framebuffer, built, PF_SLEEPER, chunk.slot * TW_SLEEPERS_PER_SLOT, chunk.sleepers,
+                    chunk.z0 - originZ, MAT_BUILT, true);
+            }
+        }
+        for (const b of this.bridges) {
+            if (Math.max(Math.max(b.a - camZ, camZ - b.b), 0.0) >= 750.0) {
+                continue;
+            }
+            for (let k = 0; k < b.counts.length; k++) {
+                this.drawPiece(frame, framebuffer, merged, b.vertexBuffers[k], b.indexBuffers[k], b.counts[k], b.zRef - originZ,
+                    MAT_BUILT, 1.0);
+            }
+        }
+        for (const t of this.towns) {
+            if (hypot2(this.cameraX - t.focusX, camZ - t.focusZ) >= 420.0) {
+                continue;
+            }
+            for (let p = 0; p < t.counts.length; p++) {
+                const kind = t.kinds[p];
+                if (kind == TP_POOL || kind == TP_SIGN) {
+                    continue;
+                }
+                this.drawPiece(frame, framebuffer, merged, t.vertexBuffers[p], t.indexBuffers[p], t.counts[p], t.zRef - originZ,
+                    MAT_BUILT, 1.0);
+            }
+            for (let v = 0; v < HS_HOUSE_COUNT; v++) {
+                const base = this.townBase + (t.slot * HS_HOUSE_COUNT + v) * ST_TOWN_HOUSES;
+                this.drawPrefab(frame, framebuffer, built, PF_FARM0 + v, base, t.houseCounts[v], t.zRef - originZ, MAT_BUILT, true);
+            }
+        }
+        for (const t of this.tunnels) {
+            const gap = Math.max(Math.max(t.a - camZ, camZ - t.b), 0.0);
+            for (let p = 0; p < t.counts.length; p++) {
+                const kind = t.kinds[p];
+                if (kind == TK_LINING && gap < 260.0) {
+                    this.drawPiece(frame, framebuffer, lining, t.vertexBuffers[p], t.indexBuffers[p], t.counts[p],
+                        t.zRef - originZ, MAT_BUILT, 0.0);
+                } else if (kind == TK_MASONRY) {
+                    this.drawPiece(frame, framebuffer, merged, t.vertexBuffers[p], t.indexBuffers[p], t.counts[p],
+                        t.zRef - originZ, MAT_BUILT, 0.0);
+                } else if (kind == TK_IVY) {
+                    this.drawPiece(frame, framebuffer, ivy, t.vertexBuffers[p], t.indexBuffers[p], t.counts[p],
+                        t.zRef - originZ, MAT_BUILT, 0.0);
+                }
+            }
+        }
+        for (const r of this.rings) {
+            this.drawPrefab(frame, framebuffer, r.material == MAT_STRAW ? two : built, r.nearPrefab, r.nearBase, r.nearCount,
+                this.anchorZ - originZ, r.material, true);
+        }
+    }
+
+    /** One indexed piece into a cascade (the draw set alone). */
+    private drawPiece(frame: Frame, framebuffer: FramebufferHandle, pipeline: GraphicsPipelineHandle, vb: BufferHandle | null,
+        ib: BufferHandle | null, count: int, zOffset: number, material: number, flag: number): void {
+        const pc = this.pushConstants;
+        frame.beginDrawToFramebuffer(pipeline, framebuffer);
+        frame.drawAddBindingSet(this.drawSet);
+        frame.drawAddVertexBuffer(vb, 0, 0);
+        frame.drawSetIndexBuffer(ib);
+        pc[0] = 0.0;
+        pc[1] = <f32>zOffset;
+        pc[2] = <f32>material;
+        pc[3] = <f32>flag;
+        frame.drawIndexedWithPushConstants(count, Ref(pc[0]), 16);
     }
 
     /**
@@ -1493,6 +1667,7 @@ export class StructuresRenderer {
                     : kind == TK_TURF ? turf : kind == TK_BANK ? straw : ivy;
                 frame.beginDrawToFramebuffer(pipeline, framebuffer);
                 frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddBindingSet(this.shadowSet);
                 frame.drawAddVertexBuffer(t.vertexBuffers[p], 0, 0);
                 frame.drawSetIndexBuffer(t.indexBuffers[p]);
                 pc[0] = 0.0;
@@ -1521,6 +1696,7 @@ export class StructuresRenderer {
                 }
                 frame.beginDrawToFramebuffer(kind == TP_SIGN ? sign : mergedPipeline, framebuffer);
                 frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddBindingSet(this.shadowSet);
                 frame.drawAddVertexBuffer(t.vertexBuffers[p], 0, 0);
                 frame.drawSetIndexBuffer(t.indexBuffers[p]);
                 pc[0] = 0.0;
@@ -1550,6 +1726,7 @@ export class StructuresRenderer {
                 }
                 frame.beginDrawToFramebuffer(pipeline, framebuffer);
                 frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddBindingSet(this.shadowSet);
                 frame.drawAddVertexBuffer(t.vertexBuffers[p], 0, 0);
                 frame.drawSetIndexBuffer(t.indexBuffers[p]);
                 pc[0] = 0.0;
@@ -1570,6 +1747,7 @@ export class StructuresRenderer {
         const pc = this.pushConstants;
         frame.beginDrawToFramebuffer(pipeline, framebuffer);
         frame.drawAddBindingSet(this.drawSet);
+        frame.drawAddBindingSet(this.shadowSet);
         pc[0] = 0.0;
         pc[1] = <f32>(this.wireAnchor - originZ);
         pc[2] = 0.0;

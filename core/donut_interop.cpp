@@ -5203,6 +5203,16 @@ extern "C"
             static_cast<uint32_t>(byteSize), debugName, donut::engine::c_MaxRenderPassConstantBufferVersions)));
     }
 
+    // Same, for a buffer rewritten more often: up to `maxVersions` writes in flight at once (on Vulkan,
+    // across all the frames the GPU has not finished). Returns null on failure.
+    DONUT_API nvrhi::IBuffer* Donut_CreateVolatileConstantBufferWithVersions(App* app, int byteSize, const char* debugName,
+        int maxVersions)
+    {
+        App* a = app;
+        return a->Own(a->device()->createBuffer(nvrhi::utils::CreateVolatileConstantBufferDesc(
+            static_cast<uint32_t>(byteSize), debugName, static_cast<uint32_t>(maxVersions))));
+    }
+
     // StructuredBuffer of `count` elements of `stride` bytes, for shaders to read (t registers),
     // filled with Donut_WriteBuffer. Returns null on failure.
     DONUT_API nvrhi::IBuffer* Donut_CreateStructuredBuffer(App* app, int stride, int count, const char* debugName)

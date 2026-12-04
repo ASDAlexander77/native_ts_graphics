@@ -222,6 +222,9 @@ struct Surface
     float lift;
     float3 glow;
     float specular;      // share of the mirror-like response kept
+    bool receive;        // whether the sun's shadow cascades darken it (three's receiveShadow)
+    float3 shadowAt;     // where it reads them (the material's receivedShadowPositionNode)
+    float2 pixel;        // SV_Position.xy (the filter's noise)
 };
 
 Surface newSurface()
@@ -231,7 +234,23 @@ Surface newSurface()
     s.horizon = 1;
     s.ao = 1;
     s.specular = 1;
+    s.receive = false;
     return s;
+}
+
+// The surface receives the sun's shadows, read at `at` (render space), for the pixel at `pixel`.
+void receiveAt(inout Surface s, float3 at, float2 pixel)
+{
+    s.receive = true;
+    s.shadowAt = at;
+    s.pixel = pixel;
+}
+
+// three's offset receiver for thin things: out along the geometric normal, further with distance.
+float3 normalOffset(float3 world, float3 normal)
+{
+    float depth = dot(world - g.cameraPos.xyz, g.cameraForward.xyz);
+    return world + normalize(normal) * max(0.14, depth * 0.003);
 }
 
 float3 envSpecular(float3 R, float roughness)
@@ -267,7 +286,7 @@ float3 shade(Surface s, float3 world)
     float3 multi = lerp(multiD, FssEssM * FavgM / (1 - Ems * FavgM) * Ems, metal);
 
     float3 L = g.lightDir.xyz;
-    float3 lightColor = g.sunColor.rgb * g.sunColor.w * s.horizon;
+    float3 lightColor = g.sunColor.rgb * g.sunColor.w * s.horizon * (s.receive ? sunShadow(s.shadowAt, s.pixel) : 1);
     float dotNL = saturate(dot(n, L));
     float3 irradiance = dotNL * lightColor;
     float3 F = F_Schlick(specularColor, 1.0, saturate(dot(V, normalize(L + V))));
@@ -348,6 +367,7 @@ float4 built_ps(BuiltVaryings i, bool front : SV_IsFrontFace) : SV_Target
     float3 nw = normalize(i.normal);
     float mode = draw.p.z;
     Surface s = newSurface();
+    receiveAt(s, i.world, i.position.xy);
     s.geometric = nw;
     float seed = i.data.x;
     if (mode > 1.5)
@@ -570,6 +590,7 @@ float4 masonry_ps(BuiltVaryings i) : SV_Target
 
     bool reveal = abs(part - 5) < 0.5;
     Surface s = newSurface();
+    receiveAt(s, i.world, i.position.xy);
     s.geometric = nw;
     s.albedo = c * st4.z;
     s.roughness = 0.94 - dark * 0.12;
@@ -620,6 +641,14 @@ void track_vs(TrackVertex v, out TrackVaryings o)
     o.track = v.track;
     o.widen = widen;
     o.clip = mirrorClip(world);
+}
+
+// The track into a sun cascade: as laid, unwidened (materials.js's castShadowPositionNode).
+void track_shadow_vs(float3 at : POSITION, out float4 position : SV_Position)
+{
+    float3 world = at;
+    world.z += draw.p.y;
+    position = mul(g.worldToClip, float4(world, 1));
 }
 
 float4 track_ps(TrackVaryings i) : SV_Target
@@ -692,6 +721,7 @@ float4 track_ps(TrackVaryings i) : SV_Target
     float gone = sstep(0.1, 0.85, tun) * (1 - sg.tunnel.z);
     float seen = 1 - gone * 0.93;
     Surface s = newSurface();
+    receiveAt(s, i.world, i.position.xy);
     float3 ng = normalize(i.normal);
     s.geometric = ng;
     s.albedo = (isBallast ? stone : metalColour) * seen;
@@ -1032,6 +1062,15 @@ void bank_vs(BankVertex v, out LeafVaryings o)
     o.extra = v.extra;
 }
 
+// The ivy into a sun cascade: its alpha test alone.
+void ivy_shadow_ps(LeafVaryings i)
+{
+    if (t_ivy.Sample(s_aniso, float2(i.uv.x, 1 - i.uv.y)).a < 0.45)
+    {
+        discard;
+    }
+}
+
 // materials.js's ivy (double sided, alpha tested): deep green, gold-green or rust, lit through by a low sun
 float4 ivy_ps(LeafVaryings i, bool front : SV_IsFrontFace) : SV_Target
 {
@@ -1049,6 +1088,7 @@ float4 ivy_ps(LeafVaryings i, bool front : SV_IsFrontFace) : SV_Target
     float horizon = horizonVisibility(i.extra.y);
     float into = pow(max(dot(normalize(i.world - g.cameraPos.xyz), g.sunDir.xyz), 0), 4);
     Surface s = newSurface();
+    receiveAt(s, normalOffset(i.world, i.normal), i.position.xy);
     s.albedo = c;
     s.roughness = 0.78;
     s.n = nw;
@@ -1078,6 +1118,7 @@ float4 turf_ps(LeafVaryings i) : SV_Target
     c *= ((thatch - 0.5) * 0.35 + 1) * (sstep(0.05, 0.75, tuft) * 0.75 + 0.5);
     float3 nw = normalize(i.normal);
     Surface s = newSurface();
+    receiveAt(s, i.world, i.position.xy);
     s.albedo = c;
     s.roughness = 0.97;
     s.n = bumped(nw, t_normal.Sample(s_wrap, bent / 1.3).xy, 1.1);
@@ -1097,6 +1138,7 @@ float4 strawbank_ps(LeafVaryings i) : SV_Target
     // dry blades pass the low sun through, brightest toward their tips
     float into = pow(max(dot(normalize(i.world - g.cameraPos.xyz), g.sunDir.xyz), 0), 3);
     Surface s = newSurface();
+    receiveAt(s, normalOffset(i.world, i.normal), i.position.xy);
     s.albedo = tone;
     s.roughness = 0.82;
     s.n = nw;
@@ -1219,6 +1261,7 @@ float4 sign_ps(PlainVaryings i, bool front : SV_IsFrontFace) : SV_Target
     float3 tex = signBoard(i.uv, uint(draw.p.z));
     float lamps = g.mirror.z;
     Surface s = newSurface();
+    receiveAt(s, i.world, i.position.xy);
     s.albedo = tex * 0.78;
     s.roughness = 0.42;
     s.metalness = 0;

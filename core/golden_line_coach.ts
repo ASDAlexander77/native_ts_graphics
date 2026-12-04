@@ -549,3 +549,91 @@ export function buildCoach(): CoachMeshes {
     out.tail = tail;
     return out;
 }
+
+// ---------------------------------------------------------------- shadow stand-in
+
+/** buildCoachShadow(false): the side walls are solid. */
+export const COACH_SHADOW_SOLID: int = 0;
+/** buildCoachShadow(true): the side walls have the rounded window holes and glazing bars. */
+export const COACH_SHADOW_OPEN: int = 1;
+/** buildCoachShadow('seated'): the saloon's sides are left out altogether. */
+export const COACH_SHADOW_SEATED: int = 2;
+
+/** A flat strip of side wall at x, from z0 to z1 and y0 to y1, facing outwards (s). */
+function COACH_shadowQuad(b: Bucket, s: number, x: number, z0: number, z1: number, y0: number, y1: number): void {
+    b.add(polygon([[z0, y0], [z1, y0], [z1, y1], [z0, y1]], [], (z: number, y: number): number[] => [x, y, z], [s, 0.0, 0.0]), new Style());
+}
+
+/**
+ * Low-poly stand-in that casts a coach's shadow (positions only: it is drawn depth-only). It sits just
+ * inside the visible surfaces. COACH_SHADOW_OPEN gives the side walls the rounded window holes and glazing
+ * bars. COACH_SHADOW_SEATED leaves the saloon's sides out altogether: it is used while the camera sits
+ * inside, where the window-shaped light is computed in the saloon's own materials and the shadow map must
+ * only add trees, poles and furniture.
+ */
+export function buildCoachShadow(kind: int): Bucket {
+    const b = new Bucket();
+    for (let q = 0; q < 2; q++) {
+        const s = q === 0 ? 1.0 : -1.0;
+        const x = s * 1.368;
+        if (kind === COACH_SHADOW_SEATED) {
+            COACH_shadowQuad(b, s, x, -9.8, 9.8, 1.2, 1.26);
+            COACH_shadowQuad(b, s, x, -9.8, 9.8, 3.3, 3.36);
+        } else if (kind === COACH_SHADOW_OPEN) {
+            COACH_shadowQuad(b, s, x, -9.8, 9.8, 1.2, 2.02);
+            COACH_shadowQuad(b, s, x, -9.8, 9.8, 3.02, 3.36);
+            COACH_shadowQuad(b, s, x, -9.8, -7.1, 2.02, 3.02);
+            COACH_shadowQuad(b, s, x, 7.1, 9.8, 2.02, 3.02);
+            // the piers between the windows
+            for (let k = 0; k < 6; k++) COACH_shadowQuad(b, s, x, COACH_WINDOW_CENTRES[k] + 0.8, COACH_WINDOW_CENTRES[k] + 1.3, 2.02, 3.02);
+            for (let k = 0; k < COACH_WINDOW_CENTRES.length; k++) {
+                const zk = COACH_WINDOW_CENTRES[k];
+                b.add(polygon([[zk - 0.8, 2.02], [zk + 0.8, 2.02], [zk + 0.8, 3.02], [zk - 0.8, 3.02]], [windowOutline(zk, 0.0, 4)],
+                    (z: number, y: number): number[] => [x, y, z], [s, 0.0, 0.0]), new Style());
+                // glazing bars: the transom and the two mullions above and below it
+                b.add(slab(s * 1.352, s * 1.384, 2.73, 2.768, zk - 0.752, zk + 0.752, 0.0, 2), new Style());
+                b.add(slab(s * 1.354, s * 1.382, 2.76, COACH_HEAD_Y, zk - 0.02, zk + 0.02, 0.0, 2), new Style());
+                b.add(slab(s * 1.354, s * 1.382, COACH_SILL_Y - 0.008, 2.735, zk - 0.018, zk + 0.018, 0.0, 2), new Style());
+            }
+        } else {
+            COACH_shadowQuad(b, s, x, -9.8, 9.8, 1.2, 3.36);
+        }
+        // steps, solebar, underframe boxes and rodding, bogie frames and wheels
+        for (let w = 0; w < 2; w++) {
+            const e = w === 0 ? 1.0 : -1.0;
+            b.add(slab(s * 1.16, s * 1.38, 0.96, 1.0, e * DOOR_Z - 0.38, e * DOOR_Z + 0.38, 0.0, 2), new Style());
+        }
+        b.add(slab(s * 1.18, s * 1.28, 1.04, 1.18, -9.7, 9.7, 0.0, 2), new Style());
+        b.add(slab(s * 0.55, s * 1.12, 0.64, 0.97, 0.38, 1.68, 0.0, 2), new Style());
+        b.add(rodBetween([s * 0.72, 0.8, -2.1], [s * 0.72, 0.8, -0.6], 0.19, 8), new Style());
+        b.add(rodBetween([s * 1.06, 0.6, -2.0], [s * 1.06, 0.6, 2.0], 0.022, 4), new Style());
+        for (let g = 0; g < 2; g++) {
+            const zb = g === 0 ? -6.6 : 6.6;
+            b.add(slab(s * 0.97, s * 1.02, 0.52, 0.8, zb - 1.68, zb + 1.68, 0.0, 2), new Style());
+            b.add(slab(s * 1.0, s * 1.1, 0.27, 0.45, zb - 0.5, zb + 0.5, 0.0, 2), new Style());
+            for (let a = 0; a < 2; a++) {
+                const za = a === 0 ? -1.2 : 1.2;
+                b.add(cyl(COACH_WHEEL_RADIUS - 0.02, 0.09, 14, AX_X).at(s * 0.775, COACH_WHEEL_RADIUS, zb + za), new Style());
+            }
+        }
+    }
+    // roof, floor, ends and corridor connections
+    const roof: number[][] = [[1.37, 3.35], [1.34, 3.5], [1.0, 3.75], [0.4, 3.87], [-0.4, 3.87], [-1.0, 3.75], [-1.34, 3.5], [-1.37, 3.35]];
+    const nr: int = roof.length;
+    b.add(surface((u: number, v: number): number[] => {
+        const i: int = Math.round(u * (nr - 1));
+        return [roof[i][0], roof[i][1], -9.78 + 19.56 * v];
+    }, nr - 1, 1, (x: number, y: number, z: number): number[] => [x * 0.4, 1.0, 0.0]), new Style());
+    b.add(slab(-1.3, 1.3, 1.17, 1.2, -9.8, 9.8, 0.0, 2), new Style());
+    for (let w = 0; w < 2; w++) {
+        const e = w === 0 ? 1.0 : -1.0;
+        b.add(polygon([[-1.34, 1.2], [1.34, 1.2], [1.34, 3.4], [0.8, 3.7], [-0.8, 3.7], [-1.34, 3.4]], [],
+            (x: number, y: number): number[] => [x, y, e * 9.78], [0.0, 0.0, e]), new Style());
+        b.add(slab(-0.54, 0.54, 1.3, 3.26, e * 9.8, e * 10.22, 0.0, 2), new Style());
+        for (let c = 0; c < 2; c++) {
+            const x = c === 0 ? -0.88 : 0.88;
+            b.add(rodBetween([x, 1.07, e * 9.8], [x, 1.07, e * 10.22], 0.1, 6), new Style());
+        }
+    }
+    return b;
+}

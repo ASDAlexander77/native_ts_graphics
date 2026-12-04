@@ -336,12 +336,13 @@ struct Blade
     float fill;      // the share of the open sky
 };
 
-float3 shadeBlade(Blade b, float3 world, float horizon)
+// shadow: the sun's cascades at the blade (sunShadow at the material's received-shadow position)
+float3 shadeBlade(Blade b, float3 world, float horizon, float shadow)
 {
     float3 n = normalize(b.normal);
     float3 V = normalize(g.cameraPos.xyz - world);
     float3 L = g.lightDir.xyz;
-    float3 lightColor = g.sunColor.rgb * g.sunColor.w * horizonVisibility(horizon) * b.depth;
+    float3 lightColor = g.sunColor.rgb * g.sunColor.w * horizonVisibility(horizon) * b.depth * shadow;
     float3 direct = lightColor * b.rim;
     direct += lightColor * saturate(dot(n, L)) * b.albedo / PI;
     float through = pow(saturate(dot(V, -L)), 3.0);
@@ -589,7 +590,8 @@ float4 grassShade(GrassVaryings i, float3 surface, float mask, bool alpha)
     b.fill = groundFill() * 0.5 + 0.5;
     b.emissive = surface * lerp(g.mid.rgb, g.horizonSun.rgb, sunVisible() * 0.45) * 0.2 * (lift * 0.8 + 0.2) * bloomDim * own
         * groundFill();
-    return float4(shadeBlade(b, i.world, i.info.x), 1);
+    // (grass.js: read 7 cm up, clear of the ground's own shadow)
+    return float4(shadeBlade(b, i.world, i.info.x, sunShadow(i.world + float3(0, 0.07, 0), i.position.xy)), 1);
 }
 
 float4 grass_ps(GrassVaryings i) : SV_Target
@@ -695,7 +697,8 @@ float4 reed_ps(ReedVaryings i) : SV_Target
     b.emissive = albedo * float3(1.7, 1.28, 0.46) * g.sunColor.rgb * (g.sunColor.w * 0.2) * sunVisible()
         * pow(saturate(dot(normalize(i.world - g.cameraPos.xyz), g.sunDir.xyz)), 4) * pow(max(i.height, 1e-6), 2.4) * 0.35;
     // (the reeds carry no baked hill shadow)
-    return float4(shadeBlade(b, i.world, -100.0), 1);
+    // (reeds.js: the shadows read 15 cm up)
+    return float4(shadeBlade(b, i.world, -100.0, sunShadow(i.world + float3(0, 0.15, 0), i.position.xy)), 1);
 }
 
 #endif

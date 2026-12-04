@@ -511,6 +511,16 @@ class ReedBed {
 
 @final
 export class GrassRenderer {
+    // the sun's shadow cascades (golden_line_shadows.ts), read in register space 1 by every pipeline here
+    private shadowLayout: BindingLayoutHandle | null = null;
+    private shadowSet: BindingSet = new BindingSet(null);
+
+    /** The shadow cascades' binding layout and set; before createPipelines. */
+    setShadows(layout: BindingLayoutHandle, set: BindingSetHandle): void {
+        this.shadowLayout = layout;
+        this.shadowSet = new BindingSet(set);
+    }
+
     private app: App;
     private world: Shared<World>;
 
@@ -725,6 +735,8 @@ export class GrassRenderer {
         drawLayoutDesc.layoutStructuredBufferSRV(9);
         drawLayoutDesc.layoutSampler(0);
         drawLayoutDesc.layoutSampler(1);
+        // (descriptor set 0: the sun's shadow layout beside it is set 1, and NVRHI wants them alike)
+        drawLayoutDesc.setDescriptorSet(0);
         this.drawLayout = app.createBindingLayout(drawLayoutDesc, ShaderType.All);
         const drawSetDesc = BindingSetDesc.create();
         drawSetDesc.bindEntireConstantBuffer(0, sceneGlobals);
@@ -770,18 +782,21 @@ export class GrassRenderer {
         const desc = GraphicsPipelineDesc.create(this.vs, this.ps);
         desc.setInputLayout(this.inputLayout);
         desc.addBindingLayout(this.drawLayout);
+        desc.addBindingLayout(this.shadowLayout);
         desc.setDepthState(1, 1, ComparisonFunc.Greater);
         desc.setRasterState(CullMode.None, FillMode.Solid, 0);
         this.pipeline = app.createGraphicsPipelineFromDesc(desc, framebuffer);
         const alphaDesc = GraphicsPipelineDesc.create(this.vs, this.alphaPS);
         alphaDesc.setInputLayout(this.inputLayout);
         alphaDesc.addBindingLayout(this.drawLayout);
+        alphaDesc.addBindingLayout(this.shadowLayout);
         alphaDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         alphaDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
         this.alphaPipeline = app.createGraphicsPipelineFromDesc(alphaDesc, framebuffer);
         const reedDesc = GraphicsPipelineDesc.create(this.reedVS, this.reedPS);
         reedDesc.setInputLayout(this.reedLayout);
         reedDesc.addBindingLayout(this.drawLayout);
+        reedDesc.addBindingLayout(this.shadowLayout);
         reedDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         reedDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
         this.reedPipeline = app.createGraphicsPipelineFromDesc(reedDesc, framebuffer);
@@ -1059,6 +1074,7 @@ export class GrassRenderer {
     private begin(frame: Frame, pipeline: GraphicsPipelineHandle, framebuffer: FramebufferHandle) {
         frame.beginDrawToFramebuffer(pipeline, framebuffer);
         frame.drawAddBindingSet(this.drawSet);
+        frame.drawAddBindingSet(this.shadowSet);
         frame.drawAddVertexBuffer(this.vertexBuffer, 0, 0);
         frame.drawSetIndexBuffer(this.indexBuffer);
         frame.drawSetIndirectBuffer(this.argsBuffer);

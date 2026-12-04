@@ -340,8 +340,8 @@ float4 terrain_ps(TerrainVaryings i) : SV_Target
     float into = pow(max(dot(-V, g.sunDir.xyz), 0), 5);
     float3 glowTerm = albedo * (into * (weights.y + weights.x * 0.6) * 0.11) * g.lightDir.w;
 
-    // The sun, its light carrying the baked shadows of distant hills.
-    float horizon = horizonVisibility(extra.w);
+    // The sun, its light carrying the baked shadows of distant hills and the shadow cascades.
+    float horizon = horizonVisibility(extra.w) * sunShadow(i.world, i.position.xy);
     float3 lightColor = g.sunColor.rgb * g.sunColor.w * horizon;
     float3 L = g.lightDir.xyz;
     float dotNL = saturate(dot(n, L));
