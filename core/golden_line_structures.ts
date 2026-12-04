@@ -5,17 +5,21 @@
 // camera, a window of loose stones; instanced pools re-packed with whatever lineside items lie within reach
 // of the camera; the telegraph wires; and per streamed segment, its viaduct or river bridge, or its tunnel
 // (both portals with their planting, and the bore, built a stage a frame), lit inside by its mouths, its
-// lamps and the engine. Geometry comes from golden_line_trackway.ts, golden_line_lineside.ts,
-// golden_line_houses.ts, golden_line_bridges.ts, golden_line_tunnel.ts and golden_line_portal.ts, the
+// lamps and the engine, or its town (town.js: the station, the houses, the church, the gardens and the gas
+// lamps with their pools of light after dark, built whole; its name board lettered in the shader).
+// Geometry comes from golden_line_trackway.ts, golden_line_lineside.ts, golden_line_houses.ts,
+// golden_line_bridges.ts, golden_line_tunnel.ts, golden_line_portal.ts and golden_line_station.ts, the
 // surface textures from golden_line_surfaces.ts; shaders/golden_line_structures.hlsl draws it all.
 //
-// Not ported yet: the station town, and structure shadows (the port has no shadow maps).
+// Not ported yet: structure shadows (the port has no shadow maps).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "./donut";
-import { World, TerrainMesh, Terrain, smoothstep, hypot2, CHUNK_LEN, SEG_TUNNEL, SEG_VIADUCT, SEG_RIVER, LINE_TUNNEL } from "./golden_line_world";
+import { World, TerrainMesh, Terrain, smoothstep, hypot2, CHUNK_LEN, SEG_TUNNEL, SEG_VIADUCT, SEG_RIVER, SEG_TOWN, LINE_TUNNEL } from "./golden_line_world";
 import { buildBridge } from "./golden_line_bridges";
 import { buildLining, TN_STRIDE } from "./golden_line_tunnel";
 import { buildPortal } from "./golden_line_portal";
+import { buildTown } from "./golden_line_station";
+import { sgLayout, SG_FLOATS, SG_ATLAS_W, SG_ATLAS_H, SG_ATLAS_LEVELS } from "./golden_line_signs";
 import { hsHousePrefab, HS_HOUSE_COUNT } from "./golden_line_houses";
 import { SkWriter, SkGround, SkItem, skBuildGround, skComposeInto } from "./golden_line_structkit";
 import { surfaceLayer, surfaceChain, SURF_SIZE, SURF_LAYERS } from "./golden_line_surfaces";
@@ -40,6 +44,16 @@ const ST_LEAF_FLOATS: int = 10;      // position, normal, uv, two extras (ivy, s
 const ST_BANK_FLOATS: int = 12;      // position, normal, uv, four extras (the long bank grass)
 const ST_IVY_SIZE: int = 256;
 const ST_IVY_LEVELS: int = 9;
+const ST_PLAIN_FLOATS: int = 8;      // position, normal, uv (the name boards, the pools of lamp light)
+const ST_TOWN_SLOTS: int = 3;        // index.js's three sign canvases: towns built at once
+const ST_TOWN_HOUSES: int = 48;      // town.js's PER_VARIANT: a town's houses of one variant
+const ST_TOWN_FINE = 950.0;          // town.js's FINE_DETAIL: small things hidden beyond this from the town
+
+// a town's pieces
+const TP_BUILT: int = 0;
+const TP_FINE: int = 1;              // the station furniture, gardens, street lamps and churchyard
+const TP_SIGN: int = 2;
+const TP_POOL: int = 3;
 
 // a tunnel's pieces
 const TK_LINING: int = 0;
@@ -129,6 +143,21 @@ class StBridge {
     built: boolean[] = [];
 }
 
+/** One streamed segment's town (town.js's build): its station, church, gardens and lamps, and its houses. */
+@final
+class StTown {
+    segIndex: int = 0;
+    zRef = 0.0;
+    slot: int = 0;
+    focusX = 0.0;
+    focusZ = 0.0;
+    vertexBuffers: BufferHandle[] = [];
+    indexBuffers: BufferHandle[] = [];
+    counts: int[] = [];
+    kinds: int[] = [];
+    houseCounts: int[] = [];
+}
+
 /**
  * One streamed segment's tunnel, built in stages (tunnel.js's buildTunnel): the way out's portal first,
  * then the bore, then the entrance's portal. A portal's planting carries the face it stands on.
@@ -212,6 +241,9 @@ export class StructuresRenderer {
     private mergedVS: ShaderHandle | null = null;
     private masonryPS: ShaderHandle | null = null;
     private liningVS: ShaderHandle | null = null;
+    private plainVS: ShaderHandle | null = null;
+    private signPS: ShaderHandle | null = null;
+    private glowPS: ShaderHandle | null = null;
     private liningPS: ShaderHandle | null = null;
     private leafVS: ShaderHandle | null = null;
     private bankVS: ShaderHandle | null = null;
@@ -221,6 +253,7 @@ export class StructuresRenderer {
     private builtLayout: InputLayoutHandle | null = null;
     private trackLayout: InputLayoutHandle | null = null;
     private liningLayout: InputLayoutHandle | null = null;
+    private plainLayout: InputLayoutHandle | null = null;
     private leafLayout: InputLayoutHandle | null = null;
     private bankLayout: InputLayoutHandle | null = null;
     private drawLayout: BindingLayoutHandle | null = null;
@@ -239,9 +272,13 @@ export class StructuresRenderer {
     private ivyPipeline: GraphicsPipelineHandle | null = null;
     private turfPipeline: GraphicsPipelineHandle | null = null;
     private strawPipeline: GraphicsPipelineHandle | null = null;
+    private signPipeline: GraphicsPipelineHandle | null = null;
+    private glowPipeline: GraphicsPipelineHandle | null = null;
 
     private textures: TextureHandle[] = [];
     private ivyTexture: TextureHandle | null = null;
+    private glyphTexture: TextureHandle | null = null;
+    private signBuffer: BufferHandle | null = null;
     private globalsBuffer: BufferHandle | null = null;
     private instanceBuffer: BufferHandle | null = null;
     private wireBuffer: BufferHandle | null = null;
@@ -258,6 +295,9 @@ export class StructuresRenderer {
 
     private chunks: StChunk[] = [];
     private bridges: StBridge[] = [];
+    private towns: StTown[] = [];
+    private townSlotFree: int[] = [];
+    private townBase: int = 0;
     private tunnels: StTunnel[] = [];
 
     // the stone window: positions relative to stoneAnchor, which follows it
@@ -336,6 +376,12 @@ export class StructuresRenderer {
         if (!this.liningVS || !this.liningPS || !this.leafVS || !this.bankVS || !this.ivyPS || !this.turfPS || !this.strawPS) {
             return false;
         }
+        this.plainVS = app.createShader(file, "plain_vs", ShaderType.Vertex);
+        this.signPS = app.createShader(file, "sign_ps", ShaderType.Pixel);
+        this.glowPS = app.createShader(file, "glow_ps", ShaderType.Pixel);
+        if (!this.plainVS || !this.signPS || !this.glowPS) {
+            return false;
+        }
         this.builtVS = app.createShader(file, "built_vs", ShaderType.Vertex);
         this.builtPS = app.createShader(file, "built_ps", ShaderType.Pixel);
         this.trackVS = app.createShader(file, "track_vs", ShaderType.Vertex);
@@ -372,6 +418,12 @@ export class StructuresRenderer {
         liningDesc.addVertexAttribute("LINE", Format.RGBA32_FLOAT, 32, 0, ls);
         liningDesc.addVertexAttribute("PART", Format.R32_FLOAT, 48, 0, ls);
         this.liningLayout = app.createInputLayout(liningDesc, this.liningVS);
+        const ps = ST_PLAIN_FLOATS * 4;
+        const plainDesc = InputLayoutDesc.create();
+        plainDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, ps);
+        plainDesc.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, ps);
+        plainDesc.addVertexAttribute("TEXCOORD", Format.RG32_FLOAT, 24, 0, ps);
+        this.plainLayout = app.createInputLayout(plainDesc, this.plainVS);
         const fs = ST_LEAF_FLOATS * 4;
         const leafDesc = InputLayoutDesc.create();
         leafDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, fs);
@@ -407,6 +459,12 @@ export class StructuresRenderer {
         for (let v = 0; v < HS_HOUSE_COUNT; v++) {
             this.addRing(LS_FARM0 + v, PF_FARM0 + v, PF_FARM0 + v, 6, 24, 330.0, 2300.0, MAT_BUILT);
         }
+        // the towns' houses: per town slot, the six variants' runs
+        for (let t = ST_TOWN_SLOTS - 1; t >= 0; t--) {
+            this.townSlotFree.push(t);
+        }
+        this.townBase = this.instanceTotal;
+        this.instanceTotal += ST_TOWN_SLOTS * HS_HOUSE_COUNT * ST_TOWN_HOUSES;
         this.instanceBuffer = app.createStructuredBuffer(16, this.instanceTotal * 4, "StructureInstances");
         this.wireBuffer = app.createStructuredBuffer(16, ST_WIRE_CAP * 2, "TelegraphWires");
         this.globalsBuffer = app.createVolatileConstantBuffer(48, "StructureGlobals");
@@ -460,11 +518,24 @@ export class StructuresRenderer {
             atlasY += size;
         }
         this.ivyTexture = ivy;
+        // the name boards' lettering (golden_line_signs.ts), its mips laid out under the full level
+        const glyphAtlas = app.loadTexture(commandList, mediaDir + "sign_glyphs.png", 0);
+        const glyphs = app.createTextureWithLevels(SG_ATLAS_W, SG_ATLAS_H, SG_ATLAS_LEVELS, Format.RGBA8_UNORM, "SignGlyphs");
+        commandList.copyTextureRegion(glyphs, 0, 0, 0, glyphAtlas, 0, 0, 0, SG_ATLAS_W, SG_ATLAS_H);
+        let glyphX = 0;
+        for (let level = 1; level < SG_ATLAS_LEVELS; level++) {
+            const w = SG_ATLAS_W >> level, h = SG_ATLAS_H >> level;
+            commandList.copyTextureRegion(glyphs, level, 0, 0, glyphAtlas, 0, glyphX, SG_ATLAS_H, w, h);
+            glyphX += w;
+        }
+        this.glyphTexture = glyphs;
+        this.signBuffer = app.createStructuredBuffer(16, ST_TOWN_SLOTS * 64, "TownSigns");
         commandList.close();
         app.executeCommandList(commandList);
         app.waitForIdle();
         app.releaseResource(commandList.handle);
         app.releaseResource(ivyAtlas);
+        app.releaseResource(glyphAtlas);
 
         const desc = BindingLayoutDesc.create();
         desc.layoutVolatileConstantBuffer(0);
@@ -479,6 +550,8 @@ export class StructuresRenderer {
         desc.layoutStructuredBufferSRV(19);
         desc.layoutStructuredBufferSRV(20);
         desc.layoutTextureSRV(21);
+        desc.layoutStructuredBufferSRV(22);
+        desc.layoutTextureSRV(23);
         desc.layoutSampler(0);
         desc.layoutSampler(1);
         this.drawLayout = app.createBindingLayout(desc, ShaderType.All);
@@ -495,6 +568,8 @@ export class StructuresRenderer {
         setDesc.bindStructuredBufferSRV(19, this.instanceBuffer);
         setDesc.bindStructuredBufferSRV(20, this.wireBuffer);
         setDesc.bindTextureSRV(21, this.ivyTexture);
+        setDesc.bindStructuredBufferSRV(22, this.signBuffer);
+        setDesc.bindTextureSRV(23, this.glyphTexture);
         setDesc.bindSampler(0, app.getCommonSampler(CommonSampler.LinearWrap));
         setDesc.bindSampler(1, app.getCommonSampler(CommonSampler.AnisotropicWrap));
         this.drawSet = app.createBindingSetForLayout(setDesc, this.drawLayout);
@@ -617,6 +692,22 @@ export class StructuresRenderer {
         sd.setDepthState(1, 1, ComparisonFunc.Greater);
         sd.setRasterState(CullMode.None, FillMode.Solid, 1);
         this.strawPipeline = app.createGraphicsPipelineFromDesc(sd, framebuffer);
+        // the town's name boards (lit, both sides), and the pools of lamp light added over the ground
+        // (three's polygon offset -2, -4; no depth writes)
+        const nd = GraphicsPipelineDesc.create(this.plainVS, this.signPS);
+        nd.setInputLayout(this.plainLayout);
+        nd.addBindingLayout(this.drawLayout);
+        nd.setDepthState(1, 1, ComparisonFunc.Greater);
+        nd.setRasterState(CullMode.None, FillMode.Solid, 1);
+        this.signPipeline = app.createGraphicsPipelineFromDesc(nd, framebuffer);
+        const gd = GraphicsPipelineDesc.create(this.plainVS, this.glowPS);
+        gd.setInputLayout(this.plainLayout);
+        gd.addBindingLayout(this.drawLayout);
+        gd.setDepthState(1, 0, ComparisonFunc.Greater);
+        gd.setRasterState(CullMode.None, FillMode.Solid, 1);
+        gd.setDepthBias(4, 0.0, 2.0);
+        gd.setBlendState(true, BlendFactor.One, BlendFactor.One, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
+        this.glowPipeline = app.createGraphicsPipelineFromDesc(gd, framebuffer);
         // the wires: blended by their coverage, after the sky (they leave the depth alone)
         const wd = GraphicsPipelineDesc.create(this.wireVS, this.wirePS);
         wd.addBindingLayout(this.drawLayout);
@@ -629,7 +720,10 @@ export class StructuresRenderer {
     releasePipelines() {
         this.app.releaseResources([this.builtPipeline, this.builtMirrorPipeline, this.twoPipeline, this.trackPipeline,
             this.trackMirrorPipeline, this.wirePipeline, this.masonryPipeline, this.masonryMirrorPipeline, this.mergedPipeline,
-            this.mergedMirrorPipeline, this.liningPipeline, this.ivyPipeline, this.turfPipeline, this.strawPipeline]);
+            this.mergedMirrorPipeline, this.liningPipeline, this.ivyPipeline, this.turfPipeline, this.strawPipeline,
+            this.signPipeline, this.glowPipeline]);
+        this.signPipeline = null;
+        this.glowPipeline = null;
         this.liningPipeline = null;
         this.ivyPipeline = null;
         this.turfPipeline = null;
@@ -763,6 +857,30 @@ export class StructuresRenderer {
         while (this.tunnels.length > kept) {
             this.tunnels.pop();
         }
+        kept = 0;
+        for (let k = 0; k < this.towns.length; k++) {
+            let keep = false;
+            for (const i of wanted) {
+                if (i == this.towns[k].segIndex) {
+                    keep = true;
+                }
+            }
+            if (keep) {
+                if (kept != k) {
+                    [this.towns[kept], this.towns[k]] = [this.towns[k], this.towns[kept]];
+                }
+                kept++;
+            } else {
+                const t = this.towns[k];
+                for (let p = 0; p < t.counts.length; p++) {
+                    this.app.releaseResources([t.vertexBuffers[p], t.indexBuffers[p]]);
+                }
+                this.townSlotFree.push(t.slot);
+            }
+        }
+        while (this.towns.length > kept) {
+            this.towns.pop();
+        }
         let built = 0;
         for (;;) {
             let best = -1;
@@ -782,6 +900,14 @@ export class StructuresRenderer {
                             have = true;
                         }
                     }
+                } else if (seg.type == SEG_TOWN) {
+                    for (const t of this.towns) {
+                        if (t.segIndex == i) {
+                            have = true;
+                        }
+                    }
+                    // (with no sign left to letter, it waits for a town to go)
+                    have = have || this.townSlotFree.length == 0;
                 } else {
                     continue;
                 }
@@ -799,6 +925,8 @@ export class StructuresRenderer {
             }
             if (world.layout.segments[best].type == SEG_TUNNEL) {
                 this.buildTunnelStage(commandList, best);
+            } else if (world.layout.segments[best].type == SEG_TOWN) {
+                this.addTown(commandList, best);
             } else {
                 this.addBridge(commandList, best);
             }
@@ -894,6 +1022,77 @@ export class StructuresRenderer {
             bridge.built.push(build.built[k]);
         }
         this.bridges.push(bridge);
+    }
+
+    /** A town (built whole): its pieces, its name on its sign slot, and its houses into its slot's runs. */
+    private addTown(commandList: CommandList, segIndex: int): void {
+        const build = buildTown(this.world, segIndex);
+        const town = new StTown();
+        town.segIndex = segIndex;
+        town.zRef = build.zRef;
+        town.slot = this.townSlotFree.pop();
+        town.focusX = build.focusX;
+        town.focusZ = build.focusZ;
+        this.addTownPiece(commandList, town, build.stationPlatform, TP_BUILT);
+        this.addTownPiece(commandList, town, build.stationFurniture, TP_FINE);
+        this.addTownPiece(commandList, town, build.signs, TP_SIGN);
+        this.addTownPiece(commandList, town, build.stationHouse, TP_BUILT);
+        this.addTownPiece(commandList, town, build.stationYard, TP_BUILT);
+        this.addTownPiece(commandList, town, build.church, TP_BUILT);
+        this.addTownPiece(commandList, town, build.churchyard, TP_FINE);
+        this.addTownPiece(commandList, town, build.gardens, TP_FINE);
+        this.addTownPiece(commandList, town, build.streetLamps, TP_FINE);
+        this.addTownPiece(commandList, town, build.pools, TP_POOL);
+        const board: f32[] = [];
+        for (let k = 0; k < SG_FLOATS; k++) {
+            board.push(0.0);
+        }
+        sgLayout(build.name, board, 0);
+        commandList.writeBufferAt(this.signBuffer, town.slot * SG_FLOATS * 4, Ref(board[0]), SG_FLOATS * 4);
+        const m = stZeros(16);
+        for (let v = 0; v < HS_HOUSE_COUNT; v++) {
+            const items = build.houses(v);
+            const n: int = Math.min(items.length, ST_TOWN_HOUSES);
+            const rows: f32[] = [];
+            for (let i = 0; i < n; i++) {
+                const it = items[i];
+                skComposeInto(m, 0, it.x, it.y, it.z, it.pitch, it.yaw, it.roll, it.sx, it.sy, it.sz);
+                for (let row = 0; row < 3; row++) {
+                    for (let col = 0; col < 4; col++) {
+                        rows.push(m[col * 4 + row]);
+                    }
+                }
+                rows.push(<f32>it.d0);
+                rows.push(<f32>it.d1);
+                rows.push(<f32>it.d2);
+                rows.push(<f32>it.d3);
+            }
+            if (n > 0) {
+                const base = this.townBase + (town.slot * HS_HOUSE_COUNT + v) * ST_TOWN_HOUSES;
+                commandList.writeBufferAt(this.instanceBuffer, base * 64, Ref(rows[0]), n * 64);
+            }
+            town.houseCounts.push(n);
+        }
+        this.towns.push(town);
+    }
+
+    /** One of a town's meshes (none if empty): positions, normals, uvs and the writer's values per vertex. */
+    private addTownPiece(commandList: CommandList, town: StTown, w: SkWriter, kind: int): void {
+        if (w.idx.length == 0) {
+            return;
+        }
+        const stride = w.stride;
+        const vertices: f32[] = [];
+        for (let v = 0; v < w.count; v++) {
+            for (let q = 0; q < 3; q++) vertices.push(w.p[v * 3 + q]);
+            for (let q = 0; q < 3; q++) vertices.push(w.n[v * 3 + q]);
+            for (let q = 0; q < 2; q++) vertices.push(w.u[v * 2 + q]);
+            for (let q = 0; q < stride; q++) vertices.push(w.x[v * stride + q]);
+        }
+        town.vertexBuffers.push(this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "Town"));
+        town.indexBuffers.push(this.app.createStaticIndexBuffer(commandList, Ref(w.idx[0]), w.idx.length * 4, "TownIndices"));
+        town.counts.push(w.idx.length);
+        town.kinds.push(kind);
     }
 
     /** Instances as the shader reads them: three matrix rows and the data (column-major matrices in). */
@@ -1242,6 +1441,9 @@ export class StructuresRenderer {
                 }
             }
         }
+        if (mergedPipeline) {
+            this.drawTowns(frame, framebuffer, builtPipeline, mergedPipeline, originZ);
+        }
         if (!mirror) {
             this.drawTunnels(frame, framebuffer, originZ);
         }
@@ -1296,6 +1498,63 @@ export class StructuresRenderer {
                 pc[0] = 0.0;
                 pc[1] = <f32>(t.zRef - originZ);
                 pc[2] = <f32>MAT_BUILT;
+                pc[3] = 0.0;
+                frame.drawIndexedWithPushConstants(t.counts[p], Ref(pc[0]), 16);
+            }
+        }
+    }
+
+    /** The towns (town.js's update): the small things only within 950 m of the station. */
+    private drawTowns(frame: Frame, framebuffer: FramebufferHandle, builtPipeline: GraphicsPipelineHandle,
+        mergedPipeline: GraphicsPipelineHandle, originZ: number): void {
+        const sign = this.signPipeline;
+        if (!sign) {
+            return;
+        }
+        const pc = this.pushConstants;
+        for (const t of this.towns) {
+            const near = hypot2(this.cameraX - t.focusX, this.cameraZ - t.focusZ) < ST_TOWN_FINE;
+            for (let p = 0; p < t.counts.length; p++) {
+                const kind = t.kinds[p];
+                if (kind == TP_POOL || (!near && (kind == TP_FINE || kind == TP_SIGN))) {
+                    continue;
+                }
+                frame.beginDrawToFramebuffer(kind == TP_SIGN ? sign : mergedPipeline, framebuffer);
+                frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddVertexBuffer(t.vertexBuffers[p], 0, 0);
+                frame.drawSetIndexBuffer(t.indexBuffers[p]);
+                pc[0] = 0.0;
+                pc[1] = <f32>(t.zRef - originZ);
+                pc[2] = kind == TP_SIGN ? <f32>t.slot : <f32>MAT_BUILT;
+                pc[3] = 1.0;
+                frame.drawIndexedWithPushConstants(t.counts[p], Ref(pc[0]), 16);
+            }
+            for (let v = 0; v < HS_HOUSE_COUNT; v++) {
+                const base = this.townBase + (t.slot * HS_HOUSE_COUNT + v) * ST_TOWN_HOUSES;
+                this.drawPrefab(frame, framebuffer, builtPipeline, PF_FARM0 + v, base, t.houseCounts[v], t.zRef - originZ, MAT_BUILT);
+            }
+        }
+    }
+
+    /** The pools of lamp light the towns' lamps throw after dark (additive, after the sky). */
+    drawGlow(frame: Frame, framebuffer: FramebufferHandle, originZ: number) {
+        const pipeline = this.glowPipeline;
+        if (!pipeline || this.lamps <= 0.0) {
+            return;
+        }
+        const pc = this.pushConstants;
+        for (const t of this.towns) {
+            for (let p = 0; p < t.counts.length; p++) {
+                if (t.kinds[p] != TP_POOL) {
+                    continue;
+                }
+                frame.beginDrawToFramebuffer(pipeline, framebuffer);
+                frame.drawAddBindingSet(this.drawSet);
+                frame.drawAddVertexBuffer(t.vertexBuffers[p], 0, 0);
+                frame.drawSetIndexBuffer(t.indexBuffers[p]);
+                pc[0] = 0.0;
+                pc[1] = <f32>(t.zRef - originZ);
+                pc[2] = 0.0;
                 pc[3] = 0.0;
                 frame.drawIndexedWithPushConstants(t.counts[p], Ref(pc[0]), 16);
             }

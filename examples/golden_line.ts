@@ -32,8 +32,9 @@ import { StructuresRenderer } from "../core/golden_line_structures";
 // shaders/golden_line_structures.hlsl): ballast, rails and sleepers, telegraph poles and wires, fences,
 // quarter-mile posts, bales, dry-stone walls and the outlying farms (golden_line_houses.ts); the viaducts
 // and river bridges (golden_line_bridges.ts); and the tunnels, their portals and planting, lit inside by
-// their mouths, oil lamps and the engine (golden_line_tunnel.ts, golden_line_portal.ts). The station town,
-// shadows and bloom aren't ported yet.
+// their mouths, oil lamps and the engine (golden_line_tunnel.ts, golden_line_portal.ts); and the station
+// towns, their stations, houses, churches, gardens and gas lamps (golden_line_station.ts, the name boards
+// lettered by golden_line_signs.ts). Shadows and bloom aren't ported yet.
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -1110,6 +1111,10 @@ namespace GoldenLine {
             frame.drawVerticesWithPushConstants(3, Ref(this.pushConstants[0]), 16);
             // The telegraph wires, blended by their coverage over the sky.
             this.structures.drawWires(frame, framebuffer, originZ);
+            // The pools of lamp light in the towns after dark (additive; never in the mirror).
+            if (nearTrees) {
+                this.structures.drawGlow(frame, framebuffer, originZ);
+            }
             // Its lamps' halos (additive, after the sky).
             this.train.drawLights(frame, framebuffer, !nearTrees);
         }

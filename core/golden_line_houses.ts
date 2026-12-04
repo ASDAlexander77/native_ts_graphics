@@ -3,25 +3,25 @@
 // (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026 Prasenjit (StarKnightt)).
 // Each prefab is built once and instanced, each instance taking its own render colour, brick batch,
 // roof and paintwork. Local frame: front of the building toward +Z, ground at y = 0, foundations run
-// down to -1.1. The meshes come out as the original's do, in the same order, to the bit.
-// (The parish church is not ported yet.)
+// down to -1.1. The parish church (written into a merged writer) and its clock faces are here too.
+// The meshes come out as the original's do, in the same order, to the bit.
 
 import { hypot2, hypot3 } from "./golden_line_world";
 import {
     SkWriter, skBuiltWriter, skPaint, skSin, skCos, skTan,
     SKIP_TOP, SKIP_BOTTOM, SKIP_SIDE0,
     KIND_PLASTER, KIND_BRICK, KIND_ASHLAR, KIND_SLATE, KIND_TILE, KIND_PAINT, KIND_GLASS, KIND_IRON,
-    KIND_TIMBER, KIND_RUST, KIND_COPING,
+    KIND_TIMBER, KIND_RUST, KIND_COPING, KIND_WHITE, KIND_LEAD,
 } from "./golden_line_structkit";
 
 export const HS_HOUSE_COUNT: int = 6;
 const HS_DEG = Math.PI / 180.0;
 
 // window styles
-const HS_SASH: int = 0;
-const HS_CASEMENT: int = 1;
-const HS_SMALL: int = 2;
-const HS_SHOP: int = 3;
+export const HS_SASH: int = 0;
+export const HS_CASEMENT: int = 1;
+export const HS_SMALL: int = 2;
+export const HS_SHOP: int = 3;
 
 function hsMin(a: number, b: number): number {
     return a < b ? a : b;
@@ -37,7 +37,7 @@ function hsMax(a: number, b: number): number {
  * at(u, v, n): u along the wall (to the right seen from outside), v up, n out.
  */
 @final
-class HsFrame {
+export class HsFrame {
     ox: number;
     oy: number;
     oz: number;
@@ -77,7 +77,7 @@ class HsFrame {
 
 /** The four walls of a block (houses.js's faces). */
 @final
-class HsFaces {
+export class HsFaces {
     front: HsFrame;
     back: HsFrame;
     right: HsFrame;
@@ -92,14 +92,14 @@ class HsFaces {
 }
 
 /** w.quad(a, b, c, d, normal, uvs) with points of 3; uvs 8 or empty. */
-function hsQuad(w: SkWriter, a: number[], b: number[], c: number[], d: number[], n: number[], uvs: number[]): void {
+export function hsQuad(w: SkWriter, a: number[], b: number[], c: number[], d: number[], n: number[], uvs: number[]): void {
     const q: number[] = [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]];
     const none: number[] = [];
     w.quad(q, n, uvs, none);
 }
 
 /** A flat panel on a wall face. */
-function hsPanel(w: SkWriter, F: HsFrame, u0: number, v0: number, u1: number, v1: number, n: number): void {
+export function hsPanel(w: SkWriter, F: HsFrame, u0: number, v0: number, u1: number, v1: number, n: number): void {
     const q: number[] = [];
     F.put(q, u0, v0, n);
     F.put(q, u1, v0, n);
@@ -110,7 +110,7 @@ function hsPanel(w: SkWriter, F: HsFrame, u0: number, v0: number, u1: number, v1
 }
 
 /** A block standing proud of a wall face from n0 to n1. */
-function hsRelief(w: SkWriter, F: HsFrame, u0: number, v0: number, u1: number, v1: number, n0: number, n1: number): void {
+export function hsRelief(w: SkWriter, F: HsFrame, u0: number, v0: number, u1: number, v1: number, n0: number, n1: number): void {
     const b: number[] = [];
     F.put(b, u0, v0, n0);
     F.put(b, u1, v0, n0);
@@ -130,7 +130,7 @@ function hsBar(w: SkWriter, F: HsFrame, a: number, b: number, c: number, d: numb
 }
 
 /** window_ with its defaults: stone 0xcfc3a6, frame 0xe6e0cf, a surround, frame mode 0. */
-function hsWindow(w: SkWriter, F: HsFrame, u: number, v: number, width: number, height: number, style: int, id: int): void {
+export function hsWindow(w: SkWriter, F: HsFrame, u: number, v: number, width: number, height: number, style: int, id: int): void {
     hsWindowEx(w, F, u, v, width, height, style, id, true, 0xe6e0cf);
 }
 
@@ -138,9 +138,14 @@ function hsWindow(w: SkWriter, F: HsFrame, u: number, v: number, width: number, 
  * A window. style sash (two sliding lights with glazing bars), casement (three side-hung lights),
  * small, shop. The glass sits just proud of the wall, deep-set between jambs, lintel and sill.
  */
-function hsWindowEx(w: SkWriter, F: HsFrame, u: number, v: number, width: number, height: number, style: int, id: int,
+export function hsWindowEx(w: SkWriter, F: HsFrame, u: number, v: number, width: number, height: number, style: int, id: int,
     surround: boolean, frame: int): void {
-    const stone: int = 0xcfc3a6;
+    hsWindowStone(w, F, u, v, width, height, style, id, surround, frame, 0xcfc3a6);
+}
+
+/** hsWindowEx with its stone dressings in `stone`. */
+export function hsWindowStone(w: SkWriter, F: HsFrame, u: number, v: number, width: number, height: number, style: int, id: int,
+    surround: boolean, frame: int, stone: int): void {
     const frameMode: int = 0;
     const u0 = u - width / 2.0, u1 = u + width / 2.0, v0 = v, v1 = v + height;
     skPaint(w, KIND_GLASS, 0x2a333c, id, 0);
@@ -185,9 +190,14 @@ function hsWindowEx(w: SkWriter, F: HsFrame, u: number, v: number, width: number
 }
 
 /** A panelled door with a stone surround and an optional fanlight (and hood). */
-function hsDoor(w: SkWriter, F: HsFrame, u: number, v: number, width: number, height: number, id: int, colour: int, mode: int,
+export function hsDoor(w: SkWriter, F: HsFrame, u: number, v: number, width: number, height: number, id: int, colour: int, mode: int,
     fanlight: boolean, hood: boolean): void {
-    const stone: int = 0xcfc3a6;
+    hsDoorStone(w, F, u, v, width, height, id, colour, mode, fanlight, hood, 0xcfc3a6);
+}
+
+/** hsDoor with its stone surround in `stone`. */
+export function hsDoorStone(w: SkWriter, F: HsFrame, u: number, v: number, width: number, height: number, id: int, colour: int, mode: int,
+    fanlight: boolean, hood: boolean, stone: int): void {
     const u0 = u - width / 2.0, u1 = u + width / 2.0;
     skPaint(w, KIND_PAINT, colour, 0, mode);
     hsPanel(w, F, u0, v, u1, v + height, 0.045);
@@ -231,13 +241,13 @@ function hsDoor(w: SkWriter, F: HsFrame, u: number, v: number, width: number, he
 }
 
 /** Plain rectangular walls of a block centred at (cx, cz). */
-function hsWalls(w: SkWriter, cx: number, cz: number, sx: number, sz: number, y0: number, y1: number): void {
+export function hsWalls(w: SkWriter, cx: number, cz: number, sx: number, sz: number, y0: number, y1: number): void {
     const x0 = cx - sx / 2.0, x1 = cx + sx / 2.0, z0 = cz - sz / 2.0, z1 = cz + sz / 2.0;
     w.box(x0, y0, z0, x1, y1, z1, SKIP_TOP | SKIP_BOTTOM);
 }
 
 /** Stone quoins up the four corners of a block. */
-function hsQuoins(w: SkWriter, cx: number, cz: number, sx: number, sz: number, y0: number, y1: number, hex: int): void {
+export function hsQuoins(w: SkWriter, cx: number, cz: number, sx: number, sz: number, y0: number, y1: number, hex: int): void {
     skPaint(w, KIND_COPING, hex, 0, 0);
     for (let ii = 0; ii < 2; ii++) {
         const i = ii == 0 ? -1.0 : 1.0;
@@ -259,7 +269,7 @@ function hsQuoins(w: SkWriter, cx: number, cz: number, sx: number, sz: number, y
 
 /** gableRoof's options, with its defaults. */
 @final
-class HsRoof {
+export class HsRoof {
     cx: number;
     cz: number;
     sx: number;
@@ -315,7 +325,7 @@ class HsRoof {
  * Gable roof over a block. alongX: the ridge runs along x. Writes the two slopes with thickness at the
  * verges and eaves, the gable triangles, ridge tiles, bargeboards and gutters. Returns the ridge height.
  */
-function hsGableRoof(w: SkWriter, r: HsRoof): number {
+export function hsGableRoof(w: SkWriter, r: HsRoof): number {
     const length = r.alongX ? r.sx : r.sz, span = r.alongX ? r.sz : r.sx;
     const half = span / 2.0;
     const rise = half * skTan(r.pitch);
@@ -373,9 +383,14 @@ function hsGableRoof(w: SkWriter, r: HsRoof): number {
     return ridgeY;
 }
 
-/** A brick stack with a stone oversail and terracotta pots (depth 0.5). */
-function hsChimney(w: SkWriter, x: number, y0: number, z: number, alongX: boolean, width: number, height: number, pots: int, brick: int): void {
-    const depth = 0.5;
+/** A brick stack with a stone oversail and terracotta pots, 0.5 deep. */
+export function hsChimney(w: SkWriter, x: number, y0: number, z: number, alongX: boolean, width: number, height: number, pots: int, brick: int): void {
+    hsChimneyEx(w, x, y0, z, alongX, width, 0.5, height, pots, brick);
+}
+
+/** hsChimney of any depth. */
+export function hsChimneyEx(w: SkWriter, x: number, y0: number, z: number, alongX: boolean, width: number, depth: number, height: number,
+    pots: int, brick: int): void {
     const sx = alongX ? width : depth, sz = alongX ? depth : width;
     skPaint(w, KIND_BRICK, brick, 0, 0);
     w.box(x - sx / 2.0, y0 - 1.1, z - sz / 2.0, x + sx / 2.0, y0 + height, z + sz / 2.0, SKIP_BOTTOM);
@@ -397,7 +412,7 @@ function hsLift(p: number[]): number[] {
 }
 
 /** A lean-to roof plane from a high edge to a low edge, with underside and fascia. */
-function hsLeanTo(w: SkWriter, hiA: number[], hiB: number[], loB: number[], loA: number[], kind: int, colour: int, mode: int): void {
+export function hsLeanTo(w: SkWriter, hiA: number[], hiB: number[], loB: number[], loA: number[], kind: int, colour: int, mode: int): void {
     const ax = hiB[0] - hiA[0], ay = hiB[1] - hiA[1], az = hiB[2] - hiA[2];
     const bx = loA[0] - hiA[0], by = loA[1] - hiA[1], bz = loA[2] - hiA[2];
     // THREE.Vector3.normalize: divideScalar(length || 1), a multiply by the reciprocal
@@ -432,7 +447,7 @@ function hsLeanTo(w: SkWriter, hiA: number[], hiB: number[], loB: number[], loA:
 
 // ---------------------------------------------------------------- houses.js
 
-function hsPlinth(w: SkWriter, cx: number, cz: number, sx: number, sz: number, hex: int): void {
+export function hsPlinth(w: SkWriter, cx: number, cz: number, sx: number, sz: number, hex: int): void {
     skPaint(w, KIND_ASHLAR, hex, 0, 0);
     w.box(cx - sx / 2.0 - 0.06, -1.15, cz - sz / 2.0 - 0.06, cx + sx / 2.0 + 0.06, 0.3, cz + sz / 2.0 + 0.06, SKIP_BOTTOM);
 }
@@ -715,4 +730,267 @@ export function hsHousePrefab(v: int): SkWriter {
         hsBarn(w);
     }
     return w;
+}
+
+// ---------------------------------------------------------------- buildkit.js's hipRoof
+
+/** Hipped roof (all four sides slope), for signal boxes and the odd house. Returns its top. */
+export function hsHipRoof(w: SkWriter, cx: number, cz: number, sx: number, sz: number, eaves: number, pitch: number, over: number,
+    kind: int, colour: int, mode: int): number {
+    const hx = sx / 2.0 + over, hz = sz / 2.0 + over;
+    const alongZ = hz > hx;
+    const short = hsMin(hx, hz), long = hsMax(hx, hz);
+    const rise = short * skTan(pitch);
+    const r = long - short;
+    const e = eaves - over * skTan(pitch) * 0.4;
+    const top = e + rise;
+    const c: number[] = [cx - hx, e, cz - hz, cx + hx, e, cz - hz, cx + hx, e, cz + hz, cx - hx, e, cz + hz];
+    const p: number[] = alongZ ? [cx, top, cz - r, cx, top, cz + r] : [cx - r, top, cz, cx + r, top, cz];
+    skPaint(w, kind, colour, 0, mode);
+    const ny = skCos(pitch), nh = skSin(pitch);
+    if (alongZ) {
+        hsHipFace(w, [c[0], c[1], c[2], c[3], c[4], c[5], p[0], p[1], p[2]], 0.0, ny, -nh, e, pitch);
+        hsHipFace(w, [c[6], c[7], c[8], c[9], c[10], c[11], p[3], p[4], p[5]], 0.0, ny, nh, e, pitch);
+        hsHipFace(w, [c[3], c[4], c[5], c[6], c[7], c[8], p[3], p[4], p[5], p[0], p[1], p[2]], nh, ny, 0.0, e, pitch);
+        hsHipFace(w, [c[9], c[10], c[11], c[0], c[1], c[2], p[0], p[1], p[2], p[3], p[4], p[5]], -nh, ny, 0.0, e, pitch);
+    } else {
+        hsHipFace(w, [c[0], c[1], c[2], c[3], c[4], c[5], p[3], p[4], p[5], p[0], p[1], p[2]], 0.0, ny, -nh, e, pitch);
+        hsHipFace(w, [c[6], c[7], c[8], c[9], c[10], c[11], p[0], p[1], p[2], p[3], p[4], p[5]], 0.0, ny, nh, e, pitch);
+        hsHipFace(w, [c[3], c[4], c[5], c[6], c[7], c[8], p[3], p[4], p[5]], nh, ny, 0.0, e, pitch);
+        hsHipFace(w, [c[9], c[10], c[11], c[0], c[1], c[2], p[0], p[1], p[2]], -nh, ny, 0.0, e, pitch);
+    }
+    skPaint(w, KIND_TIMBER, 0x5e5142, 0, 0);
+    const none: number[] = [];
+    w.poly([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11]], 0.0, -1.0, 0.0, none);
+    skPaint(w, KIND_PAINT, 0xe3ddcc, 0, 0);
+    for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        w.beam([c[i * 3], c[i * 3 + 1], c[i * 3 + 2]], [c[j * 3], c[j * 3 + 1], c[j * 3 + 2]], 0.09, 0.15, 0);
+    }
+    skPaint(w, KIND_LEAD, 0x3c4046, 0, 0);
+    w.beam([p[0], p[1], p[2]], [p[3], p[4], p[5]], 0.18, 0.12, 0);
+    return top;
+}
+
+/** One slope of hsHipRoof: n is normalised, uvs run along the eaves and up the slope. */
+function hsHipFace(w: SkWriter, pts: number[], n0: number, n1: number, n2: number, e: number, pitch: number): void {
+    const l = hypot3(n0, n1, n2);
+    const nx = n0 / l, ny = n1 / l, nz = n2 / l;
+    const along: int = Math.abs(nx) > Math.abs(nz) ? 2 : 0;
+    const uvs: number[] = [];
+    const count: int = pts.length / 3;
+    for (let i = 0; i < count; i++) {
+        uvs.push(pts[i * 3 + along]);
+        uvs.push((pts[i * 3 + 1] - e) / skSin(pitch));
+    }
+    w.poly(pts, nx, ny, nz, uvs);
+}
+
+// ---------------------------------------------------------------- houses.js: the church
+
+/** A pointed window with tracery and a stone hood (glazed, or the dark of a bell chamber). */
+function hsLancet(w: SkWriter, F: HsFrame, u: number, v: number, width: number, height: number, id: int, glazed: boolean): void {
+    const depth = 0.05;
+    const half = width / 2.0;
+    const spring = v + height - width * 0.866;
+    const pts: number[] = [-half, v, half, v, half, spring];
+    for (let i = 1; i <= 5; i++) {
+        const a = (i / 5) * (Math.PI / 3.0);
+        pts.push(-half + width * skCos(a));
+        pts.push(spring + width * skSin(a));
+    }
+    for (let i = 4; i >= 0; i--) {
+        const a = (i / 5) * (Math.PI / 3.0);
+        pts.push(half - width * skCos(a));
+        pts.push(spring + width * skSin(a));
+    }
+    if (glazed) {
+        skPaint(w, KIND_GLASS, 0x2c3138, id, 0);
+    } else {
+        skPaint(w, KIND_IRON, 0x15130f, 0, 0);            // the dark of the bell chamber
+    }
+    const count: int = pts.length / 2;
+    const ps: number[] = [];
+    const uvs: number[] = [];
+    for (let i = 0; i < count; i++) {
+        F.put(ps, u + pts[i * 2], pts[i * 2 + 1], depth);
+        uvs.push(u + pts[i * 2]);
+        uvs.push(pts[i * 2 + 1]);
+    }
+    w.poly(ps, F.nx, 0.0, F.nz, uvs);
+    skPaint(w, KIND_COPING, 0xcbbd9c, 0, 0);
+    for (let i = 0; i < count; i++) {
+        const j = (i + 1) % count;
+        const px = pts[i * 2], py = pts[i * 2 + 1], qx = pts[j * 2], qy = pts[j * 2 + 1];
+        if (hypot2(qx - px, qy - py) < 0.01) {
+            continue;
+        }
+        w.beam(F.at(u + px, py, 0.09), F.at(u + qx, qy, 0.09), 0.17, 0.14, 0);
+    }
+    w.beam(F.at(u, v, 0.085), F.at(u, spring + width * 0.42, 0.085), 0.075, 0.07, 0);
+    w.beam(F.at(u - half, spring, 0.085), F.at(u + half, spring, 0.085), 0.07, 0.06, 0);
+    w.beam(F.at(u, spring + width * 0.42, 0.085), F.at(u - half * 0.62, spring + width * 0.62, 0.085), 0.06, 0.06, 0);
+    w.beam(F.at(u, spring + width * 0.42, 0.085), F.at(u + half * 0.62, spring + width * 0.62, 0.085), 0.06, 0.06, 0);
+}
+
+function hsClockDisc(w: SkWriter, F: HsFrame, u: number, v: number, radius: number, n: number): void {
+    const ps: number[] = [];
+    const uvs: number[] = [];
+    for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2.0;
+        const x = u + skCos(a) * radius, y = v + skSin(a) * radius;
+        F.put(ps, x, y, n);
+        uvs.push(x);
+        uvs.push(y);
+    }
+    w.poly(ps, F.nx, 0.0, F.nz, uvs);
+}
+
+/** A clock face of radius r centred at (u, v) on a wall face. */
+export function hsClockFace(w: SkWriter, F: HsFrame, u: number, v: number, r: number): void {
+    skPaint(w, KIND_IRON, 0x1c1e22, 0, 0);
+    hsClockDisc(w, F, u, v, r * 1.14, 0.05);
+    skPaint(w, KIND_WHITE, 0xeee7d2, 0, 0);
+    hsClockDisc(w, F, u, v, r, 0.065);
+    skPaint(w, KIND_IRON, 0x15161a, 0, 0);
+    for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2.0;
+        w.beam(F.at(u + skSin(a) * r * 0.74, v + skCos(a) * r * 0.74, 0.08), F.at(u + skSin(a) * r * 0.92, v + skCos(a) * r * 0.92, 0.08), r * 0.07, 0.02, 0);
+    }
+    w.beam(F.at(u, v, 0.09), F.at(u - r * 0.52, v + r * 0.28, 0.09), r * 0.1, 0.02, 0);
+    w.beam(F.at(u, v, 0.1), F.at(u + r * 0.12, v - r * 0.76, 0.1), r * 0.065, 0.02, 0);
+}
+
+/** The church's roofs: tiled, mode 0, ashlar gables. */
+function hsChurchRoof(cx: number, cz: number, sx: number, sz: number, eaves: number, pitch: number, over: number, verge: number, stone: int): HsRoof {
+    const r = new HsRoof(cx, cz, sx, sz, eaves, pitch);
+    r.roof(KIND_TILE, 0x8e4b34);
+    r.mode = 0;
+    r.over = over;
+    r.verge = verge;
+    r.gable(KIND_ASHLAR, stone, 0);
+    return r;
+}
+
+/** The parish church, written into a merged writer; origin at the centre of the nave floor, tower at the -X end. */
+export function hsWriteChurch(w: SkWriter): void {
+    const stone: int = 0xa89c85;
+    // nave
+    skPaint(w, KIND_ASHLAR, stone, 0, 0);
+    hsWalls(w, 2.2, 0.0, 15.2, 8.6, 0.0, 5.8);
+    hsPlinth(w, 2.2, 0.0, 15.2, 8.6, 0x857c6d);
+    const nave = hsChurchRoof(2.2, 0.0, 15.2, 8.6, 5.8, 49.0 * HS_DEG, 0.4, 0.18, stone);
+    nave.barge = 0xbcae90;
+    nave.ridge = 0x5c3426;
+    hsGableRoof(w, nave);
+    // chancel
+    skPaint(w, KIND_ASHLAR, stone, 0, 0);
+    hsWalls(w, 12.4, 0.0, 5.2, 6.2, 0.0, 4.7);
+    hsPlinth(w, 12.4, 0.0, 5.2, 6.2, 0x857c6d);
+    const chancel = hsChurchRoof(12.4, 0.0, 5.2, 6.2, 4.7, 49.0 * HS_DEG, 0.35, 0.2, stone);
+    chancel.barge = 0xbcae90;
+    chancel.ridge = 0x5c3426;
+    hsGableRoof(w, chancel);
+    const east = new HsFrame(15.0, 0.0, 0.0, Math.PI / 2.0);
+    hsLancet(w, east, 0.0, 1.5, 2.1, 4.4, 1, true);
+    let id: int = 2;
+    for (let k = 0; k < 2; k++) {
+        const s: int = k == 0 ? 1 : -1;
+        const F = new HsFrame(2.2, 0.0, s * 4.3, s > 0 ? 0.0 : Math.PI);
+        for (let m = 0; m < 3; m++) {
+            const x = m == 0 ? -1.2 : m == 1 ? 1.9 : 5.0;
+            hsLancet(w, F, (x - 0.0) * s - 0.0, 1.5, 1.15, 3.35, id++, true);
+        }
+        // stepped buttresses between the windows
+        skPaint(w, KIND_ASHLAR, 0x9b907b, 0, 0);
+        for (let m = 0; m < 5; m++) {
+            const x = m == 0 ? -2.75 : m == 1 ? 0.35 : m == 2 ? 3.45 : m == 3 ? 6.55 : 9.6;
+            const z = s * 4.3;
+            w.box(x - 0.32, -0.8, hsMin(z, z + s * 0.85), x + 0.32, 2.9, hsMax(z, z + s * 0.85), SKIP_BOTTOM);
+            w.hexa(
+                [x - 0.32, 2.9, z, x + 0.32, 2.9, z, x + 0.32, 2.9, z + s * 0.6, x - 0.32, 2.9, z + s * 0.6],
+                [x - 0.32, 5.0, z, x + 0.32, 5.0, z, x + 0.32, 4.45, z + s * 0.42, x - 0.32, 4.45, z + s * 0.42], 0);
+        }
+        const C = new HsFrame(12.4, 0.0, s * 3.1, s > 0 ? 0.0 : Math.PI);
+        hsLancet(w, C, 0.0, 1.5, 0.9, 2.5, id++, true);
+    }
+    // south porch
+    skPaint(w, KIND_ASHLAR, stone, 0, 0);
+    w.box(-4.55, -1.0, 4.3, -1.95, 2.8, 6.5, SKIP_BOTTOM | SKIP_TOP);
+    const pr = hsChurchRoof(-3.25, 5.35, 2.6, 2.35, 2.8, 48.0 * HS_DEG, 0.2, 0.2, stone);
+    pr.alongX = false;
+    pr.gutter = false;
+    hsGableRoof(w, pr);
+    const porch = new HsFrame(-3.25, 0.0, 6.5, 0.0);
+    skPaint(w, KIND_TIMBER, 0x3a2a1c, 0, 0);
+    const door: number[] = [-0.75, 0.0, 0.75, 0.0, 0.75, 1.65, 0.45, 2.2, 0.0, 2.45, -0.45, 2.2, -0.75, 1.65];
+    const dp: number[] = [];
+    for (let i = 0; i < 7; i++) {
+        porch.put(dp, door[i * 2], door[i * 2 + 1], 0.05);
+    }
+    const none: number[] = [];
+    w.poly(dp, porch.nx, 0.0, porch.nz, none);
+
+    // tower: three stages, limewashed, with a clock, louvred belfry, pinnacles and a slated broach spire
+    const tx = -8.0, half = 2.75;
+    const limewash: int = 0xdfd6c0;
+    skPaint(w, KIND_PLASTER, limewash, 0, 0);
+    hsWalls(w, tx, 0.0, half * 2.0, half * 2.0, 0.0, 19.4);
+    hsPlinth(w, tx, 0.0, half * 2.0 + 0.3, half * 2.0 + 0.3, 0x857c6d);
+    hsQuoins(w, tx, 0.0, half * 2.0, half * 2.0, 0.3, 19.2, 0xbfb092);
+    skPaint(w, KIND_COPING, 0xbdb095, 0, 0);
+    for (let k = 0; k < 3; k++) {
+        const y = k == 0 ? 7.3 : k == 1 ? 13.0 : 19.2;
+        w.box(tx - half - 0.2, y, -half - 0.2, tx + half + 0.2, y + 0.24, half + 0.2, 0);
+    }
+    const towerFaces = new HsFaces(tx, 0.0, half * 2.0, half * 2.0);
+    // Object.entries order: front, back, right, left
+    for (let k = 0; k < 4; k++) {
+        const F = k == 0 ? towerFaces.front : k == 1 ? towerFaces.back : k == 2 ? towerFaces.right : towerFaces.left;
+        hsLancet(w, F, 0.0, 14.0, 1.9, 4.0, 60, false);
+        skPaint(w, KIND_TIMBER, 0x39322a, 0, 0);
+        for (let y = 14.15; y < 16.9; y += 0.34) {
+            w.beam(F.at(-0.88, y, 0.06), F.at(0.88, y, 0.06), 0.1, 0.17, 0);
+        }
+        if (k != 2) {
+            hsClockFace(w, F, 0.0, 10.9, 1.02);
+        }
+        if (k == 3 || k == 0) {
+            hsLancet(w, F, 0.0, k == 3 ? 2.6 : 3.4, 0.9, 2.7, id++, true);
+        }
+    }
+    // parapet and pinnacles
+    skPaint(w, KIND_PLASTER, limewash, 0, 0);
+    const parapet = new HsFaces(tx, 0.0, half * 2.0 + 0.1, half * 2.0 + 0.1);
+    for (let k = 0; k < 4; k++) {
+        const F = k == 0 ? parapet.front : k == 1 ? parapet.back : k == 2 ? parapet.right : parapet.left;
+        hsRelief(w, F, -half, 19.44, half, 19.95, -0.3, 0.0);
+        for (let m = 0; m < 3; m++) {
+            const u = m == 0 ? -1.65 : m == 1 ? 0.0 : 1.65;
+            hsRelief(w, F, u - 0.42, 19.95, u + 0.42, 20.4, -0.3, 0.0);
+        }
+    }
+    for (let ii = 0; ii < 2; ii++) {
+        const i: int = ii == 0 ? -1 : 1;
+        for (let jj = 0; jj < 2; jj++) {
+            const j: int = jj == 0 ? -1 : 1;
+            const x = tx + i * (half - 0.1), z = j * (half - 0.1);
+            skPaint(w, KIND_COPING, 0xc8bb9d, 0, 0);
+            w.box(x - 0.28, 19.4, z - 0.28, x + 0.28, 20.8, z + 0.28, 0);
+            w.frustum(x, 20.8, z, 0.7, 0.7, 0.02, 0.02, 1.5, 0);
+        }
+    }
+    // spire
+    skPaint(w, KIND_SLATE, 0x474b55, 0, 0);
+    w.cylinder(tx, 19.9, 0.0, 2.55, 0.07, 15.4, 8, false, false, false, Math.PI / 8.0);
+    skPaint(w, KIND_LEAD, 0x5a5e66, 0, 0);
+    for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2.0 + Math.PI / 8.0;
+        w.beam([tx + skCos(a) * 2.58, 19.9, skSin(a) * 2.58], [tx + skCos(a) * 0.08, 35.3, skSin(a) * 0.08], 0.1, 0.1, 0);
+    }
+    skPaint(w, KIND_IRON, 0x1c1c1c, 0, 0);
+    w.beam([tx, 35.2, 0.0], [tx, 37.2, 0.0], 0.07, 0.07, 0);
+    w.beam([tx - 0.55, 36.55, 0.0], [tx + 0.55, 36.55, 0.0], 0.06, 0.06, 0);
+    skPaint(w, KIND_RUST, 0xb38a36, 0, 0);
+    w.cylinder(tx, 35.35, 0.0, 0.2, 0.2, 0.3, 8, true, false, true, 0.0);
 }
