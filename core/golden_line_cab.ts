@@ -56,51 +56,55 @@ function CAB_mat(color: number[], rough: number, metal: number, open: number, fl
     return s;
 }
 
-/** Everything in here has years of smoke, oil and coal dust on it: nothing is bright or clean. */
+/**
+ * Everything in here has years of smoke, oil and coal dust on it: nothing is bright or clean.
+ * Getters: each use is a new Style the caller owns (under -mm=own a style borrowed from a global cannot be
+ * lent to Bucket.add, whose per-vertex callbacks may free anything).
+ */
+@final
 export class CabRecipes {
-    wall: Style = CAB_mat([0.0052, 0.0092, 0.0068], 0.78, 0.0, 1.0, 0.0);
-    plate: Style = CAB_mat([0.0105, 0.0095, 0.0088], 0.62, 0.35, 1.0, 0.0);
-    flange: Style = CAB_mat([0.014, 0.012, 0.0105], 0.52, 0.55, 1.0, 0.0);
-    iron: Style = CAB_mat([0.02, 0.017, 0.0145], 0.5, 0.6, 1.0, 0.0);
-    castIron: Style = CAB_mat([0.012, 0.0108, 0.01], 0.66, 0.45, 1.0, 0.0);
-    worn: Style = CAB_mat([0.13, 0.115, 0.098], 0.42, 0.9, 1.0, 0.0);
-    copper: Style = CAB_mat([0.085, 0.036, 0.019], 0.52, 0.9, 1.0, 0.0);
-    brass: Style = CAB_mat([0.125, 0.083, 0.031], 0.5, 0.88, 1.0, 0.0);
-    rim: Style = CAB_mat([0.058, 0.02, 0.012], 0.55, 0.45, 1.0, 0.0);
-    glass: Style = CAB_mat([0.004, 0.0045, 0.004], 0.07, 0.0, 1.0, 0.0);
-    backing: Style = CAB_mat([0.055, 0.05, 0.04], 0.6, 0.0, 1.0, 0.0);
-    dial: Style = CAB_mat([0.05, 0.045, 0.034], 0.2, 0.0, 1.0, 0.0);
-    soot: Style = CAB_mat([0.0042, 0.0037, 0.0032], 0.97, 0.0, 0.55, 0.0);
-    rib: Style = CAB_mat([0.0065, 0.0058, 0.005], 0.8, 0.25, 0.6, 0.0);
-    wood: Style = CAB_mat([0.024, 0.0135, 0.0075], 0.86, 0.0, 1.0, 0.0);
-    woodDark: Style = CAB_mat([0.011, 0.0065, 0.004], 0.9, 0.0, 1.0, 0.0);
-    grip: Style = CAB_mat([0.016, 0.0075, 0.004], 0.45, 0.0, 1.0, 0.0);
-    gap: Style = CAB_mat([0.0022, 0.002, 0.0018], 1.0, 0.0, 0.4, 0.0);
-    coal: Style = CAB_mat([0.0075, 0.0072, 0.0072], 0.52, 0.05, 1.0, 0.0);
-    scoop: Style = CAB_mat([0.0052, 0.0045, 0.004], 0.74, 0.3, 1.0, 0.0);
-    firebrick: Style = CAB_mat([0.03, 0.012, 0.006], 0.95, 0.0, 0.1, 0.0);
-    flame: Style = CAB_mat([0.02, 0.008, 0.003], 1.0, 0.0, 0.0, 1.0);
-    embers: Style = CAB_mat([0.02, 0.008, 0.003], 1.0, 0.0, 0.0, 2.0);
+    get wall(): Style { return CAB_mat([0.0052, 0.0092, 0.0068], 0.78, 0.0, 1.0, 0.0); }
+    get plate(): Style { return CAB_mat([0.0105, 0.0095, 0.0088], 0.62, 0.35, 1.0, 0.0); }
+    get flange(): Style { return CAB_mat([0.014, 0.012, 0.0105], 0.52, 0.55, 1.0, 0.0); }
+    get iron(): Style { return CAB_mat([0.02, 0.017, 0.0145], 0.5, 0.6, 1.0, 0.0); }
+    get castIron(): Style { return CAB_mat([0.012, 0.0108, 0.01], 0.66, 0.45, 1.0, 0.0); }
+    get worn(): Style { return CAB_mat([0.13, 0.115, 0.098], 0.42, 0.9, 1.0, 0.0); }
+    get copper(): Style { return CAB_mat([0.085, 0.036, 0.019], 0.52, 0.9, 1.0, 0.0); }
+    get brass(): Style { return CAB_mat([0.125, 0.083, 0.031], 0.5, 0.88, 1.0, 0.0); }
+    get rim(): Style { return CAB_mat([0.058, 0.02, 0.012], 0.55, 0.45, 1.0, 0.0); }
+    get glass(): Style { return CAB_mat([0.004, 0.0045, 0.004], 0.07, 0.0, 1.0, 0.0); }
+    get backing(): Style { return CAB_mat([0.055, 0.05, 0.04], 0.6, 0.0, 1.0, 0.0); }
+    get dial(): Style { return CAB_mat([0.05, 0.045, 0.034], 0.2, 0.0, 1.0, 0.0); }
+    get soot(): Style { return CAB_mat([0.0042, 0.0037, 0.0032], 0.97, 0.0, 0.55, 0.0); }
+    get rib(): Style { return CAB_mat([0.0065, 0.0058, 0.005], 0.8, 0.25, 0.6, 0.0); }
+    get wood(): Style { return CAB_mat([0.024, 0.0135, 0.0075], 0.86, 0.0, 1.0, 0.0); }
+    get woodDark(): Style { return CAB_mat([0.011, 0.0065, 0.004], 0.9, 0.0, 1.0, 0.0); }
+    get grip(): Style { return CAB_mat([0.016, 0.0075, 0.004], 0.45, 0.0, 1.0, 0.0); }
+    get gap(): Style { return CAB_mat([0.0022, 0.002, 0.0018], 1.0, 0.0, 0.4, 0.0); }
+    get coal(): Style { return CAB_mat([0.0075, 0.0072, 0.0072], 0.52, 0.05, 1.0, 0.0); }
+    get scoop(): Style { return CAB_mat([0.0052, 0.0045, 0.004], 0.74, 0.3, 1.0, 0.0); }
+    get firebrick(): Style { return CAB_mat([0.03, 0.012, 0.006], 0.95, 0.0, 0.1, 0.0); }
+    get flame(): Style { return CAB_mat([0.02, 0.008, 0.003], 1.0, 0.0, 0.0, 1.0); }
+    get embers(): Style { return CAB_mat([0.02, 0.008, 0.003], 1.0, 0.0, 0.0, 2.0); }
     // the crew
-    denim: Style = CAB_mat([0.0105, 0.0145, 0.027], 0.94, 0.0, 1.0, 0.0);
-    denimDark: Style = CAB_mat([0.0075, 0.0095, 0.017], 0.94, 0.0, 1.0, 0.0);
-    jacket: Style = CAB_mat([0.0095, 0.0095, 0.0115], 0.9, 0.0, 1.0, 0.0);
-    shirt: Style = CAB_mat([0.05, 0.043, 0.033], 0.93, 0.0, 1.0, 0.0);
-    skin: Style = CAB_mat([0.082, 0.049, 0.032], 0.74, 0.0, 1.0, 0.0);
-    hair: Style = CAB_mat([0.014, 0.0085, 0.005], 0.75, 0.0, 1.0, 0.0);
-    cloth: Style = CAB_mat([0.085, 0.008, 0.006], 0.9, 0.0, 1.0, 0.0);
-    cap: Style = CAB_mat([0.0058, 0.006, 0.0075], 0.82, 0.0, 1.0, 0.0);
-    boot: Style = CAB_mat([0.0075, 0.0055, 0.0042], 0.55, 0.0, 1.0, 0.0);
+    get denim(): Style { return CAB_mat([0.0105, 0.0145, 0.027], 0.94, 0.0, 1.0, 0.0); }
+    get denimDark(): Style { return CAB_mat([0.0075, 0.0095, 0.017], 0.94, 0.0, 1.0, 0.0); }
+    get jacket(): Style { return CAB_mat([0.0095, 0.0095, 0.0115], 0.9, 0.0, 1.0, 0.0); }
+    get shirt(): Style { return CAB_mat([0.05, 0.043, 0.033], 0.93, 0.0, 1.0, 0.0); }
+    get skin(): Style { return CAB_mat([0.082, 0.049, 0.032], 0.74, 0.0, 1.0, 0.0); }
+    get hair(): Style { return CAB_mat([0.014, 0.0085, 0.005], 0.75, 0.0, 1.0, 0.0); }
+    get cloth(): Style { return CAB_mat([0.085, 0.008, 0.006], 0.9, 0.0, 1.0, 0.0); }
+    get cap(): Style { return CAB_mat([0.0058, 0.006, 0.0075], 0.82, 0.0, 1.0, 0.0); }
+    get boot(): Style { return CAB_mat([0.0075, 0.0055, 0.0042], 0.55, 0.0, 1.0, 0.0); }
 }
 export const CAB_RECIPES: CabRecipes = new CabRecipes();
 
 // ---------------------------------------------------------------- three.js curves (r187)
 
-function CAB_normalize(v: number[]): number[] {
+function CAB_normalize(v: number[]): void {
     const len = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
     const s = 1.0 / (len !== 0.0 ? len : 1.0);
     v[0] = v[0] * s; v[1] = v[1] * s; v[2] = v[2] * s;
-    return v;
 }
 function CAB_cross(a: number[], b: number[]): number[] {
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -178,11 +182,11 @@ class CAB_Curve {
         let weight = p - ipf;
         if (weight === 0.0 && ip === l - 1) { ip = l - 2; weight = 1.0; }
         let p0: number[] = [0.0, 0.0, 0.0];
-        if (ip > 0) p0 = P[(ip - 1) % l];
+        if (ip > 0) { const q0 = P[(ip - 1) % l]; p0 = [q0[0], q0[1], q0[2]]; }
         else p0 = [(P[0][0] - P[1][0]) + P[0][0], (P[0][1] - P[1][1]) + P[0][1], (P[0][2] - P[1][2]) + P[0][2]];
         const p1 = P[ip % l], p2 = P[(ip + 1) % l];
         let p3: number[] = [0.0, 0.0, 0.0];
-        if (ip + 2 < l) p3 = P[(ip + 2) % l];
+        if (ip + 2 < l) { const q3 = P[(ip + 2) % l]; p3 = [q3[0], q3[1], q3[2]]; }
         else p3 = [(P[l - 1][0] - P[l - 2][0]) + P[l - 1][0], (P[l - 1][1] - P[l - 2][1]) + P[l - 1][1], (P[l - 1][2] - P[l - 2][2]) + P[l - 1][2]];
         const out: number[] = [0.0, 0.0, 0.0];
         const w2 = weight * weight, w3 = w2 * weight;
@@ -260,13 +264,17 @@ class CAB_Curve {
     getTangent(t: number): number[] {
         if (this.kind === CAB_K_LINE) {
             const P = this.pts;
-            return CAB_normalize([P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]]);
+            const d: number[] = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]];
+            CAB_normalize(d);
+            return d;
         }
         let t1 = t - 0.0001, t2 = t + 0.0001;
         if (t1 < 0.0) t1 = 0.0;
         if (t2 > 1.0) t2 = 1.0;
         const a = this.getPoint(t1), b = this.getPoint(t2);
-        return CAB_normalize([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+        const d: number[] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        CAB_normalize(d);
+        return d;
     }
 
     getTangentAt(u: number): number[] {
@@ -306,7 +314,8 @@ function CAB_tubeGeometry(curve: CAB_Curve, segments: int, radius: number, radia
     if (tx <= min) { min = tx; normal = [1.0, 0.0, 0.0]; }
     if (ty <= min) { min = ty; normal = [0.0, 1.0, 0.0]; }
     if (tz <= min) normal = [0.0, 0.0, 1.0];
-    let vec = CAB_normalize(CAB_cross(tangents[0], normal));
+    let vec = CAB_cross(tangents[0], normal);
+    CAB_normalize(vec);
     normals.push(CAB_cross(tangents[0], vec));
     binormals.push(CAB_cross(tangents[0], normals[0]));
     for (let i = 1; i <= segments; i++) {
@@ -319,8 +328,9 @@ function CAB_tubeGeometry(curve: CAB_Curve, segments: int, radius: number, radia
             const theta = Math.acos(CAB_clamp(CAB_dot(tangents[i - 1], tangents[i]), -1.0, 1.0));
             CAB_rotateAxis(ni, vec, theta);
         }
+        const bi = CAB_cross(tangents[i], ni);
         normals.push(ni);
-        binormals.push(CAB_cross(tangents[i], ni));
+        binormals.push(bi);
     }
     for (let i = 0; i <= segments; i++) {
         const P = curve.getPointAt(i / segments);
@@ -329,7 +339,8 @@ function CAB_tubeGeometry(curve: CAB_Curve, segments: int, radius: number, radia
             const v = j / radial * Math.PI * 2.0;
             const sin = Math.sin(v);
             const cos = -Math.cos(v);
-            const nn = CAB_normalize([cos * N[0] + sin * B[0], cos * N[1] + sin * B[1], cos * N[2] + sin * B[2]]);
+            const nn: number[] = [cos * N[0] + sin * B[0], cos * N[1] + sin * B[1], cos * N[2] + sin * B[2]];
+            CAB_normalize(nn);
             g.n.push(Math.fround(nn[0])); g.n.push(Math.fround(nn[1])); g.n.push(Math.fround(nn[2]));
             g.p.push(Math.fround(P[0] + radius * nn[0])); g.p.push(Math.fround(P[1] + radius * nn[1])); g.p.push(Math.fround(P[2] + radius * nn[2]));
         }
@@ -384,51 +395,18 @@ export function cabLimb(points: number[][], radii: number[], seg: int, wide: num
     const curve = CAB_spline(points);
     const n: int = (points.length - 1) * steps;
     const rings: int[] = [];
-    const side = CAB_normalize([right[0], right[1], right[2]]);
+    const side: number[] = [right[0], right[1], right[2]];
+    CAB_normalize(side);
     const u: number[] = [0.0, 0.0, 0.0], w: number[] = [0.0, 0.0, 0.0];
-    const radiusAt = (t: number): number => {
-        const k = t * (radii.length - 1);
-        let i: int = Math.floor(k);
-        if (i > radii.length - 2) i = radii.length - 2;
-        const fi: number = i;
-        return radii[i] + (radii[i + 1] - radii[i]) * (k - fi);
-    };
-    const frame = (tangent: number[]): void => {
-        const d = -(side[0] * tangent[0] + side[1] * tangent[1] + side[2] * tangent[2]);
-        u[0] = side[0] + tangent[0] * d; u[1] = side[1] + tangent[1] * d; u[2] = side[2] + tangent[2] * d;
-        CAB_normalize(u);
-        const c = CAB_normalize(CAB_cross(tangent, u));
-        w[0] = c[0]; w[1] = c[1]; w[2] = c[2];
-    };
-    const ring = (centre: number[], r: number): void => {
-        const start = part.count();
-        for (let j = 0; j <= seg; j++) {
-            const a = (j / seg) * Math.PI * 2.0;
-            const c = Math.cos(a) * wide * r, s = Math.sin(a) * deep * r;
-            part.vert(centre[0] + u[0] * c + w[0] * s, centre[1] + u[1] * c + w[1] * s, centre[2] + u[2] * c + w[2] * s, 0.0, 1.0, 0.0, 0.0, 0.0);
-        }
-        rings.push(start);
-    };
     // rounded cap, rings, rounded cap
-    const cap = (t: number, dir: number, k0: int, kstep: int): void => {
-        const p = curve.getPointAt(t), tangent = curve.getTangentAt(t);
-        frame(tangent);
-        const r = radiusAt(t);
-        for (let q = 0; q < 3; q++) {
-            const k = k0 + kstep * q;
-            const a = (k / 3.0) * (Math.PI / 2.0);
-            const sc = dir * Math.sin(a) * r * 0.75;
-            ring([p[0] + tangent[0] * sc, p[1] + tangent[1] * sc, p[2] + tangent[2] * sc], CAB_max(0.002, Math.cos(a) * r));
-        }
-    };
-    cap(0.0, -1.0, 3, -1);
+    CAB_limbCap(part, rings, curve, radii, side, u, w, seg, wide, deep, 0.0, -1.0, 3, -1);
     for (let i = 0; i <= n; i++) {
         const t = i / n;
         const p = curve.getPointAt(t);
-        frame(curve.getTangentAt(t));
-        ring(p, radiusAt(t));
+        CAB_limbFrame(side, u, w, curve.getTangentAt(t));
+        CAB_limbRing(part, rings, u, w, seg, wide, deep, p, CAB_limbRadius(radii, t));
     }
-    cap(1.0, 1.0, 1, 1);
+    CAB_limbCap(part, rings, curve, radii, side, u, w, seg, wide, deep, 1.0, 1.0, 1, 1);
     for (let k = 0; k < rings.length - 1; k++) {
         const lo = rings[k], hi = rings[k + 1];
         for (let j = 0; j < seg; j++) part.quad(lo + j, lo + j + 1, hi + j + 1, hi + j);
@@ -444,6 +422,44 @@ export function cabLimb(points: number[][], radii: number[], seg: int, wide: num
     return part;
 }
 
+// cabLimb's helpers (closures in cab.js; module functions here so -mm=own sees what they touch)
+function CAB_limbRadius(radii: number[], t: number): number {
+    const k = t * (radii.length - 1);
+    let i: int = Math.floor(k);
+    if (i > radii.length - 2) i = radii.length - 2;
+    const fi: number = i;
+    return radii[i] + (radii[i + 1] - radii[i]) * (k - fi);
+}
+function CAB_limbFrame(side: number[], u: number[], w: number[], tangent: number[]): void {
+    const d = -(side[0] * tangent[0] + side[1] * tangent[1] + side[2] * tangent[2]);
+    u[0] = side[0] + tangent[0] * d; u[1] = side[1] + tangent[1] * d; u[2] = side[2] + tangent[2] * d;
+    CAB_normalize(u);
+    const c = CAB_cross(tangent, u);
+    CAB_normalize(c);
+    w[0] = c[0]; w[1] = c[1]; w[2] = c[2];
+}
+function CAB_limbRing(part: Part, rings: int[], u: number[], w: number[], seg: int, wide: number, deep: number, centre: number[], r: number): void {
+    const start = part.count();
+    for (let j = 0; j <= seg; j++) {
+        const a = (j / seg) * Math.PI * 2.0;
+        const c = Math.cos(a) * wide * r, s = Math.sin(a) * deep * r;
+        part.vert(centre[0] + u[0] * c + w[0] * s, centre[1] + u[1] * c + w[1] * s, centre[2] + u[2] * c + w[2] * s, 0.0, 1.0, 0.0, 0.0, 0.0);
+    }
+    rings.push(start);
+}
+function CAB_limbCap(part: Part, rings: int[], curve: CAB_Curve, radii: number[], side: number[], u: number[], w: number[],
+    seg: int, wide: number, deep: number, t: number, dir: number, k0: int, kstep: int): void {
+    const p = curve.getPointAt(t), tangent = curve.getTangentAt(t);
+    CAB_limbFrame(side, u, w, tangent);
+    const r = CAB_limbRadius(radii, t);
+    for (let q = 0; q < 3; q++) {
+        const k = k0 + kstep * q;
+        const a = (k / 3.0) * (Math.PI / 2.0);
+        const sc = dir * Math.sin(a) * r * 0.75;
+        CAB_limbRing(part, rings, u, w, seg, wide, deep, [p[0] + tangent[0] * sc, p[1] + tangent[1] * sc, p[2] + tangent[2] * sc], CAB_max(0.002, Math.cos(a) * r));
+    }
+}
+
 /** limb with the default options. */
 function CAB_limb(points: number[][], radii: number[], right: number[]): Part {
     return cabLimb(points, radii, 12, 1.0, 1.0, right, 6);
@@ -455,27 +471,26 @@ function CAB_ellipsoid(rx: number, ry: number, rz: number, w: int, h: int): Part
 
 // ---------------------------------------------------------------- the backhead surface
 
-let CAB_OUTLINE: number[][] = [];
+// Filled once by CAB_outline(), then read in place (a borrow of a global cannot be held under -mm=own).
+const CAB_OUTLINE: number[][] = [];
 
-function CAB_outline(): number[][] {
-    if (CAB_OUTLINE.length > 0) return CAB_OUTLINE;
-    const pts: number[][] = [[0.775, 1.556]];
+function CAB_outline(): void {
+    if (CAB_OUTLINE.length > 0) return;
+    CAB_OUTLINE.push([0.775, 1.556]);
     for (let k = 0; k < belpaireSection.length; k++) {
         const x = belpaireSection[k][0] * 0.985, y = 1.55 + (belpaireSection[k][1] - 1.7) * 0.99;
-        if (y > 1.6) pts.push([x, y]);
+        if (y > 1.6) CAB_OUTLINE.push([x, y]);
     }
-    pts.push([-0.775, 1.556]);
-    for (let k = 1; k < 12; k++) pts.push([-0.775 + (1.55 * k) / 12.0, 1.556]);
-    CAB_OUTLINE = pts;
-    return pts;
+    CAB_OUTLINE.push([-0.775, 1.556]);
+    for (let k = 1; k < 12; k++) CAB_OUTLINE.push([-0.775 + (1.55 * k) / 12.0, 1.556]);
 }
 
 function CAB_edgeDistance(x: number, y: number): number {
-    const O = CAB_outline();
+    CAB_outline();
     let best = 9.0;
-    for (let i = 0; i < O.length; i++) {
-        const ax = O[i][0], ay = O[i][1];
-        const bx = O[(i + 1) % O.length][0], by = O[(i + 1) % O.length][1];
+    for (let i = 0; i < CAB_OUTLINE.length; i++) {
+        const ax = CAB_OUTLINE[i][0], ay = CAB_OUTLINE[i][1];
+        const bx = CAB_OUTLINE[(i + 1) % CAB_OUTLINE.length][0], by = CAB_OUTLINE[(i + 1) % CAB_OUTLINE.length][1];
         const dx = bx - ax, dy = by - ay;
         let den = dx * dx + dy * dy;
         if (den === 0.0) den = 1.0;
@@ -496,15 +511,15 @@ export function cabBackheadZ(x: number, y: number): number {
 }
 
 function CAB_backheadShell(): Part {
-    const O = CAB_outline();
+    CAB_outline();
     const part = new Part();
     const cx = 0.0, cy = 2.35;
     const rings: number[] = [1.0, 0.993, 0.98, 0.962, 0.94, 0.915, 0.885, 0.85, 0.8, 0.73, 0.64, 0.54, 0.43, 0.32, 0.21, 0.1];
-    const n: int = O.length;
+    const n: int = CAB_OUTLINE.length;
     for (let q = 0; q < rings.length; q++) {
         const s = rings[q];
         for (let j = 0; j < n; j++) {
-            const x = cx + (O[j][0] - cx) * s, y = cy + (O[j][1] - cy) * s;
+            const x = cx + (CAB_OUTLINE[j][0] - cx) * s, y = cy + (CAB_OUTLINE[j][1] - cy) * s;
             part.vert(x, y, cabBackheadZ(x, y), 0.0, 1.0, 0.0, 0.0, 0.0);
         }
     }
@@ -518,68 +533,66 @@ function CAB_backheadShell(): Part {
     const last: int = (rings.length - 1) * n;
     for (let j = 0; j < n; j++) part.tri(last + j, last + ((j + 1) % n), centre);
     part.computeNormals();
-    return orient(part, (x: number, y: number, z: number): number[] => [0.0, 0.0, -1.0]);
+    orient(part, (x: number, y: number, z: number): number[] => [0.0, 0.0, -1.0]);
+    return part;
 }
 
 // ---------------------------------------------------------------- fittings
 
 /** A bolted flange where something passes into the backhead. */
 function CAB_flange(B: Bucket, x: number, y: number, r: number, proud: number, recipe: Style): void {
-    const M = CAB_RECIPES;
     const z = cabBackheadZ(x, y);
     B.add(cyl(r, proud + 0.02, 14, AX_Z).at(x, y, z - proud / 2.0 + 0.01), recipe);
-    B.add(cyl(r * 0.52, proud * 1.4, 10, AX_Z).at(x, y, z - proud * 0.9), M.iron);
+    B.add(cyl(r * 0.52, proud * 1.4, 10, AX_Z).at(x, y, z - proud * 0.9), CAB_RECIPES.iron);
     for (let k = 0; k < 4; k++) {
         const a = (k / 4.0) * Math.PI * 2.0 + Math.PI / 4.0;
-        B.add(cyl(r * 0.14, 0.012, 6, AX_Z).at(x + Math.cos(a) * r * 0.74, y + Math.sin(a) * r * 0.74, z - proud - 0.004), M.iron);
+        B.add(cyl(r * 0.14, 0.012, 6, AX_Z).at(x + Math.cos(a) * r * 0.74, y + Math.sin(a) * r * 0.74, z - proud - 0.004), CAB_RECIPES.iron);
     }
 }
 
-class CAB_Parts {
-    parts: Part[] = [];
-    styles: Style[] = [];
-    push(p: Part, s: Style): void { this.parts.push(p); this.styles.push(s); }
+/** Place a handwheel part (turned a quarter about y first if asked) and add it. */
+function CAB_wheelPut(B: Bucket, part: Part, st: Style, turnY: boolean, x: number, y: number, z: number): void {
+    if (turnY) part.ry(Math.PI / 2.0);
+    part.at(x, y, z);
+    B.add(part, st);
 }
 
-/** A real handwheel: dished spokes, a rim, a hub and a square nut. Built facing -z, centred at its hub. */
-function CAB_handwheel(R: number, spokes: int, thick: number, turn: number, rim: Style): CAB_Parts {
-    const M = CAB_RECIPES;
-    const out = new CAB_Parts();
+/**
+ * A real handwheel: dished spokes, a rim, a hub and a square nut. Built facing -z, centred at its hub, then
+ * each part is turned a quarter about y if turnY, moved to (x, y, z) and added to B.
+ */
+function CAB_handwheel(B: Bucket, R: number, spokes: int, thick: number, turn: number, rim: Style, turnY: boolean, x: number, y: number, z: number): void {
     const tub: int = CAB_max(28.0, Math.round(R * 420.0));
-    out.push(torus(R, thick, 8, tub, CAB_TAU), rim);
+    CAB_wheelPut(B, torus(R, thick, 8, tub, CAB_TAU), rim, turnY, x, y, z);
     for (let k = 0; k < spokes; k++) {
         const a = turn + (k / spokes) * Math.PI * 2.0;
-        out.push(rodBetween2([0.0, 0.0, 0.02], [Math.cos(a) * (R - thick * 0.4), Math.sin(a) * (R - thick * 0.4), 0.0], thick * 0.62, 6, thick * 0.55), M.iron);
+        CAB_wheelPut(B, rodBetween2([0.0, 0.0, 0.02], [Math.cos(a) * (R - thick * 0.4), Math.sin(a) * (R - thick * 0.4), 0.0], thick * 0.62, 6, thick * 0.55), CAB_RECIPES.iron, turnY, x, y, z);
     }
-    out.push(cyl(R * 0.2, 0.026, 12, AX_Z).at(0.0, 0.0, 0.016), M.iron);
-    out.push(cyl(R * 0.1, 0.022, 6, AX_Z).at(0.0, 0.0, -0.006), M.worn);
-    return out;
+    CAB_wheelPut(B, cyl(R * 0.2, 0.026, 12, AX_Z).at(0.0, 0.0, 0.016), CAB_RECIPES.iron, turnY, x, y, z);
+    CAB_wheelPut(B, cyl(R * 0.1, 0.022, 6, AX_Z).at(0.0, 0.0, -0.006), CAB_RECIPES.worn, turnY, x, y, z);
 }
 
 /** A valve on the backhead: flange, body with its gland nut, spindle and handwheel facing the crew. */
 function CAB_valve(B: Bucket, x: number, y: number, R: number, spokes: int, turn: number, reach: number): number {
-    const M = CAB_RECIPES;
     const z = cabBackheadZ(x, y);
-    CAB_flange(B, x, y, R * 0.52 + 0.012, 0.014, M.flange);
-    B.add(sphere(R * 0.36 + 0.012, 12, 10).at(x, y, z - reach * 0.38), M.brass);
-    B.add(cyl(R * 0.2 + 0.006, reach * 0.3, 6, AX_Z).at(x, y, z - reach * 0.62), M.brass);
-    B.add(cyl(R * 0.09 + 0.003, reach * 0.5, 8, AX_Z).at(x, y, z - reach * 0.78), M.worn);
-    const hw = CAB_handwheel(R, spokes, CAB_max(0.0065, R * 0.12), turn, M.rim);
-    for (let q = 0; q < hw.parts.length; q++) B.add(hw.parts[q].at(x, y, z - reach - 0.012), hw.styles[q]);
+    CAB_flange(B, x, y, R * 0.52 + 0.012, 0.014, CAB_RECIPES.flange);
+    B.add(sphere(R * 0.36 + 0.012, 12, 10).at(x, y, z - reach * 0.38), CAB_RECIPES.brass);
+    B.add(cyl(R * 0.2 + 0.006, reach * 0.3, 6, AX_Z).at(x, y, z - reach * 0.62), CAB_RECIPES.brass);
+    B.add(cyl(R * 0.09 + 0.003, reach * 0.5, 8, AX_Z).at(x, y, z - reach * 0.78), CAB_RECIPES.worn);
+    CAB_handwheel(B, R, spokes, CAB_max(0.0065, R * 0.12), turn, CAB_RECIPES.rim, false, x, y, z - reach - 0.012);
     return z - reach;
 }
 
 /** A small round gauge on a short stalk: iron case, thin dull bezel, a dim dial from the atlas. */
 function CAB_gauge(B: Bucket, rect: number[], x: number, y: number, r: number, stand: number): number {
-    const M = CAB_RECIPES;
     const z = cabBackheadZ(x, y) - stand;
-    B.add(rodBetween([x, y - r * 0.5, cabBackheadZ(x, y - r * 0.5)], [x, y - r * 0.5, z + 0.02], 0.012, 8), M.brass);
-    B.add(cyl(r + 0.009, 0.034, 24, AX_Z).at(x, y, z + 0.006), M.castIron);
-    B.add(torus(r + 0.001, 0.0065, 8, 32, CAB_TAU).at(x, y, z - 0.013), M.brass);
+    B.add(rodBetween([x, y - r * 0.5, cabBackheadZ(x, y - r * 0.5)], [x, y - r * 0.5, z + 0.02], 0.012, 8), CAB_RECIPES.brass);
+    B.add(cyl(r + 0.009, 0.034, 24, AX_Z).at(x, y, z + 0.006), CAB_RECIPES.castIron);
+    B.add(torus(r + 0.001, 0.0065, 8, 32, CAB_TAU).at(x, y, z - 0.013), CAB_RECIPES.brass);
     const u0 = rect[0], v0 = rect[1], u1 = rect[2], v1 = rect[3];
     const cu = (u0 + u1) / 2.0, cv = (v0 + v1) / 2.0, hu = ((u1 - u0) / 2.0) * 0.82, hv = ((v1 - v0) / 2.0) * 0.82;
     const face = polygon(ellipsePts(0.0, 0.0, r - 0.003, r - 0.003, 28), [], (a: number, b: number): number[] => [x - a, y + b, z - 0.0125], [0.0, 0.0, -1.0]);
-    B.add(face, M.dial.withFn(CH_UV, (px: number, py: number, pz: number, nx: number, ny: number, nz: number, ta: number, tb: number): number[] =>
+    B.add(face, CAB_RECIPES.dial.withFn(CH_UV, (px: number, py: number, pz: number, nx: number, ny: number, nz: number, ta: number, tb: number): number[] =>
         [cu + ((x - px) / r) * hu, cv + ((py - y) / r) * hv]));
     return z;
 }
@@ -612,58 +625,68 @@ export class CabDress {
     cap: Style = new Style();
 }
 
-/**
- * A man in working clothes, from joint positions. Legs go into `B`; everything above the hips goes into
- * `U`, so that a man can bend while his boots stay planted.
+function CAB_vec(v: number[]): number[] { return [v[0], v[1], v[2]]; }
+
+/*
+ * A man in working clothes, from joint positions. Legs go into one bucket (CAB_manLegs); everything above
+ * the hips goes into another (CAB_manUpper), so that a man can bend while his boots stay planted. (cab.js
+ * man(B, pose, dress, U), split in two so the same bucket can take both halves; the joints are copied out
+ * of the pose as they are used, since -mm=own cannot keep a borrow of them across Bucket.add.)
  */
-function CAB_man(B: Bucket, pose: CabPose, dress: CabDress, U: Bucket): void {
-    const M = CAB_RECIPES;
-    const right = pose.right, look = pose.look;
+function CAB_manLegs(B: Bucket, pose: CabPose, legs: Style): void {
+    const right = CAB_vec(pose.right);
     const FY = CAB_FLOOR_Y;
     for (let s = 0; s < 2; s++) {
-        const hip = pose.hips[s], knee = pose.knees[s], ankle = pose.ankles[s];
+        const hip = CAB_vec(pose.hips[s]), knee = CAB_vec(pose.knees[s]), ankle = CAB_vec(pose.ankles[s]);
         const mid: number[] = [(hip[0] + knee[0]) / 2.0, (hip[1] + knee[1]) / 2.0, (hip[2] + knee[2]) / 2.0];
-        B.add(CAB_limb([hip, mid, knee], [0.092, 0.08, 0.064], right), dress.legs);
+        B.add(CAB_limb([hip, mid, CAB_vec(knee)], [0.092, 0.08, 0.064], right), legs);
         const calf: number[] = [knee[0] * 0.65 + ankle[0] * 0.35, knee[1] * 0.65 + ankle[1] * 0.35, knee[2] * 0.65 + ankle[2] * 0.35];
-        B.add(CAB_limb([knee, calf, ankle], [0.067, 0.07, 0.052], right), dress.legs);
+        B.add(CAB_limb([knee, calf, CAB_vec(ankle)], [0.067, 0.07, 0.052], right), legs);
         // boot: ankle, then the foot running forward along the floor
-        const dir = pose.toes.length > 0 ? pose.toes[s] : look;
-        B.add(CAB_limb([[ankle[0], ankle[1] + 0.03, ankle[2]], [ankle[0], FY + 0.052, ankle[2] + 0.01]], [0.056, 0.058], right), M.boot);
-        B.add(cabLimb([[ankle[0] - dir[0] * 0.035, FY + 0.048, ankle[2] - dir[2] * 0.035], [ankle[0] + dir[0] * 0.15, FY + 0.042, ankle[2] + dir[2] * 0.15]], [0.055, 0.047], 12, 1.0, 0.8, right, 6), M.boot);
+        let dir: number[] = [];
+        if (pose.toes.length > 0) dir = CAB_vec(pose.toes[s]);
+        else dir = CAB_vec(pose.look);
+        B.add(CAB_limb([[ankle[0], ankle[1] + 0.03, ankle[2]], [ankle[0], FY + 0.052, ankle[2] + 0.01]], [0.056, 0.058], right), CAB_RECIPES.boot);
+        B.add(cabLimb([[ankle[0] - dir[0] * 0.035, FY + 0.048, ankle[2] - dir[2] * 0.035], [ankle[0] + dir[0] * 0.15, FY + 0.042, ankle[2] + dir[2] * 0.15]], [0.055, 0.047], 12, 1.0, 0.8, right, 6), CAB_RECIPES.boot);
     }
-    const h0 = pose.hips[0], h1 = pose.hips[1];
-    const hipMid: number[] = [(h0[0] + h1[0]) / 2.0, (h0[1] + h1[1]) / 2.0, (h0[2] + h1[2]) / 2.0];
     // pelvis and the seat of the overalls
-    B.add(cabLimb([h0, h1], [0.108, 0.108], 12, 1.0, 0.95, [0.0, 1.0, 0.0], 6), dress.legs);
+    B.add(cabLimb([CAB_vec(pose.hips[0]), CAB_vec(pose.hips[1])], [0.108, 0.108], 12, 1.0, 0.95, [0.0, 1.0, 0.0], 6), legs);
+}
+
+function CAB_manUpper(U: Bucket, pose: CabPose, body: Style, sleeves: Style, collar: Style, cap: Style): void {
+    const right = CAB_vec(pose.right), look = CAB_vec(pose.look);
+    const h0 = CAB_vec(pose.hips[0]), h1 = CAB_vec(pose.hips[1]);
+    const hipMid: number[] = [(h0[0] + h1[0]) / 2.0, (h0[1] + h1[1]) / 2.0, (h0[2] + h1[2]) / 2.0];
     // torso: waist, ribcage, shoulders, one smooth form flattened front to back
-    U.add(cabLimb([hipMid, pose.waist, pose.chest, pose.upper], [0.15, 0.138, 0.176, 0.13], 18, 1.1, 0.74, right, 6), dress.body);
+    U.add(cabLimb([hipMid, CAB_vec(pose.waist), CAB_vec(pose.chest), CAB_vec(pose.upper)], [0.15, 0.138, 0.176, 0.13], 18, 1.1, 0.74, right, 6), body);
     // bib and braces read as a second layer on the chest
-    U.add(cabLimb([pose.shoulders[0], pose.upper, pose.shoulders[1]], [0.074, 0.098, 0.074], 12, 1.0, 0.86, [0.0, 1.0, 0.0], 6), dress.body);
+    U.add(cabLimb([CAB_vec(pose.shoulders[0]), CAB_vec(pose.upper), CAB_vec(pose.shoulders[1])], [0.074, 0.098, 0.074], 12, 1.0, 0.86, [0.0, 1.0, 0.0], 6), body);
     for (let s = 0; s < 2; s++) {
-        const sh = pose.shoulders[s], el = pose.elbows[s], hand = pose.hands[s];
+        const sh = CAB_vec(pose.shoulders[s]), el = CAB_vec(pose.elbows[s]), hand = CAB_vec(pose.hands[s]);
         const mid: number[] = [(sh[0] + el[0]) / 2.0, (sh[1] + el[1]) / 2.0, (sh[2] + el[2]) / 2.0];
-        U.add(CAB_limb([sh, mid, el], [0.07, 0.056, 0.047], right), dress.body);
+        U.add(CAB_limb([sh, mid, CAB_vec(el)], [0.07, 0.056, 0.047], right), body);
         const fore: number[] = [el[0] * 0.6 + hand[0] * 0.4, el[1] * 0.6 + hand[1] * 0.4, el[2] * 0.6 + hand[2] * 0.4];
         const wrist: number[] = [el[0] * 0.12 + hand[0] * 0.88, el[1] * 0.12 + hand[1] * 0.88, el[2] * 0.12 + hand[2] * 0.88];
-        U.add(CAB_limb([el, fore, wrist], [0.047, 0.045, 0.029], right), dress.sleeves);
-        U.add(cabLimb([wrist, hand], [0.033, 0.039], 12, 1.1, 0.74, right, 6), M.skin);
+        U.add(CAB_limb([el, fore, CAB_vec(wrist)], [0.047, 0.045, 0.029], right), sleeves);
+        U.add(cabLimb([wrist, hand], [0.033, 0.039], 12, 1.1, 0.74, right, 6), CAB_RECIPES.skin);
     }
     // neck, collar, head and cap
-    const h = pose.head;
-    U.add(CAB_limb([pose.upper, pose.neck, [h[0], h[1] - 0.05, h[2]]], [0.072, 0.052, 0.05], right), M.skin);
-    U.add(torus(0.062, 0.021, 8, 20, CAB_TAU).rx(Math.PI / 2.0).at(pose.neck[0], pose.neck[1] - 0.012, pose.neck[2]), dress.collar);
+    const hx = pose.head[0], hy = pose.head[1], hz = pose.head[2];
+    U.add(CAB_limb([CAB_vec(pose.upper), CAB_vec(pose.neck), [hx, hy - 0.05, hz]], [0.072, 0.052, 0.05], right), CAB_RECIPES.skin);
+    const nx = pose.neck[0], ny = pose.neck[1], nz = pose.neck[2];
+    U.add(torus(0.062, 0.021, 8, 20, CAB_TAU).rx(Math.PI / 2.0).at(nx, ny - 0.012, nz), collar);
     const yaw = Math.atan2(look[0], look[2]);
-    const place = (part: Part, dx: number, dy: number, dz: number): Part => part.at(dx, dy, dz).ry(yaw).at(h[0], h[1], h[2]);
-    U.add(place(CAB_ellipsoid(0.087, 0.112, 0.1, 20, 16), 0.0, 0.0, 0.0), M.skin);
-    U.add(place(CAB_ellipsoid(0.095, 0.085, 0.092, 16, 12), 0.0, 0.012, -0.02), M.hair);
-    U.add(place(CAB_ellipsoid(0.018, 0.026, 0.026, 10, 8), 0.0, -0.008, 0.098), M.skin);      // nose
+    // cab.js place(part, dx, dy, dz) = part.at(dx, dy, dz).ry(yaw).at(head), written out
+    U.add(CAB_ellipsoid(0.087, 0.112, 0.1, 20, 16).at(0.0, 0.0, 0.0).ry(yaw).at(hx, hy, hz), CAB_RECIPES.skin);
+    U.add(CAB_ellipsoid(0.095, 0.085, 0.092, 16, 12).at(0.0, 0.012, -0.02).ry(yaw).at(hx, hy, hz), CAB_RECIPES.hair);
+    U.add(CAB_ellipsoid(0.018, 0.026, 0.026, 10, 8).at(0.0, -0.008, 0.098).ry(yaw).at(hx, hy, hz), CAB_RECIPES.skin);      // nose
     for (let e = 0; e < 2; e++) {
         const s = e === 0 ? 1.0 : -1.0;
-        U.add(place(CAB_ellipsoid(0.012, 0.028, 0.02, 8, 8), s * 0.088, -0.005, -0.008), M.skin);
+        U.add(CAB_ellipsoid(0.012, 0.028, 0.02, 8, 8).at(s * 0.088, -0.005, -0.008).ry(yaw).at(hx, hy, hz), CAB_RECIPES.skin);
     }
     // flat cap with a short stiff peak
-    U.add(place(lathe([[0.0, -0.008], [0.096, -0.006], [0.112, 0.012], [0.108, 0.034], [0.084, 0.056], [0.044, 0.066], [0.0, 0.068]], 24, 0.9).rx(0.14), 0.0, 0.058, 0.006), dress.cap);
-    U.add(place(CAB_ellipsoid(0.066, 0.01, 0.056, 16, 6).rx(0.22), 0.0, 0.052, 0.106), dress.cap);
+    U.add(lathe([[0.0, -0.008], [0.096, -0.006], [0.112, 0.012], [0.108, 0.034], [0.084, 0.056], [0.044, 0.066], [0.0, 0.068]], 24, 0.9).rx(0.14).at(0.0, 0.058, 0.006).ry(yaw).at(hx, hy, hz), cap);
+    U.add(CAB_ellipsoid(0.066, 0.01, 0.056, 16, 6).rx(0.22).at(0.0, 0.052, 0.106).ry(yaw).at(hx, hy, hz), cap);
 }
 
 function CAB_driverPose(): CabPose {
@@ -722,7 +745,6 @@ function CAB_scoop(u: number, v: number): number[] {
 
 /** One pipe run of the backhead pipework, with its unions and saddle clips. */
 function CAB_pipe(B: Bucket, pts: number[][], r: number, recipe: Style): void {
-    const M = CAB_RECIPES;
     B.add(CAB_pipeRun(pts, r, 0.06, 8), recipe);
     // unions part way along the larger runs
     if (r > 0.015) {
@@ -730,12 +752,13 @@ function CAB_pipe(B: Bucket, pts: number[][], r: number, recipe: Style): void {
             if (i + 1 >= pts.length) break;
             const a = pts[i], b = pts[i + 1];
             const m: number[] = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
-            const d = CAB_normalize([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
-            B.add(rodBetween([m[0] - d[0] * 0.018, m[1] - d[1] * 0.018, m[2] - d[2] * 0.018], [m[0] + d[0] * 0.018, m[1] + d[1] * 0.018, m[2] + d[2] * 0.018], r * 1.34, 6), M.flange);
+            const d: number[] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            CAB_normalize(d);
+            B.add(rodBetween([m[0] - d[0] * 0.018, m[1] - d[1] * 0.018, m[2] - d[2] * 0.018], [m[0] + d[0] * 0.018, m[1] + d[1] * 0.018, m[2] + d[2] * 0.018], r * 1.34, 6), CAB_RECIPES.flange);
             // and a saddle clip screwed to the plate
             const cy = m[1] + d[1] * 0.1, cx = m[0] + d[0] * 0.1, cz = m[2] + d[2] * 0.1;
-            if (cz < cabBackheadZ(cx, cy) - 0.02) B.add(rodBetween([cx, cy, cz], [cx, cy, cabBackheadZ(cx, cy)], 0.008, 6), M.iron);
-            B.add(torus(r + 0.004, 0.005, 5, 14, CAB_TAU).rx(Math.PI / 2.0).at(cx, cy, cz), M.iron);
+            if (cz < cabBackheadZ(cx, cy) - 0.02) B.add(rodBetween([cx, cy, cz], [cx, cy, cabBackheadZ(cx, cy)], 0.008, 6), CAB_RECIPES.iron);
+            B.add(torus(r + 0.004, 0.005, 5, 14, CAB_TAU).rx(Math.PI / 2.0).at(cx, cy, cz), CAB_RECIPES.iron);
         }
     }
 }
@@ -744,15 +767,14 @@ function CAB_off(x: number, y: number, d: number): number[] { return [x, y, cabB
 function CAB_into(x: number, y: number): number[] { return [x, y, cabBackheadZ(x, y) + 0.01]; }
 
 export function buildCab(): CabMeshes {
-    const M = CAB_RECIPES;
     const FY = CAB_FLOOR_Y;
-    const out = new CabMeshes();
-    const B = out.body;
+    // the build owns its buckets (Bucket.add cannot be given a borrow of a field under -mm=own)
+    const B = cabBucket();
     const rand: TND_Rng = TND_mulberry32(5107);
-    const O = CAB_outline();
+    CAB_outline();
 
     // ---------------------------------------------------------------- floor: boards of uneven width under coal dust
-    B.add(slabS(-1.31, 1.31, 1.5, FY - 0.008, -6.5, -4.34), M.gap);
+    B.add(slabS(-1.31, 1.31, 1.5, FY - 0.008, -6.5, -4.34), CAB_RECIPES.gap);
     {
         let x = -1.29;
         while (x < 1.28) {
@@ -761,11 +783,12 @@ export function buildCab(): CabMeshes {
             let z = -6.49;
             while (z < -4.5) {
                 const len = CAB_min(-4.47 - z, 0.7 + rand.next() * 1.3);
-                const c = M.wood.color();
+                // a fresh wood recipe is a Style with just colour and surface set: tint its colour
+                const st = CAB_RECIPES.wood;
+                const c = st.color();
+                const c0 = c[0], c1 = c[1], c2 = c[2];
                 const y1 = FY - rand.next() * 0.0016;
-                const st = new Style();
-                st.vals[CH_COLOR] = [c[0] * tone, c[1] * tone, c[2] * tone];
-                st.vals[CH_SURF] = M.wood.surf();
+                st.vals[CH_COLOR] = [c0 * tone, c1 * tone, c2 * tone];
                 B.add(slab(x + 0.004, x + w - 0.002, FY - 0.02, y1, z, z + len - 0.004, 0.003, 1), st);
                 z += len;
             }
@@ -773,8 +796,8 @@ export function buildCab(): CabMeshes {
         }
     }
     // the steel shovelling lip under the firehole, polished only where the shovel strikes it
-    B.add(slab(-0.31, 0.31, FY - 0.004, FY + 0.006, -4.86, -4.5, 0.002, 1), M.iron);
-    B.add(slab(-0.17, 0.17, FY, FY + 0.009, -4.9, -4.84, 0.003, 1), M.castIron);
+    B.add(slab(-0.31, 0.31, FY - 0.004, FY + 0.006, -4.86, -4.5, 0.002, 1), CAB_RECIPES.iron);
+    B.add(slab(-0.17, 0.17, FY, FY + 0.009, -4.9, -4.84, 0.003, 1), CAB_RECIPES.castIron);
     // coal dust, slack and the odd lump underfoot, thickest where it spills in from the tender
     for (let i = 0; i < 210; i++) {
         const back = rand.next() < 0.68;
@@ -789,48 +812,48 @@ export function buildCab(): CabMeshes {
         if (back) z = -6.46 + Math.pow(rand.next(), 2.2) * 1.1;
         else z = -4.62 - rand.next() * 0.6;
         const size = 0.008 + Math.pow(rand.next(), 3.0) * 0.045;
-        B.add(coalLump(rand, size, 0.62).at(x, FY + size * 0.28, z), M.coal);
+        B.add(coalLump(rand, size, 0.62).at(x, FY + size * 0.28, z), CAB_RECIPES.coal);
     }
 
     // ---------------------------------------------------------------- side walls inside
     const side: number[][] = [[-6.45, 1.6], [-4.34, 1.6]];
-    for (let k = 0; k < CAB_CUT.length; k++) side.push(CAB_CUT[k]);
+    for (let k = 0; k < CAB_CUT.length; k++) side.push([CAB_CUT[k][0], CAB_CUT[k][1]]);
     for (let e = 0; e < 2; e++) {
         const s = e === 0 ? 1.0 : -1.0;
-        B.add(polygon(side, [], (z: number, y: number): number[] => [s * 1.292, y, z], [-s, 0.0, 0.0]), M.wall);
+        B.add(polygon(side, [], (z: number, y: number): number[] => [s * 1.292, y, z], [-s, 0.0, 0.0]), CAB_RECIPES.wall);
         // the stiffening flat that runs round the inside of the cut-out, and its rivets
         const rib: number[][] = [];
         for (let k = 0; k < CAB_CUT.length; k++) {
             const z = CAB_CUT[k][0], y = CAB_CUT[k][1];
             rib.push([s * 1.272, y - 0.032, z + (y > 3.3 ? 0.0 : 0.016)]);
         }
-        B.add(tubeFull(rib, 0.016, 6, 60, false), M.rib);
-        B.add(slab(s * 1.262, s * 1.292, 2.16, 2.2, -6.43, -4.36, 0.004, 1), M.rib);
-        for (let z = -6.3; z < -4.4; z += 0.16) B.add(sphere(0.011, 6, 4).at(s * 1.279, 1.72, z), M.iron);
+        B.add(tubeFull(rib, 0.016, 6, 60, false), CAB_RECIPES.rib);
+        B.add(slab(s * 1.262, s * 1.292, 2.16, 2.2, -6.43, -4.36, 0.004, 1), CAB_RECIPES.rib);
+        for (let z = -6.3; z < -4.4; z += 0.16) B.add(sphere(0.011, 6, 4).at(s * 1.279, 1.72, z), CAB_RECIPES.iron);
         // a grab rail inside the doorway
-        B.add(rodBetween([s * 1.25, 1.62, -6.38], [s * 1.25, 2.4, -6.38], 0.016, 8), M.worn);
+        B.add(rodBetween([s * 1.25, 1.62, -6.38], [s * 1.25, 2.4, -6.38], 0.016, 8), CAB_RECIPES.worn);
         const gy: number[] = [1.66, 2.36];
-        for (let q = 0; q < 2; q++) B.add(rodBetween([s * 1.25, gy[q], -6.38], [s * 1.292, gy[q], -6.38], 0.012, 6), M.iron);
+        for (let q = 0; q < 2; q++) B.add(rodBetween([s * 1.25, gy[q], -6.38], [s * 1.292, gy[q], -6.38], 0.012, 6), CAB_RECIPES.iron);
         // the front wall beside the firebox, and the frames of its two round lookout windows
-        B.add(torus(0.162, 0.014, 8, 32, CAB_TAU).at(s * 1.08, 3.1, -4.362), M.rib);
+        B.add(torus(0.162, 0.014, 8, 32, CAB_TAU).at(s * 1.08, 3.1, -4.362), CAB_RECIPES.rib);
         for (let k = 0; k < 8; k++) {
             const a = (k / 8.0) * Math.PI * 2.0;
-            B.add(sphere(0.01, 6, 4).at(s * 1.08 + Math.cos(a) * 0.188, 3.1 + Math.sin(a) * 0.188, -4.357), M.rib);
+            B.add(sphere(0.01, 6, 4).at(s * 1.08 + Math.cos(a) * 0.188, 3.1 + Math.sin(a) * 0.188, -4.357), CAB_RECIPES.rib);
         }
         // the padded arm rest along the sill of the cut-out, worn leather on a wooden capping
-        B.add(cabLimb([[s * 1.296, 2.468, -6.42], [s * 1.296, 2.474, -6.14], [s * 1.296, 2.492, -5.86], [s * 1.296, 2.525, -5.66]], [0.036, 0.043, 0.04, 0.024], 12, 0.9, 1.0, [1.0, 0.0, 0.0], 6), M.boot);
+        B.add(cabLimb([[s * 1.296, 2.468, -6.42], [s * 1.296, 2.474, -6.14], [s * 1.296, 2.492, -5.86], [s * 1.296, 2.525, -5.66]], [0.036, 0.043, 0.04, 0.024], 12, 0.9, 1.0, [1.0, 0.0, 0.0], 6), CAB_RECIPES.boot);
         // tip-up seat on its bracket
-        B.add(slab(s * 1.04, s * 1.27, 2.14, 2.185, -6.12, -5.86, 0.016, 1), M.wood);
-        B.add(rodBetween([s * 1.09, 2.14, -5.99], [s * 1.29, 1.9, -5.99], 0.014, 6), M.iron);
+        B.add(slab(s * 1.04, s * 1.27, 2.14, 2.185, -6.12, -5.86, 0.016, 1), CAB_RECIPES.wood);
+        B.add(rodBetween([s * 1.09, 2.14, -5.99], [s * 1.29, 1.9, -5.99], 0.014, 6), CAB_RECIPES.iron);
     }
     {
         const front: number[][] = [[-1.292, 1.6], [1.292, 1.6]];
         for (let i = 0; i <= 24; i++) { const x = 1.292 - (2.584 * i) / 24.0; front.push([x, cabRoofY(x) - 0.012]); }
         const spectacles: number[][][] = [ellipsePts(1.08, 3.1, 0.155, 0.155, 28), ellipsePts(-1.08, 3.1, 0.155, 0.155, 28)];
-        B.add(polygon(front, spectacles, (x: number, y: number): number[] => [x, y, -4.346], [0.0, 0.0, -1.0]), M.wall);
+        B.add(polygon(front, spectacles, (x: number, y: number): number[] => [x, y, -4.346], [0.0, 0.0, -1.0]), CAB_RECIPES.wall);
         for (let e = 0; e < 2; e++) {
             const s = e === 0 ? 1.0 : -1.0;
-            B.add(polygon(ellipsePts(s * 1.08, 3.1, 0.156, 0.156, 28), [], (x: number, y: number): number[] => [x, y, -4.332], [0.0, 0.0, -1.0]), M.glass);
+            B.add(polygon(ellipsePts(s * 1.08, 3.1, 0.156, 0.156, 28), [], (x: number, y: number): number[] => [x, y, -4.332], [0.0, 0.0, -1.0]), CAB_RECIPES.glass);
         }
     }
 
@@ -840,30 +863,30 @@ export function buildCab(): CabMeshes {
         const z = -6.075 + 1.83 * v;
         const q = x / 1.39;
         return [x, 3.444 + 0.29 * CAB_max(0.0, 1.0 - q * q), z];
-    }, 28, 8, (x: number, y: number, z: number): number[] => [0.0, -1.0, 0.0]), M.soot);
+    }, 28, 8, (x: number, y: number, z: number): number[] => [0.0, -1.0, 0.0]), CAB_RECIPES.soot);
     const hoops: number[] = [-4.66, -5.38, -5.98];
     for (let h = 0; h < 3; h++) {
         const z = hoops[h];
         const pts: number[][] = [];
         for (let i = 0; i <= 20; i++) { const x = -1.27 + (2.54 * i) / 20.0; const q = x / 1.39; pts.push([x, 3.414 + 0.29 * CAB_max(0.0, 1.0 - q * q), z]); }
-        B.add(tubeFull(pts, 0.019, 6, 40, false), M.rib);
+        B.add(tubeFull(pts, 0.019, 6, 40, false), CAB_RECIPES.rib);
     }
     const purlins: number[] = [-0.62, 0.0, 0.62];
     for (let h = 0; h < 3; h++) {
         const x = purlins[h];
         const q = x / 1.39;
         const y = 3.429 + 0.29 * (1.0 - q * q);
-        B.add(rodBetween([x, y, -6.03], [x, y, -4.37], 0.009, 5), M.rib);
+        B.add(rodBetween([x, y, -6.03], [x, y, -4.37], 0.009, 5), CAB_RECIPES.rib);
     }
 
     // ---------------------------------------------------------------- the backhead
-    B.add(CAB_backheadShell(), M.plate);
+    B.add(CAB_backheadShell(), CAB_RECIPES.plate);
     // rivets round the flange
     {
         let acc = 0.0;
-        for (let i = 0; i < O.length; i++) {
-            const ax = O[i][0], ay = O[i][1];
-            const bx = O[(i + 1) % O.length][0], by = O[(i + 1) % O.length][1];
+        for (let i = 0; i < CAB_OUTLINE.length; i++) {
+            const ax = CAB_OUTLINE[i][0], ay = CAB_OUTLINE[i][1];
+            const bx = CAB_OUTLINE[(i + 1) % CAB_OUTLINE.length][0], by = CAB_OUTLINE[(i + 1) % CAB_OUTLINE.length][1];
             const len = CAB_hypot2(bx - ax, by - ay);
             while (acc < len) {
                 const x0 = ax + ((bx - ax) * acc) / len, y0 = ay + ((by - ay) * acc) / len;
@@ -871,7 +894,7 @@ export function buildCab(): CabMeshes {
                 let l = CAB_hypot2(dx, dy);
                 if (l === 0.0) l = 1.0;
                 const x = x0 + (dx / l) * 0.135, y = y0 + (dy / l) * 0.135;
-                if (y > 1.62) B.add(sphere(0.0125, 6, 4).at(x, y, cabBackheadZ(x, y)), M.flange);
+                if (y > 1.62) B.add(sphere(0.0125, 6, 4).at(x, y, cabBackheadZ(x, y)), CAB_RECIPES.flange);
                 acc += 0.082;
             }
             acc -= len;
@@ -881,7 +904,7 @@ export function buildCab(): CabMeshes {
     for (let row = 0; row < 3; row++) {
         for (let k = -5; k <= 5; k++) {
             const x = k * 0.112 + (row % 2) * 0.056, y = 3.16 - row * 0.1;
-            if (CAB_edgeDistance(x, y) > 0.17 && (Math.abs(x) > 0.38 || row === 0)) B.add(sphere(0.014, 7, 5).at(x, y, cabBackheadZ(x, y)), M.castIron);
+            if (CAB_edgeDistance(x, y) > 0.17 && (Math.abs(x) > 0.38 || row === 0)) B.add(sphere(0.014, 7, 5).at(x, y, cabBackheadZ(x, y)), CAB_RECIPES.castIron);
         }
     }
     // washout plugs in the corners, each an oval cover with a bridge bar
@@ -889,9 +912,9 @@ export function buildCab(): CabMeshes {
     for (let q = 0; q < 4; q++) {
         const x = plugs[q][0], y = plugs[q][1];
         const z = cabBackheadZ(x, y);
-        B.add(cyl(0.056, 0.03, 18, AX_Z).at(0.0, 0.0, 0.0).scale(1.25, 1.0, 1.0).at(x, y, z - 0.008), M.castIron);
-        B.add(slab(x - 0.075, x + 0.075, y - 0.013, y + 0.013, z - 0.038, z - 0.022, 0.006, 1), M.iron);
-        B.add(cyl(0.015, 0.02, 6, AX_Z).at(x, y, z - 0.046), M.iron);
+        B.add(cyl(0.056, 0.03, 18, AX_Z).at(0.0, 0.0, 0.0).scale(1.25, 1.0, 1.0).at(x, y, z - 0.008), CAB_RECIPES.castIron);
+        B.add(slab(x - 0.075, x + 0.075, y - 0.013, y + 0.013, z - 0.038, z - 0.022, 0.006, 1), CAB_RECIPES.iron);
+        B.add(cyl(0.015, 0.02, 6, AX_Z).at(x, y, z - 0.046), CAB_RECIPES.iron);
     }
 
     // ---------------------------------------------------------------- the firehole, recessed in a cast ring
@@ -900,7 +923,7 @@ export function buildCab(): CabMeshes {
         const face = cabBackheadZ(fx, fy) - 0.004;
         const oval = (o: number): number[][] => ellipsePts(fx, fy, rx + o, ry + o, 40);
         // the glowing hole itself, set back at the plate
-        B.add(polygon(oval(0.004), [], (x: number, y: number): number[] => [x, y, face - 0.002], [0.0, 0.0, -1.0]), M.flame);
+        B.add(polygon(oval(0.004), [], (x: number, y: number): number[] => [x, y, face - 0.002], [0.0, 0.0, -1.0]), CAB_RECIPES.flame);
         // a heap of burning lumps along the bottom of the opening, for depth
         for (let i = 0; i < 46; i++) {
             const t = rand.next() * 2.0 - 1.0;
@@ -911,30 +934,30 @@ export function buildCab(): CabMeshes {
             const y = floor + rand.next() * CAB_max(0.0, top - floor);
             const size = 0.012 + rand.next() * 0.022;
             const lump = coalLump(rand, size, 0.8);
-            B.add(lump.at(x, y, face - 0.012 - rand.next() * 0.022), M.embers);
+            B.add(lump.at(x, y, face - 0.012 - rand.next() * 0.022), CAB_RECIPES.embers);
         }
         // lining of the hole, and the ring that stands proud of it: the fire sits well back inside
         const map = (x: number, y: number, h: number): number[] => [x, y, face - h];
-        B.add(moulding(oval, [[0.004, 0.062], [-0.006, 0.0]], map, [0.0, 0.0, -1.0]), M.firebrick);
-        B.add(moulding(oval, [[0.082, 0.0], [0.074, 0.044], [0.05, 0.066], [0.018, 0.07], [0.004, 0.062]], map, [0.0, 0.0, -1.0]), M.castIron);
+        B.add(moulding(oval, [[0.004, 0.062], [-0.006, 0.0]], map, [0.0, 0.0, -1.0]), CAB_RECIPES.firebrick);
+        B.add(moulding(oval, [[0.082, 0.0], [0.074, 0.044], [0.05, 0.066], [0.018, 0.07], [0.004, 0.062]], map, [0.0, 0.0, -1.0]), CAB_RECIPES.castIron);
         for (let k = 0; k < 14; k++) {
             const a = (k / 14.0) * Math.PI * 2.0 + 0.2;
-            B.add(sphere(0.012, 6, 4).at(fx + Math.cos(a) * (rx + 0.052), fy + Math.sin(a) * (ry + 0.052), face - 0.064), M.iron);
+            B.add(sphere(0.012, 6, 4).at(fx + Math.cos(a) * (rx + 0.052), fy + Math.sin(a) * (ry + 0.052), face - 0.064), CAB_RECIPES.iron);
         }
         // two sliding doors run on bars above and below; they stand part open
         const bars: number[] = [fy + ry + 0.034, fy - ry - 0.034];
-        for (let q = 0; q < 2; q++) { const y = bars[q]; B.add(slab(-0.36, 0.36, y - 0.011, y + 0.011, face - 0.098, face - 0.078, 0.004, 1), M.iron); }
+        for (let q = 0; q < 2; q++) { const y = bars[q]; B.add(slab(-0.36, 0.36, y - 0.011, y + 0.011, face - 0.098, face - 0.078, 0.004, 1), CAB_RECIPES.iron); }
         for (let e = 0; e < 2; e++) {
             const s = e === 0 ? 1.0 : -1.0, inner = e === 0 ? 0.088 : 0.112;
             const leaf: number[][] = [[inner, -0.122], [0.235, -0.122], [0.262, -0.05], [0.262, 0.05], [0.235, 0.122], [inner, 0.122], [inner + 0.022, 0.05], [inner + 0.022, -0.05]];
-            B.add(polygon(leaf, [], (a: number, b: number): number[] => [fx + s * a, fy + b, face - 0.092], [0.0, 0.0, -1.0]), M.castIron);
+            B.add(polygon(leaf, [], (a: number, b: number): number[] => [fx + s * a, fy + b, face - 0.092], [0.0, 0.0, -1.0]), CAB_RECIPES.castIron);
             const edge: number[][] = [];
             for (let k = 0; k <= leaf.length; k++) { const p = leaf[k % leaf.length]; edge.push([fx + s * p[0], fy + p[1], face - 0.093]); }
-            B.add(tubeFull(edge, 0.007, 5, 50, false), M.iron);
-            B.add(rodBetween([fx + s * 0.19, fy, face - 0.094], [fx + s * 0.19, fy, face - 0.126], 0.009, 6), M.worn);
-            B.add(sphere(0.017, 8, 6).at(fx + s * 0.19, fy, face - 0.128), M.worn);
+            B.add(tubeFull(edge, 0.007, 5, 50, false), CAB_RECIPES.iron);
+            B.add(rodBetween([fx + s * 0.19, fy, face - 0.094], [fx + s * 0.19, fy, face - 0.126], 0.009, 6), CAB_RECIPES.worn);
+            B.add(sphere(0.017, 8, 6).at(fx + s * 0.19, fy, face - 0.128), CAB_RECIPES.worn);
             const dys: number[] = [-0.07, 0.07];
-            for (let q = 0; q < 2; q++) B.add(cyl(0.012, 0.012, 6, AX_Z).at(fx + s * 0.205, fy + dys[q], face - 0.096), M.iron);
+            for (let q = 0; q < 2; q++) B.add(cyl(0.012, 0.012, 6, AX_Z).at(fx + s * 0.205, fy + dys[q], face - 0.096), CAB_RECIPES.iron);
         }
         // the deflector hood over the hole and the flap it drops into
         const hood = surface((u: number, v: number): number[] => {
@@ -943,73 +966,72 @@ export function buildCab(): CabMeshes {
             const bow = 1.0 - bq * bq;
             return [x, fy + ry + 0.072 + bow * 0.022 - v * 0.016, face - 0.02 - v * 0.105];
         }, 14, 3, (x: number, y: number, z: number): number[] => [0.0, 1.0, -0.2]);
-        B.add(hood, M.iron);
-        B.add(hood.clone().at(0.0, -0.007, 0.0).flip(), M.castIron);
+        B.add(hood, CAB_RECIPES.iron);
+        B.add(hood.clone().at(0.0, -0.007, 0.0).flip(), CAB_RECIPES.castIron);
         // the chain that works the doors
-        B.add(tube([[fx + 0.19, fy + 0.02, face - 0.13], [fx + 0.27, fy - 0.12, face - 0.13], [fx + 0.36, fy - 0.1, face - 0.1], [fx + 0.4, fy - 0.2, face - 0.05]], 0.0055, 5), M.iron);
+        B.add(tube([[fx + 0.19, fy + 0.02, face - 0.13], [fx + 0.27, fy - 0.12, face - 0.13], [fx + 0.36, fy - 0.1, face - 0.1], [fx + 0.4, fy - 0.2, face - 0.05]], 0.0055, 5), CAB_RECIPES.iron);
     }
 
     // ---------------------------------------------------------------- the warming shelf over the fire, with a tea can
     {
         const y = 2.315;
         const z = cabBackheadZ(0.0, y);
-        B.add(slab(-0.24, 0.24, y - 0.012, y, z - 0.115, z + 0.004, 0.003, 1), M.iron);
-        B.add(slab(-0.24, 0.24, y - 0.004, y + 0.024, z - 0.118, z - 0.108, 0.003, 1), M.iron);
+        B.add(slab(-0.24, 0.24, y - 0.012, y, z - 0.115, z + 0.004, 0.003, 1), CAB_RECIPES.iron);
+        B.add(slab(-0.24, 0.24, y - 0.004, y + 0.024, z - 0.118, z - 0.108, 0.003, 1), CAB_RECIPES.iron);
         const xs: number[] = [-0.19, 0.19];
-        for (let q = 0; q < 2; q++) { const x = xs[q]; B.add(rodBetween([x, y - 0.012, z - 0.09], [x, y - 0.085, cabBackheadZ(x, y - 0.085)], 0.009, 5), M.iron); }
-        B.add(cyl(0.043, 0.105, 16, AX_Y).at(0.13, y + 0.053, z - 0.062), M.worn);
-        B.add(cyl(0.046, 0.012, 16, AX_Y).at(0.13, y + 0.11, z - 0.062), M.castIron);
-        B.add(torus(0.04, 0.004, 5, 20, Math.PI).at(0.13, y + 0.116, z - 0.062), M.iron);
-        B.add(cyl(0.03, 0.062, 12, AX_Y).at(-0.14, y + 0.031, z - 0.06), M.copper);
+        for (let q = 0; q < 2; q++) { const x = xs[q]; B.add(rodBetween([x, y - 0.012, z - 0.09], [x, y - 0.085, cabBackheadZ(x, y - 0.085)], 0.009, 5), CAB_RECIPES.iron); }
+        B.add(cyl(0.043, 0.105, 16, AX_Y).at(0.13, y + 0.053, z - 0.062), CAB_RECIPES.worn);
+        B.add(cyl(0.046, 0.012, 16, AX_Y).at(0.13, y + 0.11, z - 0.062), CAB_RECIPES.castIron);
+        B.add(torus(0.04, 0.004, 5, 20, Math.PI).at(0.13, y + 0.116, z - 0.062), CAB_RECIPES.iron);
+        B.add(cyl(0.03, 0.062, 12, AX_Y).at(-0.14, y + 0.031, z - 0.06), CAB_RECIPES.copper);
     }
 
     // ---------------------------------------------------------------- steam turret across the top with its wheels
     {
         const y = 3.17;
         const z = cabBackheadZ(0.0, y) - 0.085;
-        B.add(cyl(0.04, 0.6, 14, AX_X).at(0.0, y, z), M.brass);
+        B.add(cyl(0.04, 0.6, 14, AX_X).at(0.0, y, z), CAB_RECIPES.brass);
         const ends: number[] = [-0.3, 0.3];
-        for (let q = 0; q < 2; q++) B.add(sphere(0.047, 12, 8).at(ends[q], y, z), M.brass);
+        for (let q = 0; q < 2; q++) B.add(sphere(0.047, 12, 8).at(ends[q], y, z), CAB_RECIPES.brass);
         const feet: number[] = [-0.17, 0.19];
         for (let q = 0; q < 2; q++) {
             const x = feet[q];
-            B.add(rodBetween([x, y, z], [x, y, cabBackheadZ(x, y)], 0.03, 10), M.iron);
-            CAB_flange(B, x, y, 0.052, 0.014, M.flange);
+            B.add(rodBetween([x, y, z], [x, y, cabBackheadZ(x, y)], 0.03, 10), CAB_RECIPES.iron);
+            CAB_flange(B, x, y, 0.052, 0.014, CAB_RECIPES.flange);
         }
         const wheels: number[] = [-0.24, -0.075, 0.095, 0.245];
         for (let k = 0; k < 4; k++) {
             const x = wheels[k];
-            B.add(cyl(0.019, 0.05, 6, AX_Z).at(x, y, z - 0.045), M.brass);
-            B.add(cyl(0.007, 0.05, 6, AX_Z).at(x, y, z - 0.085), M.worn);
-            const hw = CAB_handwheel(0.04, 5, 0.0064, k * 0.7, M.rim);
-            for (let q = 0; q < hw.parts.length; q++) B.add(hw.parts[q].at(x, y, z - 0.112), hw.styles[q]);
+            B.add(cyl(0.019, 0.05, 6, AX_Z).at(x, y, z - 0.045), CAB_RECIPES.brass);
+            B.add(cyl(0.007, 0.05, 6, AX_Z).at(x, y, z - 0.085), CAB_RECIPES.worn);
+            CAB_handwheel(B, 0.04, 5, 0.0064, k * 0.7, CAB_RECIPES.rim, false, x, y, z - 0.112);
         }
         // main steam off the top, up through the cab front
-        B.add(CAB_pipeRun([[0.0, y + 0.03, z], [0.0, 3.33, z], [0.1, 3.4, -4.4], [0.1, 3.42, -4.34]], 0.028, 0.05, 10), M.iron);
-        B.add(torus(0.03, 0.008, 6, 16, CAB_TAU).rx(Math.PI / 2.0).at(0.0, y + 0.07, z), M.brass);
+        B.add(CAB_pipeRun([[0.0, y + 0.03, z], [0.0, 3.33, z], [0.1, 3.4, -4.4], [0.1, 3.42, -4.34]], 0.028, 0.05, 10), CAB_RECIPES.iron);
+        B.add(torus(0.03, 0.008, 6, 16, CAB_TAU).rx(Math.PI / 2.0).at(0.0, y + 0.07, z), CAB_RECIPES.brass);
     }
 
     // ---------------------------------------------------------------- pipework, every end seated in a flange or a valve
     {
         const turretZ = cabBackheadZ(0.0, 3.17) - 0.085;
         // delivery to the two injector steam valves, then down into the footplate
-        CAB_pipe(B, [[-0.31, 3.17, turretZ], CAB_off(-0.45, 3.15, 0.062), CAB_off(-0.5, 2.95, 0.048), CAB_off(-0.505, 2.47, 0.055), CAB_into(-0.505, 2.47)], 0.019, M.copper);
-        CAB_pipe(B, [[0.31, 3.17, turretZ], CAB_off(0.46, 3.13, 0.062), CAB_off(0.505, 2.92, 0.048), CAB_off(0.5, 2.42, 0.055), CAB_into(0.5, 2.42)], 0.019, M.copper);
-        CAB_pipe(B, [CAB_off(-0.5, 2.37, 0.05), CAB_off(-0.52, 2.2, 0.048), CAB_off(-0.43, 2.0, 0.048), CAB_off(-0.43, 1.74, 0.048), [-0.46, 1.55, cabBackheadZ(-0.46, 1.66) - 0.05]], 0.024, M.copper);
-        CAB_pipe(B, [CAB_off(0.5, 2.32, 0.05), CAB_off(0.52, 2.16, 0.048), CAB_off(0.43, 1.96, 0.048), CAB_off(0.43, 1.74, 0.048), [0.47, 1.55, cabBackheadZ(0.47, 1.66) - 0.05]], 0.024, M.copper);
+        CAB_pipe(B, [[-0.31, 3.17, turretZ], CAB_off(-0.45, 3.15, 0.062), CAB_off(-0.5, 2.95, 0.048), CAB_off(-0.505, 2.47, 0.055), CAB_into(-0.505, 2.47)], 0.019, CAB_RECIPES.copper);
+        CAB_pipe(B, [[0.31, 3.17, turretZ], CAB_off(0.46, 3.13, 0.062), CAB_off(0.505, 2.92, 0.048), CAB_off(0.5, 2.42, 0.055), CAB_into(0.5, 2.42)], 0.019, CAB_RECIPES.copper);
+        CAB_pipe(B, [CAB_off(-0.5, 2.37, 0.05), CAB_off(-0.52, 2.2, 0.048), CAB_off(-0.43, 2.0, 0.048), CAB_off(-0.43, 1.74, 0.048), [-0.46, 1.55, cabBackheadZ(-0.46, 1.66) - 0.05]], 0.024, CAB_RECIPES.copper);
+        CAB_pipe(B, [CAB_off(0.5, 2.32, 0.05), CAB_off(0.52, 2.16, 0.048), CAB_off(0.43, 1.96, 0.048), CAB_off(0.43, 1.74, 0.048), [0.47, 1.55, cabBackheadZ(0.47, 1.66) - 0.05]], 0.024, CAB_RECIPES.copper);
         // blower valve and its feed
-        CAB_pipe(B, [[-0.17, 3.14, turretZ], CAB_off(-0.17, 3.02, 0.06), CAB_off(-0.36, 2.9, 0.048), CAB_off(-0.37, 2.67, 0.05), CAB_into(-0.37, 2.67)], 0.012, M.copper);
+        CAB_pipe(B, [[-0.17, 3.14, turretZ], CAB_off(-0.17, 3.02, 0.06), CAB_off(-0.36, 2.9, 0.048), CAB_off(-0.37, 2.67, 0.05), CAB_into(-0.37, 2.67)], 0.012, CAB_RECIPES.copper);
         // gauge pipes, small bore
-        CAB_pipe(B, [[0.18, 3.19, turretZ], CAB_off(0.2, 3.1, 0.07), CAB_off(0.17, 3.03, 0.075)], 0.007, M.copper);
-        CAB_pipe(B, [[-0.28, 3.15, turretZ], CAB_off(-0.38, 3.06, 0.06), CAB_off(-0.43, 2.99, 0.068)], 0.006, M.copper);
-        CAB_pipe(B, [CAB_off(0.44, 2.72, 0.06), CAB_off(0.41, 2.64, 0.05), CAB_off(0.31, 2.62, 0.045), CAB_into(0.31, 2.62)], 0.006, M.copper);
+        CAB_pipe(B, [[0.18, 3.19, turretZ], CAB_off(0.2, 3.1, 0.07), CAB_off(0.17, 3.03, 0.075)], 0.007, CAB_RECIPES.copper);
+        CAB_pipe(B, [[-0.28, 3.15, turretZ], CAB_off(-0.38, 3.06, 0.06), CAB_off(-0.43, 2.99, 0.068)], 0.006, CAB_RECIPES.copper);
+        CAB_pipe(B, [CAB_off(0.44, 2.72, 0.06), CAB_off(0.41, 2.64, 0.05), CAB_off(0.31, 2.62, 0.045), CAB_into(0.31, 2.62)], 0.006, CAB_RECIPES.copper);
         // a long sanding and brake pipe across the foot of the plate
-        CAB_pipe(B, [CAB_into(-0.68, 1.88), CAB_off(-0.62, 1.88, 0.04), CAB_off(-0.52, 1.7, 0.035), CAB_off(0.52, 1.7, 0.035), CAB_off(0.62, 1.88, 0.04), CAB_into(0.68, 1.88)], 0.013, M.iron);
+        CAB_pipe(B, [CAB_into(-0.68, 1.88), CAB_off(-0.62, 1.88, 0.04), CAB_off(-0.52, 1.7, 0.035), CAB_off(0.52, 1.7, 0.035), CAB_off(0.62, 1.88, 0.04), CAB_into(0.68, 1.88)], 0.013, CAB_RECIPES.iron);
         // elbow flanges at the ends that go into the footplate
         const ex: number[] = [-0.46, 0.47];
-        for (let q = 0; q < 2; q++) { const x = ex[q]; B.add(cyl(0.05, 0.03, 14, AX_Y).at(x, 1.575, cabBackheadZ(x, 1.66) - 0.05), M.flange); }
+        for (let q = 0; q < 2; q++) { const x = ex[q]; B.add(cyl(0.05, 0.03, 14, AX_Y).at(x, 1.575, cabBackheadZ(x, 1.66) - 0.05), CAB_RECIPES.flange); }
         const fl: number[][] = [[-0.68, 1.88], [0.68, 1.88], [0.31, 2.62], [-0.37, 2.67], [-0.505, 2.47], [0.5, 2.42]];
-        for (let q = 0; q < fl.length; q++) CAB_flange(B, fl[q][0], fl[q][1], 0.03, 0.012, M.flange);
+        for (let q = 0; q < fl.length; q++) CAB_flange(B, fl[q][0], fl[q][1], 0.03, 0.012, CAB_RECIPES.flange);
     }
     CAB_valve(B, -0.505, 2.42, 0.082, 6, 0.2, 0.12);
     CAB_valve(B, 0.5, 2.37, 0.082, 6, 0.75, 0.12);
@@ -1029,109 +1051,113 @@ export function buildCab(): CabMeshes {
         const ys: number[] = [lo, hi];
         for (let q = 0; q < 2; q++) {
             const y = ys[q];
-            CAB_flange(B, x, y, 0.03, 0.012, M.flange);
-            B.add(rodBetween([x, y, cabBackheadZ(x, y)], [x, y, z], 0.017, 8), M.brass);
-            B.add(sphere(0.026, 10, 8).at(x, y, z), M.brass);
+            CAB_flange(B, x, y, 0.03, 0.012, CAB_RECIPES.flange);
+            B.add(rodBetween([x, y, cabBackheadZ(x, y)], [x, y, z], 0.017, 8), CAB_RECIPES.brass);
+            B.add(sphere(0.026, 10, 8).at(x, y, z), CAB_RECIPES.brass);
             const s = x > 0.0 ? 1.0 : (x < 0.0 ? -1.0 : 0.0);
-            B.add(rodBetween([x, y, z], [x + s * 0.07, y - 0.012, z - 0.012], 0.0065, 6), M.worn);
-            B.add(sphere(0.011, 8, 6).at(x + s * 0.072, y - 0.012, z - 0.012), M.castIron);
+            B.add(rodBetween([x, y, z], [x + s * 0.07, y - 0.012, z - 0.012], 0.0065, 6), CAB_RECIPES.worn);
+            B.add(sphere(0.011, 8, 6).at(x + s * 0.072, y - 0.012, z - 0.012), CAB_RECIPES.castIron);
         }
-        B.add(cyl(0.0095, hi - lo - 0.04, 10, AX_Y).at(x, (lo + hi) / 2.0, z), M.glass);
-        B.add(slabS(x - 0.026, x + 0.026, lo + 0.035, hi - 0.035, z + 0.016, z + 0.021), M.backing);
+        B.add(cyl(0.0095, hi - lo - 0.04, 10, AX_Y).at(x, (lo + hi) / 2.0, z), CAB_RECIPES.glass);
+        B.add(slabS(x - 0.026, x + 0.026, lo + 0.035, hi - 0.035, z + 0.016, z + 0.021), CAB_RECIPES.backing);
         const dxs: number[] = [-0.028, 0.028];
-        for (let q = 0; q < 2; q++) { const dx = dxs[q]; B.add(rodBetween([x + dx, lo + 0.02, z - 0.008], [x + dx, hi - 0.02, z - 0.008], 0.0042, 5), M.brass); }
-        B.add(rodBetween([x, lo, z], [x, 2.05 + 0.2, z + 0.03], 0.006, 5), M.copper);
+        for (let q = 0; q < 2; q++) { const dx = dxs[q]; B.add(rodBetween([x + dx, lo + 0.02, z - 0.008], [x + dx, hi - 0.02, z - 0.008], 0.0042, 5), CAB_RECIPES.brass); }
+        B.add(rodBetween([x, lo, z], [x, 2.05 + 0.2, z + 0.03], 0.006, 5), CAB_RECIPES.copper);
     }
 
     // ---------------------------------------------------------------- the regulator: stuffing box and long handle
     {
         const y = 2.9;
         const z = cabBackheadZ(0.0, y);
-        B.add(cyl(0.075, 0.07, 20, AX_Z).at(0.0, y, z - 0.026), M.castIron);
-        B.add(cyl(0.048, 0.05, 6, AX_Z).at(0.0, y, z - 0.072), M.brass);
+        B.add(cyl(0.075, 0.07, 20, AX_Z).at(0.0, y, z - 0.026), CAB_RECIPES.castIron);
+        B.add(cyl(0.048, 0.05, 6, AX_Z).at(0.0, y, z - 0.072), CAB_RECIPES.brass);
         for (let k = 0; k < 8; k++) {
             const a = (k / 8.0) * Math.PI * 2.0;
-            B.add(cyl(0.01, 0.016, 6, AX_Z).at(Math.cos(a) * 0.06, y + Math.sin(a) * 0.06, z - 0.066), M.iron);
+            B.add(cyl(0.01, 0.016, 6, AX_Z).at(Math.cos(a) * 0.06, y + Math.sin(a) * 0.06, z - 0.066), CAB_RECIPES.iron);
         }
         const hz = z - 0.115;
-        B.add(cyl(0.021, 0.06, 10, AX_Z).at(0.0, y, hz + 0.012), M.worn);
-        B.add(tube([[0.13, y + 0.035, hz], [0.02, y + 0.004, hz], [-0.18, y - 0.045, hz - 0.01], [-0.34, y - 0.075, hz - 0.03], [-0.41, y - 0.09, hz - 0.05]], 0.016, 8), M.worn);
-        B.add(rodBetween2([-0.405, y - 0.09, hz - 0.048], [-0.47, y - 0.105, hz - 0.115], 0.022, 10, 0.026), M.grip);
-        B.add(sphere(0.027, 10, 8).at(-0.47, y - 0.105, hz - 0.115), M.grip);
+        B.add(cyl(0.021, 0.06, 10, AX_Z).at(0.0, y, hz + 0.012), CAB_RECIPES.worn);
+        B.add(tube([[0.13, y + 0.035, hz], [0.02, y + 0.004, hz], [-0.18, y - 0.045, hz - 0.01], [-0.34, y - 0.075, hz - 0.03], [-0.41, y - 0.09, hz - 0.05]], 0.016, 8), CAB_RECIPES.worn);
+        B.add(rodBetween2([-0.405, y - 0.09, hz - 0.048], [-0.47, y - 0.105, hz - 0.115], 0.022, 10, 0.026), CAB_RECIPES.grip);
+        B.add(sphere(0.027, 10, 8).at(-0.47, y - 0.105, hz - 0.115), CAB_RECIPES.grip);
     }
 
     // ---------------------------------------------------------------- driver's side: screw reverser and brake valve
     {
         // the reverser pedestal against the right-hand side, its wheel turned inward
-        B.add(slab(-1.28, -1.13, FY, 2.2, -4.83, -4.65, 0.04, 2), M.castIron);
-        B.add(slab(-1.29, -1.2, 2.18, 2.26, -4.95, -4.55, 0.012, 1), M.iron);
-        B.add(cyl(0.035, 0.14, 10, AX_X).at(-1.1, 2.3, -4.74), M.worn);
-        const hw = CAB_handwheel(0.145, 6, 0.014, 0.35, M.iron);
-        for (let q = 0; q < hw.parts.length; q++) B.add(hw.parts[q].ry(Math.PI / 2.0).at(-1.03, 2.3, -4.74), hw.styles[q]);
-        B.add(rodBetween([-1.03, 2.425, -4.67], [-0.97, 2.425, -4.67], 0.013, 8), M.grip);
+        B.add(slab(-1.28, -1.13, FY, 2.2, -4.83, -4.65, 0.04, 2), CAB_RECIPES.castIron);
+        B.add(slab(-1.29, -1.2, 2.18, 2.26, -4.95, -4.55, 0.012, 1), CAB_RECIPES.iron);
+        B.add(cyl(0.035, 0.14, 10, AX_X).at(-1.1, 2.3, -4.74), CAB_RECIPES.worn);
+        CAB_handwheel(B, 0.145, 6, 0.014, 0.35, CAB_RECIPES.iron, true, -1.03, 2.3, -4.74);
+        B.add(rodBetween([-1.03, 2.425, -4.67], [-0.97, 2.425, -4.67], 0.013, 8), CAB_RECIPES.grip);
         // brake valve on its stand beside the firebox
-        B.add(rodBetween([-0.9, FY, -4.6], [-0.9, 2.37, -4.6], 0.028, 10), M.castIron);
-        B.add(cyl(0.055, 0.07, 16, AX_Y).at(-0.9, 2.4, -4.6), M.brass);
-        B.add(rodBetween([-0.9, 2.44, -4.6], [-0.76, 2.47, -4.74], 0.012, 8), M.worn);
-        B.add(sphere(0.022, 10, 8).at(-0.76, 2.47, -4.74), M.grip);
-        B.add(CAB_pipeRun([[-0.9, 2.37, -4.6], [-0.98, 2.2, -4.5], [-1.06, 1.9, -4.46], [-1.06, 1.55, -4.46]], 0.016, 0.08, 7), M.iron);
+        B.add(rodBetween([-0.9, FY, -4.6], [-0.9, 2.37, -4.6], 0.028, 10), CAB_RECIPES.castIron);
+        B.add(cyl(0.055, 0.07, 16, AX_Y).at(-0.9, 2.4, -4.6), CAB_RECIPES.brass);
+        B.add(rodBetween([-0.9, 2.44, -4.6], [-0.76, 2.47, -4.74], 0.012, 8), CAB_RECIPES.worn);
+        B.add(sphere(0.022, 10, 8).at(-0.76, 2.47, -4.74), CAB_RECIPES.grip);
+        B.add(CAB_pipeRun([[-0.9, 2.37, -4.6], [-0.98, 2.2, -4.5], [-1.06, 1.9, -4.46], [-1.06, 1.55, -4.46]], 0.016, 0.08, 7), CAB_RECIPES.iron);
         // damper handles by the floor
         const dx: number[] = [-0.78, -0.7];
         for (let q = 0; q < 2; q++) {
             const x = dx[q];
-            B.add(rodBetween([x, FY, -4.62], [x, 1.98, -4.66], 0.011, 6), M.iron);
-            B.add(torus(0.032, 0.007, 6, 16, CAB_TAU).at(x, 2.005, -4.662), M.worn);
+            B.add(rodBetween([x, FY, -4.62], [x, 1.98, -4.66], 0.011, 6), CAB_RECIPES.iron);
+            B.add(torus(0.032, 0.007, 6, 16, CAB_TAU).at(x, 2.005, -4.662), CAB_RECIPES.worn);
         }
     }
     // ---------------------------------------------------------------- fireman's side: locker, lamp and irons
     {
-        B.add(slab(0.98, 1.28, FY, 2.06, -4.82, -4.44, 0.02, 2), M.woodDark);
-        B.add(slab(0.965, 1.285, 2.06, 2.09, -4.84, -4.43, 0.008, 1), M.wood);
-        B.add(slab(0.968, 0.985, 1.87, 1.9, -4.66, -4.6, 0.004, 1), M.brass);
-        B.add(cyl(0.05, 0.16, 14, AX_Y).at(1.12, 2.17, -4.62), M.worn);
-        B.add(rodBetween([1.12, 2.22, -4.62], [1.02, 2.31, -4.66], 0.008, 6), M.worn);
+        B.add(slab(0.98, 1.28, FY, 2.06, -4.82, -4.44, 0.02, 2), CAB_RECIPES.woodDark);
+        B.add(slab(0.965, 1.285, 2.06, 2.09, -4.84, -4.43, 0.008, 1), CAB_RECIPES.wood);
+        B.add(slab(0.968, 0.985, 1.87, 1.9, -4.66, -4.6, 0.004, 1), CAB_RECIPES.brass);
+        B.add(cyl(0.05, 0.16, 14, AX_Y).at(1.12, 2.17, -4.62), CAB_RECIPES.worn);
+        B.add(rodBetween([1.12, 2.22, -4.62], [1.02, 2.31, -4.66], 0.008, 6), CAB_RECIPES.worn);
         // fire irons stood in the corner
         const irons: number[][] = [[1.2, -4.94, 0.03], [1.23, -5.03, -0.02]];
         for (let q = 0; q < 2; q++) {
             const x = irons[q][0], z = irons[q][1], lean = irons[q][2];
-            B.add(rodBetween([x - 0.03, FY, z + lean * 3.0], [x + 0.02, 2.96, z], 0.0095, 6), M.iron);
-            B.add(torus(0.045, 0.0085, 6, 16, CAB_TAU).ry(Math.PI / 2.0).at(x + 0.022, 3.0, z), M.iron);
+            B.add(rodBetween([x - 0.03, FY, z + lean * 3.0], [x + 0.02, 2.96, z], 0.0095, 6), CAB_RECIPES.iron);
+            B.add(torus(0.045, 0.0085, 6, 16, CAB_TAU).ry(Math.PI / 2.0).at(x + 0.022, 3.0, z), CAB_RECIPES.iron);
         }
         // a coat hung on its hook
-        B.add(cabLimb([[-1.245, 2.97, -4.5], [-1.24, 2.78, -4.52], [-1.235, 2.45, -4.53]], [0.03, 0.09, 0.075], 12, 1.0, 0.42, [0.0, 0.0, 1.0], 6), M.jacket);
-        B.add(sphere(0.018, 8, 6).at(-1.26, 3.0, -4.5), M.brass);
+        B.add(cabLimb([[-1.245, 2.97, -4.5], [-1.24, 2.78, -4.52], [-1.235, 2.45, -4.53]], [0.03, 0.09, 0.075], 12, 1.0, 0.42, [0.0, 0.0, 1.0], 6), CAB_RECIPES.jacket);
+        B.add(sphere(0.018, 8, 6).at(-1.26, 3.0, -4.5), CAB_RECIPES.brass);
     }
 
     // ---------------------------------------------------------------- the driver
     {
-        const d = new CabDress();
-        d.body = M.jacket; d.legs = M.denimDark; d.sleeves = M.jacket; d.collar = M.shirt; d.cap = M.cap;
-        CAB_man(B, CAB_driverPose(), d, B);
+        // dress: body and sleeves jacket, legs denimDark, collar shirt, cap cap
+        const pose = CAB_driverPose();
+        CAB_manLegs(B, pose, CAB_RECIPES.denimDark);
+        CAB_manUpper(B, pose, CAB_RECIPES.jacket, CAB_RECIPES.jacket, CAB_RECIPES.shirt, CAB_RECIPES.cap);
     }
 
     // ---------------------------------------------------------------- the fireman and his shovel (they move)
-    const F = out.fireman;
+    const F = cabBucket();
     {
-        const d = new CabDress();
-        d.body = M.denim; d.legs = M.denim; d.sleeves = M.skin; d.collar = M.cloth; d.cap = M.cap;
-        CAB_man(B, CAB_firemanPose(), d, F);
+        // dress: body and legs denim, sleeves skin, collar cloth, cap cap
+        const pose = CAB_firemanPose();
+        CAB_manLegs(B, pose, CAB_RECIPES.denim);
+        CAB_manUpper(F, pose, CAB_RECIPES.denim, CAB_RECIPES.skin, CAB_RECIPES.cloth, CAB_RECIPES.cap);
     }
     {
         const grip: number[] = [0.5, 2.43, -5.47], neck: number[] = [0.075, 2.1, -4.97];
-        F.add(rodBetween(grip, neck, 0.018, 8), M.woodDark);
-        F.add(torus(0.045, 0.011, 6, 16, CAB_TAU).ry(0.7).at(grip[0] + 0.03, grip[1] + 0.025, grip[2] - 0.035), M.woodDark);
+        F.add(rodBetween(grip, neck, 0.018, 8), CAB_RECIPES.woodDark);
+        F.add(torus(0.045, 0.011, 6, 16, CAB_TAU).ry(0.7).at(grip[0] + 0.03, grip[1] + 0.025, grip[2] - 0.035), CAB_RECIPES.woodDark);
         // the scoop: a shallow tray with raised sides, tipped toward the hole
         const tray = surface((u: number, v: number): number[] => CAB_scoop(u, v), 10, 8, (x: number, y: number, z: number): number[] => [0.0, 1.0, 0.3]);
-        F.add(tray, M.scoop);
-        F.add(tray.clone().at(0.0, -0.006, 0.0).flip(), M.scoop);
+        F.add(tray, CAB_RECIPES.scoop);
+        F.add(tray.clone().at(0.0, -0.006, 0.0).flip(), CAB_RECIPES.scoop);
         for (let i = 0; i < 16; i++) {
             const su = 0.2 + rand.next() * 0.6;
             const sv = 0.15 + rand.next() * 0.7;
             const p = CAB_scoop(su, sv);
             const size = 0.016 + rand.next() * 0.022;
-            F.add(coalLump(rand, size, 0.72).at(p[0], p[1] + 0.018, p[2]), M.coal);
+            F.add(coalLump(rand, size, 0.72).at(p[0], p[1] + 0.018, p[2]), CAB_RECIPES.coal);
         }
     }
 
+    const out = new CabMeshes();
+    out.body = B;
+    out.fireman = F;
     return out;
 }

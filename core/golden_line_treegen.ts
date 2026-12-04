@@ -42,14 +42,14 @@ export class Vec3 {
     constructor(public x: number, public y: number, public z: number) {
     }
 
-    set(x: number, y: number, z: number): Vec3 {
+    set(x: number, y: number, z: number): this {
         this.x = x;
         this.y = y;
         this.z = z;
         return this;
     }
 
-    copy(v: Vec3): Vec3 {
+    copy(v: Vec3): this {
         this.x = v.x;
         this.y = v.y;
         this.z = v.z;
@@ -60,35 +60,35 @@ export class Vec3 {
         return new Vec3(this.x, this.y, this.z);
     }
 
-    add(v: Vec3): Vec3 {
+    add(v: Vec3): this {
         this.x += v.x;
         this.y += v.y;
         this.z += v.z;
         return this;
     }
 
-    sub(v: Vec3): Vec3 {
+    sub(v: Vec3): this {
         this.x -= v.x;
         this.y -= v.y;
         this.z -= v.z;
         return this;
     }
 
-    addScaledVector(v: Vec3, s: number): Vec3 {
+    addScaledVector(v: Vec3, s: number): this {
         this.x += v.x * s;
         this.y += v.y * s;
         this.z += v.z * s;
         return this;
     }
 
-    multiplyScalar(s: number): Vec3 {
+    multiplyScalar(s: number): this {
         this.x *= s;
         this.y *= s;
         this.z *= s;
         return this;
     }
 
-    negate(): Vec3 {
+    negate(): this {
         this.x = -this.x;
         this.y = -this.y;
         this.z = -this.z;
@@ -107,12 +107,13 @@ export class Vec3 {
         return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
     }
 
-    normalize(): Vec3 {
+    normalize(): this {
         let l = this.length();
         if (l == 0.0) {
             l = 1.0;
         }
-        return this.multiplyScalar(1.0 / l);
+        this.multiplyScalar(1.0 / l);
+        return this;
     }
 
     distanceTo(v: Vec3): number {
@@ -122,14 +123,14 @@ export class Vec3 {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    lerp(v: Vec3, t: number): Vec3 {
+    lerp(v: Vec3, t: number): this {
         this.x += (v.x - this.x) * t;
         this.y += (v.y - this.y) * t;
         this.z += (v.z - this.z) * t;
         return this;
     }
 
-    crossVectors(a: Vec3, b: Vec3): Vec3 {
+    crossVectors(a: Vec3, b: Vec3): this {
         const ax = a.x;
         const ay = a.y;
         const az = a.z;
@@ -206,6 +207,7 @@ export class Tube {
 @final
 export class Crown {
     // outer: how much the crown's own shape turns the normals (0.62 unless a species says otherwise)
+    @keeps("c", "r")
     constructor(public c: Vec3, public r: Vec3, public outer: number) {
     }
 }
@@ -218,12 +220,15 @@ export class Card {
     ao = 1.0;
     flutter = -1.0;
 
+    @keeps("c", "r", "u", "clump", "col")
     constructor(public c: Vec3, public r: Vec3, public u: Vec3, public w: number, public h: number, public cell: int,
         public clump: Vec3, public col: number[]) {
     }
 
     scaled(k: number): Card {
-        const card = new Card(this.c, this.r, this.u, this.w * k, this.h * k, this.cell, this.clump, this.col);
+        // Copies of the vectors and the colour: the original card keeps its own (none of them changes after growth).
+        const card = new Card(this.c.clone(), this.r.clone(), this.u.clone(), this.w * k, this.h * k, this.cell, this.clump.clone(),
+            this.col.slice());
         card.cup = this.cup;
         card.ao = this.ao;
         card.flutter = this.flutter;
@@ -234,6 +239,7 @@ export class Card {
 // A conifer branch spray: a drooping roof-shaped strip from the trunk outwards.
 @final
 export class Spray {
+    @keeps("base", "dir", "col")
     constructor(public base: Vec3, public dir: Vec3, public len: number, public width: number, public droop: number,
         public lift: number, public roof: number, public cell: int, public col: number[]) {
     }
@@ -329,7 +335,8 @@ function solidBark(strip: int, r: number, g: number, b: number, aoAbove: number,
 
 // Swept tube along a polyline.
 function emitTube(geo: Geo, tube: Tube, sides: int, bark: Bark, atlas: boolean) {
-    const pts = tube.pts;
+    // read through tube.pts, not a local of it: tslang -mm=own (pre-alpha145) takes an element of such a local, given to a
+    // method returning `this`, for a stored borrow
     const radii = tube.radii;
     let frame = V0();
     let haveFrame = false;
@@ -340,9 +347,9 @@ function emitTube(geo: Geo, tube: Tube, sides: int, bark: Bark, atlas: boolean) 
     const vSpan = Math.max(0.9, Math.PI * 2.0 * (radii[0] * 0.8) * 4.0);
     const t = V0();
     const col: number[] = [0.0, 0.0, 0.0];
-    const n = pts.length;
+    const n = tube.pts.length;
     for (let i = 0; i < n; i++) {
-        t.copy(pts[Math.min(n - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize();
+        t.copy(tube.pts[Math.min(n - 1, i + 1)]).sub(tube.pts[Math.max(0, i - 1)]).normalize();
         if (!haveFrame) {
             haveFrame = true;
             frame.set(1.0, 0.0, 0.0);
@@ -353,14 +360,14 @@ function emitTube(geo: Geo, tube: Tube, sides: int, bark: Bark, atlas: boolean) 
         frame.addScaledVector(t, -frame.dot(t)).normalize();
         const side = V0().crossVectors(t, frame).normalize();
         if (i > 0) {
-            length += pts[i].distanceTo(pts[i - 1]);
+            length += tube.pts[i].distanceTo(tube.pts[i - 1]);
         }
-        bark.color(pts[i].y, tube, col);
-        const ao = bark.ao(pts[i].y);
+        bark.color(tube.pts[i].y, tube, col);
+        const ao = bark.ao(tube.pts[i].y);
         for (let k = 0; k <= sides; k++) {
             const ang = (k / sides) * Math.PI * 2.0;
             const dir = V0().addScaledVector(frame, Math.cos(ang)).addScaledVector(side, Math.sin(ang));
-            const p = V0().copy(pts[i]).addScaledVector(dir, radii[i]);
+            const p = V0().copy(tube.pts[i]).addScaledVector(dir, radii[i]);
             let u = 0.0;
             let v = 0.0;
             if (atlas) {
@@ -403,7 +410,8 @@ function crownNormal(p: Vec3, crown: Crown, clumpC: Vec3, faceN: Vec3): Vec3 {
     }
     out.addScaledVector(tmpN, 0.22);
     out.y += 0.12;
-    return out.normalize();
+    out.normalize();
+    return out;
 }
 
 // [occlusion, how far out in the crown]
@@ -513,7 +521,8 @@ class Grower {
     cards: Card[] = [];
     midCards: Card[] = [];
     sprays: Spray[] = [];
-    midSprays: Spray[] = [];
+    // indices into sprays: the mid mesh's sprays are some of the near mesh's
+    midSprays: int[] = [];
 
     constructor(seed: int) {
         this.rng = new Rng(seed);
@@ -614,7 +623,9 @@ class Grower {
                 right = V0().crossVectors(up, face).normalize();
             } else {
                 const ref = o.upBias > 0.5 ? V0().copy(dir).addScaledVector(UP, 0.8) : this.unit().addScaledVector(UP, 0.7);
-                right = V0().crossVectors(ref.normalize(), face);
+                ref.normalize();
+                right = V0();
+                right.crossVectors(ref, face);
                 if (right.lengthSq() < 1e-4) {
                     right.set(1.0, 0.0, 0.0);
                 }
@@ -626,7 +637,8 @@ class Grower {
             const j1 = col[1] + this.range(-0.35, 0.35);
             const jc: number[] = [j0, j1, this.rand()];
             const cell = this.pick(cellList);
-            list.push(new Card(c, right, up, sz, sz * o.aspect, cell, centre, jc));
+            // each card owns a copy of the clump centre, which nothing changes after the clump is placed
+            list.push(new Card(c, right, up, sz, sz * o.aspect, cell, centre.clone(), jc));
         }
     }
 }
@@ -644,14 +656,13 @@ class Grown {
     }
 }
 
-function clampInside(p: Vec3, crown: Crown): Vec3 {
+function clampInside(p: Vec3, crown: Crown) {
     const d = V((p.x - crown.c.x) / crown.r.x, (p.y - crown.c.y) / crown.r.y, (p.z - crown.c.z) / crown.r.z);
     const l = d.length();
     if (l > 0.86) {
         d.multiplyScalar(0.86 / l);
         p.set(crown.c.x + d.x * crown.r.x, crown.c.y + d.y * crown.r.y, crown.c.z + d.z * crown.r.z);
     }
-    return p;
 }
 
 function growOak(seed: int, variant: int): Grown {
@@ -675,23 +686,31 @@ function growOak(seed: int, variant: int): Grown {
         const start = g.pointOn(trunk, g.range(0.78, 1.0));
         const len = broad ? g.range(3.6, 5.4) : g.range(3.0, 4.6);
         const limb = limbOpts(g, start, dir, len, 0.2, 0.07, 4, 0.16, 0.2, 1);
-        centres.push(clampInside(limb.pts[limb.pts.length - 1].clone(), crown));
+        const limbEnd = limb.pts[limb.pts.length - 1].clone();
+        clampInside(limbEnd, crown);
+        centres.push(limbEnd);
         for (let k = 0; k < 3; k++) {
             const t = 0.42 + k * 0.24 + g.range(-0.08, 0.08);
             const from = g.pointOn(limb, Math.min(1.0, t));
             const d2 = V0().copy(dir).addScaledVector(g.unit(), 0.8).addScaledVector(UP, 0.35).normalize();
             const subLen = g.range(1.4, 2.4);
             const sub = limbOpts(g, from, d2, subLen, g.radiusOn(limb, Math.min(1.0, t)) * 0.66, 0.025, 3, 0.18, 0.22, 2);
-            centres.push(clampInside(sub.pts[sub.pts.length - 1].clone(), crown));
+            const subEnd = sub.pts[sub.pts.length - 1].clone();
+            clampInside(subEnd, crown);
+            centres.push(subEnd);
         }
     }
     const lx = g.range(-0.2, 0.2);
     const lz = g.range(-0.2, 0.2);
     const leader = limbOpts(g, top, V(lx, 1.0, lz), broad ? 5.2 : 7.6, 0.25, 0.05, 5, 0.25, 0.14, 1);
-    centres.push(clampInside(leader.pts[5].clone(), crown));
+    const leaderEnd = leader.pts[5].clone();
+    clampInside(leaderEnd, crown);
+    centres.push(leaderEnd);
     const ox = g.range(-1.5, 1.5);
     const oz = g.range(-1.5, 1.5);
-    centres.push(clampInside(leader.pts[3].clone().add(V(ox, 0.4, oz)), crown));
+    const leaderSide = leader.pts[3].clone().add(V(ox, 0.4, oz));
+    clampInside(leaderSide, crown);
+    centres.push(leaderSide);
     // A shell of masses over the whole crown, reaching low, so it reads as one body with a few deep gaps.
     const fill = broad ? 19 : 23;
     for (let i = 0; i < fill; i++) {
@@ -701,11 +720,13 @@ function growOak(seed: int, variant: int): Grown {
         const q = g.range(0.66, 0.86);
         centres.push(V(crown.c.x + Math.cos(az) * rr * crown.r.x * q, crown.c.y + y * crown.r.y * q, crown.c.z + Math.sin(az) * rr * crown.r.z * q));
     }
-    const kept: Vec3[] = [];
-    for (const c of centres) {
+    // indices into centres
+    const kept: int[] = [];
+    for (let ci = 0; ci < centres.length; ci++) {
+        const c = centres[ci];
         let near = false;
         for (let ki = 0; ki < kept.length; ki++) {
-            if (kept[ki].distanceTo(c) < 1.0) {
+            if (centres[kept[ki]].distanceTo(c) < 1.0) {
                 near = true;
                 break;
             }
@@ -713,7 +734,7 @@ function growOak(seed: int, variant: int): Grown {
         if (near) {
             continue;
         }
-        kept.push(c);
+        kept.push(ci);
         const r = g.range(1.08, 1.6) * (broad ? 1.03 : 0.95);
         const o = new ClumpOptions();
         o.count = Math.round(14.0 * (r / 1.25));
@@ -733,14 +754,33 @@ function growOak(seed: int, variant: int): Grown {
         const uz = g.range(-0.3, 0.3);
         const up = V(ux, 1.0, uz).normalize();
         right.addScaledVector(up, -right.dot(up)).normalize();
-        const card = new Card(centre, right, up, crown.r.x * 0.62, crown.r.y * 0.58, LEAF_DENSE, centre, g.jitterColor());
+        const clumpC = centre.clone();
+        const card = new Card(centre, right, up, crown.r.x * 0.62, crown.r.y * 0.58, LEAF_DENSE, clumpC, g.jitterColor());
         card.cup = 0.2;
         card.ao = 0.62;
         card.flutter = 0.3;
+        const scaled = card.scaled(1.12);
         g.cards.push(card);
-        g.midCards.push(card.scaled(1.12));
+        g.midCards.push(scaled);
     }
     return new Grown(g, crown, solidBark(BARK_OAK, 0.105, 0.088, 0.066, forkY + 1.2, 0.85, 0.4));
+}
+
+// The spruce's core cards, into g.cards or (mid) g.midCards.
+function spruceCore(g: Grower, mid: boolean, h0: number, h1: number, w: number, count: int, ao: number) {
+    for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI + g.range(-0.15, 0.15);
+        const card = new Card(V(0.0, (h0 + h1) / 2.0, 0.0), V(Math.cos(a), 0.0, Math.sin(a)), UP.clone(), w, h1 - h0, LEAF_SPRUCE_TOP,
+            V(0.0, (h0 + h1) / 2.0, 0.0), g.jitterColor());
+        card.cup = 0.0;
+        card.ao = ao;
+        card.flutter = 0.15;
+        if (mid) {
+            g.midCards.push(card);
+        } else {
+            g.cards.push(card);
+        }
+    }
 }
 
 function growSpruce(seed: int, variant: int): Grown {
@@ -771,17 +811,19 @@ function growSpruce(seed: int, variant: int): Grown {
             const droop = g.range(0.1, 0.26) * (1.0 - f * 0.6);
             const lift = g.range(0.04, 0.2);
             const roof = g.range(0.14, 0.27);
-            const spray = new Spray(base, dir, len, width, droop, lift, roof, g.pick(cells), col);
-            g.sprays.push(spray);
+            const spray = new Spray(base.clone(), dir.clone(), len, width, droop, lift, roof, g.pick(cells), col.slice());
             if (index % 2 == 0) {
-                g.midSprays.push(spray);
+                g.midSprays.push(g.sprays.length);
             }
+            g.sprays.push(spray);
             // A short hanging curtain fills the gap between whorls when seen from the side.
             if (len > 0.9) {
                 const mid = V0().copy(base).addScaledVector(dir, len * 0.55);
                 mid.y -= len * 0.16 + 0.12;
                 const right = V(dir.x, dir.y * 0.4, dir.z).normalize();
-                const card = new Card(mid, right, UP.clone(), len * 0.82, len * 0.4 + 0.2, g.pick(cells), V(0.0, mid.y, 0.0), col);
+                const cardUp = UP.clone();
+                const cardClump = V(0.0, mid.y, 0.0);
+                const card = new Card(mid, right, cardUp, len * 0.82, len * 0.4 + 0.2, g.pick(cells), cardClump, col);
                 card.cup = 0.0;
                 card.ao = 0.72;
                 g.cards.push(card);
@@ -790,24 +832,26 @@ function growSpruce(seed: int, variant: int): Grown {
         }
         y += g.range(0.4, 0.56) * (1.0 - f * 0.28);
     }
-    const core = (list: Card[], h0: number, h1: number, w: number, count: int, ao: number) => {
-        for (let i = 0; i < count; i++) {
-            const a = (i / count) * Math.PI + g.range(-0.15, 0.15);
-            const card = new Card(V(0.0, (h0 + h1) / 2.0, 0.0), V(Math.cos(a), 0.0, Math.sin(a)), UP.clone(), w, h1 - h0, LEAF_SPRUCE_TOP,
-                V(0.0, (h0 + h1) / 2.0, 0.0), g.jitterColor());
-            card.cup = 0.0;
-            card.ao = ao;
-            card.flutter = 0.15;
-            list.push(card);
-        }
-    };
-    core(g.cards, H - 3.1, H + 0.25, 1.75, 3, 1.0);
-    core(g.cards, y0 + 0.4, H - 1.8, reach * 1.15, 3, 0.45);
-    core(g.midCards, H - 3.6, H + 0.3, 2.1, 2, 1.0);
-    core(g.midCards, y0 - 0.2, H - 1.2, reach * 1.65, 3, 0.62);
+    spruceCore(g, false, H - 3.1, H + 0.25, 1.75, 3, 1.0);
+    spruceCore(g, false, y0 + 0.4, H - 1.8, reach * 1.15, 3, 0.45);
+    spruceCore(g, true, H - 3.6, H + 0.3, 2.1, 2, 1.0);
+    spruceCore(g, true, y0 - 0.2, H - 1.2, reach * 1.65, 3, 0.62);
     const grown = new Grown(g, crown, solidBark(BARK_SPRUCE, 0.12, 0.085, 0.062, 0.0, 0.6, 0.6));
     grown.conifer = true;
     return grown;
+}
+
+function pineClump(g: Grower, crown: Crown, c: Vec3, s: number) {
+    const r = g.range(1.0, 1.38) * s;
+    const o = new ClumpOptions();
+    o.count = Math.round(22.0 * s);
+    o.size = 1.02 * Math.min(1.1, s + 0.1);
+    o.flat = 0.46;
+    o.upBias = 0.85;
+    o.cells = [LEAF_PINE_A, LEAF_PINE_B];
+    o.midCount = 8;
+    o.midSize = 1.3;
+    g.clump(c, r, crown, o);
 }
 
 function growPine(seed: int, variant: int): Grown {
@@ -826,18 +870,6 @@ function growPine(seed: int, variant: int): Grown {
         const dir = V(Math.cos(az), g.range(-0.15, 0.25), Math.sin(az));
         limbOpts(g, from, dir, g.range(0.35, 1.1), 0.045, 0.012, 2, 0.02, 0.25, 2);
     }
-    const clumpAt = (c: Vec3, s: number) => {
-        const r = g.range(1.0, 1.38) * s;
-        const o = new ClumpOptions();
-        o.count = Math.round(22.0 * s);
-        o.size = 1.02 * Math.min(1.1, s + 0.1);
-        o.flat = 0.46;
-        o.upBias = 0.85;
-        o.cells = [LEAF_PINE_A, LEAF_PINE_B];
-        o.midCount = 8;
-        o.midSize = 1.3;
-        g.clump(c, r, crown, o);
-    };
     const limbs = variant != 0 ? 12 : 10;
     const a0 = g.range(0.0, 6.28);
     for (let i = 0; i < limbs; i++) {
@@ -848,22 +880,22 @@ function growPine(seed: int, variant: int): Grown {
         const el = g.range(-0.02, 0.5) + f * 0.35;
         const len = (variant != 0 ? 2.7 : 3.4) * (1.0 - 0.55 * f * f) * g.range(0.7, 1.2);
         const limb = limbOpts(g, g.pointOn(trunk, t), V(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)), len, 0.11, 0.03, 4, 0.13, 0.26, 1);
-        clumpAt(limb.pts[4].clone().add(V(0.0, 0.22, 0.0)), 1.0);
+        pineClump(g, crown, limb.pts[4].clone().add(V(0.0, 0.22, 0.0)), 1.0);
         if (g.rand() < 0.75) {
             const at = g.pointOn(limb, 0.6);
             const ox = g.range(-0.5, 0.5);
             const oz = g.range(-0.5, 0.5);
-            clumpAt(at.add(V(ox, 0.42, oz)), 0.78);
+            pineClump(g, crown, at.add(V(ox, 0.42, oz)), 0.78);
         }
     }
     const tip = trunk.pts[trunk.pts.length - 1];
-    clumpAt(tip.clone().add(V(0.0, 0.55, 0.0)), 1.08);
+    pineClump(g, crown, tip.clone().add(V(0.0, 0.55, 0.0)), 1.08);
     const ax = g.range(-1.1, 1.1);
     const az2 = g.range(-1.1, 1.1);
-    clumpAt(tip.clone().add(V(ax, -0.35, az2)), 0.85);
+    pineClump(g, crown, tip.clone().add(V(ax, -0.35, az2)), 0.85);
     const bx = g.range(-1.2, 1.2);
     const bz = g.range(-1.2, 1.2);
-    clumpAt(tip.clone().add(V(bx, -0.8, bz)), 0.8);
+    pineClump(g, crown, tip.clone().add(V(bx, -0.8, bz)), 0.8);
     const bark = new Bark(BARK_PINE, SPECIES_PINE);
     bark.H = H;
     bark.aoAbove = base + 1.5;
@@ -922,6 +954,19 @@ function growPoplar(seed: int): Grown {
     return new Grown(g, crown, solidBark(BARK_OAK, 0.15, 0.12, 0.085, 0.0, 0.55, 0.55));
 }
 
+function birchHang(g: Grower, crown: Crown, c: Vec3, r: number, count: int) {
+    const o = new ClumpOptions();
+    o.count = count;
+    o.size = 0.82;
+    o.aspect = 1.45;
+    o.flat = 1.15;
+    o.hang = true;
+    o.cells = [LEAF_BIRCH, LEAF_BIRCH, LEAF_BIRCH, LEAF_BUSH_B];
+    o.midCount = 4;
+    o.midSize = 1.38;
+    g.clump(c, r, crown, o);
+}
+
 function growBirch(seed: int): Grown {
     const g = new Grower(seed);
     const H = 14.2;
@@ -932,18 +977,6 @@ function growBirch(seed: int): Grown {
     trunk.radii[0] *= 1.45;
     trunk.radii[1] *= 1.1;
     const second = limbOpts(g, V(0.0, 0.2, 0.0), V(-Math.cos(heel) * 0.34, 1.0, -Math.sin(heel) * 0.34), H * 0.62, 0.12, 0.018, 6, 0.2, 0.14, 1);
-    const hang = (c: Vec3, r: number, count: int) => {
-        const o = new ClumpOptions();
-        o.count = count;
-        o.size = 0.82;
-        o.aspect = 1.45;
-        o.flat = 1.15;
-        o.hang = true;
-        o.cells = [LEAF_BIRCH, LEAF_BIRCH, LEAF_BIRCH, LEAF_BUSH_B];
-        o.midCount = 4;
-        o.midSize = 1.38;
-        g.clump(c, r, crown, o);
-    };
     const down = V(0.0, -1.0, 0.0);
     const a0 = g.range(0.0, 6.28);
     for (let i = 0; i < 20; i++) {
@@ -954,21 +987,21 @@ function growBirch(seed: int): Grown {
         const len = (2.9 - 1.5 * f) * g.range(0.75, 1.2);
         const limb = g.limb(g.pointOn(trunk, t), V(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)), len, 0.06, 0.012, 4, down, 0.17, 0.2, 2);
         const at = limb.pts[4].clone().add(V(0.0, -0.35, 0.0));
-        hang(at, g.range(0.7, 0.98), 10);
+        birchHang(g, crown, at, g.range(0.7, 0.98), 10);
         if (f < 0.75) {
             const p = g.pointOn(limb, 0.55);
             const ox = g.range(-0.4, 0.4);
             const oz = g.range(-0.4, 0.4);
             const at2 = p.add(V(ox, -0.2, oz));
-            hang(at2, g.range(0.55, 0.8), 6);
+            birchHang(g, crown, at2, g.range(0.55, 0.8), 6);
         }
     }
-    hang(trunk.pts[9].clone().add(V(0.0, 0.55, 0.0)), 0.85, 12);
-    hang(trunk.pts[8].clone().add(V(0.5, 0.1, -0.3)), 0.75, 9);
-    hang(second.pts[6].clone().add(V(0.0, 0.2, 0.0)), 0.8, 11);
+    birchHang(g, crown, trunk.pts[9].clone().add(V(0.0, 0.55, 0.0)), 0.85, 12);
+    birchHang(g, crown, trunk.pts[8].clone().add(V(0.5, 0.1, -0.3)), 0.75, 9);
+    birchHang(g, crown, second.pts[6].clone().add(V(0.0, 0.2, 0.0)), 0.8, 11);
     const sx = g.range(-0.5, 0.5);
     const sz = g.range(-0.5, 0.5);
-    hang(second.pts[4].clone().add(V(sx, 0.1, sz)), 0.7, 8);
+    birchHang(g, crown, second.pts[4].clone().add(V(sx, 0.1, sz)), 0.7, 8);
     // Leaf sprays hang round the upper stem, so it is only glimpsed through the crown.
     for (let i = 0; i < 9; i++) {
         const at = g.pointOn(trunk, 0.48 + (i / 9.0) * 0.5);
@@ -977,7 +1010,7 @@ function growBirch(seed: int): Grown {
         const oy = g.range(-0.3, 0.2);
         const oz = Math.sin(turn) * g.range(0.25, 0.75);
         const c = at.add(V(ox, oy, oz));
-        hang(c, g.range(0.55, 0.82), 7);
+        birchHang(g, crown, c, g.range(0.55, 0.82), 7);
     }
     const bark = new Bark(BARK_BIRCH, SPECIES_BIRCH);
     bark.H = H;
@@ -1085,26 +1118,28 @@ export function buildPrototype(index: int): Prototype {
         if (grown.conifer && tube.level > 0) {
             continue;
         }
-        let thin = tube;
-        if (tube.level != 0) {
-            thin = new Tube();
-            const n = tube.pts.length;
-            thin.pts.push(tube.pts[0]);
-            thin.pts.push(tube.pts[n >> 1]);
-            thin.pts.push(tube.pts[n - 1]);
-            const m = tube.radii.length;
-            thin.radii.push(tube.radii[0]);
-            thin.radii.push(tube.radii[m >> 1]);
-            thin.radii.push(tube.radii[m - 1]);
-            thin.level = 1;
+        if (tube.level == 0) {
+            emitTube(proto.mid, tube, 5, bark, true);
+            continue;
         }
-        emitTube(proto.mid, thin, tube.level == 0 ? 5 : 3, bark, true);
+        // copies of three of the limb's points (emitTube only reads them)
+        const thin = new Tube();
+        const n = tube.pts.length;
+        thin.pts.push(tube.pts[0].clone());
+        thin.pts.push(tube.pts[n >> 1].clone());
+        thin.pts.push(tube.pts[n - 1].clone());
+        const m = tube.radii.length;
+        thin.radii.push(tube.radii[0]);
+        thin.radii.push(tube.radii[m >> 1]);
+        thin.radii.push(tube.radii[m - 1]);
+        thin.level = 1;
+        emitTube(proto.mid, thin, 3, bark, true);
     }
     for (const card of g.midCards) {
         emitCard(proto.mid, card, crown, 1.0, true);
     }
-    for (const spray of g.midSprays) {
-        emitSpray(proto.mid, spray, crown, 1, 1.45);
+    for (const si of g.midSprays) {
+        emitSpray(proto.mid, g.sprays[si], crown, 1, 1.45);
     }
     // Bounds for culling and for framing the impostor capture.
     let height = 0.0;

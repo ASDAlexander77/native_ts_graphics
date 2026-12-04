@@ -480,14 +480,14 @@ function buildGround(world: World, index: int, mesh: TerrainMesh): GroundStrip {
             grass = Math.max(grass, forest * 0.22) * (1.0 - out.e[2]);
             wheat *= (1.0 - out.e[2]) * (1.0 - smoothstep(0.1, 0.45, forest));
             const fld = terrain.fieldAt(x, z);
-            strip.a.push(<f32>drawn.height(d, zl));
+            strip.a.push(<f32>drawn.height(mesh, d, zl));
             strip.a.push(<f32>wheat);
             strip.a.push(<f32>grass);
             strip.a.push(<f32>(fld.kind + Math.min(0.99, fld.tint)));
             strip.b.push(<f32>out.color[0]);
             strip.b.push(<f32>out.color[1]);
             strip.b.push(<f32>out.color[2]);
-            strip.b.push(<f32>drawn.horizon(d, zl));
+            strip.b.push(<f32>drawn.horizon(mesh, d, zl));
         }
     }
     return strip;
@@ -497,7 +497,8 @@ function buildGround(world: World, index: int, mesh: TerrainMesh): GroundStrip {
 class GrassChunk {
     strip: GroundStrip | null = null;
 
-    constructor(public index: int, public mesh: TerrainMesh) {
+    // the chunk's terrain mesh, shared with its owner (the example) and the train
+    constructor(public index: int, public mesh: Shared<TerrainMesh>) {
     }
 }
 
@@ -508,9 +509,10 @@ class ReedBed {
     }
 }
 
+@final
 export class GrassRenderer {
     private app: App;
-    private world: World;
+    private world: Shared<World>;
 
     private ranges: GrassRange[] = [];
     private reedRange: GrassRange;
@@ -562,7 +564,7 @@ export class GrassRenderer {
     private reedInstances: f32[] = [];
     private reedArgs: int[] = [0];
 
-    constructor(app: App, world: World) {
+    constructor(app: App, world: Shared<World>) {
         this.app = app;
         this.world = world;
         let total = 0;
@@ -793,19 +795,26 @@ export class GrassRenderer {
     }
 
     // A chunk's terrain mesh: its ground strip is built when it first enters the window.
-    addChunk(index: int, mesh: TerrainMesh) {
+    addChunk(index: int, mesh: Shared<TerrainMesh>) {
         this.removeChunk(index);
         this.chunks.push(new GrassChunk(index, mesh));
     }
 
     removeChunk(index: int) {
-        const kept: GrassChunk[] = [];
-        for (const c of this.chunks) {
-            if (c.index != index) {
-                kept.push(c);
+        // The other chunks stay, in order, compacted in place.
+        const chunks = this.chunks;
+        let keptCount = 0;
+        for (let i = 0; i < chunks.length; i++) {
+            if (chunks[i].index != index) {
+                if (keptCount != i) {
+                    [chunks[keptCount], chunks[i]] = [chunks[i], chunks[keptCount]];
+                }
+                keptCount++;
             }
         }
-        this.chunks = kept;
+        while (chunks.length > keptCount) {
+            chunks.pop();
+        }
         const slot = ((index % GRASS_WINDOW) + GRASS_WINDOW) % GRASS_WINDOW;
         if (this.inWindow[slot] == index) {
             this.inWindow[slot] = -1000000;
@@ -819,7 +828,7 @@ export class GrassRenderer {
         if (src.indices.length == 0) {
             return;
         }
-        const world = this.world;
+        const world = this.world.value;
         const rand = new Rng(toInt32(src.seed) ^ 0x5eed);
         const position = src.position;
         const depth = src.depth;
@@ -877,16 +886,23 @@ export class GrassRenderer {
     }
 
     dropWater(segIndex: int) {
-        const kept: ReedBed[] = [];
-        for (const b of this.beds) {
-            if (b.segIndex != segIndex) {
-                kept.push(b);
+        // The other beds stay, in order, compacted in place.
+        const beds = this.beds;
+        let keptCount = 0;
+        for (let i = 0; i < beds.length; i++) {
+            if (beds[i].segIndex != segIndex) {
+                if (keptCount != i) {
+                    [beds[keptCount], beds[i]] = [beds[i], beds[keptCount]];
+                }
+                keptCount++;
             }
         }
-        if (kept.length != this.beds.length) {
+        if (keptCount != beds.length) {
             this.reedLastZ = 1e30;
         }
-        this.beds = kept;
+        while (beds.length > keptCount) {
+            beds.pop();
+        }
     }
 
     // Keeps the chunks around the camera resident; `budget` limits uploads per frame (grass.js's slide).
@@ -900,13 +916,14 @@ export class GrassRenderer {
             if (this.inWindow[slot] == index) {
                 continue;
             }
-            let chunk: GrassChunk | null = null;
-            for (const c of this.chunks) {
-                if (c.index == index) {
-                    chunk = c;
+            // an index into chunks (-1: none); the last one with the index, as before
+            let chunk = -1;
+            for (let ci = 0; ci < this.chunks.length; ci++) {
+                if (this.chunks[ci].index == index) {
+                    chunk = ci;
                 }
             }
-            if (!chunk) {
+            if (chunk < 0) {
                 this.inWindow[slot] = -1000000;
                 this.slotInfo[slot * 4] = <f32>-1e6;
                 continue;
@@ -914,9 +931,9 @@ export class GrassRenderer {
             if (done >= budget) {
                 break;
             }
-            const c = chunk as GrassChunk;
+            const c = this.chunks[chunk];
             if (!c.strip) {
-                c.strip = buildGround(this.world, c.index, c.mesh);
+                c.strip = buildGround(this.world.value, c.index, c.mesh.value);
             }
             const strip = c.strip as GroundStrip;
             commandList.writeBufferAt(this.groundA, slot * GRASS_TEXELS * 16, Ref(strip.a[0]), GRASS_TEXELS * 16);
@@ -941,7 +958,7 @@ export class GrassRenderer {
         g[24] = <f32>cx;
         g[25] = <f32>cy;
         g[26] = <f32>cz;
-        g[27] = <f32>this.world.terrain.height(cx, cameraZ, false);
+        g[27] = <f32>this.world.value.terrain.height(cx, cameraZ, false);
         const spacing: number[] = [0.32, 0.64, 1.28];
         for (let r = 0; r < 3; r++) {
             g[28 + r * 2] = <f32>Math.floor(cx / spacing[r]);

@@ -42,35 +42,37 @@ export class RawGeometry {
 }
 
 // --- earcut (three's extras/lib/earcut.js, mapbox/earcut 3.0.2) -------------------------------------
+//
+// The nodes of earcut's circular doubly linked lists live in a pool, as a struct of arrays: a node is an
+// index into it, and its links (prev, next, prevZ, nextZ) are indices, -1 for null. Every step and every
+// floating-point operation is earcut's, in its order, so the triangles are the same; -mm=own needs no
+// object cycles this way.
 
-class EarNode {
-    i: int;
-    x: number;
-    y: number;
-    prev: EarNode;
-    next: EarNode;
-    z: int = 0;
-    prevZ: EarNode | null = null;
-    nextZ: EarNode | null = null;
-    steiner: boolean = false;
-
-    constructor(i: int, x: number, y: number) {
-        this.i = i;
-        this.x = x;
-        this.y = y;
-        this.prev = this;
-        this.next = this;
-    }
+class EarPool {
+    i: int[] = [];          // vertex index in the input
+    x: number[] = [];
+    y: number[] = [];
+    prev: int[] = [];       // previous / next node in the polygon ring
+    next: int[] = [];
+    z: int[] = [];          // z-order curve value
+    prevZ: int[] = [];      // previous / next node in z-order (-1: none)
+    nextZ: int[] = [];
+    steiner: int[] = [];    // 1: a Steiner point
 }
 
-function earNN(n: EarNode | null): EarNode {
-    return n!;
-}
-
-// Null checks through a call: a loop condition `p !== null` narrows p, and tslang (pre-alpha145) then drops
-// assignments to p made in nested blocks of the loop body (earSortLinked never advanced).
-function earIsNull(n: EarNode | null): boolean {
-    return n === null;
+// new Node(i, x, y): a ring of one, z 0, no z links, not a Steiner point
+function earNewNode(P: EarPool, i: int, x: number, y: number): int {
+    const n: int = P.i.length;
+    P.i.push(i);
+    P.x.push(x);
+    P.y.push(y);
+    P.prev.push(n);
+    P.next.push(n);
+    P.z.push(0);
+    P.prevZ.push(-1);
+    P.nextZ.push(-1);
+    P.steiner.push(0);
+    return n;
 }
 
 function earSignedArea(data: number[], start: int, end: int): number {
@@ -83,79 +85,78 @@ function earSignedArea(data: number[], start: int, end: int): number {
     return sum;
 }
 
-function earInsertNode(i: int, x: number, y: number, last: EarNode | null): EarNode {
-    const p = new EarNode(i, x, y);
-    if (last !== null) {
-        p.next = last.next;
-        p.prev = last;
-        last.next.prev = p;
-        last.next = p;
+function earInsertNode(P: EarPool, i: int, x: number, y: number, last: int): int {
+    const p = earNewNode(P, i, x, y);
+    if (last != -1) {
+        P.next[p] = P.next[last];
+        P.prev[p] = last;
+        P.prev[P.next[last]] = p;
+        P.next[last] = p;
     }
     return p;
 }
 
-function earRemoveNode(p: EarNode) {
-    p.next.prev = p.prev;
-    p.prev.next = p.next;
-    const pz = p.prevZ;
-    if (pz !== null) {
-        pz.nextZ = p.nextZ;
+function earRemoveNode(P: EarPool, p: int) {
+    P.prev[P.next[p]] = P.prev[p];
+    P.next[P.prev[p]] = P.next[p];
+    const pz: int = P.prevZ[p];
+    if (pz != -1) {
+        P.nextZ[pz] = P.nextZ[p];
     }
-    const nz = p.nextZ;
-    if (nz !== null) {
-        nz.prevZ = p.prevZ;
+    const nz: int = P.nextZ[p];
+    if (nz != -1) {
+        P.prevZ[nz] = P.prevZ[p];
     }
 }
 
-function earEquals(p1: EarNode, p2: EarNode): boolean {
-    return p1.x == p2.x && p1.y == p2.y;
+function earEquals(P: EarPool, p1: int, p2: int): boolean {
+    return P.x[p1] == P.x[p2] && P.y[p1] == P.y[p2];
 }
 
-function earArea(p: EarNode, q: EarNode, r: EarNode): number {
-    return (q.y - p.y) * (r.x - q.x) - (q.x - p.x) * (r.y - q.y);
+function earArea(P: EarPool, p: int, q: int, r: int): number {
+    return (P.y[q] - P.y[p]) * (P.x[r] - P.x[q]) - (P.x[q] - P.x[p]) * (P.y[r] - P.y[q]);
 }
 
 // create a circular doubly linked list from polygon points in the specified winding order
-function earLinkedList(data: number[], start: int, end: int, clockwise: boolean): EarNode | null {
-    let last: EarNode | null = null;
+function earLinkedList(P: EarPool, data: number[], start: int, end: int, clockwise: boolean): int {
+    let last: int = -1;
     if (clockwise == (earSignedArea(data, start, end) > 0.0)) {
         for (let i: int = start; i < end; i += 2) {
-            last = earInsertNode(i / 2, data[i], data[i + 1], last);
+            last = earInsertNode(P, i / 2, data[i], data[i + 1], last);
         }
     } else {
         for (let i: int = end - 2; i >= start; i -= 2) {
-            last = earInsertNode(i / 2, data[i], data[i + 1], last);
+            last = earInsertNode(P, i / 2, data[i], data[i + 1], last);
         }
     }
-    if (last !== null) {
-        const l = earNN(last);
-        if (earEquals(l, l.next)) {
-            earRemoveNode(l);
-            last = l.next;
+    if (last != -1) {
+        if (earEquals(P, last, P.next[last])) {
+            earRemoveNode(P, last);
+            last = P.next[last];
         }
     }
     return last;
 }
 
 // eliminate colinear or duplicate points
-function earFilterPoints(start: EarNode, endIn: EarNode): EarNode {
-    let end = endIn;
-    let p = start;
+function earFilterPoints(P: EarPool, start: int, endIn: int): int {
+    let end: int = endIn;
+    let p: int = start;
     let again = false;
     do {
         again = false;
-        if (!p.steiner && (earEquals(p, p.next) || earArea(p.prev, p, p.next) == 0.0)) {
-            earRemoveNode(p);
-            p = p.prev;
+        if (P.steiner[p] == 0 && (earEquals(P, p, P.next[p]) || earArea(P, P.prev[p], p, P.next[p]) == 0.0)) {
+            earRemoveNode(P, p);
+            p = P.prev[p];
             end = p;
-            if (p === p.next) {
+            if (p == P.next[p]) {
                 break;
             }
             again = true;
         } else {
-            p = p.next;
+            p = P.next[p];
         }
-    } while (again || p !== end);
+    } while (again || p != end);
     return end;
 }
 
@@ -185,99 +186,95 @@ function earZOrder(xIn: number, yIn: number, minX: number, minY: number, invSize
 }
 
 // check whether a polygon node forms a valid ear with adjacent nodes
-function earIsEar(ear: EarNode): boolean {
-    const a = ear.prev;
-    const b = ear;
-    const c = ear.next;
-    if (earArea(a, b, c) >= 0.0) {
+function earIsEar(P: EarPool, ear: int): boolean {
+    const a: int = P.prev[ear];
+    const b: int = ear;
+    const c: int = P.next[ear];
+    if (earArea(P, a, b, c) >= 0.0) {
         return false;
     }
-    const ax = a.x;
-    const bx = b.x;
-    const cx = c.x;
-    const ay = a.y;
-    const by = b.y;
-    const cy = c.y;
+    const ax = P.x[a];
+    const bx = P.x[b];
+    const cx = P.x[c];
+    const ay = P.y[a];
+    const by = P.y[b];
+    const cy = P.y[c];
     const x0 = extrMin(ax, extrMin(bx, cx));
     const y0 = extrMin(ay, extrMin(by, cy));
     const x1 = extrMax(ax, extrMax(bx, cx));
     const y1 = extrMax(ay, extrMax(by, cy));
-    let p = c.next;
-    while (p !== a) {
-        if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 &&
-            earPointInTriangleExceptFirst(ax, ay, bx, by, cx, cy, p.x, p.y) &&
-            earArea(p.prev, p, p.next) >= 0.0) {
+    let p: int = P.next[c];
+    while (p != a) {
+        if (P.x[p] >= x0 && P.x[p] <= x1 && P.y[p] >= y0 && P.y[p] <= y1 &&
+            earPointInTriangleExceptFirst(ax, ay, bx, by, cx, cy, P.x[p], P.y[p]) &&
+            earArea(P, P.prev[p], p, P.next[p]) >= 0.0) {
             return false;
         }
-        p = p.next;
+        p = P.next[p];
     }
     return true;
 }
 
-function earHashedHit(p: EarNode, a: EarNode, c: EarNode, ax: number, ay: number, bx: number, by: number, cx: number, cy: number,
+function earHashedHit(P: EarPool, p: int, a: int, c: int, ax: number, ay: number, bx: number, by: number, cx: number, cy: number,
     x0: number, y0: number, x1: number, y1: number): boolean {
-    return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && p !== a && p !== c &&
-        earPointInTriangleExceptFirst(ax, ay, bx, by, cx, cy, p.x, p.y) && earArea(p.prev, p, p.next) >= 0.0;
+    return P.x[p] >= x0 && P.x[p] <= x1 && P.y[p] >= y0 && P.y[p] <= y1 && p != a && p != c &&
+        earPointInTriangleExceptFirst(ax, ay, bx, by, cx, cy, P.x[p], P.y[p]) && earArea(P, P.prev[p], p, P.next[p]) >= 0.0;
 }
 
-function earIsEarHashed(ear: EarNode, minX: number, minY: number, invSize: number): boolean {
-    const a = ear.prev;
-    const b = ear;
-    const c = ear.next;
-    if (earArea(a, b, c) >= 0.0) {
+function earIsEarHashed(P: EarPool, ear: int, minX: number, minY: number, invSize: number): boolean {
+    const a: int = P.prev[ear];
+    const b: int = ear;
+    const c: int = P.next[ear];
+    if (earArea(P, a, b, c) >= 0.0) {
         return false;
     }
-    const ax = a.x;
-    const bx = b.x;
-    const cx = c.x;
-    const ay = a.y;
-    const by = b.y;
-    const cy = c.y;
+    const ax = P.x[a];
+    const bx = P.x[b];
+    const cx = P.x[c];
+    const ay = P.y[a];
+    const by = P.y[b];
+    const cy = P.y[c];
     const x0 = extrMin(ax, extrMin(bx, cx));
     const y0 = extrMin(ay, extrMin(by, cy));
     const x1 = extrMax(ax, extrMax(bx, cx));
     const y1 = extrMax(ay, extrMax(by, cy));
     const minZ = earZOrder(x0, y0, minX, minY, invSize);
     const maxZ = earZOrder(x1, y1, minX, minY, invSize);
-    let p = ear.prevZ;
-    let n = ear.nextZ;
+    let p: int = P.prevZ[ear];
+    let n: int = P.nextZ[ear];
     // look for points inside the triangle in both directions
-    while (!earIsNull(p) && !earIsNull(n)) {
-        const pp = earNN(p);
-        const nn = earNN(n);
-        if (!(pp.z >= minZ && nn.z <= maxZ)) {
+    while (p != -1 && n != -1) {
+        if (!(P.z[p] >= minZ && P.z[n] <= maxZ)) {
             break;
         }
-        if (earHashedHit(pp, a, c, ax, ay, bx, by, cx, cy, x0, y0, x1, y1)) {
+        if (earHashedHit(P, p, a, c, ax, ay, bx, by, cx, cy, x0, y0, x1, y1)) {
             return false;
         }
-        p = pp.prevZ;
-        if (earHashedHit(nn, a, c, ax, ay, bx, by, cx, cy, x0, y0, x1, y1)) {
+        p = P.prevZ[p];
+        if (earHashedHit(P, n, a, c, ax, ay, bx, by, cx, cy, x0, y0, x1, y1)) {
             return false;
         }
-        n = nn.nextZ;
+        n = P.nextZ[n];
     }
     // look for remaining points in decreasing z-order
-    while (!earIsNull(p)) {
-        const pp = earNN(p);
-        if (!(pp.z >= minZ)) {
+    while (p != -1) {
+        if (!(P.z[p] >= minZ)) {
             break;
         }
-        if (earHashedHit(pp, a, c, ax, ay, bx, by, cx, cy, x0, y0, x1, y1)) {
+        if (earHashedHit(P, p, a, c, ax, ay, bx, by, cx, cy, x0, y0, x1, y1)) {
             return false;
         }
-        p = pp.prevZ;
+        p = P.prevZ[p];
     }
     // look for remaining points in increasing z-order
-    while (!earIsNull(n)) {
-        const nn = earNN(n);
-        if (!(nn.z <= maxZ)) {
+    while (n != -1) {
+        if (!(P.z[n] <= maxZ)) {
             break;
         }
-        if (earHashedHit(nn, a, c, ax, ay, bx, by, cx, cy, x0, y0, x1, y1)) {
+        if (earHashedHit(P, n, a, c, ax, ay, bx, by, cx, cy, x0, y0, x1, y1)) {
             return false;
         }
-        n = nn.nextZ;
+        n = P.nextZ[n];
     }
     return true;
 }
@@ -287,66 +284,69 @@ function earSign(num: number): int {
 }
 
 // for collinear points p, q, r, check if point q lies on segment pr
-function earOnSegment(p: EarNode, q: EarNode, r: EarNode): boolean {
-    return q.x <= extrMax(p.x, r.x) && q.x >= extrMin(p.x, r.x) && q.y <= extrMax(p.y, r.y) && q.y >= extrMin(p.y, r.y);
+function earOnSegment(P: EarPool, p: int, q: int, r: int): boolean {
+    return P.x[q] <= extrMax(P.x[p], P.x[r]) && P.x[q] >= extrMin(P.x[p], P.x[r]) &&
+        P.y[q] <= extrMax(P.y[p], P.y[r]) && P.y[q] >= extrMin(P.y[p], P.y[r]);
 }
 
 // check if two segments intersect
-function earIntersects(p1: EarNode, q1: EarNode, p2: EarNode, q2: EarNode): boolean {
-    const o1 = earSign(earArea(p1, q1, p2));
-    const o2 = earSign(earArea(p1, q1, q2));
-    const o3 = earSign(earArea(p2, q2, p1));
-    const o4 = earSign(earArea(p2, q2, q1));
+function earIntersects(P: EarPool, p1: int, q1: int, p2: int, q2: int): boolean {
+    const o1 = earSign(earArea(P, p1, q1, p2));
+    const o2 = earSign(earArea(P, p1, q1, q2));
+    const o3 = earSign(earArea(P, p2, q2, p1));
+    const o4 = earSign(earArea(P, p2, q2, q1));
     if (o1 != o2 && o3 != o4) {
         return true;
     }
-    if (o1 == 0 && earOnSegment(p1, p2, q1)) {
+    if (o1 == 0 && earOnSegment(P, p1, p2, q1)) {
         return true;
     }
-    if (o2 == 0 && earOnSegment(p1, q2, q1)) {
+    if (o2 == 0 && earOnSegment(P, p1, q2, q1)) {
         return true;
     }
-    if (o3 == 0 && earOnSegment(p2, p1, q2)) {
+    if (o3 == 0 && earOnSegment(P, p2, p1, q2)) {
         return true;
     }
-    if (o4 == 0 && earOnSegment(p2, q1, q2)) {
+    if (o4 == 0 && earOnSegment(P, p2, q1, q2)) {
         return true;
     }
     return false;
 }
 
 // check if a polygon diagonal intersects any polygon segments
-function earIntersectsPolygon(a: EarNode, b: EarNode): boolean {
-    let p = a;
+function earIntersectsPolygon(P: EarPool, a: int, b: int): boolean {
+    let p: int = a;
     do {
-        if (p.i != a.i && p.next.i != a.i && p.i != b.i && p.next.i != b.i && earIntersects(p, p.next, a, b)) {
+        const pn: int = P.next[p];
+        if (P.i[p] != P.i[a] && P.i[pn] != P.i[a] && P.i[p] != P.i[b] && P.i[pn] != P.i[b] && earIntersects(P, p, pn, a, b)) {
             return true;
         }
-        p = p.next;
-    } while (p !== a);
+        p = pn;
+    } while (p != a);
     return false;
 }
 
 // check if a polygon diagonal is locally inside the polygon
-function earLocallyInside(a: EarNode, b: EarNode): boolean {
-    return earArea(a.prev, a, a.next) < 0.0 ?
-        earArea(a, b, a.next) >= 0.0 && earArea(a, a.prev, b) >= 0.0 :
-        earArea(a, b, a.prev) < 0.0 || earArea(a, a.next, b) < 0.0;
+function earLocallyInside(P: EarPool, a: int, b: int): boolean {
+    return earArea(P, P.prev[a], a, P.next[a]) < 0.0 ?
+        earArea(P, a, b, P.next[a]) >= 0.0 && earArea(P, a, P.prev[a], b) >= 0.0 :
+        earArea(P, a, b, P.prev[a]) < 0.0 || earArea(P, a, P.next[a], b) < 0.0;
 }
 
 // check if the middle point of a polygon diagonal is inside the polygon
-function earMiddleInside(a: EarNode, b: EarNode): boolean {
-    let p = a;
+function earMiddleInside(P: EarPool, a: int, b: int): boolean {
+    let p: int = a;
     let inside = false;
-    const px = (a.x + b.x) / 2.0;
-    const py = (a.y + b.y) / 2.0;
+    const px = (P.x[a] + P.x[b]) / 2.0;
+    const py = (P.y[a] + P.y[b]) / 2.0;
     do {
-        if (((p.y > py) != (p.next.y > py)) && p.next.y != p.y &&
-            (px < (p.next.x - p.x) * (py - p.y) / (p.next.y - p.y) + p.x)) {
+        const pn: int = P.next[p];
+        if (((P.y[p] > py) != (P.y[pn] > py)) && P.y[pn] != P.y[p] &&
+            (px < (P.x[pn] - P.x[p]) * (py - P.y[p]) / (P.y[pn] - P.y[p]) + P.x[p])) {
             inside = !inside;
         }
-        p = p.next;
-    } while (p !== a);
+        p = pn;
+    } while (p != a);
     return inside;
 }
 
@@ -355,179 +355,179 @@ function earTruthy(v: number): boolean {
 }
 
 // check if a diagonal between two polygon nodes is valid (lies in polygon interior)
-function earIsValidDiagonal(a: EarNode, b: EarNode): boolean {
-    if (!(a.next.i != b.i && a.prev.i != b.i && !earIntersectsPolygon(a, b))) {
+function earIsValidDiagonal(P: EarPool, a: int, b: int): boolean {
+    if (!(P.i[P.next[a]] != P.i[b] && P.i[P.prev[a]] != P.i[b] && !earIntersectsPolygon(P, a, b))) {
         return false;
     }
-    if (earLocallyInside(a, b) && earLocallyInside(b, a) && earMiddleInside(a, b) &&
-        (earTruthy(earArea(a.prev, a, b.prev)) || earTruthy(earArea(a, b.prev, b)))) {
+    if (earLocallyInside(P, a, b) && earLocallyInside(P, b, a) && earMiddleInside(P, a, b) &&
+        (earTruthy(earArea(P, P.prev[a], a, P.prev[b])) || earTruthy(earArea(P, a, P.prev[b], b)))) {
         return true;
     }
-    return earEquals(a, b) && earArea(a.prev, a, a.next) > 0.0 && earArea(b.prev, b, b.next) > 0.0;
+    return earEquals(P, a, b) && earArea(P, P.prev[a], a, P.next[a]) > 0.0 && earArea(P, P.prev[b], b, P.next[b]) > 0.0;
 }
 
 // link two polygon vertices with a bridge; splits a ring in two or merges a hole into the outer ring
-function earSplitPolygon(a: EarNode, b: EarNode): EarNode {
-    const a2 = new EarNode(a.i, a.x, a.y);
-    const b2 = new EarNode(b.i, b.x, b.y);
-    const an = a.next;
-    const bp = b.prev;
-    a.next = b;
-    b.prev = a;
-    a2.next = an;
-    an.prev = a2;
-    b2.next = a2;
-    a2.prev = b2;
-    bp.next = b2;
-    b2.prev = bp;
+function earSplitPolygon(P: EarPool, a: int, b: int): int {
+    const a2 = earNewNode(P, P.i[a], P.x[a], P.y[a]);
+    const b2 = earNewNode(P, P.i[b], P.x[b], P.y[b]);
+    const an: int = P.next[a];
+    const bp: int = P.prev[b];
+    P.next[a] = b;
+    P.prev[b] = a;
+    P.next[a2] = an;
+    P.prev[an] = a2;
+    P.next[b2] = a2;
+    P.prev[a2] = b2;
+    P.next[bp] = b2;
+    P.prev[b2] = bp;
     return b2;
 }
 
 // go through all polygon nodes and cure small local self-intersections
-function earCureLocalIntersections(startIn: EarNode, triangles: int[]): EarNode {
-    let start = startIn;
-    let p = start;
+function earCureLocalIntersections(P: EarPool, startIn: int, triangles: int[]): int {
+    let start: int = startIn;
+    let p: int = start;
     do {
-        const a = p.prev;
-        const b = p.next.next;
-        if (!earEquals(a, b) && earIntersects(a, p, p.next, b) && earLocallyInside(a, b) && earLocallyInside(b, a)) {
-            triangles.push(a.i);
-            triangles.push(p.i);
-            triangles.push(b.i);
-            earRemoveNode(p);
-            earRemoveNode(p.next);
+        const a: int = P.prev[p];
+        const b: int = P.next[P.next[p]];
+        if (!earEquals(P, a, b) && earIntersects(P, a, p, P.next[p], b) && earLocallyInside(P, a, b) && earLocallyInside(P, b, a)) {
+            triangles.push(P.i[a]);
+            triangles.push(P.i[p]);
+            triangles.push(P.i[b]);
+            earRemoveNode(P, p);
+            earRemoveNode(P, P.next[p]);
             p = b;
             start = b;
         }
-        p = p.next;
-    } while (p !== start);
-    return earFilterPoints(p, p);
+        p = P.next[p];
+    } while (p != start);
+    return earFilterPoints(P, p, p);
 }
 
 // try splitting polygon into two and triangulate them independently
-function earSplitEarcut(start: EarNode, triangles: int[], minX: number, minY: number, invSize: number) {
-    let a = start;
+function earSplitEarcut(P: EarPool, start: int, triangles: int[], minX: number, minY: number, invSize: number) {
+    let a: int = start;
     do {
-        let b = a.next.next;
-        while (b !== a.prev) {
-            if (a.i != b.i && earIsValidDiagonal(a, b)) {
-                let c = earSplitPolygon(a, b);
-                a = earFilterPoints(a, a.next);
-                c = earFilterPoints(c, c.next);
-                earcutLinked(a, triangles, minX, minY, invSize, 0);
-                earcutLinked(c, triangles, minX, minY, invSize, 0);
+        let b: int = P.next[P.next[a]];
+        while (b != P.prev[a]) {
+            if (P.i[a] != P.i[b] && earIsValidDiagonal(P, a, b)) {
+                let c: int = earSplitPolygon(P, a, b);
+                a = earFilterPoints(P, a, P.next[a]);
+                c = earFilterPoints(P, c, P.next[c]);
+                earcutLinked(P, a, triangles, minX, minY, invSize, 0);
+                earcutLinked(P, c, triangles, minX, minY, invSize, 0);
                 return;
             }
-            b = b.next;
+            b = P.next[b];
         }
-        a = a.next;
-    } while (a !== start);
+        a = P.next[a];
+    } while (a != start);
 }
 
 // Simon Tatham's linked list merge sort algorithm
-function earSortLinked(listIn: EarNode) {
-    let list: EarNode | null = listIn;
+function earSortLinked(P: EarPool, listIn: int) {
+    let list: int = listIn;
     let numMerges: int = 0;
     let inSize: int = 1;
     do {
-        let p: EarNode | null = list;
-        list = null;
-        let tail: EarNode | null = null;
+        let p: int = list;
+        list = -1;
+        let tail: int = -1;
         numMerges = 0;
-        while (!earIsNull(p)) {
+        while (p != -1) {
             numMerges++;
-            let q: EarNode | null = p;
+            let q: int = p;
             let pSize: int = 0;
             for (let i: int = 0; i < inSize; i++) {
                 pSize++;
-                q = earNN(q).nextZ;
-                if (earIsNull(q)) {
+                q = P.nextZ[q];
+                if (q == -1) {
                     break;
                 }
             }
             let qSize: int = inSize;
-            while (pSize > 0 || (qSize > 0 && !earIsNull(q))) {
-                let e: EarNode = earNN(p);
+            while (pSize > 0 || (qSize > 0 && q != -1)) {
+                let e: int = p;
                 let takeP = false;
                 if (pSize != 0) {
-                    if (qSize == 0 || earIsNull(q)) {
+                    if (qSize == 0 || q == -1) {
                         takeP = true;
-                    } else if (earNN(p).z <= earNN(q).z) {
+                    } else if (P.z[p] <= P.z[q]) {
                         takeP = true;
                     }
                 }
                 if (takeP) {
-                    e = earNN(p);
-                    p = e.nextZ;
+                    e = p;
+                    p = P.nextZ[p];
                     pSize--;
                 } else {
-                    e = earNN(q);
-                    q = e.nextZ;
+                    e = q;
+                    q = P.nextZ[q];
                     qSize--;
                 }
-                if (!earIsNull(tail)) {
-                    earNN(tail).nextZ = e;
+                if (tail != -1) {
+                    P.nextZ[tail] = e;
                 } else {
                     list = e;
                 }
-                e.prevZ = tail;
+                P.prevZ[e] = tail;
                 tail = e;
             }
             p = q;
         }
-        earNN(tail).nextZ = null;
+        P.nextZ[tail] = -1;
         inSize *= 2;
     } while (numMerges > 1);
 }
 
 // interlink polygon nodes in z-order
-function earIndexCurve(start: EarNode, minX: number, minY: number, invSize: number) {
-    let p = start;
+function earIndexCurve(P: EarPool, start: int, minX: number, minY: number, invSize: number) {
+    let p: int = start;
     do {
-        if (p.z == 0) {
-            p.z = earZOrder(p.x, p.y, minX, minY, invSize);
+        if (P.z[p] == 0) {
+            P.z[p] = earZOrder(P.x[p], P.y[p], minX, minY, invSize);
         }
-        p.prevZ = p.prev;
-        p.nextZ = p.next;
-        p = p.next;
-    } while (p !== start);
-    earNN(p.prevZ).nextZ = null;
-    p.prevZ = null;
-    earSortLinked(p);
+        P.prevZ[p] = P.prev[p];
+        P.nextZ[p] = P.next[p];
+        p = P.next[p];
+    } while (p != start);
+    P.nextZ[P.prevZ[p]] = -1;
+    P.prevZ[p] = -1;
+    earSortLinked(P, p);
 }
 
 // main ear slicing loop which triangulates a polygon (given as a linked list)
-function earcutLinked(earIn: EarNode | null, triangles: int[], minX: number, minY: number, invSize: number, pass: int) {
-    if (earIn === null) {
+function earcutLinked(P: EarPool, earIn: int, triangles: int[], minX: number, minY: number, invSize: number, pass: int) {
+    if (earIn == -1) {
         return;
     }
-    let ear = earNN(earIn);
+    let ear: int = earIn;
     if (pass == 0 && invSize != 0.0) {
-        earIndexCurve(ear, minX, minY, invSize);
+        earIndexCurve(P, ear, minX, minY, invSize);
     }
-    let stop = ear;
-    while (ear.prev !== ear.next) {
-        const prev = ear.prev;
-        const next = ear.next;
-        const isEar = invSize != 0.0 ? earIsEarHashed(ear, minX, minY, invSize) : earIsEar(ear);
+    let stop: int = ear;
+    while (P.prev[ear] != P.next[ear]) {
+        const prev: int = P.prev[ear];
+        const next: int = P.next[ear];
+        const isEar = invSize != 0.0 ? earIsEarHashed(P, ear, minX, minY, invSize) : earIsEar(P, ear);
         if (isEar) {
-            triangles.push(prev.i);
-            triangles.push(ear.i);
-            triangles.push(next.i);
-            earRemoveNode(ear);
-            ear = next.next;
-            stop = next.next;
+            triangles.push(P.i[prev]);
+            triangles.push(P.i[ear]);
+            triangles.push(P.i[next]);
+            earRemoveNode(P, ear);
+            ear = P.next[next];
+            stop = P.next[next];
             continue;
         }
         ear = next;
-        if (ear === stop) {
+        if (ear == stop) {
             if (pass == 0) {
-                earcutLinked(earFilterPoints(ear, ear), triangles, minX, minY, invSize, 1);
+                earcutLinked(P, earFilterPoints(P, ear, ear), triangles, minX, minY, invSize, 1);
             } else if (pass == 1) {
-                const cured = earCureLocalIntersections(earFilterPoints(ear, ear), triangles);
-                earcutLinked(cured, triangles, minX, minY, invSize, 2);
+                const cured = earCureLocalIntersections(P, earFilterPoints(P, ear, ear), triangles);
+                earcutLinked(P, cured, triangles, minX, minY, invSize, 2);
             } else if (pass == 2) {
-                earSplitEarcut(ear, triangles, minX, minY, invSize);
+                earSplitEarcut(P, ear, triangles, minX, minY, invSize);
             }
             break;
         }
@@ -535,25 +535,27 @@ function earcutLinked(earIn: EarNode | null, triangles: int[], minX: number, min
 }
 
 // find the leftmost node of a polygon ring
-function earGetLeftmost(start: EarNode): EarNode {
-    let p = start;
-    let leftmost = start;
+function earGetLeftmost(P: EarPool, start: int): int {
+    let p: int = start;
+    let leftmost: int = start;
     do {
-        if (p.x < leftmost.x || (p.x == leftmost.x && p.y < leftmost.y)) {
+        if (P.x[p] < P.x[leftmost] || (P.x[p] == P.x[leftmost] && P.y[p] < P.y[leftmost])) {
             leftmost = p;
         }
-        p = p.next;
-    } while (p !== start);
+        p = P.next[p];
+    } while (p != start);
     return leftmost;
 }
 
-function earCompareXYSlope(a: EarNode, b: EarNode): number {
-    let result = a.x - b.x;
+function earCompareXYSlope(P: EarPool, a: int, b: int): number {
+    let result = P.x[a] - P.x[b];
     if (result == 0.0) {
-        result = a.y - b.y;
+        result = P.y[a] - P.y[b];
         if (result == 0.0) {
-            const aSlope = (a.next.y - a.y) / (a.next.x - a.x);
-            const bSlope = (b.next.y - b.y) / (b.next.x - b.x);
+            const an: int = P.next[a];
+            const bn: int = P.next[b];
+            const aSlope = (P.y[an] - P.y[a]) / (P.x[an] - P.x[a]);
+            const bSlope = (P.y[bn] - P.y[b]) / (P.x[bn] - P.x[b]);
             result = aSlope - bSlope;
         }
     }
@@ -561,119 +563,120 @@ function earCompareXYSlope(a: EarNode, b: EarNode): number {
 }
 
 // whether sector in vertex m contains sector in vertex p in the same coordinates
-function earSectorContainsSector(m: EarNode, p: EarNode): boolean {
-    return earArea(m.prev, m, p.prev) < 0.0 && earArea(p.next, m, m.next) < 0.0;
+function earSectorContainsSector(P: EarPool, m: int, p: int): boolean {
+    return earArea(P, P.prev[m], m, P.prev[p]) < 0.0 && earArea(P, P.next[p], m, P.next[m]) < 0.0;
 }
 
 // David Eberly's algorithm for finding a bridge between hole and outer polygon
-function earFindHoleBridge(hole: EarNode, outerNode: EarNode): EarNode | null {
-    let p = outerNode;
-    const hx = hole.x;
-    const hy = hole.y;
+function earFindHoleBridge(P: EarPool, hole: int, outerNode: int): int {
+    let p: int = outerNode;
+    const hx = P.x[hole];
+    const hy = P.y[hole];
     let qx: number = -Infinity;
-    let m: EarNode | null = null;
-    if (earEquals(hole, p)) {
+    let m: int = -1;
+    if (earEquals(P, hole, p)) {
         return p;
     }
     do {
-        if (earEquals(hole, p.next)) {
-            return p.next;
-        } else if (hy <= p.y && hy >= p.next.y && p.next.y != p.y) {
-            const x = p.x + (hy - p.y) * (p.next.x - p.x) / (p.next.y - p.y);
+        const pn: int = P.next[p];
+        if (earEquals(P, hole, pn)) {
+            return pn;
+        } else if (hy <= P.y[p] && hy >= P.y[pn] && P.y[pn] != P.y[p]) {
+            const x = P.x[p] + (hy - P.y[p]) * (P.x[pn] - P.x[p]) / (P.y[pn] - P.y[p]);
             if (x <= hx && x > qx) {
                 qx = x;
-                m = p.x < p.next.x ? p : p.next;
+                m = P.x[p] < P.x[pn] ? p : pn;
                 if (x == hx) {
                     return m;
                 }
             }
         }
-        p = p.next;
-    } while (p !== outerNode);
-    if (m === null) {
-        return null;
+        p = pn;
+    } while (p != outerNode);
+    if (m == -1) {
+        return -1;
     }
-    let mm = earNN(m);
-    const stop = mm;
-    const mx = mm.x;
-    const my = mm.y;
+    let mm: int = m;
+    const stop: int = mm;
+    const mx = P.x[mm];
+    const my = P.y[mm];
     let tanMin: number = Infinity;
     p = mm;
     do {
-        if (hx >= p.x && p.x >= mx && hx != p.x &&
-            earPointInTriangle(hy < my ? hx : qx, hy, mx, my, hy < my ? qx : hx, hy, p.x, p.y)) {
-            const tan = Math.abs(hy - p.y) / (hx - p.x);
-            if (earLocallyInside(p, hole) &&
-                (tan < tanMin || (tan == tanMin && (p.x > mm.x || (p.x == mm.x && earSectorContainsSector(mm, p)))))) {
+        if (hx >= P.x[p] && P.x[p] >= mx && hx != P.x[p] &&
+            earPointInTriangle(hy < my ? hx : qx, hy, mx, my, hy < my ? qx : hx, hy, P.x[p], P.y[p])) {
+            const tan = Math.abs(hy - P.y[p]) / (hx - P.x[p]);
+            if (earLocallyInside(P, p, hole) &&
+                (tan < tanMin || (tan == tanMin && (P.x[p] > P.x[mm] || (P.x[p] == P.x[mm] && earSectorContainsSector(P, mm, p)))))) {
                 mm = p;
                 tanMin = tan;
             }
         }
-        p = p.next;
-    } while (p !== stop);
+        p = P.next[p];
+    } while (p != stop);
     return mm;
 }
 
 // find a bridge between vertices that connects hole with an outer ring and link it
-function earEliminateHole(hole: EarNode, outerNode: EarNode): EarNode {
-    const bridge = earFindHoleBridge(hole, outerNode);
-    if (bridge === null) {
+function earEliminateHole(P: EarPool, hole: int, outerNode: int): int {
+    const bridge = earFindHoleBridge(P, hole, outerNode);
+    if (bridge == -1) {
         return outerNode;
     }
-    const br = earNN(bridge);
-    const bridgeReverse = earSplitPolygon(br, hole);
-    earFilterPoints(bridgeReverse, bridgeReverse.next);
-    return earFilterPoints(br, br.next);
+    const bridgeReverse = earSplitPolygon(P, bridge, hole);
+    earFilterPoints(P, bridgeReverse, P.next[bridgeReverse]);
+    return earFilterPoints(P, bridge, P.next[bridge]);
 }
 
 // link every hole into the outer loop, producing a single-ring polygon without holes
-function earEliminateHoles(data: number[], holeIndices: int[], outerNodeIn: EarNode): EarNode {
-    let outerNode = outerNodeIn;
-    const queue: EarNode[] = [];
+function earEliminateHoles(P: EarPool, data: number[], holeIndices: int[], outerNodeIn: int): int {
+    let outerNode: int = outerNodeIn;
+    const queue: int[] = [];
     const len: int = holeIndices.length;
     for (let i: int = 0; i < len; i++) {
         const start: int = holeIndices[i] * 2;
         const end: int = i < len - 1 ? holeIndices[i + 1] * 2 : data.length;
-        const list = earNN(earLinkedList(data, start, end, false));
-        if (list === list.next) {
-            list.steiner = true;
+        const list = earLinkedList(P, data, start, end, false);
+        if (list == P.next[list]) {
+            P.steiner[list] = 1;
         }
-        queue.push(earGetLeftmost(list));
+        queue.push(earGetLeftmost(P, list));
     }
     // Array.prototype.sort is stable: a stable insertion sort with the same comparator gives the same order
     for (let i: int = 1; i < queue.length; i++) {
-        const item = queue[i];
+        const item: int = queue[i];
         let j: int = i - 1;
-        while (j >= 0 && earCompareXYSlope(queue[j], item) > 0.0) {
+        while (j >= 0 && earCompareXYSlope(P, queue[j], item) > 0.0) {
             queue[j + 1] = queue[j];
             j--;
         }
         queue[j + 1] = item;
     }
     for (let i: int = 0; i < queue.length; i++) {
-        outerNode = earEliminateHole(queue[i], outerNode);
+        outerNode = earEliminateHole(P, queue[i], outerNode);
     }
     return outerNode;
 }
 
 // earcut(data, holeIndices, 2): flat [x0,y0, x1,y1, ...] input, flat triangle vertex indices out
 export function earcut(data: number[], holeIndices: int[]): int[] {
+    const P = new EarPool();
     const hasHoles = holeIndices.length > 0;
     const outerLen: int = hasHoles ? holeIndices[0] * 2 : data.length;
-    const outer = earLinkedList(data, 0, outerLen, true);
+    const outer = earLinkedList(P, data, 0, outerLen, true);
     const triangles: int[] = [];
-    if (outer === null) {
+    if (outer == -1) {
         return triangles;
     }
-    let outerNode = earNN(outer);
-    if (outerNode.next === outerNode.prev) {
+    let outerNode: int = outer;
+    if (P.next[outerNode] == P.prev[outerNode]) {
         return triangles;
     }
     let minX: number = 0.0;
     let minY: number = 0.0;
     let invSize: number = 0.0;
     if (hasHoles) {
-        outerNode = earEliminateHoles(data, holeIndices, outerNode);
+        outerNode = earEliminateHoles(P, data, holeIndices, outerNode);
     }
     // if the shape is not too simple, use the z-order curve hash; calculate polygon bbox
     if (data.length > 80 * 2) {
@@ -700,7 +703,7 @@ export function earcut(data: number[], holeIndices: int[]): int[] {
         invSize = extrMax(maxX - minX, maxY - minY);
         invSize = invSize != 0.0 ? 32767.0 / invSize : 0.0;
     }
-    earcutLinked(outerNode, triangles, minX, minY, invSize, 0);
+    earcutLinked(P, outerNode, triangles, minX, minY, invSize, 0);
     return triangles;
 }
 
@@ -957,10 +960,11 @@ export class CatmullRomCurve3 {
         ];
     }
 
-    getLengths(): number[] {
+    // fills the arc-length cache (Curve.getLengths); the class reads it in place, getLengths hands out a copy
+    private updateLengths() {
         const divisions: int = this.arcLengthDivisions;
         if (this.arcLengths.length == divisions + 1) {
-            return this.arcLengths;
+            return;
         }
         const cache: number[] = [];
         let last = this.getPoint(0.0);
@@ -975,16 +979,25 @@ export class CatmullRomCurve3 {
             last = current;
         }
         this.arcLengths = cache;
-        return cache;
+    }
+
+    getLengths(): number[] {
+        this.updateLengths();
+        const out: number[] = [];
+        for (let k: int = 0; k < this.arcLengths.length; k++) {
+            out.push(this.arcLengths[k]);
+        }
+        return out;
     }
 
     getLength(): number {
-        const lengths = this.getLengths();
-        return lengths[lengths.length - 1];
+        this.updateLengths();
+        return this.arcLengths[this.arcLengths.length - 1];
     }
 
     getUtoTmapping(u: number): number {
-        const arcLengths = this.getLengths();
+        this.updateLengths();
+        const arcLengths = this.arcLengths;
         let i: int = 0;
         const il: int = arcLengths.length;
         const targetArcLength = u * arcLengths[il - 1];
@@ -1083,8 +1096,9 @@ export class CatmullRomCurve3 {
                 const theta = Math.acos(extrClamp(extrDot3(tangents[i - 1], tangents[i]), -1.0, 1.0));
                 extrRotateAxis(ni, vec, theta);
             }
+            const bi = extrCross3(tangents[i], ni);
             normals.push(ni);
-            binormals.push(extrCross3(tangents[i], ni));
+            binormals.push(bi);
         }
         // closed curve: twist so the first and last normals match
         if (closed) {
@@ -1183,9 +1197,13 @@ function extrReverse(points: ExtrVec2[]) {
     let a: int = 0;
     let b: int = points.length - 1;
     while (a < b) {
-        const t = points[a];
-        points[a] = points[b];
-        points[b] = t;
+        // swap the coordinates (the points are plain x, y pairs nothing else refers to)
+        const tx = points[a].x;
+        const ty = points[a].y;
+        points[a].x = points[b].x;
+        points[a].y = points[b].y;
+        points[b].x = tx;
+        points[b].y = ty;
         a++;
         b--;
     }
@@ -1194,22 +1212,25 @@ function extrReverse(points: ExtrVec2[]) {
 function extrMergeOverlappingPoints(points: ExtrVec2[]) {
     const THRESHOLD: number = 1e-10;
     const THRESHOLD_SQ = THRESHOLD * THRESHOLD;
-    let prevPos = points[0];
+    let prevX = points[0].x;
+    let prevY = points[0].y;
     let i: int = 1;
     while (i <= points.length) {
         const currentIndex: int = i % points.length;
-        const currentPos = points[currentIndex];
-        const dx = currentPos.x - prevPos.x;
-        const dy = currentPos.y - prevPos.y;
+        const curX = points[currentIndex].x;
+        const curY = points[currentIndex].y;
+        const dx = curX - prevX;
+        const dy = curY - prevY;
         const distSq = dx * dx + dy * dy;
-        const scalingFactorSqrt = extrMax(extrMax(Math.abs(currentPos.x), Math.abs(currentPos.y)),
-            extrMax(Math.abs(prevPos.x), Math.abs(prevPos.y)));
+        const scalingFactorSqrt = extrMax(extrMax(Math.abs(curX), Math.abs(curY)),
+            extrMax(Math.abs(prevX), Math.abs(prevY)));
         const thresholdSqScaled = THRESHOLD_SQ * scalingFactorSqrt * scalingFactorSqrt;
         if (distSq <= thresholdSqScaled) {
             points.splice(currentIndex, 1);
             continue;
         }
-        prevPos = currentPos;
+        prevX = curX;
+        prevY = curY;
         i++;
     }
 }
@@ -1437,38 +1458,35 @@ export function extrudeGeometry(points: number[][], holesIn: number[][][], depth
         bevelSize = 0.0;
         bevelOffset = 0.0;
     }
-    let vertices = extrPathPoints(points);
+    const contour = extrPathPoints(points);   // the outline
     const holes: ExtrVec2[][] = [];
     for (let h: int = 0; h < holesIn.length; h++) {
         holes.push(extrPathPoints(holesIn[h]));
     }
-    const reverse = !extrIsClockWise(vertices);
+    const reverse = !extrIsClockWise(contour);
     if (reverse) {
-        extrReverse(vertices);
+        extrReverse(contour);
         for (let h: int = 0; h < holes.length; h++) {
             if (extrIsClockWise(holes[h])) {
                 extrReverse(holes[h]);
             }
         }
     }
-    extrMergeOverlappingPoints(vertices);
+    extrMergeOverlappingPoints(contour);
     for (let h: int = 0; h < holes.length; h++) {
         extrMergeOverlappingPoints(holes[h]);
     }
     const numHoles: int = holes.length;
-    const contour = vertices;   // vertices gets the hole points too; contour only the outline
-    if (numHoles > 0) {
-        const all: ExtrVec2[] = [];
-        for (let i: int = 0; i < contour.length; i++) {
-            all.push(contour[i]);
+    // vertices: the outline, then the hole points (copies; three concatenates the same points)
+    const vertices: ExtrVec2[] = [];
+    for (let i: int = 0; i < contour.length; i++) {
+        vertices.push(new ExtrVec2(contour[i].x, contour[i].y));
+    }
+    for (let h: int = 0; h < numHoles; h++) {
+        const ahole = holes[h];
+        for (let i: int = 0; i < ahole.length; i++) {
+            vertices.push(new ExtrVec2(ahole[i].x, ahole[i].y));
         }
-        for (let h: int = 0; h < numHoles; h++) {
-            const ahole = holes[h];
-            for (let i: int = 0; i < ahole.length; i++) {
-                all.push(ahole[i]);
-            }
-        }
-        vertices = all;
     }
     const vlen: int = vertices.length;
 
@@ -1476,14 +1494,14 @@ export function extrudeGeometry(points: number[][], holesIn: number[][][], depth
     const holesMovements: ExtrVec2[][] = [];
     const verticesMovements: ExtrVec2[] = [];
     for (let i: int = 0; i < contourMovements.length; i++) {
-        verticesMovements.push(contourMovements[i]);
+        verticesMovements.push(new ExtrVec2(contourMovements[i].x, contourMovements[i].y));
     }
     for (let h: int = 0; h < numHoles; h++) {
         const oneHoleMovements = extrMovements(holes[h]);
-        holesMovements.push(oneHoleMovements);
         for (let i: int = 0; i < oneHoleMovements.length; i++) {
-            verticesMovements.push(oneHoleMovements[i]);
+            verticesMovements.push(new ExtrVec2(oneHoleMovements[i].x, oneHoleMovements[i].y));
         }
+        holesMovements.push(oneHoleMovements);
     }
 
     const bld = new ExtrBuilder();
@@ -1529,16 +1547,28 @@ export function extrudeGeometry(points: number[][], holesIn: number[][][], depth
 
     // back facing vertices
     for (let i: int = 0; i < vlen; i++) {
-        const vert = bevelEnabled ? extrScalePt2(vertices[i], verticesMovements[i], bs0) : vertices[i];
-        bld.v(vert.x, vert.y, 0.0);
+        let vx = vertices[i].x;
+        let vy = vertices[i].y;
+        if (bevelEnabled) {
+            const vert = extrScalePt2(vertices[i], verticesMovements[i], bs0);
+            vx = vert.x;
+            vy = vert.y;
+        }
+        bld.v(vx, vy, 0.0);
     }
     // stepped vertices, including front facing vertices
     const stf: number = steps;
     for (let s: int = 1; s <= steps; s++) {
         const fs: number = s;
         for (let i: int = 0; i < vlen; i++) {
-            const vert = bevelEnabled ? extrScalePt2(vertices[i], verticesMovements[i], bs0) : vertices[i];
-            bld.v(vert.x, vert.y, depth / stf * fs);
+            let vx = vertices[i].x;
+            let vy = vertices[i].y;
+            if (bevelEnabled) {
+                const vert = extrScalePt2(vertices[i], verticesMovements[i], bs0);
+                vx = vert.x;
+                vy = vert.y;
+            }
+            bld.v(vx, vy, depth / stf * fs);
         }
     }
     // bevel segment planes
@@ -1584,13 +1614,13 @@ export function extrudeGeometry(points: number[][], holesIn: number[][][], depth
     let layeroffset: int = 0;
     const layers: int = steps + bevelSegments * 2;
     for (let w: int = 0; w <= holes.length; w++) {
-        const wall = w == 0 ? contour : holes[w - 1];
-        let i: int = wall.length - 1;
+        const wallLength: int = w == 0 ? contour.length : holes[w - 1].length;
+        let i: int = wallLength - 1;
         while (i >= 0) {
             const j: int = i;
             let k: int = i - 1;
             if (k < 0) {
-                k = wall.length - 1;
+                k = wallLength - 1;
             }
             for (let s: int = 0; s < layers; s++) {
                 const slen1: int = vlen * s;
@@ -1599,7 +1629,7 @@ export function extrudeGeometry(points: number[][], holesIn: number[][][], depth
             }
             i--;
         }
-        layeroffset += wall.length;
+        layeroffset += wallLength;
     }
 
     const g = new RawGeometry();

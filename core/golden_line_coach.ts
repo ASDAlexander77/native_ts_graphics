@@ -65,7 +65,7 @@ function COACH_doorLight(zd: number, grow: number): number[][] {
 function COACH_roofProfile(): number[][] {
     const half: number[][] = [[1.418, 3.322], [1.428, 3.36], [1.408, 3.42], [1.366, 3.535], [1.245, 3.678], [1.03, 3.792], [0.73, 3.868], [0.38, 3.91], [0.0, 3.922]];
     const out: number[][] = [];
-    for (let k = 0; k < half.length; k++) out.push(half[k]);
+    for (let k = 0; k < half.length; k++) out.push([half[k][0], half[k][1]]);
     for (let k = half.length - 2; k >= 0; k--) out.push([-half[k][0], half[k][1]]);
     return out;
 }
@@ -298,7 +298,7 @@ const COACH_ROOF_ZS: number[] = [-9.85, -9.7, -9.52, -9.34, -9.15, -6.6, -3.3, 0
 function COACH_vent(B: Bucket, x: number, z: number): void {
     const y = COACH_roofY(x, z);
     B.add(cyl(0.05, 0.05, 10, AX_Y).at(x, y + 0.012, z), PAINT.roofDark);
-    B.add(toAxis(lathe7([[0.0, -0.22], [0.034, -0.19], [0.064, -0.11], [0.072, 0.0], [0.05, 0.13], [0.018, 0.2], [0.0, 0.215]], 14), AX_Z).scale(1.0, 0.72, 1.0).at(x, y + 0.074, z), PAINT.roof);
+    B.add(lathe7([[0.0, -0.22], [0.034, -0.19], [0.064, -0.11], [0.072, 0.0], [0.05, 0.13], [0.018, 0.2], [0.0, 0.215]], 14).axis(AX_Z).scale(1.0, 0.72, 1.0).at(x, y + 0.074, z), PAINT.roof);
     B.add(torus(0.073, 0.008, 4, 18, Math.PI * 2.0).scale(1.0, 0.72, 1.0).at(x, y + 0.074, z), PAINT.roofDark);
     for (let q = 0; q < 2; q++) {
         const s = q === 0 ? 1.0 : -1.0;
@@ -307,20 +307,19 @@ function COACH_vent(B: Bucket, x: number, z: number): void {
 }
 
 function COACH_roof(B: Bucket): void {
-    const zs = COACH_ROOF_ZS;
     const np: int = COACH_ROOF_PROFILE.length;
-    const nz: int = zs.length;
+    const nz: int = COACH_ROOF_ZS.length;
     B.add(surface((u: number, v: number): number[] => {
         const i: int = Math.round(u * (np - 1));
         const j: int = Math.round(v * (nz - 1));
-        return COACH_roofPoint(i, zs[j], 0.0);
+        return COACH_roofPoint(i, COACH_ROOF_ZS[j], 0.0);
     }, np - 1, nz - 1, (x: number, y: number, z: number): number[] => [x * 0.4, y - 3.0, 0.0]), PAINT.roof);
     // rain strips, canvas seams and the ventilators
     for (let q = 0; q < 2; q++) {
         const s = q === 0 ? 1.0 : -1.0;
         B.add(rodBetween([s * 1.426, 3.372, -9.3], [s * 1.426, 3.372, 9.3], 0.02, 6), PAINT.strip);
         const pts: number[][] = [];
-        for (let k = 0; k < nz; k++) pts.push([s * 1.13, COACH_roofY(1.13, zs[k]) + 0.008, zs[k]]);
+        for (let k = 0; k < nz; k++) pts.push([s * 1.13, COACH_roofY(1.13, COACH_ROOF_ZS[k]) + 0.008, COACH_ROOF_ZS[k]]);
         B.add(tubeFull(pts, 0.016, 5, 120, false), PAINT.roofDark);
     }
     for (let k = -4; k <= 4; k++) {
@@ -420,15 +419,20 @@ function COACH_pane(bucket: Bucket, s: number, z0: number, z1: number, y0: numbe
         (px: number, py: number, pz: number): number[] => [s, 0.0, 0.0]), new Style().with(CH_GL, info));
 }
 
-function COACH_bogieSpring(put: (part: Part, st: Style) => void): void {
+function COACH_put(b: Bucket, s: number, part: Part, st: Style): void {
+    if (s > 0.0) b.add(part, st);
+    else b.add(part.mirrorX(), st);
+}
+
+function COACH_bogieSpring(b: Bucket, s: number): void {
     // laminated bolster spring under the middle of the side frame
     for (let k = 0; k < 6; k++) {
         const half = 0.56 - k * 0.065;
-        put(surface((u: number, v: number): number[] => {
+        COACH_put(b, s, surface((u: number, v: number): number[] => {
             const z = -half + 2.0 * half * u;
             return [1.04 + 0.08 * v, 0.46 - k * 0.026 + 0.09 * Math.pow(z / 0.56, 2.0), z];
         }, 12, 1, (x: number, y: number, z: number): number[] => [0.0, 1.0, 0.0]), PAINT.spring);
-        put(surface((u: number, v: number): number[] => {
+        COACH_put(b, s, surface((u: number, v: number): number[] => {
             const z = -half + 2.0 * half * u;
             return [1.12, 0.46 - k * 0.026 + 0.09 * Math.pow(z / 0.56, 2.0) - 0.021 * v, z];
         }, 12, 1, (x: number, y: number, z: number): number[] => [1.0, 0.0, 0.0]), PAINT.spring);
@@ -439,30 +443,29 @@ function COACH_bogie(): Bucket {
     const b = paintBucket();
     for (let q = 0; q < 2; q++) {
         const s = q === 0 ? 1.0 : -1.0;
-        const put = (part: Part, st: Style): void => { b.add(s > 0.0 ? part : part.mirrorX(), st); };
-        put(extrudeSideFull([[-1.72, 0.64], [-1.56, 0.56], [-0.95, 0.56], [-0.72, 0.5], [0.72, 0.5], [0.95, 0.56], [1.56, 0.56], [1.72, 0.64], [1.72, 0.82], [-1.72, 0.82]], 0.965, 1.02,
+        COACH_put(b, s, extrudeSideFull([[-1.72, 0.64], [-1.56, 0.56], [-0.95, 0.56], [-0.72, 0.5], [0.72, 0.5], [0.95, 0.56], [1.56, 0.56], [1.72, 0.64], [1.72, 0.82], [-1.72, 0.82]], 0.965, 1.02,
             0.008, 1, [roundedRect(0.0, 0.68, 1.1, 0.12, 0.055, 4)]), PAINT.black);
-        put(slab(0.95, 1.05, 0.8, 0.835, -1.74, 1.74, 0.01, 1), PAINT.gear);
+        COACH_put(b, s, slab(0.95, 1.05, 0.8, 0.835, -1.74, 1.74, 0.01, 1), PAINT.gear);
         for (let w = 0; w < 2; w++) {
             const za = w === 0 ? -1.2 : 1.2;
-            put(slab(0.93, 1.11, 0.37, 0.63, za - 0.14, za + 0.14, 0.04, 2), PAINT.gear);
-            put(cyl(0.083, 0.06, 18, AX_X).at(1.12, 0.5, za), PAINT.black);
-            put(cyl(0.03, 0.03, 8, AX_X).at(1.155, 0.5, za), PAINT.iron);
+            COACH_put(b, s, slab(0.93, 1.11, 0.37, 0.63, za - 0.14, za + 0.14, 0.04, 2), PAINT.gear);
+            COACH_put(b, s, cyl(0.083, 0.06, 18, AX_X).at(1.12, 0.5, za), PAINT.black);
+            COACH_put(b, s, cyl(0.03, 0.03, 8, AX_X).at(1.155, 0.5, za), PAINT.iron);
             for (let d = 0; d < 2; d++) {
                 const dz = d === 0 ? -0.25 : 0.25;
-                for (let k = 0; k < 4; k++) put(torus(0.062, 0.017, 4, 10, Math.PI * 2.0).rx(Math.PI / 2.0).at(1.065, 0.55 + k * 0.055, za + dz), PAINT.spring);
-                put(slab(1.0, 1.13, 0.5, 0.535, za + dz - 0.08, za + dz + 0.08, 0.0, 2), PAINT.black);
+                for (let k = 0; k < 4; k++) COACH_put(b, s, torus(0.062, 0.017, 4, 10, Math.PI * 2.0).rx(Math.PI / 2.0).at(1.065, 0.55 + k * 0.055, za + dz), PAINT.spring);
+                COACH_put(b, s, slab(1.0, 1.13, 0.5, 0.535, za + dz - 0.08, za + dz + 0.08, 0.0, 2), PAINT.black);
             }
             // brake blocks
             for (let d = 0; d < 2; d++) {
                 const e = d === 0 ? -1.0 : 1.0;
-                put(slab(0.7, 0.82, 0.3, 0.68, za + e * 0.53, za + e * 0.61, 0.02, 2), PAINT.gear);
-                put(rodBetween([0.76, 0.66, za + e * 0.57], [0.8, 0.8, za + e * 0.5], 0.02, 5), PAINT.gear);
+                COACH_put(b, s, slab(0.7, 0.82, 0.3, 0.68, za + e * 0.53, za + e * 0.61, 0.02, 2), PAINT.gear);
+                COACH_put(b, s, rodBetween([0.76, 0.66, za + e * 0.57], [0.8, 0.8, za + e * 0.5], 0.02, 5), PAINT.gear);
             }
         }
-        COACH_bogieSpring(put);
-        put(slab(1.03, 1.14, 0.27, 0.5, -0.07, 0.07, 0.015, 2), PAINT.black);
-        put(slab(1.06, 1.22, 0.25, 0.29, -0.62, 0.62, 0.012, 1), PAINT.black);
+        COACH_bogieSpring(b, s);
+        COACH_put(b, s, slab(1.03, 1.14, 0.27, 0.5, -0.07, 0.07, 0.015, 2), PAINT.black);
+        COACH_put(b, s, slab(1.06, 1.22, 0.25, 0.29, -0.62, 0.62, 0.012, 1), PAINT.black);
     }
     b.add(slab(-0.97, 0.97, 0.62, 0.84, -0.24, 0.24, 0.04, 2), PAINT.gear);
     const zs: number[] = [-1.68, 1.68, -0.62, 0.62];
@@ -531,7 +534,7 @@ export function buildCoach(): CoachMeshes {
         b.add(torus(0.075, 0.013, 6, 20, Math.PI * 2.0).at(x, y, z - 0.076), PAINT.red);
         b.add(rodBetween([x, y - 0.1, z + 0.06], [x, y - 0.1, -COACH_END], 0.022, 6), PAINT.black);
         const l = lampBucket();
-        l.add(toAxis(lathe7([[0.072, 0.0], [0.056, 0.026], [0.03, 0.04], [0.0, 0.044]], 20), AX_Z).ry(Math.PI).at(x, y, z - 0.07), new Style().with(CH_COLOR, [9.0, 0.28, 0.09]));
+        l.add(lathe7([[0.072, 0.0], [0.056, 0.026], [0.03, 0.04], [0.0, 0.044]], 20).axis(AX_Z).ry(Math.PI).at(x, y, z - 0.07), new Style().with(CH_COLOR, [9.0, 0.28, 0.09]));
         tail.body = b;
         tail.lens = l;
         tail.position = [x, y, z - 0.13];

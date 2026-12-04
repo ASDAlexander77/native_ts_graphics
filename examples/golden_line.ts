@@ -185,6 +185,7 @@ namespace GoldenLine {
     const PACE_SECONDS: number[] = [235.0, 165.0, 110.0];
 
     @final
+    @final
     class TimeOfDay {
         t: number;
         speed = 1.0;
@@ -340,16 +341,18 @@ namespace GoldenLine {
 
     // One streamed chunk's ground on the GPU.
     @final
+    @final
     class ChunkMesh {
         constructor(public index: int, public z0: number, public vertexBuffer: BufferHandle, public indexBuffer: BufferHandle,
             public indexCount: int) {
         }
     }
 
+    @final
     class GroundAndSkyPass {
         private app: App;
         private args: GoldenLineArgs;
-        private world: World;
+        private world: Shared<World>;
         tod: TimeOfDay;
         // The ride: distance along the line, and whether it moves.
         private s: number;
@@ -406,14 +409,14 @@ namespace GoldenLine {
         constructor(app: App, args: GoldenLineArgs) {
             this.app = app;
             this.args = args;
-            this.world = new World(SEED);
+            this.world = new Shared(new World(SEED));
             this.tod = new TimeOfDay(args.time);
             this.tod.speed = args.daySpeed;
             this.trees = new TreeRenderer(app, this.world);
             this.water = new WaterRenderer(app, this.world);
             this.grass = new GrassRenderer(app, this.world);
             this.train = new TrainRenderer(app, this.world);
-            this.s = this.world.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
+            this.s = this.world.value.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
             this.riding = args.eye.length != 3 || args.target.length != 3;
             this.view = args.view;
             this.shotTime = args.at;
@@ -642,7 +645,7 @@ namespace GoldenLine {
         // Riding: from the sun side of the line, a little above the rails, looking down the line.
         // The arc length of the engine's front buffer.
         trainFront(): number {
-            const track = this.world.track;
+            const track = this.world.value.track;
             if (this.args.trainZ >= 0.0) {
                 return track.sOfZ(this.args.trainZ);
             }
@@ -656,7 +659,7 @@ namespace GoldenLine {
         }
 
         placeCamera() {
-            const track = this.world.track;
+            const track = this.world.value.track;
             this.cameraUp = [0.0, 1.0, 0.0];
             this.fov = this.args.fov;
             this.near = Z_NEAR;
@@ -731,20 +734,27 @@ namespace GoldenLine {
             const first: int = Math.floor((cameraZ - BEHIND) / CHUNK_LEN);
             const last: int = Math.floor((cameraZ + AHEAD) / CHUNK_LEN);
             // Drop the chunks well out of reach.
-            const kept: ChunkMesh[] = [];
-            for (const chunk of this.chunks) {
-                const z = (chunk.index + 0.5) * CHUNK_LEN;
+            // (compacted in place: kept chunks are swapped down, the rest popped off the end)
+            let kept = 0;
+            for (let k = 0; k < this.chunks.length; k++) {
+                const index = this.chunks[k].index;
+                const z = (index + 0.5) * CHUNK_LEN;
                 if (z < cameraZ - BEHIND - KEEP_MARGIN || z > cameraZ + AHEAD + KEEP_MARGIN) {
-                    this.app.releaseResource(chunk.vertexBuffer);
-                    this.app.releaseResource(chunk.indexBuffer);
-                    this.trees.removeChunk(chunk.index);
-                    this.grass.removeChunk(chunk.index);
-                    this.train.removeChunk(chunk.index);
+                    this.app.releaseResource(this.chunks[k].vertexBuffer);
+                    this.app.releaseResource(this.chunks[k].indexBuffer);
+                    this.trees.removeChunk(index);
+                    this.grass.removeChunk(index);
+                    this.train.removeChunk(index);
                 } else {
-                    kept.push(chunk);
+                    if (kept != k) {
+                        [this.chunks[kept], this.chunks[k]] = [this.chunks[k], this.chunks[kept]];
+                    }
+                    kept++;
                 }
             }
-            this.chunks = kept;
+            while (this.chunks.length > kept) {
+                this.chunks.pop();
+            }
             // Build the missing ones, nearest first.
             let built = 0;
             for (;;) {
@@ -778,7 +788,8 @@ namespace GoldenLine {
         }
 
         buildChunk(commandList: CommandList, index: int) {
-            const mesh = this.world.buildChunk(index);
+            const shared = new Shared(this.world.value.buildChunk(index));
+            const mesh = shared.value;
             const vertices: f32[] = [];
             for (let v = 0; v < mesh.vertexCount; v++) {
                 for (let k = 0; k < 3; k++) {
@@ -810,8 +821,8 @@ namespace GoldenLine {
             const indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(indices[0]), indices.length * 4, "GroundIndices");
             this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
             this.trees.addChunk(commandList, index, mesh);
-            this.grass.addChunk(index, mesh);
-            this.train.addChunk(index, mesh);
+            this.grass.addChunk(index, shared);
+            this.train.addChunk(index, shared);
         }
 
         // The globals for the frame: camera, sun, sky and haze (atmosphere.js apply and follow).
@@ -883,8 +894,8 @@ namespace GoldenLine {
             this.setColor(G_FOG_SUN, C_FOG_SUN, 1.0, p[FOG_DENSITY]);
             this.setColor(G_FOG_AWAY, C_FOG_AWAY, 1.0, p[VALLEY_DENSITY]);
             // The valley mist lies about 33 m below the line at the ride's position.
-            const rideZ = this.view != VIEW_OUTSIDE ? eye[2] : this.riding ? this.world.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : eye[2]);
-            this.set4(G_VALLEY, this.world.track.Y(rideZ) - 33.0, 1.0 / 19.0, 1.0, p[CLOUD_AMOUNT]);
+            const rideZ = this.view != VIEW_OUTSIDE ? eye[2] : this.riding ? this.world.value.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : eye[2]);
+            this.set4(G_VALLEY, this.world.value.track.Y(rideZ) - 33.0, 1.0 / 19.0, 1.0, p[CLOUD_AMOUNT]);
             this.setColor(G_CLOUD_LIT, C_CLOUD_LIT, 1.0, p[STARS]);
             this.setColor(G_CLOUD_SHADE, C_CLOUD_SHADE, 1.0, p[GROUND_FILL]);
             this.set4(G_CLOUD_SHIFT, this.cloudShiftX, this.cloudShiftY, 0.0, 0.0);
@@ -975,7 +986,7 @@ namespace GoldenLine {
             this.placeCamera();
             // The floating origin follows the ride in 1024 m steps.
             const focusZ = this.view != VIEW_OUTSIDE || this.args.vehicle >= 0 ? this.cameraEye[2]
-                : this.riding ? this.world.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : this.cameraEye[2]);
+                : this.riding ? this.world.value.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : this.cameraEye[2]);
             const originZ = Math.floor(focusZ / ORIGIN_STEP) * ORIGIN_STEP;
             this.streamChunks(commandList, this.cameraEye[2], firstFrame || this.args.test);
             this.water.stream(commandList, this.cameraEye[2], firstFrame || this.args.test);
@@ -1034,13 +1045,14 @@ namespace GoldenLine {
             if (!terrainPipeline || !skyPipeline) {
                 return;
             }
+            const pc = this.pushConstants;
             for (const chunk of this.chunks) {
                 frame.beginDrawToFramebuffer(terrainPipeline, framebuffer);
                 frame.drawAddBindingSet(this.drawSet);
                 frame.drawAddVertexBuffer(chunk.vertexBuffer, 0, 0);
                 frame.drawSetIndexBuffer(chunk.indexBuffer);
-                this.pushConstants[2] = <f32>(chunk.z0 - originZ);
-                frame.drawIndexedWithPushConstants(chunk.indexCount, Ref(this.pushConstants[0]), 16);
+                pc[2] = <f32>(chunk.z0 - originZ);
+                frame.drawIndexedWithPushConstants(chunk.indexCount, Ref(pc[0]), 16);
             }
             this.trees.draw(frame, framebuffer, nearTrees);
             // (never in the water's mirror)
@@ -1058,6 +1070,7 @@ namespace GoldenLine {
     }
 
     // The settings window: the hour, and whether the clock and the ride run.
+    @final
     class UserInterface {
         private pass: GroundAndSkyPass;
 
@@ -1109,6 +1122,10 @@ namespace GoldenLine {
 
         console.log(`Renderer: ${app.getRendererString()}`);
 
+        // (read before args moves into the pass)
+        const noUI = args.noUI;
+        const test = args.test;
+        const view = args.view;
         const pass = new GroundAndSkyPass(app, args);
         if (!pass.init()) {
             app.destroy();
@@ -1116,7 +1133,7 @@ namespace GoldenLine {
         }
 
         const gui = new UserInterface(pass);
-        if (!args.noUI && !gui.init(app)) {
+        if (!noUI && !gui.init(app)) {
             console.log("Cannot initialize the user interface");
             app.destroy();
             return 1;
@@ -1126,8 +1143,8 @@ namespace GoldenLine {
 
         app.run();
         let result = 0;
-        if (args.test) {
-            result = app.finishTest(checkFrame(app, args.view));
+        if (test) {
+            result = app.finishTest(checkFrame(app, view));
         }
         app.destroy();
         return result;

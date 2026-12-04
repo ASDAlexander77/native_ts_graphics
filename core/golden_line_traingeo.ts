@@ -77,6 +77,20 @@ export function mFromUp(dx: number, dy: number, dz: number): number[] {
 
 // ---------------------------------------------------------------- parts
 
+/**
+ * Copies the first n numbers of a callback's result into dst. (Under -mm=own a callback's result
+ * cannot be held in a local here: given straight to this function it is read at once.)
+ */
+export function geoTake(dst: number[], r: number[], n: int): void {
+    for (let q = 0; q < n; q++) dst[q] = r[q];
+}
+
+/** Appends the 2D points of a callback's result to dst, flattened. */
+function geoTakePoints(dst: number[], pts: number[][]): void {
+    for (let q = 0; q < pts.length; q++) { dst.push(pts[q][0]); dst.push(pts[q][1]); }
+}
+
+@final
 export class Part {
     p: number[] = [];
     n: number[] = [];
@@ -94,11 +108,11 @@ export class Part {
     vertA(q: number[], u: number, v: number): int {
         return this.vert(q[0], q[1], q[2], 0.0, 1.0, 0.0, u, v);
     }
-    tri(a: int, b: int, c: int): Part {
+    tri(a: int, b: int, c: int): this {
         this.i.push(a); this.i.push(b); this.i.push(c);
         return this;
     }
-    quad(a: int, b: int, c: int, d: int): Part {
+    quad(a: int, b: int, c: int, d: int): this {
         this.i.push(a); this.i.push(b); this.i.push(c);
         this.i.push(a); this.i.push(c); this.i.push(d);
         return this;
@@ -110,14 +124,14 @@ export class Part {
         for (let k = 0; k < this.i.length; k++) q.i.push(this.i[k]);
         return q;
     }
-    append(other: Part): Part {
+    append(other: Part): this {
         const base = this.count();
         for (let k = 0; k < other.p.length; k++) { this.p.push(other.p[k]); this.n.push(other.n[k]); }
         for (let k = 0; k < other.t.length; k++) this.t.push(other.t[k]);
         for (let k = 0; k < other.i.length; k++) this.i.push(other.i[k] + base);
         return this;
     }
-    apply(m: number[]): Part {
+    apply(m: number[]): this {
         // normal matrix: inverse transpose of the linear part = cofactors / det
         const a = m[0], b = m[1], c = m[2], d = m[4], e = m[5], f = m[6], g = m[8], h = m[9], k = m[10];
         const c00 = e * k - f * h, c01 = f * g - d * k, c02 = d * h - e * g;
@@ -142,34 +156,41 @@ export class Part {
         if (det < 0.0) this.flipWinding();
         return this;
     }
-    flipWinding(): Part {
+    flipWinding(): this {
         const ix = this.i;
         for (let k = 0; k < ix.length; k += 3) { const t = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = t; }
         return this;
     }
     /** Turn the surface inside out. */
-    flip(): Part {
+    flip(): this {
         for (let k = 0; k < this.n.length; k++) this.n[k] = -this.n[k];
-        return this.flipWinding();
+        this.flipWinding();
+        return this;
     }
-    at(x: number, y: number, z: number): Part { return this.apply(mTranslate(x, y, z)); }
-    rx(a: number): Part { return this.apply(mRotX(a)); }
-    ry(a: number): Part { return this.apply(mRotY(a)); }
-    rz(a: number): Part { return this.apply(mRotZ(a)); }
-    scale(x: number, y: number, z: number): Part { return this.apply(mScale(x, y, z)); }
+    at(x: number, y: number, z: number): this { this.apply(mTranslate(x, y, z)); return this; }
+    rx(a: number): this { this.apply(mRotX(a)); return this; }
+    ry(a: number): this { this.apply(mRotY(a)); return this; }
+    rz(a: number): this { this.apply(mRotZ(a)); return this; }
+    scale(x: number, y: number, z: number): this { this.apply(mScale(x, y, z)); return this; }
+    /** Turn a +Y-axis part so its axis lies along AX_X, AX_Y or AX_Z (toAxis as a method). */
+    axis(axis: int): this {
+        if (axis === AX_Z) this.rx(Math.PI / 2.0);
+        else if (axis === AX_X) this.rz(-Math.PI / 2.0);
+        return this;
+    }
     /** A copy reflected through the x = 0 plane. */
     mirrorX(): Part { return this.clone().apply(mScale(-1.0, 1.0, 1.0)); }
     /** Move every vertex through fn(x, y, z) -> [x, y, z], then rebuild smooth normals if asked. */
-    warp(fn: PFn, recompute: boolean): Part {
-        const p = this.p;
-        for (let k = 0; k < p.length; k += 3) {
-            const r = fn(p[k], p[k + 1], p[k + 2]);
-            p[k] = r[0]; p[k + 1] = r[1]; p[k + 2] = r[2];
+    warp(fn: PFn, recompute: boolean): this {
+        const r: number[] = [0.0, 0.0, 0.0];
+        for (let k = 0; k < this.p.length; k += 3) {
+            geoTake(r, fn(this.p[k], this.p[k + 1], this.p[k + 2]), 3);
+            this.p[k] = r[0]; this.p[k + 1] = r[1]; this.p[k + 2] = r[2];
         }
         if (recompute) this.computeNormals();
         return this;
     }
-    computeNormals(): Part {
+    computeNormals(): this {
         const p = this.p, n = this.n, ix = this.i;
         for (let k = 0; k < n.length; k++) n[k] = 0.0;
         for (let k = 0; k < ix.length; k += 3) {
@@ -200,7 +221,8 @@ export class Part {
             }
             q.tri(base, base + 1, base + 2);
         }
-        return q.computeNormals();
+        q.computeNormals();
+        return q;
     }
 }
 
@@ -437,10 +459,12 @@ function latheRing(part: Part, seg: int, a0: number, a1: number, r: number, y: n
     return start;
 }
 
+const LATHE_NONE: number[] = [];
+
 function latheBlend(nk: number[], other: number[], crease: number): number[] {
-    if (other.length === 0) return nk;
+    if (other.length === 0) return [nk[0], nk[1]];
     const dot = nk[0] * other[0] + nk[1] * other[1];
-    if (dot < Math.cos(crease)) return nk;
+    if (dot < Math.cos(crease)) return [nk[0], nk[1]];
     const x = nk[0] + other[0], y = nk[1] + other[1];
     let l = Math.sqrt(x * x + y * y);
     if (l === 0.0) l = 1.0;
@@ -462,13 +486,13 @@ export function latheFull(profile: number[][], seg: int, crease: number, a0: num
     }
     let vAccum = 0.0;
     for (let k = 0; k < profile.length - 1; k++) {
-        const nk = norms[k];
-        if (nk.length === 0) continue;
-        let prev: number[] = [];
-        for (let q = k - 1; q >= 0; q--) { if (norms[q].length > 0) { prev = norms[q]; break; } }
-        let next: number[] = [];
-        for (let q = k + 1; q < norms.length; q++) { if (norms[q].length > 0) { next = norms[q]; break; } }
-        const na = latheBlend(nk, prev, crease), nb = latheBlend(nk, next, crease);
+        if (norms[k].length === 0) continue;
+        let prev = -1;
+        for (let q = k - 1; q >= 0; q--) { if (norms[q].length > 0) { prev = q; break; } }
+        let next = -1;
+        for (let q = k + 1; q < norms.length; q++) { if (norms[q].length > 0) { next = q; break; } }
+        const na = latheBlend(norms[k], prev >= 0 ? norms[prev] : LATHE_NONE, crease);
+        const nb = latheBlend(norms[k], next >= 0 ? norms[next] : LATHE_NONE, crease);
         const dr = profile[k + 1][0] - profile[k][0], dy = profile[k + 1][1] - profile[k][1];
         const len = Math.sqrt(dr * dr + dy * dy);
         const lo = latheRing(part, seg, a0, a1, profile[k][0], profile[k][1], na[0], na[1], vAccum);
@@ -489,6 +513,7 @@ export function lathe7(profile: number[][], seg: int): Part {
 export const AX_X: int = 0;
 export const AX_Y: int = 1;
 export const AX_Z: int = 2;
+@lends("part")
 export function toAxis(part: Part, axis: int): Part {
     if (axis === AX_Z) part.rx(Math.PI / 2.0);
     else if (axis === AX_X) part.rz(-Math.PI / 2.0);
@@ -498,7 +523,7 @@ export function toAxis(part: Part, axis: int): Part {
 /** Capped cylinder (or cone: r at -len/2, r2 at +len/2) centred on the origin. */
 export function cone(r: number, len: number, seg: int, axis: int, r2: number): Part {
     const h = len / 2.0;
-    return toAxis(lathe([[0.0, -h], [r, -h], [r2, h], [0.0, h]], seg, 0.5), axis);
+    return lathe([[0.0, -h], [r, -h], [r2, h], [0.0, h]], seg, 0.5).axis(axis);
 }
 export function cyl(r: number, len: number, seg: int, axis: int): Part {
     return cone(r, len, seg, axis, r);
@@ -511,7 +536,8 @@ export function rodBetween2(a: number[], b: number[], r: number, seg: int, r2: n
     const part = cone(r, len, seg, AX_Y, r2);
     if (len > 0.0) { dx /= len; dy /= len; dz /= len; }
     part.apply(mFromUp(dx, dy, dz));
-    return part.at((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0);
+    part.at((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0);
+    return part;
 }
 export function rodBetween(a: number[], b: number[], r: number, seg: int): Part {
     return rodBetween2(a, b, r, seg, r);
@@ -546,15 +572,18 @@ export function sphere(r: number, w: int, h: int): Part {
 }
 
 /** Flip the whole part if its faces mostly disagree with hint(x, y, z) -> [nx, ny, nz]. */
+@lends("part")
 export function orient(part: Part, hint: PFn): Part {
-    const p = part.p, ix = part.i;
     let score = 0.0;
-    for (let k = 0; k < ix.length; k += 3) {
+    const h: number[] = [0.0, 0.0, 0.0];
+    for (let k = 0; k < part.i.length; k += 3) {
+        const p = part.p, ix = part.i;
         const a = ix[k] * 3, b = ix[k + 1] * 3, c = ix[k + 2] * 3;
         const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
         const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        const h = hint((p[a] + p[b] + p[c]) / 3.0, (p[a + 1] + p[b + 1] + p[c + 1]) / 3.0, (p[a + 2] + p[b + 2] + p[c + 2]) / 3.0);
+        const cx = (p[a] + p[b] + p[c]) / 3.0, cy = (p[a + 1] + p[b + 1] + p[c + 1]) / 3.0, cz = (p[a + 2] + p[b + 2] + p[c + 2]) / 3.0;
+        geoTake(h, hint(cx, cy, cz), 3);
         score += nx * h[0] + ny * h[1] + nz * h[2];
     }
     if (score < 0.0) part.flip();
@@ -567,9 +596,10 @@ export function orient(part: Part, hint: PFn): Part {
  */
 export function surfaceRaw(fn: UVFn, nu: int, nv: int): Part {
     const part = new Part();
+    const r: number[] = [0.0, 0.0, 0.0];
     for (let j = 0; j <= nv; j++) {
         for (let i = 0; i <= nu; i++) {
-            const r = fn(i / nu, j / nv);
+            geoTake(r, fn(i / nu, j / nv), 3);
             part.vert(r[0], r[1], r[2], 0.0, 1.0, 0.0, i / nu, j / nv);
         }
     }
@@ -580,10 +610,13 @@ export function surfaceRaw(fn: UVFn, nu: int, nv: int): Part {
             part.quad(a, a + 1, a + w + 1, a + w);
         }
     }
-    return part.computeNormals();
+    part.computeNormals();
+    return part;
 }
 export function surface(fn: UVFn, nu: int, nv: int, hint: PFn): Part {
-    return orient(surfaceRaw(fn, nu, nv), hint);
+    const part = surfaceRaw(fn, nu, nv);
+    orient(part, hint);
+    return part;
 }
 
 /** Flat polygon with holes. 2D points [a, b] are mapped by map(a, b) -> [x, y, z]; every face gets `normal`. */
@@ -598,19 +631,23 @@ export function polygon(outer: number[][], holes: number[][][], map: MapFn, norm
     }
     const faces = triangulateShape(contour, holeV);
     const part = new Part();
-    const put = (q: number[]): void => {
-        const r = map(q[0], q[1]);
-        part.vert(r[0], r[1], r[2], normal[0], normal[1], normal[2], q[0], q[1]);
-    };
-    for (let k = 0; k < outer.length; k++) put(outer[k]);
-    for (let h = 0; h < holes.length; h++) for (let k = 0; k < holes[h].length; k++) put(holes[h][k]);
+    const nx = normal[0], ny = normal[1], nz = normal[2];
+    const flat: number[] = [];
+    for (let k = 0; k < outer.length; k++) { flat.push(outer[k][0]); flat.push(outer[k][1]); }
+    for (let h = 0; h < holes.length; h++) for (let k = 0; k < holes[h].length; k++) { flat.push(holes[h][k][0]); flat.push(holes[h][k][1]); }
+    const r: number[] = [0.0, 0.0, 0.0];
+    for (let k = 0; k < flat.length; k += 2) {
+        const qa = flat[k], qb = flat[k + 1];
+        geoTake(r, map(qa, qb), 3);
+        part.vert(r[0], r[1], r[2], nx, ny, nz, qa, qb);
+    }
     const p = part.p;
     for (let f = 0; f < faces.length; f++) {
         const fa: int = faces[f][0], fb: int = faces[f][1], fc: int = faces[f][2];
         const a = fa * 3, b = fb * 3, c = fc * 3;
         const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
         const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
-        const dot = (uy * vz - uz * vy) * normal[0] + (uz * vx - ux * vz) * normal[1] + (ux * vy - uy * vx) * normal[2];
+        const dot = (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz;
         if (dot >= 0.0) part.tri(fa, fb, fc);
         else part.tri(fa, fc, fb);
     }
@@ -632,13 +669,22 @@ export function stripFull(loopA: number[][], loopB: number[][], hint: PFn, close
             part.quad(a, b, b + 1, a + 1);
         }
         part.computeNormals();
-        return orient(part, hint);
+        orient(part, hint);
+        return part;
+    }
+    // The loops are read before the first hint call, which -mm=own takes as able to free them.
+    const fa: number[] = [], fb: number[] = [];
+    for (let k = 0; k < n; k++) {
+        fa.push(loopA[k][0]); fa.push(loopA[k][1]); fa.push(loopA[k][2]);
+        fb.push(loopB[k][0]); fb.push(loopB[k][1]); fb.push(loopB[k][2]);
     }
     for (let k = 0; k < last; k++) {
         const m = (k + 1) % n;
         const q = new Part();
-        q.vertA(loopA[k], k / n, 0.0); q.vertA(loopA[m], (k + 1) / n, 0.0);
-        q.vertA(loopB[m], (k + 1) / n, 1.0); q.vertA(loopB[k], k / n, 1.0);
+        q.vert(fa[k * 3], fa[k * 3 + 1], fa[k * 3 + 2], 0.0, 1.0, 0.0, k / n, 0.0);
+        q.vert(fa[m * 3], fa[m * 3 + 1], fa[m * 3 + 2], 0.0, 1.0, 0.0, (k + 1) / n, 0.0);
+        q.vert(fb[m * 3], fb[m * 3 + 1], fb[m * 3 + 2], 0.0, 1.0, 0.0, (k + 1) / n, 1.0);
+        q.vert(fb[k * 3], fb[k * 3 + 1], fb[k * 3 + 2], 0.0, 1.0, 0.0, k / n, 1.0);
         q.quad(0, 1, 2, 3);
         q.computeNormals();
         orient(q, hint);
@@ -686,9 +732,15 @@ export function moulding(outline: OutlineFn, profile: number[][], map: Map3Fn, u
     const part = new Part();
     const loops: number[][][] = [];
     for (let k = 0; k < profile.length; k++) {
-        const o = outline(profile[k][0]);
+        const height = profile[k][1];
+        const flat: number[] = [];
+        geoTakePoints(flat, outline(profile[k][0]));
         const loop: number[][] = [];
-        for (let q = 0; q < o.length; q++) loop.push(map(o[q][0], o[q][1], profile[k][1]));
+        const m: number[] = [0.0, 0.0, 0.0];
+        for (let q = 0; q < flat.length; q += 2) {
+            geoTake(m, map(flat[q], flat[q + 1], height), 3);
+            loop.push([m[0], m[1], m[2]]);
+        }
         loops.push(loop);
     }
     let cx = 0.0, cy = 0.0, cz = 0.0;
@@ -699,7 +751,8 @@ export function moulding(outline: OutlineFn, profile: number[][], map: Map3Fn, u
         // Profile runs inward, so the visible face is the segment direction turned toward +height.
         const radial = profile[k + 1][1] - profile[k][1];
         const along = -(profile[k + 1][0] - profile[k][0]);
-        part.append(stripFull(loops[k], loops[k + 1], (x: number, y: number, z: number): number[] => {
+        const loopA = geoCopyLoop(loops[k]), loopB = geoCopyLoop(loops[k + 1]);
+        part.append(stripFull(loopA, loopB, (x: number, y: number, z: number): number[] => {
             const ox = x - cx, oy = y - cy, oz = z - cz;
             const d = ox * ux + oy * uy + oz * uz;
             const rx = ox - d * ux, ry = oy - d * uy, rz = oz - d * uz;
@@ -709,6 +762,12 @@ export function moulding(outline: OutlineFn, profile: number[][], map: Map3Fn, u
         }, true, false));
     }
     return part;
+}
+
+function geoCopyLoop(loop: number[][]): number[][] {
+    const out: number[][] = [];
+    for (let q = 0; q < loop.length; q++) out.push([loop[q][0], loop[q][1], loop[q][2]]);
+    return out;
 }
 
 /** Extrude a 2D outline (in XY) from z = -depth/2 to +depth/2, with an optional rounded bevel. */
@@ -726,7 +785,8 @@ export function extrudeSideFull(points: number[][], x0: number, x1: number, beve
     // Build in XY with X = z, then swing so local X becomes world +Z and local Z becomes world -X.
     const part = extrudeFull(points, Math.abs(x1 - x0), bevel, bevelSeg, holes, 8);
     part.ry(-Math.PI / 2.0);
-    return part.at((x0 + x1) / 2.0, 0.0, 0.0);
+    part.at((x0 + x1) / 2.0, 0.0, 0.0);
+    return part;
 }
 export function extrudeSide(points: number[][], x0: number, x1: number, bevel: number, bevelSeg: int): Part {
     return extrudeSideFull(points, x0, x1, bevel, bevelSeg, []);
@@ -745,21 +805,22 @@ export const CH_GL: int = 4;
  * Per-vertex material data for a part: a constant per channel (empty = the bucket's default) or a
  * function of the vertex fn(x, y, z, nx, ny, nz, u, v).
  */
+@final
 export class Style {
     vals: number[][] = [[], [], [], [], []];
-    fn0: VFn | null = null;
-    fn1: VFn | null = null;
-    fn2: VFn | null = null;
-    fn3: VFn | null = null;
-    fn4: VFn | null = null;
+    fn0: Shared<VFn> | null = null;
+    fn1: Shared<VFn> | null = null;
+    fn2: Shared<VFn> | null = null;
+    fn3: Shared<VFn> | null = null;
+    fn4: Shared<VFn> | null = null;
 
     clone(): Style {
         const s = new Style();
-        for (let c = 0; c < 5; c++) s.vals[c] = this.vals[c];
+        for (let c = 0; c < 5; c++) s.vals[c] = styleCopy(this.vals[c]);
         s.fn0 = this.fn0; s.fn1 = this.fn1; s.fn2 = this.fn2; s.fn3 = this.fn3; s.fn4 = this.fn4;
         return s;
     }
-    fnOf(ch: int): VFn | null {
+    fnOf(ch: int): Shared<VFn> | null {
         if (ch === 0) return this.fn0;
         if (ch === 1) return this.fn1;
         if (ch === 2) return this.fn2;
@@ -769,7 +830,7 @@ export class Style {
     /** A copy with channel ch set to a constant. */
     with(ch: int, value: number[]): Style {
         const s = this.clone();
-        s.vals[ch] = value;
+        s.vals[ch] = styleCopy(value);
         if (ch === 0) s.fn0 = null;
         else if (ch === 1) s.fn1 = null;
         else if (ch === 2) s.fn2 = null;
@@ -778,28 +839,38 @@ export class Style {
         return s;
     }
     /** A copy with channel ch computed per vertex. */
+    @keeps("fn")
     withFn(ch: int, fn: VFn): Style {
         const s = this.clone();
         s.vals[ch] = [];
-        if (ch === 0) s.fn0 = fn;
-        else if (ch === 1) s.fn1 = fn;
-        else if (ch === 2) s.fn2 = fn;
-        else if (ch === 3) s.fn3 = fn;
-        else s.fn4 = fn;
+        if (ch === 0) s.fn0 = new Shared(fn);
+        else if (ch === 1) s.fn1 = new Shared(fn);
+        else if (ch === 2) s.fn2 = new Shared(fn);
+        else if (ch === 3) s.fn3 = new Shared(fn);
+        else s.fn4 = new Shared(fn);
         return s;
     }
+    @lends("this")
     color(): number[] { return this.vals[CH_COLOR]; }
+    @lends("this")
     surf(): number[] { return this.vals[CH_SURF]; }
+}
+
+function styleCopy(v: number[]): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < v.length; k++) out.push(v[k]);
+    return out;
 }
 
 export function recipe(color: number[], rough: number, metal: number, clear: number): Style {
     const s = new Style();
-    s.vals[CH_COLOR] = color;
+    s.vals[CH_COLOR] = styleCopy(color);
     s.vals[CH_SURF] = [rough, metal, 0.0, clear];
     return s;
 }
 
 /** Collects parts into flat vertex arrays with extra per-vertex channels. */
+@final
 export class Bucket {
     chans: int[] = [];
     sizes: int[] = [];
@@ -809,33 +880,36 @@ export class Bucket {
     idx: number[] = [];
     extra: number[][] = [];
 
-    channel(ch: int, size: int, def: number[]): Bucket {
-        this.chans.push(ch); this.sizes.push(size); this.defs.push(def); this.extra.push([]);
+    channel(ch: int, size: int, def: number[]): this {
+        this.chans.push(ch); this.sizes.push(size); this.defs.push(styleCopy(def)); this.extra.push([]);
         return this;
     }
     count(): int { return this.pos.length / 3; }
     triangles(): int { return this.idx.length / 3; }
     /** The data of channel ch (empty if the bucket has none). */
+    @lends("this")
     data(ch: int): number[] {
         for (let k = 0; k < this.chans.length; k++) if (this.chans[k] === ch) return this.extra[k];
         return [];
     }
-    add(part: Part, style: Style): Bucket {
+    add(part: Part, style: Style): this {
         const base = this.count();
         const p = part.p, n = part.n, t = part.t;
         const verts = part.count();
         for (let k = 0; k < p.length; k++) { this.pos.push(p[k]); this.nor.push(n[k]); }
         for (let c = 0; c < this.chans.length; c++) {
             const ch = this.chans[c], size = this.sizes[c];
-            const out = this.extra[c];
             const f = style.fnOf(ch);
             if (f) {
-                const fn = f as VFn;
+                const fn = f.value;
+                const r: number[] = [];
+                for (let q = 0; q < size; q++) r.push(0.0);
                 for (let v = 0; v < verts; v++) {
-                    const r = fn(p[v * 3], p[v * 3 + 1], p[v * 3 + 2], n[v * 3], n[v * 3 + 1], n[v * 3 + 2], t[v * 2], t[v * 2 + 1]);
-                    for (let q = 0; q < size; q++) out.push(r[q]);
+                    geoTake(r, fn(part.p[v * 3], part.p[v * 3 + 1], part.p[v * 3 + 2], part.n[v * 3], part.n[v * 3 + 1], part.n[v * 3 + 2], part.t[v * 2], part.t[v * 2 + 1]), size);
+                    for (let q = 0; q < size; q++) this.extra[c].push(r[q]);
                 }
             } else {
+                const out = this.extra[c];
                 let value = style.vals[ch];
                 if (value.length === 0) value = this.defs[c];
                 for (let v = 0; v < verts; v++) for (let q = 0; q < size; q++) out.push(value[q]);
@@ -845,12 +919,12 @@ export class Bucket {
         return this;
     }
     /** Add the part and its mirror image. */
-    pair(part: Part, style: Style): Bucket {
+    pair(part: Part, style: Style): this {
         this.add(part, style);
         this.add(part.mirrorX(), style);
         return this;
     }
-    pair2(part: Part, style: Style, mirrorStyle: Style): Bucket {
+    pair2(part: Part, style: Style, mirrorStyle: Style): this {
         this.add(part, style);
         this.add(part.mirrorX(), mirrorStyle);
         return this;
@@ -869,56 +943,61 @@ export function lampBucket(): Bucket {
 }
 
 /** Paint and metal recipes (linear colour). */
+@final
 export class Paints {
-    green: Style = recipe([0.005, 0.036, 0.0155], 0.37, 0.0, 0.62);     // Brunswick green
-    black: Style = recipe([0.0095, 0.0095, 0.0102], 0.42, 0.0, 0.3);
-    satin: Style = recipe([0.0085, 0.0086, 0.0092], 0.52, 0.0, 0.2);    // smokebox
-    matte: Style = recipe([0.0045, 0.0045, 0.0048], 0.82, 0.0, 0.0);
-    gear: Style = recipe([0.017, 0.0135, 0.011], 0.55, 0.15, 0.15);     // oily, dusty running gear
-    brass: Style = recipe([0.7, 0.47, 0.18], 0.31, 1.0, 0.0);
-    agedBrass: Style = recipe([0.27, 0.19, 0.083], 0.47, 0.95, 0.0);
-    copper: Style = recipe([0.3, 0.145, 0.078], 0.45, 0.95, 0.0);
-    capCopper: Style = recipe([0.152, 0.088, 0.058], 0.5, 0.92, 0.0);
-    rail: Style = recipe([0.26, 0.235, 0.2], 0.55, 0.85, 0.0);
-    steel: Style = recipe([0.55, 0.53, 0.49], 0.29, 1.0, 0.0);
-    tread: Style = recipe([0.2, 0.19, 0.178], 0.36, 1.0, 0.0);
-    bead2: Style = recipe([0.085, 0.062, 0.03], 0.66, 0.75, -1.0);
-    grab: Style = recipe([0.12, 0.104, 0.084], 0.62, 0.8, -1.0);
-    tyre: Style = recipe([0.026, 0.023, 0.02], 0.6, 0.45, 0.0);
-    spring: Style = recipe([0.019, 0.016, 0.0135], 0.72, 0.15, 0.0);
-    iron: Style = recipe([0.12, 0.1, 0.085], 0.46, 0.8, 0.0);
-    red: Style = recipe([0.38, 0.009, 0.006], 0.4, 0.0, 0.55);
+    // Getters: each use is a new Style the caller owns (under -mm=own a style borrowed from a global
+    // cannot be lent to Bucket.add, whose per-vertex callbacks may free anything).
+    get green(): Style { return recipe([0.005, 0.036, 0.0155], 0.37, 0.0, 0.62); }     // Brunswick green
+    get black(): Style { return recipe([0.0095, 0.0095, 0.0102], 0.42, 0.0, 0.3); }
+    get satin(): Style { return recipe([0.0085, 0.0086, 0.0092], 0.52, 0.0, 0.2); }    // smokebox
+    get matte(): Style { return recipe([0.0045, 0.0045, 0.0048], 0.82, 0.0, 0.0); }
+    get gear(): Style { return recipe([0.017, 0.0135, 0.011], 0.55, 0.15, 0.15); }     // oily, dusty running gear
+    get brass(): Style { return recipe([0.7, 0.47, 0.18], 0.31, 1.0, 0.0); }
+    get agedBrass(): Style { return recipe([0.27, 0.19, 0.083], 0.47, 0.95, 0.0); }
+    get copper(): Style { return recipe([0.3, 0.145, 0.078], 0.45, 0.95, 0.0); }
+    get capCopper(): Style { return recipe([0.152, 0.088, 0.058], 0.5, 0.92, 0.0); }
+    get rail(): Style { return recipe([0.26, 0.235, 0.2], 0.55, 0.85, 0.0); }
+    get steel(): Style { return recipe([0.55, 0.53, 0.49], 0.29, 1.0, 0.0); }
+    get tread(): Style { return recipe([0.2, 0.19, 0.178], 0.36, 1.0, 0.0); }
+    get bead2(): Style { return recipe([0.085, 0.062, 0.03], 0.66, 0.75, -1.0); }
+    get grab(): Style { return recipe([0.12, 0.104, 0.084], 0.62, 0.8, -1.0); }
+    get tyre(): Style { return recipe([0.026, 0.023, 0.02], 0.6, 0.45, 0.0); }
+    get spring(): Style { return recipe([0.019, 0.016, 0.0135], 0.72, 0.15, 0.0); }
+    get iron(): Style { return recipe([0.12, 0.1, 0.085], 0.46, 0.8, 0.0); }
+    get red(): Style { return recipe([0.38, 0.009, 0.006], 0.4, 0.0, 0.55); }
     // A clearcoat of -1 marks a big flat face: no lacquer and dull lining and numerals.
-    beam: Style = recipe([0.23, 0.0074, 0.0048], 0.64, 0.0, -1.0);
-    plate: Style = recipe([0.0085, 0.0082, 0.0078], 0.86, 0.0, -1.0);
-    boards: Style = recipe([0.034, 0.017, 0.008], 0.84, 0.0, -1.0);
-    dull: Style = recipe([0.021, 0.02, 0.019], 0.64, 0.12, -1.0);
-    buffer: Style = recipe([0.026, 0.023, 0.021], 0.66, 0.3, -1.0);
-    bufferWorn: Style = recipe([0.036, 0.031, 0.027], 0.55, 0.45, -1.0);
-    crimson: Style = recipe([0.158, 0.0052, 0.0142], 0.35, 0.0, 0.7);   // crimson lake
-    crimsonDark: Style = recipe([0.07, 0.003, 0.008], 0.36, 0.0, 0.8);
-    cream: Style = recipe([0.56, 0.43, 0.215], 0.4, 0.0, 0.5);
-    gold: Style = recipe([0.74, 0.42, 0.075], 0.3, 0.75, 0.0);
-    bead: Style = recipe([0.52, 0.29, 0.055], 0.72, 0.25, -1.0);
+    get beam(): Style { return recipe([0.23, 0.0074, 0.0048], 0.64, 0.0, -1.0); }
+    get plate(): Style { return recipe([0.0085, 0.0082, 0.0078], 0.86, 0.0, -1.0); }
+    get boards(): Style { return recipe([0.034, 0.017, 0.008], 0.84, 0.0, -1.0); }
+    get dull(): Style { return recipe([0.021, 0.02, 0.019], 0.64, 0.12, -1.0); }
+    get buffer(): Style { return recipe([0.026, 0.023, 0.021], 0.66, 0.3, -1.0); }
+    get bufferWorn(): Style { return recipe([0.036, 0.031, 0.027], 0.55, 0.45, -1.0); }
+    get crimson(): Style { return recipe([0.158, 0.0052, 0.0142], 0.35, 0.0, 0.7); }   // crimson lake
+    get crimsonDark(): Style { return recipe([0.07, 0.003, 0.008], 0.36, 0.0, 0.8); }
+    get cream(): Style { return recipe([0.56, 0.43, 0.215], 0.4, 0.0, 0.5); }
+    get gold(): Style { return recipe([0.74, 0.42, 0.075], 0.3, 0.75, 0.0); }
+    get bead(): Style { return recipe([0.52, 0.29, 0.055], 0.72, 0.25, -1.0); }
     // weathered roof paint (the -0.2 marks it for the streaked gloss)
-    roof: Style = recipe([0.082, 0.085, 0.092], 0.56, 0.18, -0.2);
-    roofDark: Style = recipe([0.026, 0.027, 0.03], 0.45, 0.0, 0.0);
-    strip: Style = recipe([0.022, 0.023, 0.026], 0.78, 0.0, -1.0);
-    glass: Style = recipe([0.0035, 0.0055, 0.007], 0.045, 0.0, 1.0);
-    coal: Style = recipe([0.0128, 0.0118, 0.0108], 0.5, 0.0, -1.0);
-    shade: Style = recipe([0.0036, 0.0034, 0.0032], 0.9, 0.0, -1.0);
-    timber: Style = recipe([0.075, 0.032, 0.013], 0.42, 0.0, 0.5);
+    get roof(): Style { return recipe([0.082, 0.085, 0.092], 0.56, 0.18, -0.2); }
+    get roofDark(): Style { return recipe([0.026, 0.027, 0.03], 0.45, 0.0, 0.0); }
+    get strip(): Style { return recipe([0.022, 0.023, 0.026], 0.78, 0.0, -1.0); }
+    get glass(): Style { return recipe([0.0035, 0.0055, 0.007], 0.045, 0.0, 1.0); }
+    get coal(): Style { return recipe([0.0128, 0.0118, 0.0108], 0.5, 0.0, -1.0); }
+    get shade(): Style { return recipe([0.0036, 0.0034, 0.0032], 0.9, 0.0, -1.0); }
+    get timber(): Style { return recipe([0.075, 0.032, 0.013], 0.42, 0.0, 0.5); }
 }
 export const PAINT: Paints = new Paints();
 
-export type CoordFn = (x: number, y: number, z: number) => number[];
+/** Surface coordinates for lined(): [z, y] or [x, y]. */
+export const coordZY: int = 0;
+export const coordXY: int = 1;
 
 /** Lining outline centred on (cu, cv), where coords(x, y, z) -> [u, v] on that surface. */
-export function lined(base: Style, coords: CoordFn, cu: number, cv: number, halfW: number, halfH: number): Style {
-    return base.withFn(CH_PANEL, (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): number[] => {
-        const c = coords(x, y, z);
-        return [c[0] - cu, c[1] - cv, halfW, halfH];
-    });
+export function lined(base: Style, coords: int, cu: number, cv: number, halfW: number, halfH: number): Style {
+    if (coords === coordZY) {
+        return base.withFn(CH_PANEL, (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): number[] =>
+            [z - cu, y - cv, halfW, halfH]);
+    }
+    return base.withFn(CH_PANEL, (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): number[] =>
+        [x - cu, y - cv, halfW, halfH]);
 }
-export function coordZY(x: number, y: number, z: number): number[] { return [z, y]; }
-export function coordXY(x: number, y: number, z: number): number[] { return [x, y]; }

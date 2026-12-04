@@ -255,7 +255,7 @@ class GroundSampler {
     private rowKeys: int[] = [];
     private lookup: NumberMap;
 
-    constructor(private world: World) {
+    constructor(private world: Shared<World>) {
         this.columns = terrainColumns();
         this.lookup = new NumberMap(12);
     }
@@ -266,7 +266,7 @@ class GroundSampler {
             return this.rows[at];
         }
         const z = k * WATER_ROW;
-        const r = new GroundRow(this.world.track.X(z), z, this.columns.length);
+        const r = new GroundRow(this.world.value.track.X(z), z, this.columns.length);
         this.lookup.set(k, this.rows.length);
         this.rows.push(r);
         return r;
@@ -275,7 +275,7 @@ class GroundSampler {
     private vertex(r: GroundRow, i: int): number {
         let h = r.h[i];
         if (h != h) {
-            h = this.world.terrain.height(r.x + this.columns[i], r.z, true);
+            h = this.world.value.terrain.height(r.x + this.columns[i], r.z, true);
             r.h[i] = h;
         }
         return h;
@@ -314,7 +314,7 @@ class GroundSampler {
 class HorizonSampler {
     private cache: NumberMap;
 
-    constructor(private world: World, private level: number) {
+    constructor(private world: Shared<World>, private level: number) {
         this.cache = new NumberMap(10);
     }
 
@@ -327,7 +327,7 @@ class HorizonSampler {
         const z = j * HORIZON_CELL;
         let v = -0.2;
         for (const t of WATER_HORIZON_STEPS) {
-            const h = this.world.terrain.naturalRaw(x + SUN_DIR_X * t, z + SUN_DIR_Z * t, false);
+            const h = this.world.value.terrain.naturalRaw(x + SUN_DIR_X * t, z + SUN_DIR_Z * t, false);
             v = Math.max(v, (h - this.level - 1.2) / t);
         }
         this.cache.set(key, v);
@@ -569,10 +569,11 @@ class MeshBuilder {
     }
 }
 
-function buildWaterMesh(world: World, seg: Segment, src: WaterSource): WaterMesh {
+function buildWaterMesh(worldHandle: Shared<World>, seg: Segment, src: WaterSource): WaterMesh {
+    const world = worldHandle.value;
     const level = src.level;
-    const ground = new GroundSampler(world);
-    const horizon = new HorizonSampler(world, level);
+    const ground = new GroundSampler(worldHandle);
+    const horizon = new HorizonSampler(worldHandle, level);
     const isLake = src.type == WATER_LAKE;
     const lattice = isLake ? lakeLattice(src) : riverLattice(src, ground, world);
     const cols = lattice.cols;
@@ -590,91 +591,98 @@ function buildWaterMesh(world: World, seg: Segment, src: WaterSource): WaterMesh
     }
 
     const b = new MeshBuilder(level, src.zRef, horizon, lattice, depth);
-    const indices = b.mesh.indices;
-    const corners: int[] = [0, 0, 0, 0];
-    const grid: int[] = [];
-    for (let j = 0; j < rows - 1; j++) {
-        for (let i = 0; i < cols - 1; i++) {
-            const a = j * cols + i;
-            const bb = a + cols;
-            const c = a + 1;
-            const d = bb + 1;
-            corners[0] = a;
-            corners[1] = bb;
-            corners[2] = c;
-            corners[3] = d;
-            const deepest = Math.max(Math.max(depth[a], depth[bb]), Math.max(depth[c], depth[d]));
-            if (deepest < -0.4) {
-                continue;
-            }
-            if (Math.max(Math.max(lattice.fade[a], lattice.fade[bb]), Math.max(lattice.fade[c], lattice.fade[d])) <= 0.001) {
-                continue;
-            }
-            // Collapsed cells (river rows with no spread) draw nothing.
-            const width = Math.max(Math.abs(lattice.z[bb] - lattice.z[a]), Math.abs(lattice.z[d] - lattice.z[c]));
-            if (width < 0.05) {
-                continue;
-            }
-            if (isLake && src.depth[a] < -0.3 && src.depth[bb] < -0.3 && src.depth[c] < -0.3 && src.depth[d] < -0.3
-                && world.terrain.lakeQ(lake, lattice.x[a], lattice.z[a]) > 1.2) {
-                continue;
-            }
-            const shallowest = Math.min(Math.min(depth[a], depth[bb]), Math.min(depth[c], depth[d]));
-            const edge = Math.max(width, hypot2(lattice.x[c] - lattice.x[a], lattice.z[c] - lattice.z[a]));
-            const n: int = shallowest < 0.4 ? Math.min(4, Math.ceil(edge / SHORE_EDGE)) : 1;
-            if (n <= 1) {
-                const ia = b.shared(a);
-                const ib = b.shared(bb);
-                const ic = b.shared(c);
-                const id = b.shared(d);
-                indices.push(ia);
-                indices.push(ib);
-                indices.push(ic);
-                indices.push(ic);
-                indices.push(ib);
-                indices.push(id);
-                continue;
-            }
-            grid.length = 0;
-            for (let q = 0; q <= n; q++) {
-                for (let k = 0; k <= n; k++) {
-                    const u = k / n;
-                    const t = q / n;
-                    const isCorner = (k == 0 || k == n) && (q == 0 || q == n);
-                    if (isCorner) {
-                        grid.push(b.shared(corners[(k != 0 ? 2 : 0) + (q != 0 ? 1 : 0)]));
-                        continue;
-                    }
-                    const x = wlerp(wlerp(lattice.x[a], lattice.x[c], u), wlerp(lattice.x[bb], lattice.x[d], u), t);
-                    const z = wlerp(wlerp(lattice.z[a], lattice.z[c], u), wlerp(lattice.z[bb], lattice.z[d], u), t);
-                    const fx = wlerp(wlerp(lattice.fx[a], lattice.fx[c], u), wlerp(lattice.fx[bb], lattice.fx[d], u), t);
-                    const fz = wlerp(wlerp(lattice.fz[a], lattice.fz[c], u), wlerp(lattice.fz[bb], lattice.fz[d], u), t);
-                    const fade = wlerp(wlerp(lattice.fade[a], lattice.fade[c], u), wlerp(lattice.fade[bb], lattice.fade[d], u), t);
-                    grid.push(b.push(x, z, level - ground.sample(x, z), fx, fz, fade));
+    // (a block: `indices` borrows b.mesh, which is taken out of the builder after it)
+    {
+        const indices = b.mesh.indices;
+        const corners: int[] = [0, 0, 0, 0];
+        for (let j = 0; j < rows - 1; j++) {
+            for (let i = 0; i < cols - 1; i++) {
+                const a = j * cols + i;
+                const bb = a + cols;
+                const c = a + 1;
+                const d = bb + 1;
+                corners[0] = a;
+                corners[1] = bb;
+                corners[2] = c;
+                corners[3] = d;
+                const deepest = Math.max(Math.max(depth[a], depth[bb]), Math.max(depth[c], depth[d]));
+                if (deepest < -0.4) {
+                    continue;
                 }
-            }
-            for (let q = 0; q < n; q++) {
-                for (let k = 0; k < n; k++) {
-                    const p0 = q * (n + 1) + k;
-                    const p1 = p0 + n + 1;
-                    const va = grid[p0];
-                    const vb = grid[p1];
-                    const vc = grid[p0 + 1];
-                    const vd = grid[p1 + 1];
-                    if (Math.max(Math.max(b.depthOf(va), b.depthOf(vb)), Math.max(b.depthOf(vc), b.depthOf(vd))) < -0.2) {
-                        continue;
+                if (Math.max(Math.max(lattice.fade[a], lattice.fade[bb]), Math.max(lattice.fade[c], lattice.fade[d])) <= 0.001) {
+                    continue;
+                }
+                // Collapsed cells (river rows with no spread) draw nothing.
+                const width = Math.max(Math.abs(lattice.z[bb] - lattice.z[a]), Math.abs(lattice.z[d] - lattice.z[c]));
+                if (width < 0.05) {
+                    continue;
+                }
+                if (isLake && src.depth[a] < -0.3 && src.depth[bb] < -0.3 && src.depth[c] < -0.3 && src.depth[d] < -0.3
+                    && world.terrain.lakeQ(lake, lattice.x[a], lattice.z[a]) > 1.2) {
+                    continue;
+                }
+                const shallowest = Math.min(Math.min(depth[a], depth[bb]), Math.min(depth[c], depth[d]));
+                const edge = Math.max(width, hypot2(lattice.x[c] - lattice.x[a], lattice.z[c] - lattice.z[a]));
+                const n: int = shallowest < 0.4 ? Math.min(4, Math.ceil(edge / SHORE_EDGE)) : 1;
+                if (n <= 1) {
+                    const ia = b.shared(a);
+                    const ib = b.shared(bb);
+                    const ic = b.shared(c);
+                    const id = b.shared(d);
+                    indices.push(ia);
+                    indices.push(ib);
+                    indices.push(ic);
+                    indices.push(ic);
+                    indices.push(ib);
+                    indices.push(id);
+                    continue;
+                }
+                // a new list per cell: tslang -mm=own (pre-alpha145) takes emptying an int[] (`grid.length = 0`) to free
+                // any object, which would end the borrow of `lake`
+                const grid: int[] = [];
+                for (let q = 0; q <= n; q++) {
+                    for (let k = 0; k <= n; k++) {
+                        const u = k / n;
+                        const t = q / n;
+                        const isCorner = (k == 0 || k == n) && (q == 0 || q == n);
+                        if (isCorner) {
+                            grid.push(b.shared(corners[(k != 0 ? 2 : 0) + (q != 0 ? 1 : 0)]));
+                            continue;
+                        }
+                        const x = wlerp(wlerp(lattice.x[a], lattice.x[c], u), wlerp(lattice.x[bb], lattice.x[d], u), t);
+                        const z = wlerp(wlerp(lattice.z[a], lattice.z[c], u), wlerp(lattice.z[bb], lattice.z[d], u), t);
+                        const fx = wlerp(wlerp(lattice.fx[a], lattice.fx[c], u), wlerp(lattice.fx[bb], lattice.fx[d], u), t);
+                        const fz = wlerp(wlerp(lattice.fz[a], lattice.fz[c], u), wlerp(lattice.fz[bb], lattice.fz[d], u), t);
+                        const fade = wlerp(wlerp(lattice.fade[a], lattice.fade[c], u), wlerp(lattice.fade[bb], lattice.fade[d], u), t);
+                        grid.push(b.push(x, z, level - ground.sample(x, z), fx, fz, fade));
                     }
-                    indices.push(va);
-                    indices.push(vb);
-                    indices.push(vc);
-                    indices.push(vc);
-                    indices.push(vb);
-                    indices.push(vd);
+                }
+                for (let q = 0; q < n; q++) {
+                    for (let k = 0; k < n; k++) {
+                        const p0 = q * (n + 1) + k;
+                        const p1 = p0 + n + 1;
+                        const va = grid[p0];
+                        const vb = grid[p1];
+                        const vc = grid[p0 + 1];
+                        const vd = grid[p1 + 1];
+                        if (Math.max(Math.max(b.depthOf(va), b.depthOf(vb)), Math.max(b.depthOf(vc), b.depthOf(vd))) < -0.2) {
+                            continue;
+                        }
+                        indices.push(va);
+                        indices.push(vb);
+                        indices.push(vc);
+                        indices.push(vc);
+                        indices.push(vb);
+                        indices.push(vd);
+                    }
                 }
             }
         }
     }
-    return b.mesh;
+    // take the mesh out of the builder
+    let mesh = new WaterMesh();
+    [mesh, b.mesh] = [b.mesh, mesh];
+    return mesh;
 }
 
 // --- Ripples (ripples.js) ------------------------------------------------------------------------------
@@ -730,6 +738,7 @@ function fromHalf(h: int): number {
 // The ripple field's levels as RGBA16F texels, two halves per int.
 @final
 export class RippleLevel {
+    @keeps("data")
     constructor(public data: int[], public size: int) {
     }
 }
@@ -881,9 +890,10 @@ class WaterBody {
     }
 }
 
+@final
 export class WaterRenderer {
     private app: App;
-    private world: World;
+    private world: Shared<World>;
     private bodies: WaterBody[] = [];
     private steps: number[];
 
@@ -901,7 +911,8 @@ export class WaterRenderer {
 
     private globals: f32[] = [];
     private push: f32[] = [0.0, 0.0, 0.0, 0.0];
-    private primary: WaterBody | null = null;
+    // the segment index of the body that owned the mirror last (-1: none)
+    private primary: int = -1;
     private fade = 0.0;
     private snap = true;
     private seen: int[] = [];
@@ -914,7 +925,7 @@ export class WaterRenderer {
     mirrorOn = false;
     mirrorLevel = 0.0;
 
-    constructor(app: App, world: World) {
+    constructor(app: App, world: Shared<World>) {
         this.app = app;
         this.world = world;
         this.steps = sightSteps();
@@ -998,33 +1009,42 @@ export class WaterRenderer {
     // Keeps the water segments about the camera (the streamer's range): at most one new body a frame,
     // all of them when `all`.
     stream(commandList: CommandList, cameraZ: number, all: boolean) {
-        const world = this.world;
+        const world = this.world.value;
         world.layout.ensure(cameraZ + SEG_AHEAD + 900.0);
         const wanted = world.layout.inRange(cameraZ - SEG_BEHIND, cameraZ + SEG_AHEAD);
-        const kept: WaterBody[] = [];
-        for (const body of this.bodies) {
+        // Keep the wanted bodies in order, compacted in place; the rest are dropped.
+        const bodies = this.bodies;
+        let keptCount = 0;
+        for (let i = 0; i < bodies.length; i++) {
+            const body = bodies[i];
             let keep = false;
             for (let k = 0; k < wanted.length; k++) {
-                if (wanted[k].index == body.index) {
+                if (wanted[k] == body.index) {
                     keep = true;
                 }
             }
             if (keep) {
-                kept.push(body);
+                if (keptCount != i) {
+                    [bodies[keptCount], bodies[i]] = [bodies[i], bodies[keptCount]];
+                }
+                keptCount++;
             } else {
                 this.dropped.push(body.index);
                 this.app.releaseResources([body.vertexBuffer, body.indexBuffer]);
-                if (this.primary == body) {
-                    this.primary = null;
+                if (this.primary == body.index) {
+                    this.primary = -1;
                 }
             }
         }
-        this.bodies = kept;
+        while (bodies.length > keptCount) {
+            bodies.pop();
+        }
         let built = 0;
         for (;;) {
-            let best: Segment | null = null;
+            let best = -1;
             let bestDistance = 1e30;
-            for (const s of wanted) {
+            for (const sIndex of wanted) {
+                const s = world.layout.segments[sIndex];
                 if (s.type != SEG_LAKE && s.type != SEG_RIVER && s.type != SEG_VIADUCT) {
                     continue;
                 }
@@ -1034,28 +1054,28 @@ export class WaterRenderer {
                 const distance = Math.abs(s.zc - cameraZ);
                 if (distance < bestDistance) {
                     bestDistance = distance;
-                    best = s;
+                    best = sIndex;
                 }
             }
-            if (!best || (!all && built >= 1)) {
+            if (best < 0 || (!all && built >= 1)) {
                 return;
             }
-            this.build(commandList, best as Segment);
+            this.build(commandList, world.layout.segments[best]);
             built++;
         }
     }
 
     // The source grids of the bodies built since the last call.
     takeFresh(): WaterSource[] {
-        const out = this.fresh;
-        this.fresh = [];
+        let out: WaterSource[] = [];
+        [out, this.fresh] = [this.fresh, out];
         return out;
     }
 
     // The segment indices of the bodies dropped since the last call.
     takeDropped(): int[] {
-        const out = this.dropped;
-        this.dropped = [];
+        let out: int[] = [];
+        [out, this.dropped] = [this.dropped, out];
         return out;
     }
 
@@ -1069,22 +1089,25 @@ export class WaterRenderer {
     }
 
     private build(commandList: CommandList, seg: Segment) {
-        const src = buildWaterSource(this.world, seg);
+        const src = buildWaterSource(this.world.value, seg);
         const body = new WaterBody(seg.index, src ? src.type : -1, src ? src.level : 0.0, src ? src.zRef : 0.0);
-        this.bodies.push(body);
         if (!src) {
+            this.bodies.push(body);
             return;
         }
-        this.fresh.push(src as WaterSource);
+        // (the body goes into the list, and the source into `fresh`, once filled in)
         const mesh = buildWaterMesh(this.world, seg, src as WaterSource);
+        this.fresh.push(src as WaterSource);
         if (mesh.indices.length == 0) {
+            this.bodies.push(body);
             return;
         }
         body.vertexBuffer = this.app.createStaticVertexBuffer(commandList, Ref(mesh.vertices[0]), mesh.vertices.length * 4, "WaterVertices");
         body.indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(mesh.indices[0]), mesh.indices.length * 4, "WaterIndices");
         body.indexCount = mesh.indices.length;
-        body.samples = mesh.samples;
-        body.box = mesh.box;
+        [body.samples, mesh.samples] = [mesh.samples, body.samples];
+        [body.box, mesh.box] = [mesh.box, body.box];
+        this.bodies.push(body);
     }
 
     // The frame's ripple drift and wind (index.js's animate); the camera's projection and frame size.
@@ -1126,9 +1149,11 @@ export class WaterRenderer {
                 planes.push(k == 4 ? m[8 + c] : m[12 + c] + s * m[r * 4 + c]);
             }
         }
-        let best: WaterBody | null = null;
+        // an index into bodies (-1: none)
+        let best = -1;
         let bestScore = 0.0;
-        for (const body of this.bodies) {
+        for (let bi = 0; bi < this.bodies.length; bi++) {
+            const body = this.bodies[bi];
             if (body.indexCount == 0) {
                 continue;
             }
@@ -1149,25 +1174,25 @@ export class WaterRenderer {
             if (body.sight <= 0) {
                 continue;
             }
-            if (body == this.primary) {
+            if (body.index == this.primary) {
                 score *= 1.4;
             }
             if (score > bestScore) {
-                best = body;
+                best = bi;
                 bestScore = score;
             }
         }
         for (const body of this.bodies) {
             body.planar = 0.0;
         }
-        if (best && best != this.primary) {
-            this.primary = best;
+        if (best >= 0 && this.bodies[best].index != this.primary) {
+            this.primary = this.bodies[best].index;
             this.fade = this.snap ? 1.0 : 0.0;
         }
-        this.mirrorOn = best != null;
-        if (best) {
+        this.mirrorOn = best >= 0;
+        if (best >= 0) {
             this.fade = this.snap ? 1.0 : Math.min(1.0, this.fade + Math.max(dt, 1.0 / 120.0) / 0.45);
-            const owner = best as WaterBody;
+            const owner = this.bodies[best];
             this.mirrorLevel = owner.level;
             owner.planar = this.fade;
         }
@@ -1230,7 +1255,7 @@ export class WaterRenderer {
     // Can a few of the visible sample points really be seen past the ground?
     private inSight(body: WaterBody, cx: number, cy: number, cz: number, originZ: number, rays: int): boolean {
         const total = this.seen.length;
-        const terrain = this.world.terrain;
+        const terrain = this.world.value.terrain;
         for (let r = 0; r < Math.min(rays, total); r++) {
             body.cursor = (body.cursor + 0.618034) % 1.0;
             const i = this.seen[Math.floor(body.cursor * total)];

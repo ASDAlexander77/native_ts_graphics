@@ -448,7 +448,17 @@ export class Layout {
                 prev = t;
             }
             if (ok || attempt == 59) {
-                this.bag = order;
+                // Refilled in place: under -mm=own a reassigned field ends the borrows of the layout.
+                for (let k = 0; k < order.length; k++) {
+                    if (k < this.bag.length) {
+                        this.bag[k] = order[k];
+                    } else {
+                        this.bag.push(order[k]);
+                    }
+                }
+                while (this.bag.length > order.length) {
+                    this.bag.pop();
+                }
                 this.bagNext = 0;
                 return;
             }
@@ -533,19 +543,36 @@ export class Layout {
         return lo;
     }
 
+    @lends("this")
     segmentAt(z: number): Segment {
         return this.segments[this.indexAt(z)];
     }
 
-    // All segments overlapping [a, b].
-    inRange(a: number, b: number): Segment[] {
+    // The indices in segments of all segments overlapping [a, b].
+    inRange(a: number, b: number): int[] {
         this.ensure(b + 1.0);
-        const out: Segment[] = [];
+        const out: int[] = [];
         for (let i = this.indexAt(Math.max(a, LAYOUT_BEGIN_Z)); i < this.segments.length && this.segments[i].z0 <= b; i++) {
-            out.push(this.segments[i]);
+            out.push(i);
         }
         return out;
     }
+}
+
+// Slot tables: a cache's key (any int) -> its slot in an owned array, or -1. (Plain arrays rather
+// than a Map: under -mm=own a Map.set is taken to free anything, which ends the borrows of what
+// the caches hand out.)
+function wlSlotGet(slots: int[], key: int): int {
+    const k = key >= 0 ? key * 2 : -key * 2 - 1;
+    return k < slots.length ? slots[k] : -1;
+}
+
+function wlSlotSet(slots: int[], key: int, slot: int) {
+    const k = key >= 0 ? key * 2 : -key * 2 - 1;
+    while (slots.length <= k) {
+        slots.push(-1);
+    }
+    slots[k] = slot;
 }
 
 // --- The railway's centre line (src/world/track.js) ----------------------------------------------
@@ -561,16 +588,20 @@ class TrackAnchor {
 
 @final
 export class Track {
-    private layout: Layout;
-    private noise: Noise;
-    private binCache = new Map<int, Segment[]>();
-    private anchors = new Map<int, TrackAnchor>();
+    layout: Layout;
+    noise: Noise;
+    // Cached lists of segment indices and anchors, by slot.
+    private binSlots: int[] = [];
+    private binLists: int[][] = [];
+    private anchorSlots: int[] = [];
+    private anchorList: TrackAnchor[] = [];
     private xs: number[] = [];
     // arc[i]: the distance along the line at z = LAYOUT_BEGIN_Z + i (metres)
     private arc: number[] = [];
     private lastX = 0.0;
     private lastY = 0.0;
 
+    @keeps("layout", "noise")
     constructor(layout: Layout, noise: Noise) {
         this.layout = layout;
         this.noise = noise;
@@ -589,37 +620,42 @@ export class Track {
     }
 
     // Stations are straight and level; viaducts and river bridges are level.
-    private flatteners(z: number): Segment[] {
+    @lends("this")
+    private flatteners(z: number): int[] {
         const bin: int = Math.floor(z / 128.0);
-        const cached = this.binCache.get(bin);
-        if (cached) {
-            return cached;
+        const slot = wlSlotGet(this.binSlots, bin);
+        if (slot >= 0) {
+            return this.binLists[slot];
         }
-        const list: Segment[] = [];
-        for (const s of this.layout.inRange(bin * 128.0 - 440.0, bin * 128.0 + 570.0)) {
-            if (s.type == SEG_TOWN || s.type == SEG_VIADUCT || s.type == SEG_RIVER) {
-                list.push(s);
+        const list: int[] = [];
+        for (const i of this.layout.inRange(bin * 128.0 - 440.0, bin * 128.0 + 570.0)) {
+            const type = this.layout.segments[i].type;
+            if (type == SEG_TOWN || type == SEG_VIADUCT || type == SEG_RIVER) {
+                list.push(i);
             }
         }
-        this.binCache.set(bin, list);
-        return list;
+        wlSlotSet(this.binSlots, bin, this.binLists.length);
+        this.binLists.push(list);
+        return this.binLists[this.binLists.length - 1];
     }
 
+    @lends("this")
     private anchor(seg: Segment): TrackAnchor {
-        const cached = this.anchors.get(seg.index);
-        if (cached) {
-            return cached;
+        const slot = wlSlotGet(this.anchorSlots, seg.index);
+        if (slot >= 0) {
+            return this.anchorList[slot];
         }
         const zc = seg.featureZ;
-        const a = new TrackAnchor(zc, (this.rawX(zc + 5.0) - this.rawX(zc - 5.0)) / 10.0, this.rawY(zc));
-        this.anchors.set(seg.index, a);
-        return a;
+        wlSlotSet(this.anchorSlots, seg.index, this.anchorList.length);
+        this.anchorList.push(new TrackAnchor(zc, (this.rawX(zc + 5.0) - this.rawX(zc - 5.0)) / 10.0, this.rawY(zc)));
+        return this.anchorList[this.anchorList.length - 1];
     }
 
     // Stations straighten the line by blending the SLOPE and integrating it, so curvature stays gentle.
     private blendedSlope(z: number): number {
         let slope = (this.rawX(z + 2.0) - this.rawX(z - 2.0)) / 4.0;
-        for (const s of this.flatteners(z)) {
+        for (const sIndex of this.flatteners(z)) {
+            const s = this.layout.segments[sIndex];
             if (s.type != SEG_TOWN) {
                 continue;
             }
@@ -656,7 +692,8 @@ export class Track {
 
     Y(z: number): number {
         let y = this.rawY(z);
-        for (const s of this.flatteners(z)) {
+        for (const sIndex of this.flatteners(z)) {
+            const s = this.layout.segments[sIndex];
             const a = this.anchor(s);
             const reach = s.type == SEG_VIADUCT ? 420.0 : 320.0;
             const w = smoothstep(reach, reach - 170.0, Math.abs(z - a.zc));
@@ -964,22 +1001,22 @@ const FIELD_SIN = Math.sin(0.23);
 
 @final
 export class Terrain {
-    layout: Layout;
     track: Track;
-    noise: Noise;
-    private featureCache = new Map<int, Feature>();
-    private nearCache = new Map<int, Segment[]>();
+    // Cached features and lists of segment indices, by slot.
+    private featureSlots: int[] = [];
+    private featureList: Feature[] = [];
+    private nearSlots: int[] = [];
+    private nearLists: int[][] = [];
     private field = new Field();
     private col: number[] = [];
     private tmp: number[] = [0.0, 0.0, 0.0];
     // townInfluence's results
     townM = 0.0;
-    townPlan: TownPlan | null = null;
+    private townSlot = -1;
 
-    constructor(layout: Layout, track: Track, noise: Noise) {
-        this.layout = layout;
+    @keeps("track")
+    constructor(track: Track) {
         this.track = track;
-        this.noise = noise;
         for (let i = 0; i < PALETTE.length * 3; i++) {
             this.col.push(0.0);
         }
@@ -988,38 +1025,62 @@ export class Terrain {
         }
     }
 
+    @lends("this")
+    get layout(): Layout {
+        return this.track.layout;
+    }
+
+    @lends("this")
+    get noise(): Noise {
+        return this.track.noise;
+    }
+
+    // The plan of the town townInfluence found.
+    @lends("this")
+    get townPlan(): TownPlan | null {
+        return this.townSlot >= 0 ? this.featureList[this.townSlot].plan : null;
+    }
+
     // The set pieces that shape the ground about z: ridges rise first, then water cuts, then towns
     // level the ground.
-    near(z: number): Segment[] {
+    // (Indices in layout.segments.)
+    @lends("this")
+    near(z: number): int[] {
         const bin: int = Math.floor(z / 100.0);
-        const cached = this.nearCache.get(bin);
-        if (cached) {
-            return cached;
+        const slot = wlSlotGet(this.nearSlots, bin);
+        if (slot >= 0) {
+            return this.nearLists[slot];
         }
-        const list: Segment[] = [];
-        for (const s of this.layout.inRange(bin * 100.0 - SEGMENT_REACH, bin * 100.0 + 100.0 + SEGMENT_REACH)) {
-            if (s.type == SEG_FIELDS || s.type == SEG_PINE) {
+        const segs = this.layout.segments;
+        const list: int[] = [];
+        for (const i of this.layout.inRange(bin * 100.0 - SEGMENT_REACH, bin * 100.0 + 100.0 + SEGMENT_REACH)) {
+            const type = segs[i].type;
+            if (type == SEG_FIELDS || type == SEG_PINE) {
                 continue;
             }
             // Insertion sort, stable: by order of application, then by index.
             let at = list.length;
-            while (at > 0 && Terrain.order(list[at - 1].type) > Terrain.order(s.type)) {
+            list.push(i);
+            while (at > 0 && Terrain.order(segs[list[at - 1]].type) > Terrain.order(type)) {
+                list[at] = list[at - 1];
                 at--;
             }
-            list.splice(at, 0, s);
+            list[at] = i;
         }
-        this.nearCache.set(bin, list);
-        return list;
+        wlSlotSet(this.nearSlots, bin, this.nearLists.length);
+        this.nearLists.push(list);
+        return this.nearLists[this.nearLists.length - 1];
     }
 
     private static order(type: int): int {
         return type == SEG_TUNNEL ? 0 : type == SEG_VIADUCT ? 1 : type == SEG_RIVER ? 2 : type == SEG_LAKE ? 3 : 4;
     }
 
+    @lends("this")
     features(seg: Segment): Feature {
-        const cached = this.featureCache.get(seg.index);
-        if (cached) {
-            return cached;
+        const slot = wlSlotGet(this.featureSlots, seg.index);
+        if (slot >= 0) {
+            return this.featureList[slot];
         }
         const f = new Feature();
         const track = this.track;
@@ -1060,8 +1121,9 @@ export class Terrain {
             f.y = track.Y(seg.featureZ);
             f.plan = new TownPlan(seg);
         }
-        this.featureCache.set(seg.index, f);
-        return f;
+        wlSlotSet(this.featureSlots, seg.index, this.featureList.length);
+        this.featureList.push(f);
+        return this.featureList[this.featureList.length - 1];
     }
 
     // ---- centre lines of the two meandering water courses ----
@@ -1125,7 +1187,7 @@ export class Terrain {
         let h = this.base(x, z, d, trackY, detail);
         const list = this.near(z);
         for (let k = 0; k < list.length; k++) {
-            const seg = list[k];
+            const seg = this.layout.segments[list[k]];
             const f = this.features(seg);
             if (seg.type == SEG_TUNNEL) {
                 const zc = f.fz + 34.0 * (Math.sin(d * 0.0058 + f.phase) - Math.sin(f.phase));
@@ -1231,6 +1293,7 @@ export class Terrain {
     }
 
     // Tunnel portal positions [spanA (in), spanB (out)] in the segment's feature.
+    @lends("this")
     tunnelSpan(seg: Segment): Feature {
         const f = this.features(seg);
         if (!f.spanSet) {
@@ -1251,6 +1314,7 @@ export class Terrain {
     }
 
     // Bridge deck extent [spanA, spanB] for viaducts and river bridges, in the segment's feature.
+    @lends("this")
     bridgeSpan(seg: Segment): Feature {
         const f = this.features(seg);
         if (!f.spanSet) {
@@ -1283,7 +1347,8 @@ export class Terrain {
 
     // What the line is doing at z: LINE_GROUND, LINE_TUNNEL or LINE_BRIDGE.
     lineStateAt(z: number): int {
-        for (const seg of this.near(z)) {
+        for (const segIndex of this.near(z)) {
+            const seg = this.layout.segments[segIndex];
             if (seg.type == SEG_TUNNEL) {
                 const f = this.tunnelSpan(seg);
                 if (z > f.spanA && z < f.spanB) {
@@ -1304,7 +1369,7 @@ export class Terrain {
         let h = this.naturalRaw(x, z, detail);
         const list = this.near(z);
         for (let k = 0; k < list.length; k++) {
-            const seg = list[k];
+            const seg = this.layout.segments[list[k]];
             if (seg.type != SEG_TUNNEL) {
                 continue;
             }
@@ -1335,7 +1400,8 @@ export class Terrain {
     }
 
     private nearPortal(z: number): number {
-        for (const seg of this.near(z)) {
+        for (const segIndex of this.near(z)) {
+            const seg = this.layout.segments[segIndex];
             if (seg.type != SEG_TUNNEL) {
                 continue;
             }
@@ -1383,7 +1449,8 @@ export class Terrain {
     // ---- water ----
     // The water surface level covering (x, z), or NO_WATER.
     waterLevelAt(x: number, z: number): number {
-        for (const seg of this.near(z)) {
+        for (const segIndex of this.near(z)) {
+            const seg = this.layout.segments[segIndex];
             const f = this.features(seg);
             if (seg.type == SEG_LAKE) {
                 if (Math.abs(x - f.fx) < f.rx * 1.35 && Math.abs(z - f.fz) < f.rz * 1.35 && this.lakeQ(f, x, z) < 1.07) {
@@ -1431,6 +1498,7 @@ export class Terrain {
         return true;
     }
 
+    @lends("this")
     fieldAt(x: number, z: number): Field {
         const field = this.field;
         if (this.openingField(x, z)) {
@@ -1487,7 +1555,8 @@ export class Terrain {
     // ---- biome weights along the line ----
     private segmentWeight(type: int, z: number, fade: number): number {
         let w = 0.0;
-        for (const s of this.layout.inRange(z - fade, z + fade)) {
+        for (const sIndex of this.layout.inRange(z - fade, z + fade)) {
+            const s = this.layout.segments[sIndex];
             if (s.type != type) {
                 continue;
             }
@@ -1498,7 +1567,8 @@ export class Terrain {
 
     // Whether (x, z) lies in a town; if so, townM and townPlan say how much and which.
     townInfluence(x: number, z: number): boolean {
-        for (const seg of this.near(z)) {
+        for (const segIndex of this.near(z)) {
+            const seg = this.layout.segments[segIndex];
             if (seg.type != SEG_TOWN) {
                 continue;
             }
@@ -1506,7 +1576,7 @@ export class Terrain {
             const m = smoothstep(260.0, 190.0, Math.abs(z - f.fz)) * smoothstep(190.0, 135.0, Math.abs(x - this.track.X(z)));
             if (m > 0.0) {
                 this.townM = m;
-                this.townPlan = f.plan;
+                this.townSlot = wlSlotGet(this.featureSlots, seg.index);
                 return true;
             }
         }
@@ -1766,10 +1836,10 @@ export function terrainColumns(): number[] {
 
 const HORIZON_STEPS: number[] = [7.0, 14.0, 24.0, 36.0, 52.0, 72.0, 98.0, 130.0, 170.0, 220.0, 285.0, 365.0, 465.0, 590.0, 740.0];
 
-@final
+@value
 class MeshRow {
     // cut: 0 a plain row, 1 carved ground in front of a tunnel face, 2 the hill behind it
-    constructor(public z: number, public cut: int, public sample: number, public portalPair: boolean) {
+    constructor(public readonly z: number, public readonly cut: int, public readonly sample: number, public readonly portalPair: boolean) {
     }
 }
 
@@ -1806,7 +1876,8 @@ function rowsFor(terrain: Terrain, z0: number, z1: number): MeshRow[] {
         rows.push(new MeshRow(z, 0, z, false));
     }
     // A tunnel face gets two coincident rows: carved ground in front, the hill behind it.
-    for (const seg of terrain.layout.inRange(z0 - 400.0, z1 + 400.0)) {
+    for (const segIndex of terrain.layout.inRange(z0 - 400.0, z1 + 400.0)) {
+        const seg = terrain.layout.segments[segIndex];
         if (seg.type != SEG_TUNNEL) {
             continue;
         }
@@ -2037,16 +2108,25 @@ export function buildTerrain(terrain: Terrain, z0: number, z1: number): TerrainM
 // The deterministic world description: noise, the line's set pieces, the track and the ground.
 @final
 export class World {
-    noise: Noise;
-    layout: Layout;
-    track: Track;
     terrain: Terrain;
 
     constructor(seed: int) {
-        this.noise = new Noise(seed);
-        this.layout = new Layout(seed);
-        this.track = new Track(this.layout, this.noise);
-        this.terrain = new Terrain(this.layout, this.track, this.noise);
+        this.terrain = new Terrain(new Track(new Layout(seed), new Noise(seed)));
+    }
+
+    @lends("this")
+    get noise(): Noise {
+        return this.terrain.track.noise;
+    }
+
+    @lends("this")
+    get layout(): Layout {
+        return this.terrain.track.layout;
+    }
+
+    @lends("this")
+    get track(): Track {
+        return this.terrain.track;
     }
 
     // The terrain mesh of chunk `index` (CHUNK_LEN metres from index * CHUNK_LEN).
