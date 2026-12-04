@@ -255,6 +255,58 @@ export function skAtan(x0: number): number {
     return neg ? -r : r;
 }
 
+/** Math.asin as V8 computes it (fdlibm's __ieee754_asin). */
+export function skAsin(x: number): number {
+    const PIO2_HI = 1.57079632679489655800e+00;
+    const PIO2_LO = 6.12323399573676603587e-17;
+    const PIO4_HI = 7.85398163397448278999e-01;
+    if (x != x) {
+        return x;
+    }
+    const neg = x < 0.0;
+    const ax = Math.abs(x);
+    if (ax >= 1.0) {
+        return ax == 1.0 ? x * PIO2_HI + x * PIO2_LO : (x - x) / (x - x);
+    }
+    const ix = skHiWord(x);
+    if (ix < 0x3fe00000) {
+        if (ix < 0x3e400000) {
+            return x;
+        }
+        const t = x * x;
+        const p = skAsinP(t);
+        const q = skAsinQ(t);
+        const w = p / q;
+        return x + x * w;
+    }
+    const w0 = 1.0 - ax;
+    let t = w0 * 0.5;
+    let p = skAsinP(t);
+    let q = skAsinQ(t);
+    const s = Math.sqrt(t);
+    if (ix >= 0x3fef3333) {
+        const w = p / q;
+        t = PIO2_HI - (2.0 * (s + s * w) - PIO2_LO);
+    } else {
+        const w = skFromHiWord(skHiWord(s));
+        const c = (t - w * w) / (s + w);
+        const r = p / q;
+        p = 2.0 * s * r - (PIO2_LO - 2.0 * c);
+        q = PIO4_HI - 2.0 * w;
+        t = PIO4_HI - (p - q);
+    }
+    return neg ? -t : t;
+}
+
+function skAsinP(t: number): number {
+    return t * (1.66666666666666657415e-01 + t * (-3.25565818622400915405e-01 + t * (2.01212532134862925881e-01
+        + t * (-4.00555345006794114027e-02 + t * (7.91534994289814532176e-04 + t * 3.47933107596021167570e-05)))));
+}
+function skAsinQ(t: number): number {
+    return 1.0 + t * (-2.40339491173441421878e+00 + t * (2.02094576023350569471e+00
+        + t * (-6.88283971605453293030e-01 + t * 7.70381505559019352791e-02)));
+}
+
 function skSignBit(v: number): boolean {
     return v < 0.0 || (v == 0.0 && 1.0 / v < 0.0);
 }
@@ -750,6 +802,19 @@ export class SkWriter {
                 v = skPlanarV(px, py, pz, nx, ny, nz);
             }
             this.vert(px, py, pz, nx, ny, nz, u, v);
+        }
+        for (let i = 1; i < count - 1; i++) {
+            this.orientedTri(first, first + i, first + i + 1);
+        }
+    }
+
+    /** poly with the extras of each corner from vals (stride per corner). */
+    polyVals(points: number[], nx: number, ny: number, nz: number, uvs: number[], vals: number[]): void {
+        const count: int = points.length / 3;
+        const first = this.count;
+        for (let i = 0; i < count; i++) {
+            const px = points[i * 3], py = points[i * 3 + 1], pz = points[i * 3 + 2];
+            this.vertWith(px, py, pz, nx, ny, nz, uvs[i * 2], uvs[i * 2 + 1], vals, i * this.stride);
         }
         for (let i = 1; i < count - 1; i++) {
             this.orientedTri(first, first + i, first + i + 1);

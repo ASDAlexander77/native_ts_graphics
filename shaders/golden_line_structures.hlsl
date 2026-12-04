@@ -1,5 +1,6 @@
-// The Golden Line's structures: a port of golden-line's src/structures/materials.js (the instanced
-// built material, the track, the telegraph wires) and lineside.js (straw and grit)
+// The Golden Line's structures: a port of golden-line's src/structures/materials.js (the built material,
+// instanced and merged, the weathered masonry of the bridges, the track, the telegraph wires) and
+// lineside.js (straw and grit)
 // (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026 Prasenjit (StarKnightt)), lit by
 // three's MeshStandardNodeMaterial lighting model and the SunlitGroundModel of render/groundlight.js
 // (PhysicalLightingModel, MIT License, Copyright (c) 2010-2025 three.js authors).
@@ -12,7 +13,7 @@
 
 struct DrawConstants
 {
-    float4 p;   // x: first instance, y: z offset, z: material (0 built, 1 straw, 2 grit)
+    float4 p;   // x: first instance, y: z offset, z: material (0 built, 1 straw, 2 grit), w: 1 merged (not instanced)
 };
 DECLARE_PUSH_CONSTANTS(DrawConstants, draw, 1, 0);
 
@@ -372,7 +373,8 @@ float4 built_ps(BuiltVaryings i, bool front : SV_IsFrontFace) : SV_Target
         return float4(shade(s, i.world), 1);
     }
 
-    // materials.js's makeBuilt(true)
+    // materials.js's makeBuilt(true), or makeBuilt(false) for a merged mesh (no instance: no tint, no tunnel)
+    bool merged = draw.p.w > 0.5;
     int kind = int(i.info.x + 0.5);
     float4 p0 = KIND0[kind], p1 = KIND1[kind], p2 = KIND2[kind], p3 = KIND3[kind];
     float2 st = i.uv * p0.y;
@@ -381,12 +383,15 @@ float4 built_ps(BuiltVaryings i, bool front : SV_IsFrontFace) : SV_Target
     float4 a = surfAlbedo(layer, st, dx, dy);
     float4 b = surfNormal(layer, st, dx, dy);
     float3 colour = i.color;
-    // sleepers: some fresh and black with creosote, others bleached silver-grey by years of weather
-    if (abs(i.info.z - 5) < 0.5)
+    if (!merged)
     {
-        colour = lerp(i.color, hexLin(0x7a6f62), sstep(0.25, 0.92, frac(seed * 7.7)));
+        // sleepers: some fresh and black with creosote, others bleached silver-grey by years of weather
+        if (abs(i.info.z - 5) < 0.5)
+        {
+            colour = lerp(i.color, hexLin(0x7a6f62), sstep(0.25, 0.92, frac(seed * 7.7)));
+        }
+        colour *= (frac(seed * 13.7) - 0.5) * 0.2 + 1;
     }
-    colour *= (frac(seed * 13.7) - 0.5) * 0.2 + 1;
     float3 P = i.world;
     float weather = N((P.xz + float2(P.y * 0.8, P.y * 0.37)) / 8).g - 0.5;
     float3 c = colour * ((a.r - 0.5) * (p0.z * 2) + 1);
@@ -405,6 +410,132 @@ float4 built_ps(BuiltVaryings i, bool front : SV_IsFrontFace) : SV_Target
     s.ao = 1 - tun * 0.9;
     s.horizon = horizonVisibility(i.data.y) * (1 - tun);
     return float4(shade(s, i.world), 1);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Merged meshes (the bridges): positions already in the bridge's frame, at the push constant's z offset.
+// The masonry carries aStone (in COLOR and INFO.x) and aWall (INFO.yzw); the iron its colour and info.
+
+struct MergedVertex
+{
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float3 color : COLOR;
+    float4 info : INFO;
+};
+
+void merged_vs(MergedVertex v, out BuiltVaryings o)
+{
+    float3 world = v.position;
+    world.z += draw.p.y;
+    o.position = mul(g.worldToClip, float4(world, 1));
+    o.world = world;
+    o.normal = v.normal;
+    o.uv = v.uv;
+    o.color = v.color;
+    o.info = v.info;
+    o.data = float4(0, v.info.w, 0, 0);
+    o.clip = mirrorClip(world);
+}
+
+// materials.js's masonry: weathered ashlar for the viaducts and bridges (streaks, moss, soot)
+float4 masonry_ps(BuiltVaryings i) : SV_Target
+{
+    // aStone: x = metres below the ledge above (streaks), y = metres above ground (damp), z = occlusion, w = soot
+    // aWall:  x = warmth 0..1, y = horizon tangent, z = part (0 wall, 1 dressed stone, 2 coping, 3 deck,
+    //         4 pitching, 5 arch reveal, 7 rock-faced stone and natural rock)
+    float4 st4 = float4(i.color, i.info.x);
+    float3 wall = i.info.yzw;
+    float part = wall.z;
+    bool dressed = abs(part - 1) < 0.5 || abs(part - 5) < 0.5;
+    bool coping = abs(part - 2) < 0.5;
+    bool deck = abs(part - 3) < 0.5;
+    bool pitched = abs(part - 4) < 0.5;
+    bool rubble = abs(part - 7) < 0.5;
+    float2 uv = i.uv;
+    float2 st = rubble ? uv * 0.31 : deck ? uv : pitched ? uv * float2(0.074, 0.148) : (dressed || coping) ? uv * 0.19 : uv * 0.25;
+    int layer = (deck || pitched || rubble) ? 4 : (dressed || coping) ? 5 : 0;
+    float2 dx = ddx(st), dy = ddy(st);
+    float4 a = surfAlbedo(layer, st, dx, dy);
+    float4 b = surfNormal(layer, st, dx, dy);
+    float3 c = lerp(hexLin(0x858279), hexLin(0x8f8272), wall.x);
+    c *= (a.r - 0.5) * (rubble ? 0.3 : dressed ? 0.34 : pitched ? 0.95 : 0.62) + 1;
+    c *= (a.b - 0.5) * 0.62 + 1;
+    c *= 1 + float3(0.22, 0.03, -0.2) * ((b.z - 0.5) * 0.55);
+    // here and there a rust-brown or dark replacement block
+    c = lerp(c, c * float3(1.12, 0.86, 0.66), sstep(0.84, 0.95, b.z) * 0.6);
+    c = lerp(c, c * 0.55, sstep(0.82, 0.95, a.r) * 0.8);
+    // dressed joints are pale lime mortar; rubble joints are packed with dark soil
+    c = lerp(c, (pitched || rubble) ? hexLin(0x5a5340) : hexLin(0xaaa598), a.g * (rubble ? 0.22 : dressed ? 0.4 : pitched ? 0.42 : 0.68));
+    c *= lerp(1, a.a, (pitched || rubble) ? 0.44 : 0.72);
+    c = dressed ? c * 1.3 : c;
+    // quarried rock: browner and darker than the dressed work, blotched with iron and green with growth
+    float growth = N(uv / float2(4, 2) + float2(0.53, 0.19)).g * 0.68 + N(uv).g * 0.32;
+    c = rubble ? lerp(c * float3(0.47, 0.43, 0.35), hexLin(0x33351a), sstep(0.5, 0.67, growth) * 0.85) : c;
+
+    // Broad weathering: soot-brown blotches and pale lichen, at two scales that never line up.
+    float3 P = i.world;
+    float2 flat2 = float2(P.x + P.z * 0.71, P.y);
+    float big = N(flat2 / 32).g;
+    float mid = N(flat2 / float2(8, 8) + float2(0.37, 0.19)).g;
+    float huge = N((P.xz + float2(P.y * 0.31, 0)) / 128).r;
+    c *= (huge - 0.5) * 0.42 + 1;
+    c = lerp(c, c * float3(0.55, 0.52, 0.5), sstep(0.52, 0.76, big) * 0.75);
+    c = lerp(c, hexLin(0xb3ae98), sstep(0.66, 0.84, mid) * sstep(0.35, 0.65, 1 - big) * 0.42);
+
+    // Water runs from every ledge and weep hole: pale lime streaks and dark damp ones.
+    float run = uv.x + P.x * 0.13;
+    float streakA = N(float2(run / 5.2, P.y / 48)).g;
+    float streakB = N(float2(run / 2.9 + 0.43, P.y / 24)).b;
+    float streakC = N(float2(run / 7.4 + 0.71, P.y / 64)).g;
+    float under = exp(st4.x * -0.085) * step(part, 0.5) * (pitched ? 0 : 1);
+    float pale = sstep(0.52, 0.72, streakA * 0.65 + streakB * 0.35) * under;
+    float dark = sstep(0.5, 0.7, streakC * 0.7 + streakB * 0.3) * (under * 0.8 + 0.22);
+    c = lerp(c, c * 0.4, dark * 0.85);
+    // (fainter on the face of a portal, which the exit shot sees in full sun: there they read as paint runs)
+    bool portalFace = abs(part - 0.3) < 0.1;
+    c = lerp(c, hexLin(0xc9c5b8), pale * (portalFace ? 0.34 : 0.7));
+    // black crust gathers just beneath every projecting course
+    c *= 1 - exp(st4.x * -1.9) * 0.42 * step(part, 0.5);
+    // stone pitching on the cutting sides: darker, rubbly, with grass and moss thick in its joints
+    float sod = N(uv / float2(8, 8) + float2(0.13, 0.57)).g * 0.5
+        + N(uv / 2).b * 0.25 + N(uv / 16 + float2(0.71, 0.3)).r * 0.36
+        + a.g * 0.2 + sstep(0.5, 0.75, big) * 0.08;
+    c = pitched ? c * 0.62 * float3(0.97, 0.99, 1.0) : c;
+    float course = sstep(0.9, 0.97, frac(uv.y / 0.62 + N(uv / 8).g * 0.35));
+    c *= 1 - course * (pitched ? 0.4 : 0);
+    c = lerp(c, lerp(hexLin(0x34351a), hexLin(0x756a36), N(uv).b), sstep(0.55, 0.8, sod) * (pitched ? 0.95 : 0));
+
+    // Moss and black algae on the tops, under the string courses and where the piers stand in damp ground.
+    float3 nw = normalize(i.normal);
+    float mossNoise = N((P.xz + P.y * 0.5) / 4).g * 0.6 + N(P.xz + P.y).b * 0.4;
+    float up = sstep(0.55, 0.9, nw.y);
+    float footing = sstep(4.5, 0.3, st4.y);
+    float capMoss = (coping ? 0.34 : 0) + up * 0.5;
+    float mossMask = sstep(0.66, 0.84, mossNoise + capMoss * 0.2 + footing * 0.2 + sstep(1.2, 0.1, st4.x) * 0.09);
+    float mossAmount = mossMask * max(max(capMoss, footing), sstep(2.5, 0.2, st4.x) * 0.45) * (deck ? 0 : 1);
+    float3 mossColour = lerp(hexLin(0x343620), hexLin(0x5d582e), mossNoise);
+    c = lerp(c, mossColour, clamp(mossAmount, 0, 0.8));
+    // lichen speckle and dark weather on the tops
+    c = lerp(c, c * 0.62, up * sstep(0.4, 0.7, mid) * (deck ? 0 : 0.7));
+
+    // Deck: oily cinders beside the ballast.
+    c = deck ? hexLin(0x514a42) * ((a.r - 0.5) * 0.7 + 1) * a.a : c;
+    // Locomotive soot above the mouth of a bore.
+    c = lerp(c, float3(0.012, 0.011, 0.01), clamp(st4.w * (mid * 0.7 + 0.5), 0, 0.9));
+
+    bool reveal = abs(part - 5) < 0.5;
+    Surface s = newSurface();
+    s.geometric = nw;
+    s.albedo = c * st4.z;
+    s.roughness = 0.94 - dark * 0.12;
+    s.n = bumped(nw, b.xy, rubble ? 0.5 : pitched ? 0.62 : 1.15);
+    s.ao = st4.z;
+    s.emissive = reveal ? c * portalLight() * (sg.tunnel.z * 0.05) : 0;
+    // No direct sun on the arch reveal: the reveal keeps the soft glow from the mouth.
+    s.horizon = reveal ? 0 : horizonVisibility(wall.y);
+    return float4(shade(s, P), 1);
 }
 
 // ---------------------------------------------------------------------------------------------

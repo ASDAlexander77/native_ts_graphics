@@ -2,15 +2,17 @@
 // src/structures/index.js, trackway.js and lineside.js (github.com/StarKnightt/golden-line, MIT License,
 // Copyright (c) 2026 Prasenjit (StarKnightt)). Per streamed chunk: the ballast and rails (one mesh), a slot
 // of sleepers with their baseplates, and the lineside items planned for it; about the camera, a window of
-// loose stones; instanced pools re-packed with whatever lineside items lie within reach of the camera; and
-// the telegraph wires. Geometry comes from golden_line_trackway.ts and golden_line_lineside.ts, the surface
-// textures from golden_line_surfaces.ts; shaders/golden_line_structures.hlsl draws it all.
+// loose stones; instanced pools re-packed with whatever lineside items lie within reach of the camera; the
+// telegraph wires; and per streamed segment, its viaduct or river bridge. Geometry comes from
+// golden_line_trackway.ts, golden_line_lineside.ts and golden_line_bridges.ts, the surface textures from
+// golden_line_surfaces.ts; shaders/golden_line_structures.hlsl draws it all.
 //
-// Not ported yet: farms, viaducts and bridges, tunnel linings and portals, the station town, and
-// structure shadows (the port has no shadow maps).
+// Not ported yet: farms, tunnel linings and portals, the station town, and structure shadows (the port
+// has no shadow maps).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "./donut";
-import { World, TerrainMesh, Terrain, smoothstep, hypot2, CHUNK_LEN, SEG_TUNNEL, LINE_TUNNEL } from "./golden_line_world";
+import { World, TerrainMesh, Terrain, smoothstep, hypot2, CHUNK_LEN, SEG_TUNNEL, SEG_VIADUCT, SEG_RIVER, LINE_TUNNEL } from "./golden_line_world";
+import { buildBridge } from "./golden_line_bridges";
 import { SkWriter, SkGround, SkItem, skBuildGround, skComposeInto } from "./golden_line_structkit";
 import { surfaceLayer, surfaceChain, SURF_SIZE, SURF_LAYERS } from "./golden_line_surfaces";
 import { MipLevel } from "./golden_line_textures";
@@ -28,6 +30,8 @@ const ST_TRACK_FLOATS: int = 14;     // position, normal, uv, track, side
 const ST_SLOTS: int = 40;            // sleeper slots: more than the chunks ever streamed at once
 const ST_WIRE_CAP: int = 360;
 const ST_TUNNEL_CROWN = 8.0;         // config.js's TUNNEL_SPRING + TUNNEL_HALF_W
+const ST_SEG_BEHIND = 1300.0;        // streamer.js's segment range about the camera
+const ST_SEG_AHEAD = 2700.0;
 
 // prefabs
 const PF_SLEEPER: int = 0;
@@ -95,6 +99,17 @@ class StChunk {
     }
 }
 
+/** One streamed segment's bridge: its pieces (masonry, or built iron) at zRef. */
+@final
+class StBridge {
+    segIndex: int = 0;
+    zRef = 0.0;
+    vertexBuffers: BufferHandle[] = [];
+    indexBuffers: BufferHandle[] = [];
+    counts: int[] = [];
+    built: boolean[] = [];
+}
+
 /** Sort `order` (indices into keys) by ascending key, stably. */
 function stSortBy(order: int[], keys: number[]): void {
     const n = order.length;
@@ -156,6 +171,8 @@ export class StructuresRenderer {
     private trackPS: ShaderHandle | null = null;
     private wireVS: ShaderHandle | null = null;
     private wirePS: ShaderHandle | null = null;
+    private mergedVS: ShaderHandle | null = null;
+    private masonryPS: ShaderHandle | null = null;
     private builtLayout: InputLayoutHandle | null = null;
     private trackLayout: InputLayoutHandle | null = null;
     private drawLayout: BindingLayoutHandle | null = null;
@@ -166,6 +183,10 @@ export class StructuresRenderer {
     private trackPipeline: GraphicsPipelineHandle | null = null;
     private trackMirrorPipeline: GraphicsPipelineHandle | null = null;
     private wirePipeline: GraphicsPipelineHandle | null = null;
+    private masonryPipeline: GraphicsPipelineHandle | null = null;
+    private masonryMirrorPipeline: GraphicsPipelineHandle | null = null;
+    private mergedPipeline: GraphicsPipelineHandle | null = null;
+    private mergedMirrorPipeline: GraphicsPipelineHandle | null = null;
 
     private textures: TextureHandle[] = [];
     private globalsBuffer: BufferHandle | null = null;
@@ -183,6 +204,7 @@ export class StructuresRenderer {
     private instanceTotal: int = 0;
 
     private chunks: StChunk[] = [];
+    private bridges: StBridge[] = [];
 
     // the stone window: positions relative to stoneAnchor, which follows it
     private cellOwner: int[] = [];
@@ -245,7 +267,10 @@ export class StructuresRenderer {
         this.trackPS = app.createShader(file, "track_ps", ShaderType.Pixel);
         this.wireVS = app.createShader(file, "wire_vs", ShaderType.Vertex);
         this.wirePS = app.createShader(file, "wire_ps", ShaderType.Pixel);
-        if (!this.builtVS || !this.builtPS || !this.trackVS || !this.trackPS || !this.wireVS || !this.wirePS) {
+        this.mergedVS = app.createShader(file, "merged_vs", ShaderType.Vertex);
+        this.masonryPS = app.createShader(file, "masonry_ps", ShaderType.Pixel);
+        if (!this.builtVS || !this.builtPS || !this.trackVS || !this.trackPS || !this.wireVS || !this.wirePS
+            || !this.mergedVS || !this.masonryPS) {
             return false;
         }
         const bs = ST_BUILT_FLOATS * 4;
@@ -430,6 +455,24 @@ export class StructuresRenderer {
                 this.trackMirrorPipeline = pipeline;
             }
         }
+        // the bridges: masonry, and merged built pieces (the girders), each also turned round for the mirror
+        for (let k = 0; k < 4; k++) {
+            const d = GraphicsPipelineDesc.create(this.mergedVS, k < 2 ? this.masonryPS : this.builtPS);
+            d.setInputLayout(this.builtLayout);
+            d.addBindingLayout(this.drawLayout);
+            d.setDepthState(1, 1, ComparisonFunc.Greater);
+            d.setRasterState(CullMode.Back, FillMode.Solid, k % 2 == 0 ? 1 : 0);
+            const pipeline = app.createGraphicsPipelineFromDesc(d, framebuffer);
+            if (k == 0) {
+                this.masonryPipeline = pipeline;
+            } else if (k == 1) {
+                this.masonryMirrorPipeline = pipeline;
+            } else if (k == 2) {
+                this.mergedPipeline = pipeline;
+            } else {
+                this.mergedMirrorPipeline = pipeline;
+            }
+        }
         // the wires: blended by their coverage, after the sky (they leave the depth alone)
         const wd = GraphicsPipelineDesc.create(this.wireVS, this.wirePS);
         wd.addBindingLayout(this.drawLayout);
@@ -441,13 +484,18 @@ export class StructuresRenderer {
 
     releasePipelines() {
         this.app.releaseResources([this.builtPipeline, this.builtMirrorPipeline, this.twoPipeline, this.trackPipeline,
-            this.trackMirrorPipeline, this.wirePipeline]);
+            this.trackMirrorPipeline, this.wirePipeline, this.masonryPipeline, this.masonryMirrorPipeline, this.mergedPipeline,
+            this.mergedMirrorPipeline]);
         this.builtPipeline = null;
         this.builtMirrorPipeline = null;
         this.twoPipeline = null;
         this.trackPipeline = null;
         this.trackMirrorPipeline = null;
         this.wirePipeline = null;
+        this.masonryPipeline = null;
+        this.masonryMirrorPipeline = null;
+        this.mergedPipeline = null;
+        this.mergedMirrorPipeline = null;
     }
 
     // ---------------------------------------------------------------- streaming
@@ -511,6 +559,91 @@ export class StructuresRenderer {
         }
     }
 
+    /**
+     * Keeps the viaducts and river bridges of the segments about the camera (index.js's addSegment and
+     * removeSegment, at the streamer's range): at most one new build a frame, nearest first; all when `all`.
+     */
+    private streamBridges(commandList: CommandList, camZ: number, all: boolean): void {
+        const world = this.world.value;
+        world.layout.ensure(camZ + ST_SEG_AHEAD + 900.0);
+        const wanted = world.layout.inRange(camZ - ST_SEG_BEHIND, camZ + ST_SEG_AHEAD);
+        let kept = 0;
+        for (let k = 0; k < this.bridges.length; k++) {
+            let keep = false;
+            for (const i of wanted) {
+                if (i == this.bridges[k].segIndex) {
+                    keep = true;
+                }
+            }
+            if (keep) {
+                if (kept != k) {
+                    [this.bridges[kept], this.bridges[k]] = [this.bridges[k], this.bridges[kept]];
+                }
+                kept++;
+            } else {
+                const b = this.bridges[k];
+                for (let p = 0; p < b.counts.length; p++) {
+                    this.app.releaseResources([b.vertexBuffers[p], b.indexBuffers[p]]);
+                }
+            }
+        }
+        while (this.bridges.length > kept) {
+            this.bridges.pop();
+        }
+        let built = 0;
+        for (;;) {
+            let best = -1;
+            let bestDistance = 1e30;
+            for (const i of wanted) {
+                const seg = world.layout.segments[i];
+                if (seg.type != SEG_VIADUCT && seg.type != SEG_RIVER) {
+                    continue;
+                }
+                let have = false;
+                for (const b of this.bridges) {
+                    if (b.segIndex == i) {
+                        have = true;
+                    }
+                }
+                if (have) {
+                    continue;
+                }
+                const distance = Math.abs(seg.zc - camZ);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = i;
+                }
+            }
+            if (best < 0 || (!all && built >= 1)) {
+                return;
+            }
+            this.addBridge(commandList, best);
+            built++;
+        }
+    }
+
+    private addBridge(commandList: CommandList, segIndex: int): void {
+        const build = buildBridge(this.world, segIndex);
+        const bridge = new StBridge();
+        bridge.segIndex = segIndex;
+        bridge.zRef = build.zRef;
+        for (let k = 0; k < build.pieces.length; k++) {
+            const w = build.pieces[k];
+            const vertices: f32[] = [];
+            for (let v = 0; v < w.count; v++) {
+                for (let q = 0; q < 3; q++) vertices.push(w.p[v * 3 + q]);
+                for (let q = 0; q < 3; q++) vertices.push(w.n[v * 3 + q]);
+                for (let q = 0; q < 2; q++) vertices.push(w.u[v * 2 + q]);
+                for (let q = 0; q < 7; q++) vertices.push(w.x[v * 7 + q]);
+            }
+            bridge.vertexBuffers.push(this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "Bridge"));
+            bridge.indexBuffers.push(this.app.createStaticIndexBuffer(commandList, Ref(w.idx[0]), w.idx.length * 4, "BridgeIndices"));
+            bridge.counts.push(w.idx.length);
+            bridge.built.push(build.built[k]);
+        }
+        this.bridges.push(bridge);
+    }
+
     /** Instances as the shader reads them: three matrix rows and the data (column-major matrices in). */
     private static rows(matrices: f32[], data: f32[], n: int): f32[] {
         const out: f32[] = [];
@@ -544,6 +677,7 @@ export class StructuresRenderer {
         this.globals[2] = this.inside;
         this.globals[3] = 0.0;
         commandList.writeBuffer(this.globalsBuffer, Ref(this.globals[0]), 16);
+        this.streamBridges(commandList, camZ, all);
         this.updateStones(commandList, camX, camY, camZ, forwardZ, interior, all);
         // re-pack when the camera has moved on, or the chunks changed
         if (this.dirty || all || hypot2(camX - this.packX, camZ - this.packZ) > 28.0) {
@@ -802,6 +936,24 @@ export class StructuresRenderer {
                 this.drawPrefab(frame, framebuffer, builtPipeline, PF_SLEEPER, base, chunk.sleepers, chunk.z0 - originZ, MAT_BUILT);
                 if (dist < 95.0) {
                     this.drawPrefab(frame, framebuffer, builtPipeline, PF_FITTINGS, base, chunk.sleepers, chunk.z0 - originZ, MAT_BUILT);
+                }
+            }
+        }
+        // the viaducts and bridges
+        const masonryPipeline = mirror ? this.masonryMirrorPipeline : this.masonryPipeline;
+        const mergedPipeline = mirror ? this.mergedMirrorPipeline : this.mergedPipeline;
+        if (masonryPipeline && mergedPipeline) {
+            for (const b of this.bridges) {
+                for (let k = 0; k < b.counts.length; k++) {
+                    frame.beginDrawToFramebuffer(b.built[k] ? mergedPipeline : masonryPipeline, framebuffer);
+                    frame.drawAddBindingSet(this.drawSet);
+                    frame.drawAddVertexBuffer(b.vertexBuffers[k], 0, 0);
+                    frame.drawSetIndexBuffer(b.indexBuffers[k]);
+                    pc[0] = 0.0;
+                    pc[1] = <f32>(b.zRef - originZ);
+                    pc[2] = <f32>MAT_BUILT;
+                    pc[3] = 1.0;
+                    frame.drawIndexedWithPushConstants(b.counts[k], Ref(pc[0]), 16);
                 }
             }
         }
