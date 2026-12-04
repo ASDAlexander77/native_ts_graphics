@@ -15889,6 +15889,19 @@ extern "C"
         ctx->commandList->drawIndexedIndirect(static_cast<uint32_t>(offsetBytes), static_cast<uint32_t>(drawCount));
     }
 
+    // Same, with byteSize bytes of push constants from data (the binding set's Donut_BindPushConstants
+    // item): e.g. where in a buffer the instances of these draws start, which a D3D12 shader can't see
+    // as the arguments' first instance.
+    DONUT_API void Donut_DrawIndexedIndirectWithPushConstants(FrameContext* frame, int offsetBytes, int drawCount, const void* data, int byteSize)
+    {
+        FrameContext* ctx = frame;
+        if (ctx->draw.viewport.viewports.empty())
+            ctx->draw.viewport.addViewportAndScissorRect(ctx->draw.framebuffer->getFramebufferInfo().getViewport());
+        ctx->commandList->setGraphicsState(ctx->draw);
+        ctx->commandList->setPushConstants(data, static_cast<size_t>(byteSize));
+        ctx->commandList->drawIndexedIndirect(static_cast<uint32_t>(offsetBytes), static_cast<uint32_t>(drawCount));
+    }
+
     // Up to maxDrawCount indexed draws, their arguments read from the indirect buffer from
     // offsetBytes on and their count from countBuffer at countOffsetBytes (a uint). Needs
     // IndirectDraw_Count (D3D12; Vulkan's drawIndirectCount).

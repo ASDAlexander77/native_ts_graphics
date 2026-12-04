@@ -168,6 +168,10 @@ enum ResourceState {
 // drawCount indexed draws, their arguments read from the indirect buffer from offsetBytes on (20
 // bytes each); the draw described stays, so it can repeat with other offsets.
 @nodrops declare function Donut_DrawIndexedIndirect(frame: FrameHandle, offsetBytes: int, drawCount: int): void;
+// Same, with byteSize bytes of push constants from data (the binding set's Donut_BindPushConstants
+// item): e.g. where in a buffer the instances of these draws start, which a D3D12 shader can't see as
+// the arguments' first instance.
+@nodrops declare function Donut_DrawIndexedIndirectWithPushConstants(frame: FrameHandle, offsetBytes: int, drawCount: int, data: Opaque, byteSize: int): void;
 // Up to maxDrawCount indexed draws from the indirect buffer at offsetBytes, their count a uint in
 // countBuffer at countOffsetBytes. Needs IndirectDrawSupport.Count.
 @nodrops declare function Donut_DrawIndexedIndirectCount(frame: FrameHandle, countBuffer: BufferHandle, offsetBytes: int, countOffsetBytes: int, maxDrawCount: int): void;

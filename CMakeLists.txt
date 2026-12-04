@@ -3703,15 +3703,19 @@ add_tslang_example_test(hologram SUFFIX single_threaded ARGS -s)
 # Port of golden-line (github.com/StarKnightt/golden-line, MIT), a three.js WebGPU page: an endless
 # railway through countryside at golden hour. Its ground and sky so far: the world generated on the
 # CPU as the original does (core/golden_line_world.ts, checked against the original's arrays), its
-# terrain and atmosphere node materials in shaders/golden_line.hlsl.
+# terrain and atmosphere node materials in shaders/golden_line.hlsl; its trees (core/golden_line_trees.ts,
+# _treegen.ts, _textures.ts, _vegetation.ts) culled and drawn by shaders/golden_line_trees.hlsl; its water
+# (core/golden_line_water.ts, shaders/golden_line_water.hlsl) with a planar mirror.
 donut_compile_shaders_all_platforms(
     TARGET golden_line_shaders
     PROJECT_NAME "Golden Line"
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line.cfg
-    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line.hlsl
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_common.hlsli
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_trees.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_water.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
-add_tslang_example(golden_line core/golden_line_world.ts)
+add_tslang_example(golden_line core/golden_line_world.ts core/golden_line_trees.ts core/golden_line_treegen.ts
+    core/golden_line_textures.ts core/golden_line_vegetation.ts core/golden_line_water.ts)
 add_tslang_example_test(golden_line)
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,

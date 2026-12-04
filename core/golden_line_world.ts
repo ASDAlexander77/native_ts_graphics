@@ -58,6 +58,44 @@ const H5: int = 668265263;     // 0x27d4eb2f
 const H6: int = 374761393;     // 0x165667b1
 const MULBERRY: int = 1831565813;   // 0x6d2b79f5
 
+// Math.hypot as V8 computes it (scaled by the largest value, Kahan-summed): tslang's own differs in
+// the last bit for about a third of all inputs.
+function hypotStep(sum: number[], v: number, m: number) {
+    const n = v / m;
+    const summand = n * n - sum[1];
+    const preliminary = sum[0] + summand;
+    sum[1] = (preliminary - sum[0]) - summand;
+    sum[0] = preliminary;
+}
+
+export function hypot2(a: number, b: number): number {
+    const x = Math.abs(a);
+    const y = Math.abs(b);
+    const m = Math.max(x, y);
+    if (m == 0.0) {
+        return 0.0;
+    }
+    const sum: number[] = [0.0, 0.0];
+    hypotStep(sum, x, m);
+    hypotStep(sum, y, m);
+    return Math.sqrt(sum[0]) * m;
+}
+
+export function hypot3(a: number, b: number, c: number): number {
+    const x = Math.abs(a);
+    const y = Math.abs(b);
+    const z = Math.abs(c);
+    const m = Math.max(x, Math.max(y, z));
+    if (m == 0.0) {
+        return 0.0;
+    }
+    const sum: number[] = [0.0, 0.0];
+    hypotStep(sum, x, m);
+    hypotStep(sum, y, m);
+    hypotStep(sum, z, m);
+    return Math.sqrt(sum[0]) * m;
+}
+
 // The unsigned 32 bits of h, as a double.
 function unsigned(h: int): number {
     const d: number = h;
@@ -255,13 +293,13 @@ export const START_Z = 1675.0;           // where the opening shot begins: the l
 export const LAYOUT_BEGIN_Z = -2000.0;
 
 // The first view, composed like a film set (lateral figures in metres from the line, + the sun side).
-const OPENING_Z0 = 1545.0;
-const OPENING_Z1 = 2110.0;
-const OPENING_NEAR = -78.0;
+export const OPENING_Z0 = 1545.0;
+export const OPENING_Z1 = 2110.0;
+export const OPENING_NEAR = -78.0;
 const OPENING_LANE = 25.0;
 const OPENING_GREEN = 38.0;
 const OPENING_HEDGE = 60.5;
-const OPENING_FAR = 64.0;
+export const OPENING_FAR = 64.0;
 
 // One sun, at a fixed azimuth measured from +Z (the direction of travel) toward +X.
 export const SUN_AZIMUTH = deg(38.0);
@@ -696,23 +734,104 @@ export class Lane {
 }
 
 @final
+export class House {
+    constructor(public d: number, public z: number, public radius: number, public variant: int,
+        public yaw: number, public scale: number, public tint: number) {
+    }
+}
+
+const HOUSE_VARIANTS: int = 6;
+
+@final
 export class TownPlan {
     zc: number;
     side: int;
     streets: Street[] = [];
     lanes: Lane[] = [];
+    houses: House[] = [];
+    churchD: number;
+    churchZ: number;
+    churchYaw: number;
+    private buildingD: number;
+    private buildingZ: number;
 
     constructor(seg: Segment) {
+        const r = new Rng(hash32(toInt32(seg.seed), 99, 0));
         const zc = seg.featureZ;
         const side = seg.side;
         this.zc = zc;
         this.side = side;
+        this.buildingD = side * 12.4;
+        this.buildingZ = zc - 6.0;
         const crossingZ = zc + 118.0;
         this.streets.push(new Street(side * 30.0, zc - 170.0, zc + 170.0, 6.5));
         this.streets.push(new Street(side * 68.0, zc - 130.0, zc + 120.0, 5.5));
         this.streets.push(new Street(-side * 34.0, zc - 90.0, zc + 130.0, 4.5));
         this.lanes.push(new Lane(crossingZ, -side * 90.0, side * 120.0, 5.0));
         this.lanes.push(new Lane(zc - 74.0, side * 22.0, side * 110.0, 4.5));
+        this.churchD = side * (94.0 + r.range(-6.0, 8.0));
+        this.churchZ = zc + r.range(-52.0, 24.0);
+        this.churchYaw = r.range(-0.2, 0.2);
+
+        // Houses front the streets, then a looser scatter fills the edges.
+        for (let si = 0; si < this.streets.length; si++) {
+            const s = this.streets[si];
+            for (let z = s.z0 + 6.0; z < s.z1; z += r.range(11.0, 16.0)) {
+                for (let face = -1; face <= 1; face += 2) {
+                    if (!r.chance(0.82)) {
+                        continue;
+                    }
+                    const variant = r.int(0, HOUSE_VARIANTS - 1);
+                    const radius = variant >= 4 ? 7.2 : 5.6;
+                    const d = s.d + face * (s.width / 2.0 + r.range(5.2, 8.2));
+                    const hz = z + r.range(-2.0, 2.0);
+                    if (this.clash(d, hz, radius)) {
+                        continue;
+                    }
+                    const yaw = (face > 0 ? -Math.PI / 2.0 : Math.PI / 2.0) + r.range(-0.08, 0.08);
+                    const scale = r.range(0.9, 1.12);
+                    this.houses.push(new House(d, hz, radius, variant, yaw, scale, r.next()));
+                }
+            }
+        }
+        for (let i = 0; i < 40; i++) {
+            const towardSide = r.chance(0.75);
+            const d = (towardSide ? side : -side) * r.range(40.0, 165.0);
+            const z = zc + r.range(-210.0, 210.0);
+            const variant = r.int(0, HOUSE_VARIANTS - 1);
+            const radius = 7.0;
+            if (this.clash(d, z, radius)) {
+                continue;
+            }
+            const yaw = r.range(0.0, Math.PI * 2.0);
+            const scale = r.range(0.85, 1.05);
+            this.houses.push(new House(d, z, radius, variant, yaw, scale, r.next()));
+        }
+    }
+
+    private clash(d: number, z: number, rad: number): boolean {
+        if (Math.abs(d - this.buildingD) < 14.0 && Math.abs(z - this.buildingZ) < 24.0) {
+            return true;
+        }
+        if (hypot2(d - this.churchD, z - this.churchZ) < rad + 17.0) {
+            return true;
+        }
+        for (const l of this.lanes) {
+            if (Math.abs(z - l.z) < l.width / 2.0 + rad * 0.8 && d * Math.sign(l.d1) > -90.0) {
+                return true;
+            }
+        }
+        for (const s of this.streets) {
+            if (Math.abs(d - s.d) < s.width / 2.0 + 3.2 && z > s.z0 - 4.0 && z < s.z1 + 4.0) {
+                return true;
+            }
+        }
+        for (const h of this.houses) {
+            if (hypot2(d - h.d, z - h.z) < rad + h.radius + 1.2) {
+                return true;
+            }
+        }
+        return Math.abs(d) < 14.0;
     }
 }
 
