@@ -21,22 +21,42 @@ import { TrainRenderer } from "../core/golden_line_train";
 // golden_line_textures.ts) and culled and drawn on the GPU (core/golden_line_vegetation.ts); its lakes
 // and rivers too (core/golden_line_water.ts, shaders/golden_line_water.hlsl), with the planar mirror
 // the original gives the one body that fills most of the view; and its wheat, grass, wildflowers and
-// reeds (core/golden_line_grass.ts, shaders/golden_line_grass.hlsl); and its train seen from outside, the
-// engine, tender and five coaches running on the line (core/golden_line_train.ts, golden_line_loco.ts,
-// golden_line_tender.ts, golden_line_coach.ts, shaders/golden_line_train.hlsl; -trainz <z> puts its front
-// buffer at z). The cab crew, the furnished saloon, structures and the rest aren't ported yet, nor are
-// shadows and bloom.
+// reeds (core/golden_line_grass.ts, shaders/golden_line_grass.hlsl); and its train, the engine, tender and
+// five coaches running on the line (core/golden_line_train.ts, golden_line_loco.ts, golden_line_tender.ts,
+// golden_line_coach.ts, shaders/golden_line_train.hlsl; -trainz <z> puts its front buffer at z), with the
+// footplate and its crew (golden_line_cab.ts) and the furnished saloon of the camera coach
+// (golden_line_saloon.ts, shaders/golden_line_interior.hlsl), and the original's two cameras inside it:
+// -shot cab (the driver's view) and -shot seat (the window seat). Structures and the rest aren't ported
+// yet, nor are shadows and bloom.
 namespace GoldenLine {
     // Test mode: the frames rendered.
     const TEST_FRAMES = 30;
 
-    // -test: checks the last frame: the sky over the land, blue overhead, the ground warm below.
-    function checkFrame(app: App) {
+    // -test: checks the last frame: the sky over the land, blue overhead, the ground warm below. From the
+    // driver's cab: the bright sky beyond the boiler, the frame lit; from the window seat: the crimson
+    // velvet of the armchairs, the room lit.
+    function checkFrame(app: App, view: int) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
         }
         const total = check.width * check.height;
+        const dark = check.countInRange(0, 8, 0, 8, 0, 8, 0, 0, check.width, check.height);
+        if (view == VIEW_CAB) {
+            const sky = check.rgb(check.width / 4, 2);
+            if (((sky >> 16) & 0xFF) + ((sky >> 8) & 0xFF) + (sky & 0xFF) < 300) {
+                return "the sky beyond the boiler isn't bright";
+            }
+            return check.share(total - dark, total, 90.0, 100.0, "Lit");
+        }
+        if (view == VIEW_SEAT) {
+            const velvet = check.countInRange(110, 255, 0, 70, 0, 70, 0, 0, check.width, check.height);
+            const shown = check.share(velvet, total, 4.0, 60.0, "Velvet");
+            if (shown != "") {
+                return shown;
+            }
+            return check.share(total - dark, total, 90.0, 100.0, "Lit");
+        }
         const sky = check.rgb(check.width / 2, 2);
         if (((sky >> 16) & 0xFF) <= (sky & 0xFF)) {
             return "the sky overhead isn't blue";
@@ -54,6 +74,19 @@ namespace GoldenLine {
 
     // The ride: the original's cruising speed, 65 km/h.
     const CRUISE = 65.0 / 3.6;
+
+    // The cameras (the original's shots.js): from beside the line, the driver's cab, the window seat.
+    const VIEW_OUTSIDE = 0;
+    const VIEW_CAB = 1;
+    const VIEW_SEAT = 2;
+    // The driver's view: from the left side of the cab, head out past the side sheet, looking along the
+    // boiler (engine frame: +x is the left, y above the rail head, +z forward).
+    const CAB_EYE: number[] = [1.74, 3.18, -4.92];
+    const CAB_AIM: number[] = [0.9, 2.05, 6.0];
+    // The window seat: in the camera coach (the third), whose windows are centred on these z.
+    const SEAT_COACH = 3;
+    const SEAT_FLOOR = 1.28;
+    const SEAT_BAYS: number[] = [-6.3, -4.2, -2.1, 0.0, 2.1, 4.2, 6.3];
 
     // How far ahead of and behind the camera the ground is kept (the original's streamer).
     const BEHIND = 1100.0;
@@ -235,12 +268,24 @@ namespace GoldenLine {
         target: number[] = [];
         // -fov <degrees>: the vertical field of view (40 by default).
         fov = 40.0;
+        // -vehicle <k>: -eye and -target are in vehicle k's own frame (the inspect shot's space
+        // 'vehicle': x to the left, y up from the rail head, z forward), and -near <m> the near plane.
+        vehicle = -1;
+        near = -1.0;
         // -base <z>: where the ride starts (the opening, by default); with -eye, the z the floating
         // origin follows (the eye's, by default).
         base = -1.0;
         // -trainz <z>: where the engine's front buffer stands (with -eye: at -base, as the original's
-        // composed shots put it; on the ride: 30 m ahead of the camera).
+        // composed shots put it; on the ride: 30 m ahead of the camera). It holds the train still.
         trainZ = -1.0;
+        // -shot <outside|cab|seat>: the camera: beside the line (by default), the driver's cab, or the
+        // window seat; -variant <0|1> (the seat: over the table, or across the aisle), -side <1|-1> (the
+        // seat's side of the coach), -bay <0..6> (which window), -at <seconds> (how far into the shot).
+        view = VIEW_OUTSIDE;
+        variant = 0;
+        side = 1.0;
+        bay = 3;
+        at = 0.0;
 
         protected parseOptions() {
             for (let i = 1; i < this.argc; i++) {
@@ -257,6 +302,12 @@ namespace GoldenLine {
                 } else if (arg == "-target" && i + 3 < this.argc) {
                     this.target = [parseFloat(this[i + 1]), parseFloat(this[i + 2]), parseFloat(this[i + 3])];
                     i += 3;
+                } else if (arg == "-vehicle" && i + 1 < this.argc) {
+                    this.vehicle = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-near" && i + 1 < this.argc) {
+                    this.near = parseFloat(this[i + 1]);
+                    i++;
                 } else if (arg == "-fov" && i + 1 < this.argc) {
                     this.fov = parseFloat(this[i + 1]);
                     i++;
@@ -265,6 +316,22 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-trainz" && i + 1 < this.argc) {
                     this.trainZ = parseFloat(this[i + 1]);
+                    i++;
+                } else if (arg == "-shot" && i + 1 < this.argc) {
+                    const shot = this[i + 1];
+                    this.view = shot == "cab" ? VIEW_CAB : shot == "seat" ? VIEW_SEAT : VIEW_OUTSIDE;
+                    i++;
+                } else if (arg == "-variant" && i + 1 < this.argc) {
+                    this.variant = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-side" && i + 1 < this.argc) {
+                    this.side = parseFloat(this[i + 1]) < 0.0 ? -1.0 : 1.0;
+                    i++;
+                } else if (arg == "-bay" && i + 1 < this.argc) {
+                    this.bay = Math.max(0, Math.min(6, parseInt(this[i + 1])));
+                    i++;
+                } else if (arg == "-at" && i + 1 < this.argc) {
+                    this.at = parseFloat(this[i + 1]);
                     i++;
                 }
             }
@@ -287,6 +354,9 @@ namespace GoldenLine {
         // The ride: distance along the line, and whether it moves.
         private s: number;
         riding = true;
+        // Which camera, and how long it has been on.
+        view = VIEW_OUTSIDE;
+        private shotTime = 0.0;
         private time = 0.0;
         private cloudShiftX = 0.0;
         private cloudShiftY = 0.0;
@@ -345,6 +415,8 @@ namespace GoldenLine {
             this.train = new TrainRenderer(app, this.world);
             this.s = this.world.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
             this.riding = args.eye.length != 3 || args.target.length != 3;
+            this.view = args.view;
+            this.shotTime = args.at;
             for (let i = 0; i < G_FLOATS; i++) {
                 this.constants.push(<f32>0.0);
                 this.mirrorConstants.push(<f32>0.0);
@@ -464,6 +536,10 @@ namespace GoldenLine {
             if (this.riding) {
                 this.s += CRUISE * elapsedSeconds;
             }
+            // (a train held still by -trainz holds its shot too)
+            if (this.args.trainZ < 0.0) {
+                this.shotTime += elapsedSeconds;
+            }
             this.cloudShiftX += elapsedSeconds * 0.00042;
             this.cloudShiftY += elapsedSeconds * 0.00017;
             this.app.setInformativeWindowTitle(WINDOW_TITLE);
@@ -548,9 +624,20 @@ namespace GoldenLine {
             this.tonemapSet = app.createBindingSetForLayout(setDesc, this.tonemapLayout);
         }
 
-        // The camera: eye and target in world metres (true z).
+        // The camera: eye and target in world metres (true z), its up, field of view and near plane.
         private cameraEye: number[] = [0.0, 0.0, 0.0];
         private cameraTarget: number[] = [0.0, 0.0, 0.0];
+        private cameraUp: number[] = [0.0, 1.0, 0.0];
+        private fov = 40.0;
+        private near = Z_NEAR;
+
+        // Shows the camera's view: beside the line, or one of the shots inside the train.
+        setView(view: int) {
+            if (view != this.view) {
+                this.view = view;
+                this.shotTime = 0.0;
+            }
+        }
 
         // Riding: from the sun side of the line, a little above the rails, looking down the line.
         // The arc length of the engine's front buffer.
@@ -558,6 +645,9 @@ namespace GoldenLine {
             const track = this.world.track;
             if (this.args.trainZ >= 0.0) {
                 return track.sOfZ(this.args.trainZ);
+            }
+            if (this.view != VIEW_OUTSIDE) {
+                return this.s;
             }
             if (this.riding) {
                 return this.s + 30.0;
@@ -567,6 +657,57 @@ namespace GoldenLine {
 
         placeCamera() {
             const track = this.world.track;
+            this.cameraUp = [0.0, 1.0, 0.0];
+            this.fov = this.args.fov;
+            this.near = Z_NEAR;
+            if (this.view == VIEW_CAB) {
+                // A slow roll of the engine on its springs and a fine tremor over it (only while it runs);
+                // the head steadies itself: the aim follows only part of what the body does.
+                const t = this.shotTime;
+                const pace = this.args.trainZ < 0.0 ? 1.0 : 0.0;
+                const x = pace * (0.014 * Math.sin(t * 0.85 * 2.1) * Math.sin(t * 0.37 + 1.3) + 0.0025 * Math.sin(t * 7.1 * 2.3));
+                const y = pace * (0.008 * Math.sin(t * 1.35 * 2.2 + 0.4) + 0.0025 * Math.sin(t * 10.7 * 2.1)) + 0.0015 * Math.sin(t * 1.7);
+                this.cameraEye = this.train.vehiclePoint(0, CAB_EYE[0] + x, CAB_EYE[1] + y, CAB_EYE[2]);
+                this.cameraTarget = this.train.vehiclePoint(0, CAB_AIM[0] + x * 0.4, CAB_AIM[1] + y * 0.4, CAB_AIM[2]);
+                this.cameraUp = this.train.vehicleUp(0);
+                this.fov = 58.0;
+                this.near = 0.06;
+                return;
+            }
+            if (this.view == VIEW_SEAT) {
+                // The sun is low ahead on the +x side and its light travels back down the car, so both
+                // views look back along the train: the lit seats and the window are in frame together.
+                const t = this.shotTime;
+                const x = Math.max(0.0, Math.min(1.0, t / 11.0));
+                const u = x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+                const breathe = Math.sin(t * 0.55) * 0.012;
+                const side = this.args.side;
+                const zk = SEAT_BAYS[this.args.bay];
+                if (this.args.variant == 0) {
+                    // in the window seat: over the table to the sunlit chair facing, the country beside it
+                    this.cameraEye = this.train.vehiclePoint(SEAT_COACH, side * (0.6 - 0.03 * u), SEAT_FLOOR + 1.25 + breathe, zk + 0.9 - 0.12 * u);
+                    this.cameraTarget = this.train.vehiclePoint(SEAT_COACH, side * (1.08 - 0.03 * u), 2.14 + breathe, zk - 0.98 + 0.16 * u);
+                    this.fov = 60.0;
+                } else {
+                    // across the aisle: one table, its lamp and the sunlit armchair against the window
+                    this.cameraEye = this.train.vehiclePoint(SEAT_COACH, -side * (0.4 - 0.08 * u), SEAT_FLOOR + 1.31 + breathe, zk + 0.8 - 0.12 * u);
+                    this.cameraTarget = this.train.vehiclePoint(SEAT_COACH, side * 1.0, 2.295 + breathe * 0.5, zk - 0.62 + 0.12 * u);
+                    this.fov = 52.0;
+                }
+                this.cameraUp = this.train.vehicleUp(SEAT_COACH);
+                this.near = 0.04;
+                return;
+            }
+            if (this.args.near > 0.0) {
+                this.near = this.args.near;
+            }
+            if (!this.riding && this.args.vehicle >= 0) {
+                const e = this.args.eye, t = this.args.target;
+                this.cameraEye = this.train.vehiclePoint(this.args.vehicle, e[0], e[1], e[2]);
+                this.cameraTarget = this.train.vehiclePoint(this.args.vehicle, t[0], t[1], t[2]);
+                this.cameraUp = this.train.vehicleUp(this.args.vehicle);
+                return;
+            }
             if (!this.riding) {
                 for (let k = 0; k < 3; k++) {
                     this.cameraEye[k] = this.args.eye[k];
@@ -692,24 +833,27 @@ namespace GoldenLine {
             fx /= fl;
             fy /= fl;
             fz /= fl;
-            // right = forward x up(0, 1, 0)
-            let rx = -fz;
-            let rz = fx;
-            const rl = Math.sqrt(rx * rx + rz * rz);
+            // right = forward x up
+            const up = this.cameraUp;
+            let rx = fy * up[2] - fz * up[1];
+            let ry = fz * up[0] - fx * up[2];
+            let rz = fx * up[1] - fy * up[0];
+            const rl = Math.sqrt(rx * rx + ry * ry + rz * rz);
             rx /= rl;
+            ry /= rl;
             rz /= rl;
             // up = right x forward
-            const ux = -rz * fy;
+            const ux = ry * fz - rz * fy;
             const uy = rz * fx - rx * fz;
-            const uz = rx * fy;
-            const tanY = Math.tan(deg(this.args.fov) / 2.0);
+            const uz = rx * fy - ry * fx;
+            const tanY = Math.tan(deg(this.fov) / 2.0);
             const tanX = tanY * width / height;
             // Reversed depth: 1 at the near plane, 0 at the far.
-            const a = Z_NEAR / (Z_FAR - Z_NEAR);
-            const b = Z_NEAR * Z_FAR / (Z_FAR - Z_NEAR);
+            const a = this.near / (Z_FAR - this.near);
+            const b = this.near * Z_FAR / (Z_FAR - this.near);
             // worldToClip = projection * view, by rows.
             const view: number[] = [
-                rx, 0.0, rz, -(rx * ex + rz * ez),
+                rx, ry, rz, -(rx * ex + ry * ey + rz * ez),
                 ux, uy, uz, -(ux * ex + uy * ey + uz * ez),
                 -fx, -fy, -fz, fx * ex + fy * ey + fz * ez,
             ];
@@ -720,7 +864,7 @@ namespace GoldenLine {
                 c[12 + k] = <f32>(-view[8 + k]);
             }
             this.set4(G_CAMERA_POS, ex, ey, ez, this.time);
-            this.set4(G_CAMERA_RIGHT, rx * tanX, 0.0, rz * tanX, 0.0);
+            this.set4(G_CAMERA_RIGHT, rx * tanX, ry * tanX, rz * tanX, 0.0);
             this.set4(G_CAMERA_UP, ux * tanY, uy * tanY, uz * tanY, 0.0);
             this.set4(G_CAMERA_FORWARD, fx, fy, fz, (tanY * 2.0) / Math.max(1, height));
 
@@ -739,7 +883,7 @@ namespace GoldenLine {
             this.setColor(G_FOG_SUN, C_FOG_SUN, 1.0, p[FOG_DENSITY]);
             this.setColor(G_FOG_AWAY, C_FOG_AWAY, 1.0, p[VALLEY_DENSITY]);
             // The valley mist lies about 33 m below the line at the ride's position.
-            const rideZ = this.riding ? this.world.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : eye[2]);
+            const rideZ = this.view != VIEW_OUTSIDE ? eye[2] : this.riding ? this.world.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : eye[2]);
             this.set4(G_VALLEY, this.world.track.Y(rideZ) - 33.0, 1.0 / 19.0, 1.0, p[CLOUD_AMOUNT]);
             this.setColor(G_CLOUD_LIT, C_CLOUD_LIT, 1.0, p[STARS]);
             this.setColor(G_CLOUD_SHADE, C_CLOUD_SHADE, 1.0, p[GROUND_FILL]);
@@ -757,7 +901,8 @@ namespace GoldenLine {
                 c[G_RIDGE_SHIFT + i * 2] = <f32>(x - Math.floor(x));
                 c[G_RIDGE_SHIFT + i * 2 + 1] = <f32>(z - Math.floor(z));
             }
-            this.set4(G_TONE, p[EXPOSURE], width, height, 0.0);
+            // From a carriage seat the lamp-lit saloon is what the eye settles on: it opens a little.
+            this.set4(G_TONE, p[EXPOSURE] * (this.view == VIEW_SEAT ? 1.06 : 1.0), width, height, 0.0);
             this.set4(G_MIRROR, 0.0, 0.0, p[LAMPS], 0.0);
             this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
         }
@@ -825,9 +970,12 @@ namespace GoldenLine {
                 return;
             }
 
+            // The train first: the camera may ride in it.
+            this.train.place(this.trainFront(), this.time, CRUISE, this.lastDt, this.tod.numbers[LAMPS], firstFrame || this.args.test);
             this.placeCamera();
             // The floating origin follows the ride in 1024 m steps.
-            const focusZ = this.riding ? this.world.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : this.cameraEye[2]);
+            const focusZ = this.view != VIEW_OUTSIDE || this.args.vehicle >= 0 ? this.cameraEye[2]
+                : this.riding ? this.world.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : this.cameraEye[2]);
             const originZ = Math.floor(focusZ / ORIGIN_STEP) * ORIGIN_STEP;
             this.streamChunks(commandList, this.cameraEye[2], firstFrame || this.args.test);
             this.water.stream(commandList, this.cameraEye[2], firstFrame || this.args.test);
@@ -846,11 +994,11 @@ namespace GoldenLine {
             commandList.dispatch(this.envPipeline, this.envSet, 1, 1, 1);
             // The trees in view, sorted into their draw lists.
             this.trees.cull(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
-                deg(this.args.fov), this.time);
+                deg(this.fov), this.time);
             // The grass, wheat and flowers in view, placed into their draw lists.
             // The train: placed on the line, wheels and rods driven, lamps lit.
             this.train.update(commandList, this.trainFront(), this.time, CRUISE, this.lastDt, originZ, this.tod.numbers[LAMPS],
-                this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ, firstFrame || this.args.test);
+                this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ, this.view == VIEW_SEAT);
             this.grass.update(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
                 this.time, firstFrame || this.args.test);
 
@@ -931,6 +1079,17 @@ namespace GoldenLine {
             }
             tod.speed = ImGui.sliderFloat("Day speed", tod.speed, 0.0, 20.0);
             this.pass.riding = ImGui.checkbox("Ride", this.pass.riding);
+            if (ImGui.radioButton("Outside", this.pass.view == VIEW_OUTSIDE)) {
+                this.pass.setView(VIEW_OUTSIDE);
+            }
+            ImGui.sameLine();
+            if (ImGui.radioButton("Driver's cab", this.pass.view == VIEW_CAB)) {
+                this.pass.setView(VIEW_CAB);
+            }
+            ImGui.sameLine();
+            if (ImGui.radioButton("Window seat", this.pass.view == VIEW_SEAT)) {
+                this.pass.setView(VIEW_SEAT);
+            }
             ImGui.end();
         }
     }
@@ -968,7 +1127,7 @@ namespace GoldenLine {
         app.run();
         let result = 0;
         if (args.test) {
-            result = app.finishTest(checkFrame(app));
+            result = app.finishTest(checkFrame(app, args.view));
         }
         app.destroy();
         return result;
