@@ -3710,7 +3710,9 @@ add_tslang_example_test(hologram SUFFIX single_threaded ARGS -s)
 # (core/golden_line_train.ts with the meshes of _loco.ts, _tender.ts, _coach.ts, built with the three.js
 # geometry ports of _traingeo.ts, _extrude.ts and _wheels.ts; shaders/golden_line_train.hlsl), and inside
 # it the footplate with its crew (_cab.ts) and the furnished saloon (_saloon.ts, its light baked by _bake.ts;
-# shaders/golden_line_interior.hlsl).
+# shaders/golden_line_interior.hlsl); and its structures beside the line: the track and sleepers (_trackway.ts),
+# telegraph poles, fences, mileposts, bales and dry-stone walls (_lineside.ts), built with the mesh writer of
+# _structkit.ts and the surface textures of _surfaces.ts (shaders/golden_line_structures.hlsl).
 donut_compile_shaders_all_platforms(
     TARGET golden_line_shaders
     PROJECT_NAME "Golden Line"
@@ -3719,12 +3721,15 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_trees.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_water.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_grass.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsli ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_interior.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_structures.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
 add_tslang_example(golden_line core/golden_line_world.ts core/golden_line_trees.ts core/golden_line_treegen.ts
     core/golden_line_textures.ts core/golden_line_vegetation.ts core/golden_line_water.ts core/golden_line_grass.ts
     core/golden_line_train.ts core/golden_line_traingeo.ts core/golden_line_extrude.ts core/golden_line_wheels.ts
-    core/golden_line_loco.ts core/golden_line_tender.ts core/golden_line_coach.ts core/golden_line_cab.ts core/golden_line_saloon.ts core/golden_line_bake.ts)
+    core/golden_line_loco.ts core/golden_line_tender.ts core/golden_line_coach.ts core/golden_line_cab.ts core/golden_line_saloon.ts core/golden_line_bake.ts
+    core/golden_line_structkit.ts core/golden_line_surfaces.ts core/golden_line_trackway.ts core/golden_line_lineside.ts
+    core/golden_line_structures.ts)
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
 add_tslang_example_test(golden_line SUFFIX seat ARGS -shot seat)

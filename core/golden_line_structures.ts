@@ -1,0 +1,835 @@
+// The Golden Line's structures on the GPU: a port of the streaming and drawing parts of golden-line's
+// src/structures/index.js, trackway.js and lineside.js (github.com/StarKnightt/golden-line, MIT License,
+// Copyright (c) 2026 Prasenjit (StarKnightt)). Per streamed chunk: the ballast and rails (one mesh), a slot
+// of sleepers with their baseplates, and the lineside items planned for it; about the camera, a window of
+// loose stones; instanced pools re-packed with whatever lineside items lie within reach of the camera; and
+// the telegraph wires. Geometry comes from golden_line_trackway.ts and golden_line_lineside.ts, the surface
+// textures from golden_line_surfaces.ts; shaders/golden_line_structures.hlsl draws it all.
+//
+// Not ported yet: farms, viaducts and bridges, tunnel linings and portals, the station town, and
+// structure shadows (the port has no shadow maps).
+
+import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "./donut";
+import { World, TerrainMesh, Terrain, smoothstep, hypot2, CHUNK_LEN, SEG_TUNNEL, LINE_TUNNEL } from "./golden_line_world";
+import { SkWriter, SkGround, SkItem, skBuildGround, skComposeInto } from "./golden_line_structkit";
+import { surfaceLayer, surfaceChain, SURF_SIZE, SURF_LAYERS } from "./golden_line_surfaces";
+import { MipLevel } from "./golden_line_textures";
+import {
+    twSleeperPrefab, twFittingsPrefab, twStonePrefab, twBuildRibbon, twFillSleepers, twFillStoneCell,
+    TW_SLEEPERS_PER_SLOT, TW_CELL, TW_CELLS, TW_PER_CELL,
+} from "./golden_line_trackway";
+import {
+    LsPlanner, LsItems, lsPolePrefab, lsFencePostPrefab, lsFenceRailPrefab, lsMilepostPrefab, lsBalePrefab,
+    lsToePrefab, lsGritPrefab, lsWallPrefab, lsWallFarPrefab,
+} from "./golden_line_lineside";
+
+const ST_BUILT_FLOATS: int = 15;     // position, normal, uv, colour, info
+const ST_TRACK_FLOATS: int = 14;     // position, normal, uv, track, side
+const ST_SLOTS: int = 40;            // sleeper slots: more than the chunks ever streamed at once
+const ST_WIRE_CAP: int = 360;
+const ST_TUNNEL_CROWN = 8.0;         // config.js's TUNNEL_SPRING + TUNNEL_HALF_W
+
+// prefabs
+const PF_SLEEPER: int = 0;
+const PF_FITTINGS: int = 1;
+const PF_STONE: int = 2;
+const PF_POLE: int = 3;
+const PF_POST: int = 4;
+const PF_RAIL: int = 5;
+const PF_MILE: int = 6;
+const PF_BALE: int = 7;
+const PF_BALE_OLD: int = 8;
+const PF_TOE: int = 9;
+const PF_GRIT: int = 10;
+const PF_WALL: int = 11;
+const PF_WALL_FAR: int = 12;
+const PF_COUNT: int = 13;
+
+// materials (the push constant's z)
+const MAT_BUILT = 0.0;
+const MAT_STRAW = 1.0;
+const MAT_GRIT = 2.0;
+
+// lineside item kinds (LsItems' lists)
+export const LS_POLES: int = 0;
+export const LS_POSTS: int = 1;
+export const LS_RAILS: int = 2;
+export const LS_MILES: int = 3;
+export const LS_BALES: int = 4;
+export const LS_OLD_BALES: int = 5;
+export const LS_TOE: int = 6;
+export const LS_WALLS: int = 7;
+
+/** A pool pair: items near the camera (which cast shadows in the original), the rest beyond. */
+@final
+class StRing {
+    kind: int = 0;
+    nearPrefab: int = 0;
+    farPrefab: int = 0;
+    capNear: int = 0;
+    capFar: int = 0;
+    near = 0.0;
+    far = 0.0;
+    material = 0.0;
+    nearBase: int = 0;
+    farBase: int = 0;
+    nearCount: int = 0;
+    farCount: int = 0;
+}
+
+/** One streamed chunk: its track mesh, its sleeper slot and its lineside items. */
+@final
+class StChunk {
+    index: int = 0;
+    z0 = 0.0;
+    vertexBuffer: BufferHandle | null = null;
+    indexBuffer: BufferHandle | null = null;
+    indexCount: int = 0;
+    slot: int = -1;
+    sleepers: int = 0;
+    items: LsItems;
+
+    @keeps("items")
+    constructor(items: LsItems) {
+        this.items = items;
+    }
+}
+
+/** Sort `order` (indices into keys) by ascending key, stably. */
+function stSortBy(order: int[], keys: number[]): void {
+    const n = order.length;
+    const tmp: int[] = [];
+    for (let i = 0; i < n; i++) {
+        tmp.push(0);
+    }
+    for (let width = 1; width < n; width *= 2) {
+        for (let lo = 0; lo < n; lo += 2 * width) {
+            const mid = lo + width < n ? lo + width : n;
+            const hi = lo + 2 * width < n ? lo + 2 * width : n;
+            let a = lo;
+            let b = mid;
+            let k = lo;
+            while (a < mid && b < hi) {
+                if (keys[order[b]] < keys[order[a]]) {
+                    tmp[k] = order[b];
+                    b++;
+                } else {
+                    tmp[k] = order[a];
+                    a++;
+                }
+                k++;
+            }
+            while (a < mid) {
+                tmp[k] = order[a];
+                a++;
+                k++;
+            }
+            while (b < hi) {
+                tmp[k] = order[b];
+                b++;
+                k++;
+            }
+        }
+        for (let i = 0; i < n; i++) {
+            order[i] = tmp[i];
+        }
+    }
+}
+
+function stZeros(n: int): f32[] {
+    const a: f32[] = [];
+    for (let i = 0; i < n; i++) {
+        a.push(<f32>0.0);
+    }
+    return a;
+}
+
+@final
+export class StructuresRenderer {
+    private app: App;
+    private world: Shared<World>;
+    private planner = new LsPlanner();
+
+    private builtVS: ShaderHandle | null = null;
+    private builtPS: ShaderHandle | null = null;
+    private trackVS: ShaderHandle | null = null;
+    private trackPS: ShaderHandle | null = null;
+    private wireVS: ShaderHandle | null = null;
+    private wirePS: ShaderHandle | null = null;
+    private builtLayout: InputLayoutHandle | null = null;
+    private trackLayout: InputLayoutHandle | null = null;
+    private drawLayout: BindingLayoutHandle | null = null;
+    private drawSet: BindingSet;
+    private builtPipeline: GraphicsPipelineHandle | null = null;
+    private builtMirrorPipeline: GraphicsPipelineHandle | null = null;
+    private twoPipeline: GraphicsPipelineHandle | null = null;
+    private trackPipeline: GraphicsPipelineHandle | null = null;
+    private trackMirrorPipeline: GraphicsPipelineHandle | null = null;
+    private wirePipeline: GraphicsPipelineHandle | null = null;
+
+    private textures: TextureHandle[] = [];
+    private globalsBuffer: BufferHandle | null = null;
+    private instanceBuffer: BufferHandle | null = null;
+    private wireBuffer: BufferHandle | null = null;
+    private wireIB: BufferHandle | null = null;
+    private prefabVB: BufferHandle[] = [];
+    private prefabIB: BufferHandle[] = [];
+    private prefabCount: int[] = [];
+
+    // the instance pool: sleeper slots, the stone window, then the rings
+    private slotFree: int[] = [];
+    private stoneBase: int = 0;
+    private rings: StRing[] = [];
+    private instanceTotal: int = 0;
+
+    private chunks: StChunk[] = [];
+
+    // the stone window: positions relative to stoneAnchor, which follows it
+    private cellOwner: int[] = [];
+    private stoneAnchor = 0.0;
+    private stoneAnchored = false;
+    private stonesVisible = false;
+    private stoneMatrices: f32[] = [];
+    private stoneData: f32[] = [];
+
+    // packing
+    private packX = 1e9;
+    private packZ = 1e9;
+    private dirty = true;
+    private anchorZ = 0.0;
+    private wireCount: int = 0;
+    private wireAnchor = 0.0;
+
+    // the nearest bore, and the eye in one
+    private tunnelIn = 1e7;
+    private tunnelOut = 1e7 + 1.0;
+    private inside = 0.0;
+
+    private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
+    private globals: f32[] = [0.0, 0.0, 0.0, 0.0];
+    private cameraX = 0.0;
+    private cameraZ = 0.0;
+    // (true positions: the camera's z with the origin added back)
+
+    constructor(app: App, world: Shared<World>) {
+        this.app = app;
+        this.world = world;
+        for (let i = 0; i < TW_CELLS; i++) {
+            this.cellOwner.push(-2147483647);
+        }
+    }
+
+    private addRing(kind: int, nearPrefab: int, farPrefab: int, capNear: int, capFar: int, near: number, far: number, material: number): void {
+        const r = new StRing();
+        r.kind = kind;
+        r.nearPrefab = nearPrefab;
+        r.farPrefab = farPrefab;
+        r.capNear = capNear;
+        r.capFar = capFar;
+        r.near = near;
+        r.far = far;
+        r.material = material;
+        r.nearBase = this.instanceTotal;
+        this.instanceTotal += capNear;
+        r.farBase = this.instanceTotal;
+        this.instanceTotal += capFar;
+        this.rings.push(r);
+    }
+
+    init(sceneGlobals: BufferHandle, noise: TextureHandle, normal: TextureHandle, sh: BufferHandle): boolean {
+        const app = this.app;
+        const file = "golden_line_structures.hlsl";
+        this.builtVS = app.createShader(file, "built_vs", ShaderType.Vertex);
+        this.builtPS = app.createShader(file, "built_ps", ShaderType.Pixel);
+        this.trackVS = app.createShader(file, "track_vs", ShaderType.Vertex);
+        this.trackPS = app.createShader(file, "track_ps", ShaderType.Pixel);
+        this.wireVS = app.createShader(file, "wire_vs", ShaderType.Vertex);
+        this.wirePS = app.createShader(file, "wire_ps", ShaderType.Pixel);
+        if (!this.builtVS || !this.builtPS || !this.trackVS || !this.trackPS || !this.wireVS || !this.wirePS) {
+            return false;
+        }
+        const bs = ST_BUILT_FLOATS * 4;
+        const builtDesc = InputLayoutDesc.create();
+        builtDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, bs);
+        builtDesc.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, bs);
+        builtDesc.addVertexAttribute("TEXCOORD", Format.RG32_FLOAT, 24, 0, bs);
+        builtDesc.addVertexAttribute("COLOR", Format.RGB32_FLOAT, 32, 0, bs);
+        builtDesc.addVertexAttribute("INFO", Format.RGBA32_FLOAT, 44, 0, bs);
+        this.builtLayout = app.createInputLayout(builtDesc, this.builtVS);
+        const ts = ST_TRACK_FLOATS * 4;
+        const trackDesc = InputLayoutDesc.create();
+        trackDesc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, ts);
+        trackDesc.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, ts);
+        trackDesc.addVertexAttribute("TEXCOORD", Format.RG32_FLOAT, 24, 0, ts);
+        trackDesc.addVertexAttribute("TRACK", Format.RGBA32_FLOAT, 32, 0, ts);
+        trackDesc.addVertexAttribute("SIDE", Format.RG32_FLOAT, 48, 0, ts);
+        this.trackLayout = app.createInputLayout(trackDesc, this.trackVS);
+
+        // the instance pool
+        for (let s = ST_SLOTS - 1; s >= 0; s--) {
+            this.slotFree.push(s);
+        }
+        this.instanceTotal = ST_SLOTS * TW_SLEEPERS_PER_SLOT;
+        this.stoneBase = this.instanceTotal;
+        this.instanceTotal += TW_CELLS * TW_PER_CELL;
+        // lineside.js's rings (capNear, capFar, near, far)
+        this.addRing(LS_POLES, PF_POLE, PF_POLE, 24, 90, 190.0, 1500.0, MAT_BUILT);
+        this.addRing(LS_POSTS, PF_POST, PF_POST, 220, 900, 110.0, 520.0, MAT_BUILT);
+        this.addRing(LS_RAILS, PF_RAIL, PF_RAIL, 440, 1800, 110.0, 520.0, MAT_BUILT);
+        this.addRing(LS_MILES, PF_MILE, PF_MILE, 0, 16, 0.0, 700.0, MAT_BUILT);
+        this.addRing(LS_BALES, PF_BALE, PF_BALE, 48, 150, 170.0, 1100.0, MAT_STRAW);
+        this.addRing(LS_OLD_BALES, PF_BALE_OLD, PF_BALE_OLD, 28, 90, 170.0, 1100.0, MAT_STRAW);
+        this.addRing(LS_TOE, PF_TOE, PF_TOE, 0, 560, 0.0, 38.0, MAT_GRIT);
+        this.addRing(LS_TOE, PF_GRIT, PF_GRIT, 0, 220, 0.0, 30.0, MAT_GRIT);
+        this.addRing(LS_WALLS, PF_WALL, PF_WALL_FAR, 230, 1300, 150.0, 1100.0, MAT_BUILT);
+        this.instanceBuffer = app.createStructuredBuffer(16, this.instanceTotal * 4, "StructureInstances");
+        this.wireBuffer = app.createStructuredBuffer(16, ST_WIRE_CAP * 2, "TelegraphWires");
+        this.globalsBuffer = app.createVolatileConstantBuffer(16, "StructureGlobals");
+        this.stoneMatrices = stZeros(TW_CELLS * TW_PER_CELL * 16);
+        this.stoneData = stZeros(TW_CELLS * TW_PER_CELL * 4);
+
+        const commandList = app.createCommandList();
+        commandList.open();
+        // the prefabs
+        for (let p = 0; p < PF_COUNT; p++) {
+            const w = StructuresRenderer.prefab(p);
+            this.uploadPrefab(commandList, w);
+        }
+        // the wire's strip: 12 segments, two vertices across at each joint (lineside.js)
+        const wireIndices: int[] = [];
+        for (let i = 0; i < 12; i++) {
+            const a = i * 2;
+            wireIndices.push(a);
+            wireIndices.push(a + 1);
+            wireIndices.push(a + 2);
+            wireIndices.push(a + 2);
+            wireIndices.push(a + 1);
+            wireIndices.push(a + 3);
+        }
+        this.wireIB = app.createStaticIndexBuffer(commandList, Ref(wireIndices[0]), wireIndices.length * 4, "TelegraphWireIndices");
+        // the surface layers: albedo then normal, each with its mips
+        const albedoTextures: TextureHandle[] = [];
+        const normalTextures: TextureHandle[] = [];
+        for (let layer = 0; layer < SURF_LAYERS; layer++) {
+            const albedo: u8[] = [];
+            const normalBytes: u8[] = [];
+            surfaceLayer(layer, albedo, normalBytes);
+            albedoTextures.push(this.uploadSurface(commandList, surfaceChain(albedo), "StructureSurfaceAlbedo"));
+            normalTextures.push(this.uploadSurface(commandList, surfaceChain(normalBytes), "StructureSurfaceNormal"));
+        }
+        for (const t of albedoTextures) {
+            this.textures.push(t);
+        }
+        for (const t of normalTextures) {
+            this.textures.push(t);
+        }
+        commandList.close();
+        app.executeCommandList(commandList);
+        app.waitForIdle();
+        app.releaseResource(commandList.handle);
+
+        const desc = BindingLayoutDesc.create();
+        desc.layoutVolatileConstantBuffer(0);
+        desc.layoutPushConstants(1, 16);
+        desc.layoutVolatileConstantBuffer(2);
+        desc.layoutTextureSRV(0);
+        desc.layoutTextureSRV(1);
+        desc.layoutStructuredBufferSRV(2);
+        for (let t = 0; t < 16; t++) {
+            desc.layoutTextureSRV(3 + t);
+        }
+        desc.layoutStructuredBufferSRV(19);
+        desc.layoutStructuredBufferSRV(20);
+        desc.layoutSampler(0);
+        desc.layoutSampler(1);
+        this.drawLayout = app.createBindingLayout(desc, ShaderType.All);
+        const setDesc = BindingSetDesc.create();
+        setDesc.bindEntireConstantBuffer(0, sceneGlobals);
+        setDesc.bindPushConstants(1, 16);
+        setDesc.bindEntireConstantBuffer(2, this.globalsBuffer);
+        setDesc.bindTextureSRV(0, noise);
+        setDesc.bindTextureSRV(1, normal);
+        setDesc.bindStructuredBufferSRV(2, sh);
+        for (let t = 0; t < 16; t++) {
+            setDesc.bindTextureSRV(3 + t, this.textures[t]);
+        }
+        setDesc.bindStructuredBufferSRV(19, this.instanceBuffer);
+        setDesc.bindStructuredBufferSRV(20, this.wireBuffer);
+        setDesc.bindSampler(0, app.getCommonSampler(CommonSampler.LinearWrap));
+        setDesc.bindSampler(1, app.getCommonSampler(CommonSampler.AnisotropicWrap));
+        this.drawSet = app.createBindingSetForLayout(setDesc, this.drawLayout);
+        return true;
+    }
+
+    private uploadSurface(commandList: CommandList, levels: MipLevel[], name: string): TextureHandle {
+        const tex = this.app.createTextureWithLevels(SURF_SIZE, SURF_SIZE, levels.length, Format.RGBA8_UNORM, name);
+        for (let level = 0; level < levels.length; level++) {
+            const lv = levels[level];
+            commandList.writeTextureLevel(tex, level, Ref(lv.data[0]), lv.width * 4);
+        }
+        return tex;
+    }
+
+    private static prefab(p: int): SkWriter {
+        if (p == PF_SLEEPER) return twSleeperPrefab();
+        if (p == PF_FITTINGS) return twFittingsPrefab();
+        if (p == PF_STONE) return twStonePrefab();
+        if (p == PF_POLE) return lsPolePrefab();
+        if (p == PF_POST) return lsFencePostPrefab();
+        if (p == PF_RAIL) return lsFenceRailPrefab();
+        if (p == PF_MILE) return lsMilepostPrefab();
+        if (p == PF_BALE) return lsBalePrefab(false);
+        if (p == PF_BALE_OLD) return lsBalePrefab(true);
+        if (p == PF_TOE) return lsToePrefab();
+        if (p == PF_GRIT) return lsGritPrefab();
+        if (p == PF_WALL) return lsWallPrefab();
+        return lsWallFarPrefab();
+    }
+
+    private uploadPrefab(commandList: CommandList, w: SkWriter): void {
+        const vertices: f32[] = [];
+        for (let v = 0; v < w.count; v++) {
+            for (let k = 0; k < 3; k++) vertices.push(w.p[v * 3 + k]);
+            for (let k = 0; k < 3; k++) vertices.push(w.n[v * 3 + k]);
+            for (let k = 0; k < 2; k++) vertices.push(w.u[v * 2 + k]);
+            for (let k = 0; k < 7; k++) vertices.push(w.x[v * 7 + k]);
+        }
+        this.prefabVB.push(this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "StructurePrefab"));
+        this.prefabIB.push(this.app.createStaticIndexBuffer(commandList, Ref(w.idx[0]), w.idx.length * 4, "StructurePrefabIndices"));
+        this.prefabCount.push(w.idx.length);
+    }
+
+    createPipelines(framebuffer: FramebufferHandle) {
+        const app = this.app;
+        // prefabs are written outward-facing, counter-clockwise (three's front side); the mirror turns them round
+        for (let k = 0; k < 3; k++) {
+            const d = GraphicsPipelineDesc.create(this.builtVS, this.builtPS);
+            d.setInputLayout(this.builtLayout);
+            d.addBindingLayout(this.drawLayout);
+            d.setDepthState(1, 1, ComparisonFunc.Greater);
+            d.setRasterState(k == 2 ? CullMode.None : CullMode.Back, FillMode.Solid, k == 1 ? 0 : 1);
+            const pipeline = app.createGraphicsPipelineFromDesc(d, framebuffer);
+            if (k == 0) {
+                this.builtPipeline = pipeline;
+            } else if (k == 1) {
+                this.builtMirrorPipeline = pipeline;
+            } else {
+                this.twoPipeline = pipeline;
+            }
+        }
+        for (let k = 0; k < 2; k++) {
+            const d = GraphicsPipelineDesc.create(this.trackVS, this.trackPS);
+            d.setInputLayout(this.trackLayout);
+            d.addBindingLayout(this.drawLayout);
+            d.setDepthState(1, 1, ComparisonFunc.Greater);
+            d.setRasterState(CullMode.Back, FillMode.Solid, k == 0 ? 1 : 0);
+            const pipeline = app.createGraphicsPipelineFromDesc(d, framebuffer);
+            if (k == 0) {
+                this.trackPipeline = pipeline;
+            } else {
+                this.trackMirrorPipeline = pipeline;
+            }
+        }
+        // the wires: blended by their coverage, after the sky (they leave the depth alone)
+        const wd = GraphicsPipelineDesc.create(this.wireVS, this.wirePS);
+        wd.addBindingLayout(this.drawLayout);
+        wd.setDepthState(1, 0, ComparisonFunc.Greater);
+        wd.setRasterState(CullMode.None, FillMode.Solid, 1);
+        wd.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
+        this.wirePipeline = app.createGraphicsPipelineFromDesc(wd, framebuffer);
+    }
+
+    releasePipelines() {
+        this.app.releaseResources([this.builtPipeline, this.builtMirrorPipeline, this.twoPipeline, this.trackPipeline,
+            this.trackMirrorPipeline, this.wirePipeline]);
+        this.builtPipeline = null;
+        this.builtMirrorPipeline = null;
+        this.twoPipeline = null;
+        this.trackPipeline = null;
+        this.trackMirrorPipeline = null;
+        this.wirePipeline = null;
+    }
+
+    // ---------------------------------------------------------------- streaming
+
+    /** Build a streamed chunk's track, sleepers and lineside plan (index.js's addChunk). */
+    addChunk(commandList: CommandList, index: int, shared: Shared<TerrainMesh>) {
+        const terrain = this.world.value.terrain;
+        const mesh = shared.value;
+        const ground = skBuildGround(terrain, mesh, index);
+        const items = this.planner.planChunk(terrain, ground, mesh);
+        const chunk = new StChunk(items);
+        chunk.index = index;
+        chunk.z0 = ground.z0;
+        const w = twBuildRibbon(terrain, ground);
+        const vertices: f32[] = [];
+        for (let v = 0; v < w.count; v++) {
+            for (let k = 0; k < 3; k++) vertices.push(w.p[v * 3 + k]);
+            for (let k = 0; k < 3; k++) vertices.push(w.n[v * 3 + k]);
+            for (let k = 0; k < 2; k++) vertices.push(w.u[v * 2 + k]);
+            for (let k = 0; k < 6; k++) vertices.push(w.x[v * 6 + k]);
+        }
+        chunk.vertexBuffer = this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "Trackway");
+        chunk.indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(w.idx[0]), w.idx.length * 4, "TrackwayIndices");
+        chunk.indexCount = w.idx.length;
+        // the sleepers, in a slot of the instance pool
+        if (this.slotFree.length > 0) {
+            const slot = this.slotFree[this.slotFree.length - 1];
+            this.slotFree.pop();
+            const matrices = stZeros(TW_SLEEPERS_PER_SLOT * 16);
+            const data = stZeros(TW_SLEEPERS_PER_SLOT * 4);
+            const n = twFillSleepers(terrain, ground, matrices, data);
+            const rows = StructuresRenderer.rows(matrices, data, n);
+            if (n > 0) {
+                commandList.writeBufferAt(this.instanceBuffer, slot * TW_SLEEPERS_PER_SLOT * 64, Ref(rows[0]), n * 64);
+            }
+            chunk.slot = slot;
+            chunk.sleepers = n;
+        }
+        this.chunks.push(chunk);
+        this.dirty = true;
+    }
+
+    removeChunk(index: int) {
+        let kept = 0;
+        for (let k = 0; k < this.chunks.length; k++) {
+            if (this.chunks[k].index == index) {
+                this.app.releaseResources([this.chunks[k].vertexBuffer, this.chunks[k].indexBuffer]);
+                if (this.chunks[k].slot >= 0) {
+                    this.slotFree.push(this.chunks[k].slot);
+                }
+                this.dirty = true;
+            } else {
+                if (kept != k) {
+                    [this.chunks[kept], this.chunks[k]] = [this.chunks[k], this.chunks[kept]];
+                }
+                kept++;
+            }
+        }
+        while (this.chunks.length > kept) {
+            this.chunks.pop();
+        }
+    }
+
+    /** Instances as the shader reads them: three matrix rows and the data (column-major matrices in). */
+    private static rows(matrices: f32[], data: f32[], n: int): f32[] {
+        const out: f32[] = [];
+        for (let i = 0; i < n; i++) {
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 4; c++) {
+                    out.push(matrices[i * 16 + c * 4 + r]);
+                }
+            }
+            for (let k = 0; k < 4; k++) {
+                out.push(data[i * 4 + k]);
+            }
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- per frame
+
+    /**
+     * The frame's work: the tunnel state, the stone window and the re-packing of the lineside pools.
+     * Camera in true world coordinates; forward: the sign of its view along +z; all: do everything now
+     * (the first frame, a cut, a test).
+     */
+    update(commandList: CommandList, originZ: number, camX: number, camY: number, camZ: number, forwardZ: number,
+        interior: boolean, all: boolean) {
+        this.cameraX = camX;
+        this.cameraZ = camZ;
+        this.updateTunnel(originZ, camX, camY, camZ);
+        this.globals[0] = this.tunnelIn - originZ;
+        this.globals[1] = this.tunnelOut - originZ;
+        this.globals[2] = this.inside;
+        this.globals[3] = 0.0;
+        commandList.writeBuffer(this.globalsBuffer, Ref(this.globals[0]), 16);
+        this.updateStones(commandList, camX, camY, camZ, forwardZ, interior, all);
+        // re-pack when the camera has moved on, or the chunks changed
+        if (this.dirty || all || hypot2(camX - this.packX, camZ - this.packZ) > 28.0) {
+            this.dirty = false;
+            this.packX = camX;
+            this.packZ = camZ;
+            this.anchorZ = Math.floor(camZ / 512.0 + 0.5) * 512.0;
+            for (const r of this.rings) {
+                this.packRing(commandList, r);
+            }
+            this.packWires(commandList);
+        }
+    }
+
+    /** index.js's updateTunnelLight and shots.js's insideTunnel. */
+    private updateTunnel(originZ: number, camX: number, camY: number, camZ: number): void {
+        const terrain = this.world.value.terrain;
+        let best = 1e9;
+        this.tunnelIn = 1e7;
+        this.tunnelOut = 1e7 + 1.0;
+        for (const i of terrain.layout.inRange(camZ - 900.0, camZ + 900.0)) {
+            if (terrain.layout.segments[i].type != SEG_TUNNEL) {
+                continue;
+            }
+            const f = terrain.tunnelSpan(terrain.layout.segments[i]);
+            const a = f.spanA, b = f.spanB;
+            const gap = camZ < a ? a - camZ : camZ > b ? camZ - b : 0.0;
+            if (gap < best) {
+                best = gap;
+                this.tunnelIn = a;
+                this.tunnelOut = b;
+            }
+        }
+        let factor = 0.0;
+        if (terrain.lineStateAt(camZ) == LINE_TUNNEL) {
+            const track = terrain.track;
+            const dx = Math.abs(camX - track.X(camZ));
+            const dy = camY - track.Y(camZ);
+            if (dx <= 6.2 && dy <= ST_TUNNEL_CROWN + 0.5 && camZ > this.tunnelIn && camZ < this.tunnelOut) {
+                factor = smoothstep(0.0, 34.0, Math.min(camZ - this.tunnelIn, this.tunnelOut - camZ));
+            }
+        }
+        this.inside = smoothstep(0.0, 0.06, factor);
+    }
+
+    /** trackway.js's updateStones: a window of loose stones about a camera down close to the line. */
+    private updateStones(commandList: CommandList, camX: number, camY: number, camZ: number, forwardZ: number,
+        interior: boolean, all: boolean): void {
+        const terrain = this.world.value.terrain;
+        const track = terrain.track;
+        const lateral = Math.abs(camX - track.X(camZ)), above = camY - track.Y(camZ);
+        if (lateral > 26.0 || above > 14.0 || above < -4.0 || interior) {
+            this.stonesVisible = false;
+            return;
+        }
+        this.stonesVisible = true;
+        // look a little ahead of the camera, in whichever direction it faces
+        const forward = forwardZ > 0.0 ? 1.0 : -1.0;
+        const centre: int = Math.floor((track.sOfZ(camZ) + forward * 18.0) / TW_CELL);
+        const first = centre - (TW_CELLS >> 1);
+        const anchorZ = Math.floor(camZ / 256.0 + 0.5) * 256.0;
+        if (!this.stoneAnchored || this.stoneAnchor != anchorZ) {
+            this.stoneAnchored = true;
+            this.stoneAnchor = anchorZ;
+            for (let i = 0; i < TW_CELLS; i++) {
+                this.cellOwner[i] = -2147483647;
+            }
+        }
+        let written = 0;
+        const budget = all ? TW_CELLS : 5;
+        for (let c = first; c < first + TW_CELLS && written < budget; c++) {
+            const slot = ((c % TW_CELLS) + TW_CELLS) % TW_CELLS;
+            if (this.cellOwner[slot] == c) {
+                continue;
+            }
+            this.cellOwner[slot] = c;
+            twFillStoneCell(terrain, slot, c, anchorZ, this.stoneMatrices, this.stoneData);
+            const rows: f32[] = [];
+            for (let k = 0; k < TW_PER_CELL; k++) {
+                const i = slot * TW_PER_CELL + k;
+                for (let r = 0; r < 3; r++) {
+                    for (let col = 0; col < 4; col++) {
+                        rows.push(this.stoneMatrices[i * 16 + col * 4 + r]);
+                    }
+                }
+                for (let q = 0; q < 4; q++) {
+                    rows.push(this.stoneData[i * 4 + q]);
+                }
+            }
+            commandList.writeBufferAt(this.instanceBuffer, (this.stoneBase + slot * TW_PER_CELL) * 64, Ref(rows[0]), TW_PER_CELL * 64);
+            written++;
+        }
+    }
+
+    /** lineside.js's packRing: the items within reach, nearest first, into the ring's near and far pools. */
+    private packRing(commandList: CommandList, r: StRing): void {
+        const cx = this.cameraX, cz = this.cameraZ;
+        const reach = r.far;
+        const chunkOf: int[] = [];
+        const itemOf: int[] = [];
+        const dists: number[] = [];
+        for (let c = 0; c < this.chunks.length; c++) {
+            const z0 = this.chunks[c].z0;
+            const dz = Math.max(Math.max(z0 - 260.0 - cz, cz - z0 - 460.0), 0.0);
+            if (dz > reach) {
+                continue;
+            }
+            const list = this.chunks[c].items.list(r.kind);
+            for (let i = 0; i < list.length; i++) {
+                const dx = list[i].x - cx, ddz = list[i].z - cz;
+                const dist = dx * dx + ddz * ddz;
+                if (dist < reach * reach) {
+                    chunkOf.push(c);
+                    itemOf.push(i);
+                    dists.push(dist);
+                }
+            }
+        }
+        const order: int[] = [];
+        for (let k = 0; k < dists.length; k++) {
+            order.push(k);
+        }
+        if (order.length > r.capNear + r.capFar || r.capNear > 0) {
+            stSortBy(order, dists);
+        }
+        const nearRows: f32[] = [];
+        const farRows: f32[] = [];
+        let nearCount = 0;
+        let farCount = 0;
+        const nearLimit = r.near * r.near;
+        const m = stZeros(16);
+        for (const k of order) {
+            const toNear = dists[k] < nearLimit && nearCount < r.capNear;
+            if (!toNear && farCount >= r.capFar) {
+                continue;
+            }
+            const it = this.chunks[chunkOf[k]].items.list(r.kind)[itemOf[k]];
+            skComposeInto(m, 0, it.x, it.y, it.z - this.anchorZ, it.pitch, it.yaw, it.roll, it.sx, it.sy, it.sz);
+            const d0 = it.d0, d1 = it.d1, d2 = it.d2, d3 = it.d3;
+            const rows = toNear ? nearRows : farRows;
+            for (let row = 0; row < 3; row++) {
+                for (let col = 0; col < 4; col++) {
+                    rows.push(m[col * 4 + row]);
+                }
+            }
+            rows.push(<f32>d0);
+            rows.push(<f32>d1);
+            rows.push(<f32>d2);
+            rows.push(<f32>d3);
+            if (toNear) {
+                nearCount++;
+            } else {
+                farCount++;
+            }
+        }
+        if (nearCount > 0) {
+            commandList.writeBufferAt(this.instanceBuffer, r.nearBase * 64, Ref(nearRows[0]), nearCount * 64);
+        }
+        if (farCount > 0) {
+            commandList.writeBufferAt(this.instanceBuffer, r.farBase * 64, Ref(farRows[0]), farCount * 64);
+        }
+        r.nearCount = nearCount;
+        r.farCount = farCount;
+    }
+
+    /** lineside.js's packWires: the spans within 420 m, nearest first. */
+    private packWires(commandList: CommandList): void {
+        const cx = this.cameraX, cz = this.cameraZ;
+        const chunkOf: int[] = [];
+        const itemOf: int[] = [];
+        const dists: number[] = [];
+        for (let c = 0; c < this.chunks.length; c++) {
+            const wires = this.chunks[c].items.wires;
+            for (let i = 0; i < wires.length; i++) {
+                const dx = wires[i].ax - cx, dz = wires[i].az - cz;
+                const dist = dx * dx + dz * dz;
+                if (dist < 420.0 * 420.0) {
+                    chunkOf.push(c);
+                    itemOf.push(i);
+                    dists.push(dist);
+                }
+            }
+        }
+        const order: int[] = [];
+        for (let k = 0; k < dists.length; k++) {
+            order.push(k);
+        }
+        stSortBy(order, dists);
+        const n = order.length < ST_WIRE_CAP ? order.length : ST_WIRE_CAP;
+        this.wireAnchor = this.anchorZ;
+        const out: f32[] = [];
+        for (let i = 0; i < n; i++) {
+            const span = this.chunks[chunkOf[order[i]]].items.wires[itemOf[order[i]]];
+            out.push(<f32>span.ax);
+            out.push(<f32>span.ay);
+            out.push(<f32>(span.az - this.wireAnchor));
+            out.push(<f32>span.sag);
+            out.push(<f32>span.bx);
+            out.push(<f32>span.by);
+            out.push(<f32>(span.bz - this.wireAnchor));
+            out.push(<f32>0.015);
+        }
+        if (n > 0) {
+            commandList.writeBufferAt(this.wireBuffer, 0, Ref(out[0]), n * 32);
+        }
+        this.wireCount = n;
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    private drawPrefab(frame: Frame, framebuffer: FramebufferHandle, pipeline: GraphicsPipelineHandle, prefab: int, base: int,
+        count: int, zOffset: number, material: number): void {
+        if (count <= 0) {
+            return;
+        }
+        const pc = this.pushConstants;
+        frame.beginDrawToFramebuffer(pipeline, framebuffer);
+        frame.drawAddBindingSet(this.drawSet);
+        frame.drawAddVertexBuffer(this.prefabVB[prefab], 0, 0);
+        frame.drawSetIndexBuffer(this.prefabIB[prefab]);
+        pc[0] = <f32>base;
+        pc[1] = <f32>zOffset;
+        pc[2] = <f32>material;
+        pc[3] = 0.0;
+        frame.drawIndexedInstancedWithPushConstants(this.prefabCount[prefab], count, Ref(pc[0]), 16);
+    }
+
+    /** The track, the sleepers, the stones and the lineside items (opaque). mirror: into the water's mirror image. */
+    draw(frame: Frame, framebuffer: FramebufferHandle, mirror: boolean, originZ: number) {
+        const builtPipeline = mirror ? this.builtMirrorPipeline : this.builtPipeline;
+        const trackPipeline = mirror ? this.trackMirrorPipeline : this.trackPipeline;
+        const twoPipeline = this.twoPipeline;
+        if (!builtPipeline || !trackPipeline || !twoPipeline) {
+            return;
+        }
+        const track = this.world.value.track;
+        const pc = this.pushConstants;
+        for (const chunk of this.chunks) {
+            const dz = Math.max(Math.max(chunk.z0 - this.cameraZ, this.cameraZ - chunk.z0 - CHUNK_LEN), 0.0);
+            const dx = Math.abs(this.cameraX - track.X(chunk.z0 + 100.0));
+            const dist = hypot2(dz, Math.max(0.0, dx - 12.0));
+            if (dist >= 2300.0) {
+                continue;
+            }
+            frame.beginDrawToFramebuffer(trackPipeline, framebuffer);
+            frame.drawAddBindingSet(this.drawSet);
+            frame.drawAddVertexBuffer(chunk.vertexBuffer, 0, 0);
+            frame.drawSetIndexBuffer(chunk.indexBuffer);
+            pc[0] = 0.0;
+            pc[1] = <f32>(chunk.z0 - originZ);
+            pc[2] = 0.0;
+            pc[3] = 0.0;
+            frame.drawIndexedWithPushConstants(chunk.indexCount, Ref(pc[0]), 16);
+            if (chunk.slot >= 0 && dist < 400.0) {
+                const base = chunk.slot * TW_SLEEPERS_PER_SLOT;
+                this.drawPrefab(frame, framebuffer, builtPipeline, PF_SLEEPER, base, chunk.sleepers, chunk.z0 - originZ, MAT_BUILT);
+                if (dist < 95.0) {
+                    this.drawPrefab(frame, framebuffer, builtPipeline, PF_FITTINGS, base, chunk.sleepers, chunk.z0 - originZ, MAT_BUILT);
+                }
+            }
+        }
+        if (this.stonesVisible && this.stoneAnchored) {
+            this.drawPrefab(frame, framebuffer, builtPipeline, PF_STONE, this.stoneBase, TW_CELLS * TW_PER_CELL,
+                this.stoneAnchor - originZ, MAT_BUILT);
+        }
+        for (const r of this.rings) {
+            const pipeline = r.material == MAT_STRAW ? twoPipeline : builtPipeline;
+            this.drawPrefab(frame, framebuffer, pipeline, r.nearPrefab, r.nearBase, r.nearCount, this.anchorZ - originZ, r.material);
+            this.drawPrefab(frame, framebuffer, pipeline, r.farPrefab, r.farBase, r.farCount, this.anchorZ - originZ, r.material);
+        }
+    }
+
+    /** The telegraph wires, blended after the sky. */
+    drawWires(frame: Frame, framebuffer: FramebufferHandle, originZ: number) {
+        const pipeline = this.wirePipeline;
+        if (!pipeline || this.wireCount == 0) {
+            return;
+        }
+        const pc = this.pushConstants;
+        frame.beginDrawToFramebuffer(pipeline, framebuffer);
+        frame.drawAddBindingSet(this.drawSet);
+        pc[0] = 0.0;
+        pc[1] = <f32>(this.wireAnchor - originZ);
+        pc[2] = 0.0;
+        pc[3] = 0.0;
+        frame.drawSetIndexBuffer(this.wireIB);
+        frame.drawIndexedInstancedWithPushConstants(72, this.wireCount, Ref(pc[0]), 16);
+    }
+}

@@ -1865,6 +1865,8 @@ export class TerrainMesh {
     extra: f32[] = [];
     // how clearly drill rows show, their direction
     furrows: f32[] = [];
+    // each row's true z (a tunnel face has two coincident rows), for horizonAt
+    rowZ: number[] = [];
     parts: TerrainPart[] = [];
     minY = 1e9;
     maxY = -1e9;
@@ -1946,6 +1948,9 @@ export function buildTerrain(terrain: Terrain, z0: number, z1: number): TerrainM
     const mesh = new TerrainMesh();
     mesh.z0 = z0;
     mesh.vertexCount = nr * nc;
+    for (const r of rows) {
+        mesh.rowZ.push(r.z);
+    }
     const biomeRows: Biome[] = [];
     for (const r of rows) {
         biomeRows.push(terrain.biomeAt(r.z));

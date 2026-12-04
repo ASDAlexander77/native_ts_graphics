@@ -11,6 +11,7 @@ import { TreeRenderer } from "../core/golden_line_vegetation";
 import { WaterRenderer } from "../core/golden_line_water";
 import { GrassRenderer } from "../core/golden_line_grass";
 import { TrainRenderer } from "../core/golden_line_train";
+import { StructuresRenderer } from "../core/golden_line_structures";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -26,8 +27,11 @@ import { TrainRenderer } from "../core/golden_line_train";
 // golden_line_coach.ts, shaders/golden_line_train.hlsl; -trainz <z> puts its front buffer at z), with the
 // footplate and its crew (golden_line_cab.ts) and the furnished saloon of the camera coach
 // (golden_line_saloon.ts, shaders/golden_line_interior.hlsl), and the original's two cameras inside it:
-// -shot cab (the driver's view) and -shot seat (the window seat). Structures and the rest aren't ported
-// yet, nor are shadows and bloom.
+// -shot cab (the driver's view) and -shot seat (the window seat); and beside the line its permanent way and
+// lineside (core/golden_line_structures.ts, golden_line_trackway.ts, golden_line_lineside.ts,
+// shaders/golden_line_structures.hlsl): ballast, rails and sleepers, telegraph poles and wires, fences,
+// quarter-mile posts, bales and dry-stone walls. Farms, bridges, tunnels, the station town, shadows and
+// bloom aren't ported yet.
 namespace GoldenLine {
     // Test mode: the frames rendered.
     const TEST_FRAMES = 30;
@@ -65,9 +69,10 @@ namespace GoldenLine {
         if ((ground & 0xFF) <= ((ground >> 16) & 0xFF)) {
             return "the ground isn't warm";
         }
-        // (the train's underframe, in its own shade, is near black: about 1.2% of the opening view)
+        // (the train's underframe in its own shade, and the near telegraph pole, its wires and the sleepers
+        // against the low sun, are near black: about 3.5% of the opening view)
         return check.share(total - check.countInRange(0, 8, 0, 8, 0, 8, 0, 0, check.width, check.height), total,
-            97.5, 100.0, "Lit");
+            94.0, 100.0, "Lit");
     }
 
     const WINDOW_TITLE = "Donut Example: The Golden Line";
@@ -397,6 +402,7 @@ namespace GoldenLine {
         private water: WaterRenderer;
         private grass: GrassRenderer;
         private train: TrainRenderer;
+        private structures: StructuresRenderer;
         // The water's mirror image (half the frame's size) and the globals it is drawn with.
         private mirror: TextureHandle | null = null;
         private mirrorDepth: TextureHandle | null = null;
@@ -416,6 +422,7 @@ namespace GoldenLine {
             this.water = new WaterRenderer(app, this.world);
             this.grass = new GrassRenderer(app, this.world);
             this.train = new TrainRenderer(app, this.world);
+            this.structures = new StructuresRenderer(app, this.world);
             this.s = this.world.value.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
             this.riding = args.eye.length != 3 || args.target.length != 3;
             this.view = args.view;
@@ -519,6 +526,9 @@ namespace GoldenLine {
             if (!this.train.init(this.constantBuffer, this.noiseTexture, this.shBuffer, "media/golden_line/")) {
                 return false;
             }
+            if (!this.structures.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
+                return false;
+            }
 
             const tonemapLayoutDesc = BindingLayoutDesc.create();
             tonemapLayoutDesc.layoutVolatileConstantBuffer(0);
@@ -559,6 +569,7 @@ namespace GoldenLine {
             this.trees.releasePipelines();
             this.grass.releasePipelines();
             this.train.releasePipelines();
+            this.structures.releasePipelines();
             this.terrainPipeline = null;
             this.skyPipeline = null;
             this.tonemapPipeline = null;
@@ -598,6 +609,7 @@ namespace GoldenLine {
             this.trees.createPipelines(hdrFramebuffer);
             this.grass.createPipelines(hdrFramebuffer);
             this.train.createPipelines(hdrFramebuffer);
+            this.structures.createPipelines(hdrFramebuffer);
             // The water's mirror: half the frame's size (three's reflector, resolutionScale 0.5).
             const mirrorWidth: int = Math.max(1, width >> 1);
             const mirrorHeight: int = Math.max(1, height >> 1);
@@ -745,6 +757,7 @@ namespace GoldenLine {
                     this.trees.removeChunk(index);
                     this.grass.removeChunk(index);
                     this.train.removeChunk(index);
+                    this.structures.removeChunk(index);
                 } else {
                     if (kept != k) {
                         [this.chunks[kept], this.chunks[k]] = [this.chunks[k], this.chunks[kept]];
@@ -822,6 +835,7 @@ namespace GoldenLine {
             this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
             this.trees.addChunk(commandList, index, mesh);
             this.grass.addChunk(index, shared);
+            this.structures.addChunk(commandList, index, shared);
             this.train.addChunk(index, shared);
         }
 
@@ -1012,6 +1026,10 @@ namespace GoldenLine {
                 this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ, this.view == VIEW_SEAT);
             this.grass.update(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
                 this.time, firstFrame || this.args.test);
+            // The permanent way and everything beside the line: the tunnel state, the stone window and the
+            // lineside pools re-packed about the camera.
+            this.structures.update(commandList, originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
+                this.cameraTarget[2] - this.cameraEye[2], this.view != VIEW_OUTSIDE, firstFrame || this.args.test);
 
             // The water's mirror image: the ground, the middle and far trees and the sky, seen in the body of
             // water that fills most of the view.
@@ -1054,6 +1072,8 @@ namespace GoldenLine {
                 pc[2] = <f32>(chunk.z0 - originZ);
                 frame.drawIndexedWithPushConstants(chunk.indexCount, Ref(pc[0]), 16);
             }
+            // the track, sleepers and everything beside the line
+            this.structures.draw(frame, framebuffer, !nearTrees, originZ);
             this.trees.draw(frame, framebuffer, nearTrees);
             // (never in the water's mirror)
             if (nearTrees) {
@@ -1064,6 +1084,8 @@ namespace GoldenLine {
             frame.beginDrawToFramebuffer(skyPipeline, framebuffer);
             frame.drawAddBindingSet(this.drawSet);
             frame.drawVerticesWithPushConstants(3, Ref(this.pushConstants[0]), 16);
+            // The telegraph wires, blended by their coverage over the sky.
+            this.structures.drawWires(frame, framebuffer, originZ);
             // Its lamps' halos (additive, after the sky).
             this.train.drawLights(frame, framebuffer, !nearTrees);
         }
