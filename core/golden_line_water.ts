@@ -107,15 +107,44 @@ export const WATER_LAKE: int = 0;
 export const WATER_RIVER: int = 1;
 export const WATER_VIADUCT: int = 2;
 
-// A water segment's source grid: positions relative to its centre z, the depth below the water at each
-// vertex (lakes) and the current's direction.
+// A water segment's source grid (chunk.js's buildWater): positions relative to its centre z, the depth
+// below the water at each vertex, the current's direction and the grid's triangles (the reeds read
+// them to find the shore).
 @final
-class WaterSource {
+export class WaterSource {
     position: number[] = [];
     depth: number[] = [];
     flow: number[] = [];
+    indices: int[] = [];
+    seed = 0.0;
 
     constructor(public segIndex: int, public type: int, public level: number, public zRef: number) {
+    }
+
+    // The grid's quads, nu x nv cells, leaving out those well above the water and (lakes) far outside.
+    triangulate(world: World, nu: int, nv: int, lake: Feature | null) {
+        const row = nu + 1;
+        const dd = this.depth;
+        for (let j = 0; j < nv; j++) {
+            for (let i = 0; i < nu; i++) {
+                const a = j * row + i;
+                const b = a + row;
+                const c = a + 1;
+                const d = b + 1;
+                if (Math.max(Math.max(dd[a], dd[b]), Math.max(dd[c], dd[d])) < -0.45) {
+                    continue;
+                }
+                if (lake && world.terrain.lakeQ(lake as Feature, this.position[a * 3], this.position[a * 3 + 2] + this.zRef) >= 1.14) {
+                    continue;
+                }
+                this.indices.push(a);
+                this.indices.push(b);
+                this.indices.push(c);
+                this.indices.push(c);
+                this.indices.push(b);
+                this.indices.push(d);
+            }
+        }
     }
 }
 
@@ -134,6 +163,7 @@ function buildWaterSource(world: World, seg: Segment): WaterSource | null {
         return null;
     }
     const src = new WaterSource(seg.index, type, f.level, seg.zc);
+    src.seed = seg.seed;
     if (type == WATER_LAKE) {
         const x0 = f.fx - f.rx * 1.45;
         const x1 = f.fx + f.rx * 1.45;
@@ -153,6 +183,7 @@ function buildWaterSource(world: World, seg: Segment): WaterSource | null {
                 src.flow.push(0.1);
             }
         }
+        src.triangulate(world, nu, nv, f);
     } else if (type == WATER_RIVER) {
         const reach = 1080.0;
         const nu: int = Math.ceil((reach * 2.0) / 5.0);
@@ -166,10 +197,12 @@ function buildWaterSource(world: World, seg: Segment): WaterSource | null {
                 src.position.push(x);
                 src.position.push(f.level);
                 src.position.push(z - src.zRef);
+                src.depth.push(f.level - terrain.height(x, z, true));
                 src.flow.push(1.0 / l);
                 src.flow.push(sl / l);
             }
         }
+        src.triangulate(world, nu, 12, null);
     } else {
         const reach = 1150.0;
         const nu: int = Math.ceil((reach * 2.0) / 6.0);
@@ -182,10 +215,12 @@ function buildWaterSource(world: World, seg: Segment): WaterSource | null {
                 src.position.push(x);
                 src.position.push(f.level);
                 src.position.push(z - src.zRef);
+                src.depth.push(f.level - terrain.height(x, z, true));
                 src.flow.push(1.0 / l);
                 src.flow.push(sl / l);
             }
         }
+        src.triangulate(world, nu, 8, null);
     }
     return src;
 }
@@ -871,6 +906,10 @@ export class WaterRenderer {
     private snap = true;
     private seen: int[] = [];
 
+    // The water bodies built and dropped since the reeds last took them (takeFresh, takeDropped).
+    private fresh: WaterSource[] = [];
+    private dropped: int[] = [];
+
     // The level of the body that owns the mirror this frame (when mirrorOn).
     mirrorOn = false;
     mirrorLevel = 0.0;
@@ -973,6 +1012,7 @@ export class WaterRenderer {
             if (keep) {
                 kept.push(body);
             } else {
+                this.dropped.push(body.index);
                 this.app.releaseResources([body.vertexBuffer, body.indexBuffer]);
                 if (this.primary == body) {
                     this.primary = null;
@@ -1005,6 +1045,20 @@ export class WaterRenderer {
         }
     }
 
+    // The source grids of the bodies built since the last call.
+    takeFresh(): WaterSource[] {
+        const out = this.fresh;
+        this.fresh = [];
+        return out;
+    }
+
+    // The segment indices of the bodies dropped since the last call.
+    takeDropped(): int[] {
+        const out = this.dropped;
+        this.dropped = [];
+        return out;
+    }
+
     private hasBody(index: int): boolean {
         for (const b of this.bodies) {
             if (b.index == index) {
@@ -1021,6 +1075,7 @@ export class WaterRenderer {
         if (!src) {
             return;
         }
+        this.fresh.push(src as WaterSource);
         const mesh = buildWaterMesh(this.world, seg, src as WaterSource);
         if (mesh.indices.length == 0) {
             return;

@@ -9,6 +9,7 @@ import {
 } from "../core/golden_line_world";
 import { TreeRenderer } from "../core/golden_line_vegetation";
 import { WaterRenderer } from "../core/golden_line_water";
+import { GrassRenderer } from "../core/golden_line_grass";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -18,8 +19,9 @@ import { WaterRenderer } from "../core/golden_line_water";
 // textured as the original's are (core/golden_line_trees.ts, golden_line_treegen.ts,
 // golden_line_textures.ts) and culled and drawn on the GPU (core/golden_line_vegetation.ts); its lakes
 // and rivers too (core/golden_line_water.ts, shaders/golden_line_water.hlsl), with the planar mirror
-// the original gives the one body that fills most of the view. The train, crops, grass, structures and
-// the rest aren't ported yet, nor are shadows and bloom.
+// the original gives the one body that fills most of the view; and its wheat, grass, wildflowers and
+// reeds (core/golden_line_grass.ts, shaders/golden_line_grass.hlsl). The train, structures and the rest
+// aren't ported yet, nor are shadows and bloom.
 namespace GoldenLine {
     // Test mode: the frames rendered.
     const TEST_FRAMES = 30;
@@ -123,6 +125,7 @@ namespace GoldenLine {
     const FOG_DENSITY = 5;
     const VALLEY_DENSITY = 6;
     const EXPOSURE = 7;
+    const LAMPS = 8;
     const CLOUD_AMOUNT = 9;
     const GLOW = 10;
     const STARS = 11;
@@ -308,6 +311,7 @@ namespace GoldenLine {
         private chunks: ChunkMesh[] = [];
         private trees: TreeRenderer;
         private water: WaterRenderer;
+        private grass: GrassRenderer;
         // The water's mirror image (half the frame's size) and the globals it is drawn with.
         private mirror: TextureHandle | null = null;
         private mirrorDepth: TextureHandle | null = null;
@@ -325,6 +329,7 @@ namespace GoldenLine {
             this.tod.speed = args.daySpeed;
             this.trees = new TreeRenderer(app, this.world);
             this.water = new WaterRenderer(app, this.world);
+            this.grass = new GrassRenderer(app, this.world);
             this.s = this.world.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
             this.riding = args.eye.length != 3 || args.target.length != 3;
             for (let i = 0; i < G_FLOATS; i++) {
@@ -420,6 +425,9 @@ namespace GoldenLine {
             if (!this.water.init(this.constantBuffer, this.noiseTexture)) {
                 return false;
             }
+            if (!this.grass.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
+                return false;
+            }
 
             const tonemapLayoutDesc = BindingLayoutDesc.create();
             tonemapLayoutDesc.layoutVolatileConstantBuffer(0);
@@ -454,6 +462,7 @@ namespace GoldenLine {
             this.mirror = null;
             this.mirrorDepth = null;
             this.trees.releasePipelines();
+            this.grass.releasePipelines();
             this.terrainPipeline = null;
             this.skyPipeline = null;
             this.tonemapPipeline = null;
@@ -491,6 +500,7 @@ namespace GoldenLine {
             terrainDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
             this.terrainPipeline = app.createGraphicsPipelineFromDesc(terrainDesc, hdrFramebuffer);
             this.trees.createPipelines(hdrFramebuffer);
+            this.grass.createPipelines(hdrFramebuffer);
             // The water's mirror: half the frame's size (three's reflector, resolutionScale 0.5).
             const mirrorWidth: int = Math.max(1, width >> 1);
             const mirrorHeight: int = Math.max(1, height >> 1);
@@ -557,6 +567,7 @@ namespace GoldenLine {
                     this.app.releaseResource(chunk.vertexBuffer);
                     this.app.releaseResource(chunk.indexBuffer);
                     this.trees.removeChunk(chunk.index);
+                    this.grass.removeChunk(chunk.index);
                 } else {
                     kept.push(chunk);
                 }
@@ -627,6 +638,7 @@ namespace GoldenLine {
             const indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(indices[0]), indices.length * 4, "GroundIndices");
             this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
             this.trees.addChunk(commandList, index, mesh);
+            this.grass.addChunk(index, mesh);
         }
 
         // The globals for the frame: camera, sun, sky and haze (atmosphere.js apply and follow).
@@ -714,7 +726,7 @@ namespace GoldenLine {
                 c[G_RIDGE_SHIFT + i * 2 + 1] = <f32>(z - Math.floor(z));
             }
             this.set4(G_TONE, p[EXPOSURE], width, height, 0.0);
-            this.set4(G_MIRROR, 0.0, 0.0, 0.0, 0.0);
+            this.set4(G_MIRROR, 0.0, 0.0, p[LAMPS], 0.0);
             this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
         }
 
@@ -787,6 +799,13 @@ namespace GoldenLine {
             const originZ = Math.floor(focusZ / ORIGIN_STEP) * ORIGIN_STEP;
             this.streamChunks(commandList, this.cameraEye[2], firstFrame || this.args.test);
             this.water.stream(commandList, this.cameraEye[2], firstFrame || this.args.test);
+            // The reeds grow along the shallows of the water bodies streamed in.
+            for (const src of this.water.takeFresh()) {
+                this.grass.addWater(src);
+            }
+            for (const index of this.water.takeDropped()) {
+                this.grass.dropWater(index);
+            }
 
             this.updateConstants(width, height, originZ);
             commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
@@ -796,6 +815,9 @@ namespace GoldenLine {
             // The trees in view, sorted into their draw lists.
             this.trees.cull(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
                 deg(this.args.fov), this.time);
+            // The grass, wheat and flowers in view, placed into their draw lists.
+            this.grass.update(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
+                this.time, firstFrame || this.args.test);
 
             // The water's mirror image: the ground, the middle and far trees and the sky, seen in the body of
             // water that fills most of the view.
@@ -838,6 +860,10 @@ namespace GoldenLine {
                 frame.drawIndexedWithPushConstants(chunk.indexCount, Ref(this.pushConstants[0]), 16);
             }
             this.trees.draw(frame, framebuffer, nearTrees);
+            // (never in the water's mirror)
+            if (nearTrees) {
+                this.grass.draw(frame, framebuffer);
+            }
             frame.beginDrawToFramebuffer(skyPipeline, framebuffer);
             frame.drawAddBindingSet(this.drawSet);
             frame.drawVerticesWithPushConstants(3, Ref(this.pushConstants[0]), 16);

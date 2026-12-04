@@ -35,7 +35,7 @@ struct Globals
     float4 ridgeShift01;     // layers 0 and 1
     float4 ridgeShift23;     // layers 2 and 3
     float4 tone;             // exposure, width, height
-    float4 mirror;           // the water's level, 1 while drawing its mirror image (else 0)
+    float4 mirror;           // the water's level, 1 while drawing its mirror image (else 0); z: lamps (0 by day, 1 lit)
 };
 
 cbuffer c_Globals : register(b0)
