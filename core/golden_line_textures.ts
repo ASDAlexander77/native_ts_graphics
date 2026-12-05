@@ -642,9 +642,8 @@ class Canvas {
             }
             for (let k = 0; k < SUBROWS; k++) {
                 const sy = row + (k + 0.5) / SUBROWS;
-                // through the fields: tslang -mm=own (pre-alpha145) takes `local.length = 0` on a borrowed array for a store
-                this.crossX.length = 0;
-                this.crossW.length = 0;
+                crossX.length = 0;
+                crossW.length = 0;
                 for (let i = 0; i < n; i++) {
                     const ax = pts[i * 2];
                     const ay = pts[i * 2 + 1];

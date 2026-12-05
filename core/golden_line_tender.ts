@@ -16,11 +16,7 @@ import { spokedWheel, axle, TENDER_WHEEL_RADIUS, decalRect, DECAL_CREST } from "
 
 // ---------------------------------------------------------------- mulberry32 (src/core/rng.js)
 
-function TND_ushr(x: int, n: int): int {
-    return (x >> n) & ((1 << (32 - n)) - 1);
-}
-
-const TND_MULBERRY: int = 1831565813;   // 0x6d2b79f5
+const TND_MULBERRY: int = 0x6d2b79f5;
 
 /** mulberry32(seed) as a stream: next() is the JS closure call. */
 @final
@@ -29,10 +25,9 @@ export class TND_Rng {
     next(): number {
         this.s = this.s + TND_MULBERRY;
         let t: int = this.s;
-        t = Math.imul(t ^ TND_ushr(t, 15), t | 1);
-        t = t ^ (t + Math.imul(t ^ TND_ushr(t, 7), t | 61));
-        const d: number = t ^ TND_ushr(t, 14);
-        return (d < 0.0 ? d + 4294967296.0 : d) / 4294967296.0;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t = t ^ (t + Math.imul(t ^ (t >>> 7), t | 61));
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296.0;
     }
 }
 export function TND_mulberry32(seed: int): TND_Rng {
@@ -178,9 +173,7 @@ class TND_Jitter {
 export function coalLump(rand: TND_Rng, size: number, squash: number): Part {
     const g = fromRaw(TND_icosahedron());
     const jitter = new TND_Jitter();
-    // g.warp(jitter) written out: a closure given to warp could not use the caller's rand under -mm=own.
-    for (let v = 0; v < g.p.length; v += 3) {
-        const x = g.p[v], y = g.p[v + 1], z = g.p[v + 2];
+    g.warp((x: number, y: number, z: number): number[] => {
         const kx: int = Math.round(x * 100.0), ky: int = Math.round(y * 100.0), kz: int = Math.round(z * 100.0);
         const key: int = ((kx + 200) * 400 + (ky + 200)) * 400 + (kz + 200);
         let k = -1.0;
@@ -191,8 +184,8 @@ export function coalLump(rand: TND_Rng, size: number, squash: number): Part {
             k = 0.6 + rand.next() * 0.75;
             jitter.keys.push(key); jitter.vals.push(k);
         }
-        g.p[v] = x * k; g.p[v + 1] = y * k * squash; g.p[v + 2] = z * k;
-    }
+        return [x * k, y * k * squash, z * k];
+    }, false);
     const f = g.faceted();
     f.scale(size, size, size * (0.75 + rand.next() * 0.55));
     f.rx(rand.next() * 6.3);
