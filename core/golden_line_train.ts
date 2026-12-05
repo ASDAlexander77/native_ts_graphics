@@ -29,7 +29,7 @@ const TRN_CAB_FLOATS: int = 15;            // position, normal, color, cm, uv
 const TRN_SALOON_FLOATS: int = 17;         // position, normal, color, bake, uv, sr
 // The coach the window seat is in, and how near (metres) the camera comes before its furnished saloon is
 // swapped in for the windows' painted one (index.js's LOD_NEAR).
-const TRN_CAMERA_COACH: int = 3;
+export const TRN_CAMERA_COACH: int = 3;
 const TRN_LOD_NEAR: number = 34.0;
 // The saloon's finishes, as the interior shader numbers them (draw.mode), by SAL_ bucket.
 const TRN_FINISH: int[] = [0, 1, 2, 3, 3, 4, 5, 6, 7, 8];
@@ -1014,6 +1014,16 @@ export class TrainRenderer {
     vehicleForward(k: int): number[] {
         const f = this.vehicles[k].forward;
         return [f[0], f[1], f[2]];
+    }
+
+    /** A vehicle's pose, true world: 3 x 4, by rows (columns: its x, y and z axes, then its position). */
+    vehicleMatrix(k: int): number[] {
+        const m = this.vehicles[k].matrix;
+        const out: number[] = [];
+        for (let i = 0; i < 12; i++) {
+            out.push(m[i]);
+        }
+        return out;
     }
 
     /** A vehicle's up. */
