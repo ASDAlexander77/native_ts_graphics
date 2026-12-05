@@ -483,6 +483,24 @@ float3 shade(Surface s, float3 world, float horizon)
         // Rough leaves have no mirror-like sky sheen at grazing angles.
         sheen = 0.18;
     }
+    // The engine's headlight after dusk, through the same model (the light through a leaf too), no shadow.
+    if (g.headPos.w > 0)
+    {
+        float3 Lh;
+        float3 headColor = headlightAt(world, Lh);
+        float3 headIrradiance = saturate(dot(n, Lh)) * headColor;
+        float3 Fh = F_Schlick(f0, 1.0, saturate(dot(V, normalize(Lh + V))));
+        directDiffuse += headIrradiance * albedo / PI * (1 - Fh);
+        float3 headSpecular = headIrradiance * BRDF_GGX(Lh, V, n, f0, roughness) * multiScatteringCompensation;
+        if (s.thin)
+        {
+            headSpecular *= 0.12;
+            float through = pow(saturate(dot(V, -Lh)), 3.0);
+            float back = saturate(dot(n, Lh) * -0.7 + 0.3);
+            directDiffuse += headColor * s.transmit * (through + back * s.wrap);
+        }
+        directSpecular += headSpecular;
+    }
 
     // The hemisphere light and the environment.
     float3 hemi = lerp(g.hemiGround.rgb, g.hemiSky.rgb, n.y * 0.5 + 0.5);

@@ -53,9 +53,10 @@ import { Birds } from "../core/golden_line_birds";
 // of the original's capture presets; and the director (cameraman.js: -director, the D key or the panel),
 // which cuts from take to take, timing a cut to a tunnel exit or a viaduct coming up and sending the train on
 // down the line when the next take needs somewhere else, once that place has streamed in beside the train's
-// own; by hand the keys 1-5 and C choose a camera, and dragging with the left button looks about.
-// -clock <seconds> holds the ride's clock still, as the original's captures are taken. The headlight's beam on
-// the line after dusk, the throttle (W/S), photo mode and the sound aren't ported yet.
+// own; by hand the keys 1-5 and C choose a camera, and dragging with the left button looks about. After
+// dusk the engine's headlight throws its pool on the line ahead (train/index.js's SpotLight).
+// -clock <seconds> holds the ride's clock still, as the original's captures are taken. The throttle (W/S),
+// photo mode and the sound aren't ported yet.
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -155,7 +156,9 @@ namespace GoldenLine {
     const G_RIDGE_SHIFT = 104;
     const G_TONE = 112;
     const G_MIRROR = 116;
-    const G_FLOATS = 120;
+    const G_HEAD_POS = 120;
+    const G_HEAD_DIR = 124;
+    const G_FLOATS = 128;
 
     // --- Time of day (src/render/timeofday.js) ---------------------------------------------------
     // golden hour -> sunset -> dusk -> blue hour, every value that depends on the hour keyed here.
@@ -1568,6 +1571,16 @@ namespace GoldenLine {
             this.shotGlare = this.inspect ? 0.0 : this.cameraman.glare * daylight;
             this.set4(G_TONE, p[EXPOSURE] * this.exposureAdapt * (1.0 + this.dazzle), width, height, 0.0);
             this.set4(G_MIRROR, 0.0, 0.0, p[LAMPS], 0.0);
+            // the engine's headlight (train/index.js's SpotLight): the lamp (origin-relative) and its intensity,
+            // and the beam's axis
+            const head = this.train.headlight(this.trainFront());
+            let hx = head[3] - head[0], hy = head[4] - head[1], hz = head[5] - head[2];
+            const hl = Math.sqrt(hx * hx + hy * hy + hz * hz);
+            hx /= hl;
+            hy /= hl;
+            hz /= hl;
+            this.set4(G_HEAD_POS, head[0], head[1], head[2] - originZ, head[6]);
+            this.set4(G_HEAD_DIR, hx, hy, hz, 0.0);
             this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
         }
 

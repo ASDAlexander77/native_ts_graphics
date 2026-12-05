@@ -353,6 +353,17 @@ float4 terrain_ps(TerrainVaryings i) : SV_Target
     // SunlitGroundModel: blades and stones that stand up catch the sun on their sides.
     directDiffuse += lightColor * albedo * max(lift - dotNL, 0) / PI;
     directDiffuse += lightColor * glowTerm;
+    // The engine's headlight after dusk: plain physical shading (the sunlit ground's lift and glow are the
+    // sun's alone), its specular share kept down as the sun's is.
+    if (g.headPos.w > 0)
+    {
+        float3 Lh;
+        float3 headColor = headlightAt(i.world, Lh);
+        float3 headIrradiance = saturate(dot(n, Lh)) * headColor;
+        float3 Fh = F_Schlick(f0, 1.0, saturate(dot(V, normalize(Lh + V))));
+        directDiffuse += headIrradiance * albedo / PI * (1 - Fh);
+        directSpecular += headIrradiance * BRDF_GGX(Lh, V, n, f0, roughness) * multiScatteringCompensation * specularShare;
+    }
 
     // The hemisphere light and the environment.
     float3 hemi = lerp(g.hemiGround.rgb, g.hemiSky.rgb, n.y * 0.5 + 0.5);

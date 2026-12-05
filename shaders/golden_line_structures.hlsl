@@ -295,6 +295,16 @@ float3 shade(Surface s, float3 world)
     // SunlitGroundModel: stones and blades that stand up catch the sun on their sides
     directDiffuse += lightColor * diffuseColor * max(s.lift - dotNL, 0) / PI;
     directDiffuse += lightColor * s.glow;
+    // the engine's headlight after dusk: plain physical shading, no shadow (the lift and glow are the sun's)
+    if (g.headPos.w > 0)
+    {
+        float3 Lh;
+        float3 headColor = headlightAt(world, Lh);
+        float3 headIrradiance = saturate(dot(n, Lh)) * headColor;
+        float3 Fh = F_Schlick(specularColor, 1.0, saturate(dot(V, normalize(Lh + V))));
+        directDiffuse += headIrradiance * diffuseColor / PI * (1 - Fh);
+        directSpecular += headIrradiance * BRDF_GGX(Lh, V, n, specularBlended, r) * msComp * s.specular;
+    }
 
     float3 hemi = lerp(g.hemiGround.rgb, g.hemiSky.rgb, n.y * 0.5 + 0.5);
     float3 indirectDiffuse = hemi * diffuseColor / PI * (1 - (singleD + multiD));

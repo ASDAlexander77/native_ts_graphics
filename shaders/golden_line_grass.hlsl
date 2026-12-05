@@ -348,6 +348,16 @@ float3 shadeBlade(Blade b, float3 world, float horizon, float shadow)
     float through = pow(saturate(dot(V, -L)), 3.0);
     float back = saturate(dot(n, L) * -0.7 + 0.3);
     direct += lightColor * b.transmit * (through + back * b.wrap);
+    // The engine's headlight after dusk, as deep into the crop as the sun gets (no rim: that is sunlight).
+    if (g.headPos.w > 0)
+    {
+        float3 Lh;
+        float3 headColor = headlightAt(world, Lh) * b.depth;
+        direct += headColor * saturate(dot(n, Lh)) * b.albedo / PI;
+        float throughH = pow(saturate(dot(V, -Lh)), 3.0);
+        float backH = saturate(dot(n, Lh) * -0.7 + 0.3);
+        direct += headColor * b.transmit * (throughH + backH * b.wrap);
+    }
     float3 hemi = lerp(g.hemiGround.rgb, g.hemiSky.rgb, n.y * 0.5 + 0.5);
     float3 indirect = (hemi / PI * b.fill + b.sky) * b.albedo * b.ao;
     return applyFog(max(direct + indirect + b.emissive, 0), world);
