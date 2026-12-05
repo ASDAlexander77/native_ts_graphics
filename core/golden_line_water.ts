@@ -1005,12 +1005,29 @@ export class WaterRenderer {
         this.hasSet = false;
     }
 
-    // Keeps the water segments about the camera (the streamer's range): at most one new body a frame,
-    // all of them when `all`.
-    stream(commandList: CommandList, cameraZ: number, all: boolean) {
+    // Keeps the water segments about the camera (the streamer's range), and about elsewhereZ (NaN: none; where
+    // the director is about to send the train): at most one new body a frame, nearest to either first (those
+    // about elsewhereZ alone only when `elsewhereNow`); all of those about the camera when `all`. Says whether
+    // it built one about elsewhereZ alone.
+    stream(commandList: CommandList, cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, all: boolean): boolean {
         const world = this.world.value;
-        world.layout.ensure(cameraZ + SEG_AHEAD + 900.0);
+        const two = elsewhereZ == elsewhereZ;
+        world.layout.ensure(Math.max(cameraZ, two ? elsewhereZ : cameraZ) + SEG_AHEAD + 900.0);
         const wanted = world.layout.inRange(cameraZ - SEG_BEHIND, cameraZ + SEG_AHEAD);
+        const near = wanted.length;
+        if (two) {
+            for (const sIndex of world.layout.inRange(elsewhereZ - SEG_BEHIND, elsewhereZ + SEG_AHEAD)) {
+                let has = false;
+                for (let k = 0; k < near; k++) {
+                    if (wanted[k] == sIndex) {
+                        has = true;
+                    }
+                }
+                if (!has) {
+                    wanted.push(sIndex);
+                }
+            }
+        }
         // Keep the wanted bodies in order, compacted in place; the rest are dropped.
         const bodies = this.bodies;
         let keptCount = 0;
@@ -1042,7 +1059,9 @@ export class WaterRenderer {
         for (;;) {
             let best = -1;
             let bestDistance = 1e30;
-            for (const sIndex of wanted) {
+            let bestElsewhere = false;
+            for (let k = 0; k < (all || !elsewhereNow ? near : wanted.length); k++) {
+                const sIndex = wanted[k];
                 const s = world.layout.segments[sIndex];
                 if (s.type != SEG_LAKE && s.type != SEG_RIVER && s.type != SEG_VIADUCT) {
                     continue;
@@ -1050,18 +1069,34 @@ export class WaterRenderer {
                 if (this.hasBody(s.index)) {
                     continue;
                 }
-                const distance = Math.abs(s.zc - cameraZ);
+                const distance = two ? Math.min(Math.abs(s.zc - cameraZ), Math.abs(s.zc - elsewhereZ)) : Math.abs(s.zc - cameraZ);
                 if (distance < bestDistance) {
                     bestDistance = distance;
                     best = sIndex;
+                    bestElsewhere = k >= near;
                 }
             }
             if (best < 0 || (!all && built >= 1)) {
-                return;
+                return false;
             }
             this.build(commandList, world.layout.segments[best]);
             built++;
+            if (bestElsewhere) {
+                return true;
+            }
         }
+    }
+
+    // Whether the water bodies of the segments within [z - behind, z + ahead] are all built (streamer.js's isReady).
+    streamedAround(z: number, behind: number, ahead: number): boolean {
+        const world = this.world.value;
+        for (const sIndex of world.layout.inRange(z - behind, z + ahead)) {
+            const s = world.layout.segments[sIndex];
+            if ((s.type == SEG_LAKE || s.type == SEG_RIVER || s.type == SEG_VIADUCT) && !this.hasBody(s.index)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // The source grids of the bodies built since the last call.
