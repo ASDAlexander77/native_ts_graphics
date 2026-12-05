@@ -1000,6 +1000,22 @@ export class TrainRenderer {
         return trnPoint(this.vehicles[k].matrix, x, y, z);
     }
 
+    /** How many vehicles the train has. */
+    vehicleCount(): int {
+        return this.vehicles.length;
+    }
+
+    /** A vehicle's length (metres). */
+    vehicleLength(k: int): number {
+        return this.vehicles[k].length;
+    }
+
+    /** A vehicle's forward (consist.js's v.forward: along the line, before its roll). */
+    vehicleForward(k: int): number[] {
+        const f = this.vehicles[k].forward;
+        return [f[0], f[1], f[2]];
+    }
+
     /** A vehicle's up. */
     vehicleUp(k: int): number[] {
         const m = this.vehicles[k].matrix;

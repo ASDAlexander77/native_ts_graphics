@@ -14,6 +14,7 @@ import { TrainRenderer } from "../core/golden_line_train";
 import { StructuresRenderer } from "../core/golden_line_structures";
 import { SunShadows, SH_CASCADES } from "../core/golden_line_shadows";
 import { Steam, SteamLight } from "../core/golden_line_steam";
+import { Birds } from "../core/golden_line_birds";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -39,9 +40,10 @@ import { Steam, SteamLight } from "../core/golden_line_steam";
 // lettered by golden_line_signs.ts); the sun's shadows (golden_line_shadows.ts); and the engine's steam,
 // its puffs moved and lit as one body on the CPU (golden_line_plume.ts) and drawn as six-way-lit cards from
 // an atlas baked at start-up (golden_line_puffs.ts, golden_line_steam.ts, shaders/golden_line_puffs.hlsl,
-// golden_line_steam.hlsl), with its soft shadow on the land; -clock <seconds> holds the ride's clock still,
-// as the original's captures are taken. Bloom, the birds, the dust in the sunbeams, the camera's shots and
-// the sound aren't ported yet.
+// golden_line_steam.hlsl), with its soft shadow on the land; and the flocks of rooks, geese and pigeons
+// in its sky (golden_line_birds.ts, shaders/golden_line_birds.hlsl). -clock <seconds> holds the ride's clock
+// still, as the original's captures are taken. Bloom, the dust in the sunbeams, the camera's shots and the
+// sound aren't ported yet.
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -430,6 +432,8 @@ namespace GoldenLine {
         private steam: Steam;
         private steamLight = new SteamLight();
         private steamCut = true;
+        private birds: Birds;
+        private birdsCut = true;
         private structures: StructuresRenderer;
         private shadows: SunShadows;
         // The water's mirror image (half the frame's size) and the globals it is drawn with.
@@ -458,6 +462,7 @@ namespace GoldenLine {
             this.grass = new GrassRenderer(app, this.world);
             this.train = new TrainRenderer(app, this.world);
             this.steam = new Steam(app, this.world);
+            this.birds = new Birds(app, this.world);
             this.structures = new StructuresRenderer(app, this.world);
             this.shadows = new SunShadows(app);
             this.s = this.world.value.track.sOfZ(args.base >= 0.0 && args.eye.length != 3 ? args.base : START_Z);
@@ -574,6 +579,7 @@ namespace GoldenLine {
                 const cl = app.createCommandList();
                 cl.open();
                 this.steam.init(cl, this.constantBuffer, "golden_line_steam.hlsl");
+                this.birds.init(cl, this.constantBuffer, "golden_line_birds.hlsl");
                 cl.close();
                 app.executeCommandList(cl);
                 app.waitForIdle();
@@ -631,6 +637,7 @@ namespace GoldenLine {
             this.train.releasePipelines();
             this.structures.releasePipelines();
             this.steam.releasePipelines();
+            this.birds.releasePipelines();
             this.terrainPipeline = null;
             this.terrainShadowPipeline = null;
             this.skyPipeline = null;
@@ -692,6 +699,7 @@ namespace GoldenLine {
             this.mirrorFramebuffer = app.createFramebuffer(mirror, mirrorDepth);
             this.water.createPipelines(hdrFramebuffer, mirror);
             this.steam.createPipelines(hdr, depth);
+            this.birds.createPipelines(hdrFramebuffer);
 
             // The sky after the ground, only where nothing was drawn.
             const skyDesc = GraphicsPipelineDesc.create(this.skyVS, this.skyPS);
@@ -972,10 +980,57 @@ namespace GoldenLine {
             if (this.steamCut) {
                 f.cut++;
                 steam.jump();
+                this.birdsCut = true;
                 this.steamCut = false;
             }
             this.fillSteamLight();
             steam.update(commandList, this.steamLight, width, height);
+        }
+
+        // The flocks for this frame (birds.js's update), seen from the steam's camera; scattered into view after a cut.
+        updateBirds(commandList: CommandList, height: int, aspect: number, originZ: number) {
+            const f = this.steam.frame;
+            const v = this.birds.view;
+            v.camX = f.camX;
+            v.camY = f.camY;
+            v.camZ = f.camZ;
+            v.rightX = f.rightX;
+            v.rightY = f.rightY;
+            v.rightZ = f.rightZ;
+            v.upX = f.upX;
+            v.upY = f.upY;
+            v.upZ = f.upZ;
+            v.forwardX = f.forwardX;
+            v.forwardY = f.forwardY;
+            v.forwardZ = f.forwardZ;
+            v.tanY = this.steam.tanY;
+            v.aspect = aspect;
+            v.height = height;
+            v.originZ = originZ;
+            v.dt = this.lastDt;
+            v.t = this.tod.t;
+            for (let k = 0; k < 3; k++) {
+                v.skyMid[k] = this.tod.colors[C_MID * 3 + k];
+            }
+            // the train: each vehicle's centre on the rails, which way it faces, its length
+            const vehicles: number[] = [];
+            for (let k = 0; k < this.train.vehicleCount(); k++) {
+                const at = this.train.vehiclePoint(k, 0.0, 0.0, 0.0);
+                const forward = this.train.vehicleForward(k);
+                vehicles.push(at[0]);
+                vehicles.push(at[1]);
+                vehicles.push(at[2]);
+                vehicles.push(forward[0]);
+                vehicles.push(forward[1]);
+                vehicles.push(forward[2]);
+                vehicles.push(this.train.vehicleLength(k));
+            }
+            v.vehicles = vehicles;
+            if (this.birdsCut) {
+                this.birds.scatter();
+                this.birdsCut = false;
+            }
+            this.birds.update(commandList);
         }
 
         // The hour's light on the steam (timeofday.js's params).
@@ -1249,6 +1304,7 @@ namespace GoldenLine {
             this.updateConstants(width, height, originZ);
             commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
             this.updateSteam(commandList, width, height, originZ);
+            this.updateBirds(commandList, height, width / height, originZ);
             this.updateShadows(commandList, width, height, originZ);
 
             // The sky's light, for the ground's environment term.
@@ -1298,7 +1354,9 @@ namespace GoldenLine {
             this.drawWorld(frame, hdrFramebuffer, originZ, true);
             // The water over the lit bed, after the sky (three draws transparent things last).
             this.water.draw(commandList, frame, hdrFramebuffer, originZ);
-            // The plume's shadow on the land, then the steam over everything (never in the mirror).
+            // The birds (before the steam, which may pass in front), the plume's shadow on the land, then the
+            // steam over everything (none of them in the mirror).
+            this.birds.draw(commandList, frame, hdrFramebuffer);
             this.steam.draw(commandList, frame);
 
             frame.beginDrawToFramebuffer(tonemapPipeline, ldrFramebuffer);
