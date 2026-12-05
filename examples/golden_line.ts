@@ -10,10 +10,11 @@ import {
 import { TreeRenderer } from "../core/golden_line_vegetation";
 import { WaterRenderer } from "../core/golden_line_water";
 import { GrassRenderer } from "../core/golden_line_grass";
-import { TrainRenderer } from "../core/golden_line_train";
+import { TrainRenderer, TRN_CAMERA_COACH } from "../core/golden_line_train";
 import { StructuresRenderer } from "../core/golden_line_structures";
 import { SunShadows, SH_CASCADES } from "../core/golden_line_shadows";
 import { Steam, SteamLight } from "../core/golden_line_steam";
+import { Motes } from "../core/golden_line_motes";
 import { Birds } from "../core/golden_line_birds";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -41,9 +42,10 @@ import { Birds } from "../core/golden_line_birds";
 // its puffs moved and lit as one body on the CPU (golden_line_plume.ts) and drawn as six-way-lit cards from
 // an atlas baked at start-up (golden_line_puffs.ts, golden_line_steam.ts, shaders/golden_line_puffs.hlsl,
 // golden_line_steam.hlsl), with its soft shadow on the land; and the flocks of rooks, geese and pigeons
-// in its sky (golden_line_birds.ts, shaders/golden_line_birds.hlsl). -clock <seconds> holds the ride's clock
-// still, as the original's captures are taken. Bloom, the dust in the sunbeams, the camera's shots and the
-// sound aren't ported yet.
+// in its sky (golden_line_birds.ts, shaders/golden_line_birds.hlsl); and the dust hanging in the sunbeams
+// of the camera coach (golden_line_motes.ts, shaders/golden_line_motes.hlsl). -clock <seconds> holds the
+// ride's clock still, as the original's captures are taken. Bloom, the camera's shots and the sound aren't
+// ported yet.
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -430,6 +432,7 @@ namespace GoldenLine {
         private grass: GrassRenderer;
         private train: TrainRenderer;
         private steam: Steam;
+        private motes: Motes;
         private steamLight = new SteamLight();
         private steamCut = true;
         private birds: Birds;
@@ -462,6 +465,7 @@ namespace GoldenLine {
             this.grass = new GrassRenderer(app, this.world);
             this.train = new TrainRenderer(app, this.world);
             this.steam = new Steam(app, this.world);
+            this.motes = new Motes(app);
             this.birds = new Birds(app, this.world);
             this.structures = new StructuresRenderer(app, this.world);
             this.shadows = new SunShadows(app);
@@ -580,6 +584,7 @@ namespace GoldenLine {
                 cl.open();
                 this.steam.init(cl, this.constantBuffer, "golden_line_steam.hlsl");
                 this.birds.init(cl, this.constantBuffer, "golden_line_birds.hlsl");
+                this.motes.init(cl, this.constantBuffer, "golden_line_motes.hlsl");
                 cl.close();
                 app.executeCommandList(cl);
                 app.waitForIdle();
@@ -638,6 +643,7 @@ namespace GoldenLine {
             this.structures.releasePipelines();
             this.steam.releasePipelines();
             this.birds.releasePipelines();
+            this.motes.releasePipelines();
             this.terrainPipeline = null;
             this.terrainShadowPipeline = null;
             this.skyPipeline = null;
@@ -700,6 +706,7 @@ namespace GoldenLine {
             this.water.createPipelines(hdrFramebuffer, mirror);
             this.steam.createPipelines(hdr, depth);
             this.birds.createPipelines(hdrFramebuffer);
+            this.motes.createPipelines(hdrFramebuffer);
 
             // The sky after the ground, only where nothing was drawn.
             const skyDesc = GraphicsPipelineDesc.create(this.skyVS, this.skyPS);
@@ -1033,6 +1040,36 @@ namespace GoldenLine {
             this.birds.update(commandList);
         }
 
+        // The dust in the camera coach's sunbeams (motes.js's update): the coach as the train placed it this frame.
+        updateMotes(height: int, originZ: number) {
+            const f = this.steam.frame;
+            const v = this.motes.view;
+            v.interior = f.interior;
+            v.tunnelFactor = f.tunnelFactor;
+            v.originZ = originZ;
+            v.camX = f.camX;
+            v.camY = f.camY;
+            v.camZ = f.camZ;
+            v.forwardX = f.forwardX;
+            v.forwardY = f.forwardY;
+            v.forwardZ = f.forwardZ;
+            v.tanY = this.steam.tanY;
+            v.height = height;
+            v.coach = this.train.vehicleMatrix(TRN_CAMERA_COACH);
+            const c = this.constants;
+            v.lightX = c[G_LIGHT_DIR];
+            v.lightY = c[G_LIGHT_DIR + 1];
+            v.lightZ = c[G_LIGHT_DIR + 2];
+            const p = this.tod.numbers;
+            v.t = this.tod.t;
+            v.sunElevation = p[SUN_ELEVATION];
+            v.sunIntensity = p[SUN_INTENSITY];
+            for (let k = 0; k < 3; k++) {
+                v.sunColor[k] = this.tod.colors[C_SUN * 3 + k];
+            }
+            this.motes.update();
+        }
+
         // The hour's light on the steam (timeofday.js's params).
         fillSteamLight() {
             const l = this.steamLight;
@@ -1316,6 +1353,7 @@ namespace GoldenLine {
             // The train: placed on the line, wheels and rods driven, lamps lit.
             this.train.update(commandList, this.trainFront(), this.time, CRUISE, this.lastDt, originZ, this.tod.numbers[LAMPS],
                 this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ, this.view == VIEW_SEAT);
+            this.updateMotes(height, originZ);
             this.grass.update(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
                 this.time, firstFrame || this.args.test);
             // The permanent way and everything beside the line: the tunnel state, the stone window and the
@@ -1358,6 +1396,8 @@ namespace GoldenLine {
             // steam over everything (none of them in the mirror).
             this.birds.draw(commandList, frame, hdrFramebuffer);
             this.steam.draw(commandList, frame);
+            // The dust in the sunbeams of the camera coach.
+            this.motes.draw(commandList, frame, hdrFramebuffer);
 
             frame.beginDrawToFramebuffer(tonemapPipeline, ldrFramebuffer);
             frame.drawAddBindingSet(this.tonemapSet);
