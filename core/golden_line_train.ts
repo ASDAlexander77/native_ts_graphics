@@ -949,6 +949,11 @@ export class TrainRenderer {
         out[o + 14] = <f32>v.horizon;
     }
 
+    /** A new view (train/index.js's onCut): the next update settles at once instead of easing. */
+    cut() {
+        this.snap = true;
+    }
+
     /**
      * Places every vehicle for a train whose front buffer is at arc length sFront (consist.js's update):
      * before the camera, which may ride in it.

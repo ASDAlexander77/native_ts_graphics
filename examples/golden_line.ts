@@ -50,9 +50,12 @@ import { Birds } from "../core/golden_line_birds";
 // beside the rails, the viaduct, the window seat, out of the tunnel and the driver's cab (-shot <name>, with
 // -seed, -side, -at and the seat's -variant and -bay as the original's shot options), the view kept open
 // through the trees and poles they look through, and the tunnel take's dazzle; -preset <name> composes one
-// of the original's capture presets. -clock <seconds> holds the ride's clock
-// still, as the original's captures are taken. The director (the cuts from take to take), the headlight's
-// beam on the line after dusk and the sound aren't ported yet.
+// of the original's capture presets; and the director (cameraman.js: -director, the D key or the panel),
+// which cuts from take to take, timing a cut to a tunnel exit or a viaduct coming up and sending the train on
+// down the line when the next take needs somewhere else, once that place has streamed in beside the train's
+// own; by hand the keys 1-5 and C choose a camera, and dragging with the left button looks about.
+// -clock <seconds> holds the ride's clock still, as the original's captures are taken. The headlight's beam on
+// the line after dusk, the throttle (W/S), photo mode and the sound aren't ported yet.
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -116,6 +119,8 @@ namespace GoldenLine {
     const BEHIND = 1100.0;
     const AHEAD = 2500.0;
     const KEEP_MARGIN = 220.0;
+    // seconds between the pieces built of the place the train is about to be sent to
+    const ELSEWHERE_INTERVAL = 0.25;
 
     // The original's camera: 0.5 m to 14 km.
     const Z_NEAR = 0.5;
@@ -284,6 +289,25 @@ namespace GoldenLine {
 
     // The original's opening take (main.js's OPENING): riding behind the engine, the engine and the
     // horizon on chosen marks, no telegraph pole crossing the engine while the take plays.
+    // v turned by angle a (radians, right-handed) about the unit axis k
+    function glRotate(v: number[], k: number[], a: number): number[] {
+        const c = Math.cos(a), s = Math.sin(a);
+        const d = (k[0] * v[0] + k[1] * v[1] + k[2] * v[2]) * (1.0 - c);
+        return [v[0] * c + (k[1] * v[2] - k[2] * v[1]) * s + k[0] * d,
+            v[1] * c + (k[2] * v[0] - k[0] * v[2]) * s + k[1] * d,
+            v[2] * c + (k[0] * v[1] - k[1] * v[0]) * s + k[2] * d];
+    }
+
+    function glNormalize(v: number[]): number[] {
+        const l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        return [v[0] / l, v[1] / l, v[2] / l];
+    }
+
+    // The camera a shot is seen from: out of doors, or riding in the cab or the camera coach.
+    function glViewOf(shot: int): int {
+        return shot == SHOT_INTERIOR ? VIEW_SEAT : shot == SHOT_CAB ? VIEW_CAB : VIEW_OUTSIDE;
+    }
+
     function glOpening(o: ShotOptions) {
         o.seed = 5.0;
         o.side = -1.0;
@@ -338,6 +362,9 @@ namespace GoldenLine {
         // -preset <name>: one of the original's composed camera presets (main.js's PRESETS): hero, drone,
         // trackside, bridge, interior, tunnel, sunset, dusk, dusk-interior, cab, dusk-cab, motion.
         preset = "";
+        // -director: the original's director mode from the start (cameraman.js): it cuts from take to take
+        // every 6 to 10 seconds, sending the train on down the line when the next take needs somewhere else.
+        director = false;
         // -noshadows: no sun shadow cascades (the baked hill shadows stay).
         noShadows = false;
         variant = 0;
@@ -384,6 +411,8 @@ namespace GoldenLine {
                     const shot = this[i + 1];
                     this.shot = shot == "seat" ? SHOT_INTERIOR : SHOT_NAMES.indexOf(shot);
                     i++;
+                } else if (arg == "-director") {
+                    this.director = true;
                 } else if (arg == "-preset" && i + 1 < this.argc) {
                     this.preset = this[i + 1];
                     i++;
@@ -573,6 +602,15 @@ namespace GoldenLine {
         private mirrorFramebuffer: FramebufferHandle | null = null;
         private mirrorConstants: f32[] = [];
         private lastDt = 0.0;
+        // when a piece of the place the director is about to send the train to was last built
+        private elsewhereBuiltAt = -1e9;
+        // the cameraman's cut count as of the last frame drawn
+        private renderedCuts: int = -1;
+        // the mouse: dragging to look
+        private dragging = false;
+        private dragStarted = false;
+        private mouseX = 0.0;
+        private mouseY = 0.0;
         // the eye's adaptation to the dark of a bore (main.js's exposureAdapt), snapped on the first frame
         private exposureAdapt = 1.0;
         // the shot's own extra exposure and glare (main.js's dazzle and rig.glare)
@@ -608,6 +646,10 @@ namespace GoldenLine {
             this.cameraman = new Cameraman(this.world);
             if (!this.inspect) {
                 this.compose(args.shot, args.opts, args.at, args.atPass);
+                if (args.director) {
+                    this.cameraman.setDirector(this.shotContext, true);
+                    this.view = glViewOf(this.cameraman.shot);
+                }
             }
             for (let i = 0; i < G_FLOATS; i++) {
                 this.constants.push(<f32>0.0);
@@ -746,10 +788,55 @@ namespace GoldenLine {
             this.glowSampler = app.createSampler(1, 0, 0);
 
             const pass = app.addPass();
+            pass.setKeyboardCallback(this.onKey);
+            pass.setMouseButtonCallback(this.onMouseButton);
+            pass.setMousePosCallback(this.onMousePos);
             pass.setAnimateCallback(this.onAnimate);
             pass.setBackBufferResizingCallback(this.onBackBufferResizing);
             pass.setRenderCallback(this.onRender);
             return true;
+        }
+
+        // The original's keys (controls.js): 1-5 the cameras, C into the driver's cab and back out to the
+        // drone, D director mode.
+        onKey(key: Key, scancode: ScanCode, action: Action, mods: KeyMods): int {
+            if (action != Action.Press) {
+                return 0;
+            }
+            if (key >= Key.Num1 && key <= Key.Num1 + 4) {
+                this.setShot(GL_SHOT_ORDER[key - Key.Num1]);
+                return 1;
+            }
+            if (key == Key.C) {
+                this.setShot(this.targetShot != SHOT_CAB ? SHOT_CAB : SHOT_DRONE);
+                return 1;
+            }
+            if (key == Key.D) {
+                this.setDirector(!this.director);
+                return 1;
+            }
+            return 0;
+        }
+
+        // Dragging with the left button looks about (controls.js: 0.0023 and 0.0021 radians a pixel).
+        onMouseButton(button: MouseButton, action: Action, mods: KeyMods): int {
+            if (button == MouseButton.Left) {
+                this.dragging = action == Action.Press;
+                this.dragStarted = false;
+            }
+            return 0;
+        }
+
+        onMousePos(x: number, y: number): int {
+            if (this.dragging && !this.inspect) {
+                if (this.dragStarted) {
+                    this.cameraman.addLook((x - this.mouseX) * 0.0023, (y - this.mouseY) * 0.0021);
+                }
+                this.dragStarted = true;
+            }
+            this.mouseX = x;
+            this.mouseY = y;
+            return 0;
         }
 
         onAnimate(elapsed: number) {
@@ -896,14 +983,14 @@ namespace GoldenLine {
             if (shot == SHOT_TRACKSIDE && atPass && c.speed > 0.0) {
                 at = (this.cameraman.tracksideSpotFor(c.sFront, c.speed) - c.sFront - 13.0) / c.speed;
             }
-            this.cameraman.begin(shot, c, opts);
+            this.cameraman.compose(c, shot, opts);
             if (at < 0.0) {
                 // a long lead-in starts before the composed position: the train goes back along the line
                 c.sFront += at * c.speed;
                 at = 0.0;
             }
             this.s = c.sFront;
-            this.view = shot == SHOT_INTERIOR ? VIEW_SEAT : shot == SHOT_CAB ? VIEW_CAB : VIEW_OUTSIDE;
+            this.view = glViewOf(shot);
             this.stepShot(0.0);
             for (let t = 0.0; t < at - 1e-6; t += 1.0 / 60.0) {
                 this.stepShot(1.0 / 60.0);
@@ -912,18 +999,37 @@ namespace GoldenLine {
             this.snapExposure = true;
         }
 
-        // One step of the ride (main.js's step, the camera's part): the shot's clock, the train on, the rig.
+        // One step of the ride (main.js's step, the camera's part): the shot's clock (and, in director mode,
+        // the cuts; a jump down the line once the place it goes to has streamed in), the train on, the rig.
         stepShot(dt: number) {
             const c = this.shotContext;
-            this.cameraman.update(c, dt);
+            const cam = this.cameraman;
+            const cuts = cam.cuts;
+            const elsewhere = cam.elsewhere;
+            const ready = cam.travelling && elsewhere == elsewhere
+                && this.streamedAround(this.world.value.track.zOfS(elsewhere), 420.0, 1000.0);
+            cam.update(c, dt, ready);
+            if (cam.jumpTo == cam.jumpTo) {
+                // (main.js's onJump: everything near the new place is there on this frame, the plume and the
+                // flocks begin again)
+                this.s = c.sFront;
+                this.jumped = true;
+                this.treesJumped = true;
+                this.birdsCut = true;
+                this.steamCut = true;
+            }
+            if (cam.cuts != cuts) {
+                this.snapExposure = true;
+                this.view = glViewOf(cam.shot);
+            }
             this.s += c.speed * dt;
             c.sFront = this.s;
-            this.cameraman.frame(c, dt);
+            cam.frame(c, dt);
         }
 
-        // Cuts to a shot from the panel (cameraman.js's select): sending the train on if it must.
+        // A camera chosen by hand (cameraman.js's select): the director stops, and the train is sent on if the
+        // shot needs somewhere else (the cut comes once that place has streamed in).
         setShot(shot: int) {
-            const before = this.s;
             const opts = new ShotOptions();
             if (shot == SHOT_INTERIOR) {
                 opts.variant = this.args.variant;
@@ -931,15 +1037,62 @@ namespace GoldenLine {
                 opts.bay = this.args.bay;
             }
             this.riding = true;
-            this.inspect = false;
-            this.compose(shot, opts, 0.0, false);
-            this.jumped = Math.abs(this.s - before) > 1.0;
-            this.treesJumped = this.jumped;
-            this.birdsCut = this.jumped;
+            if (this.inspect) {
+                // from a still camera: composed where the shot works, at once
+                const before = this.s;
+                this.inspect = false;
+                this.compose(shot, opts, 0.0, false);
+                this.jumped = Math.abs(this.s - before) > 1.0;
+                this.treesJumped = this.jumped;
+                this.birdsCut = this.jumped;
+                return;
+            }
+            const cuts = this.cameraman.cuts;
+            this.cameraman.select(this.shotContext, shot, opts);
+            if (this.cameraman.cuts != cuts) {
+                this.snapExposure = true;
+                this.view = glViewOf(this.cameraman.shot);
+            }
+        }
+
+        // Director mode on or off (the D key, the panel).
+        setDirector(on: boolean) {
+            if (this.inspect) {
+                return;
+            }
+            this.riding = true;
+            const cuts = this.cameraman.cuts;
+            this.cameraman.setDirector(this.shotContext, on);
+            if (this.cameraman.cuts != cuts) {
+                this.snapExposure = true;
+                this.view = glViewOf(this.cameraman.shot);
+            }
+        }
+
+        get director(): boolean {
+            return this.cameraman.director;
         }
 
         get shot(): int {
             return this.cameraman.shot;
+        }
+
+        // The camera asked for (the shot the train is on its way to, while it travels).
+        get targetShot(): int {
+            return this.cameraman.targetShot;
+        }
+
+        // Whether every chunk within [z - behind, z + ahead] and the water bodies there are on the GPU
+        // (streamer.js's isReady).
+        streamedAround(z: number, behind: number, ahead: number): boolean {
+            const first: int = Math.floor((z - behind) / CHUNK_LEN);
+            const last: int = Math.floor((z + ahead) / CHUNK_LEN);
+            for (let index = first; index <= last; index++) {
+                if (!this.hasChunk(index)) {
+                    return false;
+                }
+            }
+            return this.water.streamedAround(z, behind, ahead);
         }
 
         // The arc length of the engine's front buffer.
@@ -987,6 +1140,23 @@ namespace GoldenLine {
             }
             this.fov = pose.fov;
             this.near = pose.near;
+            if (pose.lookYaw != 0.0 || pose.lookPitch != 0.0) {
+                // three's camera.rotateOnWorldAxis(up, yaw), then rotateX(pitch), after lookAt
+                const e = this.cameraEye, t = this.cameraTarget;
+                const back = [e[0] - t[0], e[1] - t[1], e[2] - t[2]];
+                const dist = Math.sqrt(back[0] * back[0] + back[1] * back[1] + back[2] * back[2]);
+                let b = glNormalize(back);
+                const w = glNormalize(this.cameraUp);
+                let r = glNormalize([w[1] * b[2] - w[2] * b[1], w[2] * b[0] - w[0] * b[2], w[0] * b[1] - w[1] * b[0]]);
+                let u = [b[1] * r[2] - b[2] * r[1], b[2] * r[0] - b[0] * r[2], b[0] * r[1] - b[1] * r[0]];
+                b = glRotate(b, w, pose.lookYaw);
+                r = glRotate(r, w, pose.lookYaw);
+                u = glRotate(u, w, pose.lookYaw);
+                b = glRotate(b, r, pose.lookPitch);
+                u = glRotate(u, r, pose.lookPitch);
+                this.cameraTarget = [e[0] - b[0] * dist, e[1] - b[1] * dist, e[2] - b[2] * dist];
+                this.cameraUp = u;
+            }
             if (pose.roll != 0.0) {
                 // three's camera.rotateZ(roll) after lookAt: the up turned about the line of sight
                 const e = this.cameraEye, t = this.cameraTarget, u = this.cameraUp;
@@ -1006,18 +1176,21 @@ namespace GoldenLine {
             }
         }
 
-        // Keeps the chunks about the camera on the GPU: all of them at once at the start, then at
-        // most one new chunk a frame.
-        streamChunks(commandList: CommandList, cameraZ: number, all: boolean) {
-            const first: int = Math.floor((cameraZ - BEHIND) / CHUNK_LEN);
-            const last: int = Math.floor((cameraZ + AHEAD) / CHUNK_LEN);
-            // Drop the chunks well out of reach.
+        // Keeps the chunks about the camera on the GPU, and about elsewhereZ (NaN: none; the place the director
+        // is about to send the train to, streamer.js's second focus): all of them about the camera at once at the
+        // start, then at most one new chunk a frame, those about the camera first; one about elsewhereZ only
+        // when `elsewhereNow`. Says whether it built one there.
+        streamChunks(commandList: CommandList, cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, all: boolean): boolean {
+            const two = elsewhereZ == elsewhereZ;
+            // Drop the chunks well out of reach of both.
             // (compacted in place: kept chunks are swapped down, the rest popped off the end)
             let kept = 0;
             for (let k = 0; k < this.chunks.length; k++) {
                 const index = this.chunks[k].index;
                 const z = (index + 0.5) * CHUNK_LEN;
-                if (z < cameraZ - BEHIND - KEEP_MARGIN || z > cameraZ + AHEAD + KEEP_MARGIN) {
+                const nearCamera = z > cameraZ - BEHIND - KEEP_MARGIN && z < cameraZ + AHEAD + KEEP_MARGIN;
+                const nearElsewhere = two && z > elsewhereZ - BEHIND - KEEP_MARGIN && z < elsewhereZ + AHEAD + KEEP_MARGIN;
+                if (!nearCamera && !nearElsewhere) {
                     this.app.releaseResource(this.chunks[k].vertexBuffer);
                     this.app.releaseResource(this.chunks[k].indexBuffer);
                     this.trees.removeChunk(index);
@@ -1034,27 +1207,40 @@ namespace GoldenLine {
             while (this.chunks.length > kept) {
                 this.chunks.pop();
             }
-            // Build the missing ones, nearest first.
+            // Build the missing ones, nearest first: about the camera (all at once when `all`), then about
+            // elsewhereZ.
             let built = 0;
-            for (;;) {
-                let best = -1;
-                let bestDistance = 1e30;
-                for (let index = first; index <= last; index++) {
-                    if (this.hasChunk(index)) {
-                        continue;
+            for (let f = 0; f < (two && !all && elsewhereNow ? 2 : 1); f++) {
+                const focus = f == 0 ? cameraZ : elsewhereZ;
+                const first: int = Math.floor((focus - BEHIND) / CHUNK_LEN);
+                const last: int = Math.floor((focus + AHEAD) / CHUNK_LEN);
+                for (;;) {
+                    let best = -1;
+                    let bestDistance = 1e30;
+                    for (let index = first; index <= last; index++) {
+                        if (this.hasChunk(index)) {
+                            continue;
+                        }
+                        const distance = Math.abs((index + 0.5) * CHUNK_LEN - focus);
+                        if (distance < bestDistance) {
+                            bestDistance = distance;
+                            best = index;
+                        }
                     }
-                    const distance = Math.abs((index + 0.5) * CHUNK_LEN - cameraZ);
-                    if (distance < bestDistance) {
-                        bestDistance = distance;
-                        best = index;
+                    if (best < 0 || (!all && built >= 1)) {
+                        break;
+                    }
+                    this.buildChunk(commandList, best);
+                    built++;
+                    if (f == 1) {
+                        return true;
                     }
                 }
-                if (best < 0 || (!all && built >= 1)) {
-                    return;
+                if (!all && built >= 1) {
+                    return false;
                 }
-                this.buildChunk(commandList, best);
-                built++;
             }
+            return false;
         }
 
         hasChunk(index: int): boolean {
@@ -1507,6 +1693,12 @@ namespace GoldenLine {
                 return;
             }
 
+            // A new take (main.js's onCut): the train and the water settle at once.
+            if (this.cameraman.cuts != this.renderedCuts) {
+                this.renderedCuts = this.cameraman.cuts;
+                this.train.cut();
+                this.water.cut();
+            }
             // The train first: the camera may ride in it.
             this.train.place(this.trainFront(), this.time, CRUISE, this.lastDt, this.tod.numbers[LAMPS], urgent);
             this.placeCamera();
@@ -1514,8 +1706,18 @@ namespace GoldenLine {
             const focusZ = this.view != VIEW_OUTSIDE || this.args.vehicle >= 0 ? this.cameraEye[2]
                 : !this.inspect ? this.world.value.track.zOfS(this.s) : (this.args.base >= 0.0 ? this.args.base : this.cameraEye[2]);
             const originZ = Math.floor(focusZ / ORIGIN_STEP) * ORIGIN_STEP;
-            this.streamChunks(commandList, this.cameraEye[2], urgent);
-            this.water.stream(commandList, this.cameraEye[2], urgent);
+            // (the place the director is about to send the train to: a piece built every quarter second, as
+            // each costs its frame some time, or every frame once the cut waits for it)
+            const elsewhere = this.inspect ? NaN : this.cameraman.elsewhere;
+            const elsewhereZ = elsewhere == elsewhere ? this.world.value.track.zOfS(elsewhere) : NaN;
+            let elsewhereNow = this.cameraman.travelling || this.time - this.elsewhereBuiltAt >= ELSEWHERE_INTERVAL;
+            if (this.streamChunks(commandList, this.cameraEye[2], elsewhereZ, elsewhereNow, urgent)) {
+                this.elsewhereBuiltAt = this.time;
+                elsewhereNow = this.cameraman.travelling;
+            }
+            if (this.water.stream(commandList, this.cameraEye[2], elsewhereZ, elsewhereNow, urgent)) {
+                this.elsewhereBuiltAt = this.time;
+            }
             // The reeds grow along the shallows of the water bodies streamed in.
             for (const src of this.water.takeFresh()) {
                 this.grass.addWater(src);
@@ -1672,8 +1874,13 @@ namespace GoldenLine {
             }
             tod.speed = ImGui.sliderFloat("Day speed", tod.speed, 0.0, 20.0);
             this.pass.riding = ImGui.checkbox("Ride", this.pass.riding);
-            // the original's camera keys (shots.js's labels)
-            const shot = this.pass.shot;
+            ImGui.sameLine();
+            const director = ImGui.checkbox("Director", this.pass.director);
+            if (director != this.pass.director) {
+                this.pass.setDirector(director);
+            }
+            // the original's camera keys (shots.js's labels); the one asked for, while the train travels to it
+            const shot = this.pass.targetShot;
             for (let k = 0; k < GL_SHOT_LABELS.length; k++) {
                 if (k > 0 && k != 3) {
                     ImGui.sameLine();

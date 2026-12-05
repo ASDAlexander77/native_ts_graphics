@@ -31,6 +31,13 @@ export const SHOT_CAB: int = 5;
 export const SHOT_NAMES: string[] = ["drone", "trackside", "bridge", "interior", "tunnel", "cab"];
 // [minTime, maxTime]: how long a shot runs (the director's cut; drawn on every shot all the same)
 const SH_TIMES: number[] = [7.0, 10.0, 7.2, 9.0, 7.5, 10.0, 6.5, 9.5, 8.2, 9.6, 8.0, 10.0];
+// [yaw, pitch]: how far the mouse may turn the lens off the shot (radians each way)
+const SH_LOOK: number[] = [3.141592653589793, 0.9, 3.141592653589793, 0.7, 3.141592653589793, 0.7, 2.3, 0.75,
+    3.141592653589793, 0.6, 2.4, 0.7];
+// The director's running order (cameraman.js's ROTATION).
+const SH_ROTATION: int[] = [SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_DRONE, SHOT_TRACKSIDE, SHOT_INTERIOR];
+// seconds to wait for the place the train is sent to to stream in before cutting anyway
+const SH_MAX_WAIT = 7.0;
 
 const SH_PI = 3.141592653589793;
 const SH_CAMERA_COACH: int = 3;           // consist.js's CAMERA_COACH
@@ -101,6 +108,37 @@ export class ShotOptions {
     place: number[] = [];                 // the composed take: [engine x, horizon y] at the start and end
     clearPoles: number[] = [];            // a stretch of the pole line [z0, z1] to leave out
     clearPolesSet = false;                // clearPoles given (an empty list given means none)
+
+    /** A copy (kept by a jump that waits for its place to stream in). */
+    copy(): ShotOptions {
+        const o = new ShotOptions();
+        o.seed = this.seed;
+        o.side = this.side;
+        o.variant = this.variant;
+        o.bay = this.bay;
+        o.back = this.back;
+        o.lat0 = this.lat0;
+        o.lat1 = this.lat1;
+        o.up0 = this.up0;
+        o.up1 = this.up1;
+        o.along0 = this.along0;
+        o.along1 = this.along1;
+        o.yaw0 = this.yaw0;
+        o.yaw1 = this.yaw1;
+        o.dist0 = this.dist0;
+        o.dist1 = this.dist1;
+        o.rise = this.rise;
+        o.markX = this.markX;
+        o.markY = this.markY;
+        o.fov = this.fov;
+        o.clear = this.clear;
+        o.crop = this.crop;
+        o.sight = this.sight;
+        for (let i = 0; i < this.place.length; i++) o.place.push(this.place[i]);
+        for (let i = 0; i < this.clearPoles.length; i++) o.clearPoles.push(this.clearPoles[i]);
+        o.clearPolesSet = this.clearPolesSet;
+        return o;
+    }
 }
 
 /** Where the camera is this frame. */
@@ -117,6 +155,9 @@ export class ShotPose {
     fov = 40.0;
     near = 0.5;
     roll = 0.0;                           // radians about the line of sight (three's rotateZ after lookAt)
+    // the mouse's look off the shot: about the up (world), then about the lens's own x (three's rotateOnWorldAxis, rotateX)
+    lookYaw = 0.0;
+    lookPitch = 0.0;
 }
 
 /** The ride as the rigs see it: the engine's front buffer (arc length) and its speed. */
@@ -686,18 +727,21 @@ class BridgeRig {
         if (len == 0.0) {
             len = 1.0;
         }
-        tt[0] = ddx / len;
-        tt[1] = ddy / len;
-        tt[2] = ddz / len;
+        // (three's normalize multiplies by 1 / length)
+        const il = 1.0 / len;
+        tt[0] = ddx * il;
+        tt[1] = ddy * il;
+        tt[2] = ddz * il;
         // right = toTarget x (0, 1, 0), normalised
         const rx = -tt[2], rz = tt[0];
         let rl = Math.sqrt(rx * rx + rz * rz);
         if (rl == 0.0) {
             rl = 1.0;
         }
-        this.right[0] = rx / rl;
+        const irl = 1.0 / rl;
+        this.right[0] = rx * irl;
         this.right[1] = 0.0;
-        this.right[2] = rz / rl;
+        this.right[2] = rz * irl;
         this.drift = rng.sign();
     }
 
@@ -818,6 +862,44 @@ function shTunnelPlace(terrain: Terrain, c: ShotContext): number {
         return NaN;
     }
     return track.sOfZ(terrain.tunnelSpan(track.layout.segments[index]).spanB) - lead;
+}
+
+/** Arc position at which a natural cut to the tunnel take should happen, if an exit is coming up; NaN if none. */
+function shTunnelNatural(terrain: Terrain, c: ShotContext): number {
+    const track = terrain.track;
+    const layout = track.layout;
+    const z = track.zOfS(c.sFront);
+    const list = layout.inRange(z - 100.0, z + 900.0);
+    for (let k = 0; k < list.length; k++) {
+        const seg = layout.segments[list[k]];
+        if (seg.type != SEG_TUNNEL) {
+            continue;
+        }
+        const s = track.sOfZ(terrain.tunnelSpan(seg).spanB) - shExitLead(c.speed);
+        if (s > c.sFront) {
+            return s;
+        }
+    }
+    return NaN;
+}
+
+/** Arc position at which a natural cut to the viaduct should happen, if one is coming up; NaN if none. */
+function shBridgeNatural(terrain: Terrain, c: ShotContext): number {
+    const track = terrain.track;
+    const layout = track.layout;
+    const z = track.zOfS(c.sFront);
+    const list = layout.inRange(z, z + 900.0);
+    for (let k = 0; k < list.length; k++) {
+        const seg = layout.segments[list[k]];
+        if (seg.type != SEG_VIADUCT) {
+            continue;
+        }
+        const s = track.sOfZ(terrain.bridgeSpan(seg).spanA) + 120.0;
+        if (s > c.sFront) {
+            return s;
+        }
+    }
+    return NaN;
 }
 
 @final
@@ -1053,6 +1135,22 @@ export class Cameraman {
     duration = 9.0;
     cuts: int = 0;
     readonly pose = new ShotPose();
+    // Director mode (cameraman.js): cuts from take to take, sending the train on where the next one needs it.
+    director = false;
+    private planShot: int = -1;             // the take after this one, -1 until decided
+    private planTeleport = NaN;             // where it takes place, if the train must be sent there
+    private pendingShot: int = -1;          // a jump waiting for its place to stream in, -1 if none
+    private pendingS = 0.0;
+    private pendingWaited = 0.0;
+    private pendingOpts = new ShotOptions();
+    private rotationAt: int = 0;
+    // set by update when the train was sent on for this frame (the arc length), NaN otherwise
+    jumpTo = NaN;
+    jumps: int = 0;
+    private lookYaw = 0.0;
+    private lookPitch = 0.0;
+    private lookTargetYaw = 0.0;
+    private lookTargetPitch = 0.0;
     private drone: DroneRig | null = null;
     private trackside: TracksideRig | null = null;
     private bridge: BridgeRig | null = null;
@@ -1123,6 +1221,10 @@ export class Cameraman {
         }
         this.elapsed = 0.0;
         this.duration = this.rng.range(SH_TIMES[shot * 2], SH_TIMES[shot * 2 + 1]);
+        this.lookYaw = 0.0;
+        this.lookPitch = 0.0;
+        this.lookTargetYaw = 0.0;
+        this.lookTargetPitch = 0.0;
         this.cuts++;
     }
 
@@ -1149,11 +1251,35 @@ export class Cameraman {
         }
     }
 
-    /** Advances the shot's clock (cameraman.js's update, manual: a trackside camera sets up again once passed). */
-    update(c: ShotContext, dt: number) {
+    /**
+     * Advances the shot's clock (cameraman.js's update). `ready`: the place a waiting jump goes to has
+     * streamed in. A jump made here moves c.sFront and sets jumpTo; in director mode a cut comes when the take
+     * has run its time; by hand, a trackside camera sets up again once passed.
+     */
+    update(c: ShotContext, dt: number, ready: boolean) {
+        this.jumpTo = NaN;
+        if (this.pendingShot >= 0) {
+            this.pendingWaited += dt;
+            if (ready || this.pendingWaited > SH_MAX_WAIT) {
+                const shot = this.pendingShot;
+                this.pendingShot = -1;
+                this.jumpTo = this.pendingS;
+                c.sFront = this.pendingS;
+                this.begin(shot, c, this.pendingOpts);
+                this.jumps++;
+            }
+        }
         this.elapsed += dt;
+        if (this.director && this.pendingShot < 0) {
+            if (this.planShot < 0 && this.elapsed > 0.6) {
+                this.makePlan(c);
+            }
+            if (this.elapsed >= this.duration) {
+                this.directorCut(c);
+            }
+        }
         const trackside = this.trackside;
-        if (trackside) {
+        if (trackside && !this.director && this.pendingShot < 0) {
             const seeded = this.seeded;
             const terrain = this.world.value.terrain;
             const rearmed = seeded ? trackside.rearm(terrain, seeded, c) : trackside.rearm(terrain, this.rng, c);
@@ -1182,6 +1308,166 @@ export class Cameraman {
         else if (interiorRig) interiorRig.update(terrain, c, dt, t, out);
         else if (tunnel) tunnel.update(terrain, c, dt, t, out);
         else if (cab) cab.update(terrain, c, dt, t, out);
+        const k = 1.0 - skExp(-dt * 14.0);
+        this.lookYaw += (this.lookTargetYaw - this.lookYaw) * k;
+        this.lookPitch += (this.lookTargetPitch - this.lookPitch) * k;
+        out.lookYaw = this.lookYaw;
+        out.lookPitch = this.lookPitch;
+    }
+
+    /** The mouse (cameraman.js's addLook): turns the lens off the shot, as far as the shot allows. By hand only. */
+    addLook(dx: number, dy: number) {
+        if (this.director) {
+            return;
+        }
+        const yaw = SH_LOOK[this.shot * 2], pitch = SH_LOOK[this.shot * 2 + 1];
+        this.lookTargetYaw = shClamp(this.lookTargetYaw - dx, -yaw, yaw);
+        this.lookTargetPitch = shClamp(this.lookTargetPitch - dy, -pitch, pitch);
+    }
+
+    // --- the director (cameraman.js) -----------------------------------------------------------------
+
+    /** The camera asked for: differs from `shot` only while the train is on its way to where it works. */
+    get targetShot(): int {
+        return this.pendingShot >= 0 ? this.pendingShot : this.shot;
+    }
+
+    /** The train is on its way somewhere else, waiting for the place to stream in. */
+    get travelling(): boolean {
+        return this.pendingShot >= 0;
+    }
+
+    /**
+     * The second place to keep streamed in besides the train (an arc length): where a waiting jump goes, or
+     * where the next take was planned; NaN if none.
+     */
+    get elsewhere(): number {
+        if (this.pendingShot >= 0) {
+            return this.pendingS;
+        }
+        return this.planShot >= 0 ? this.planTeleport : NaN;
+    }
+
+    /** Director mode on or off (cameraman.js's setDirector). */
+    setDirector(c: ShotContext, on: boolean) {
+        this.director = on;
+        this.planShot = -1;
+        if (on) {
+            this.pendingShot = -1;
+            this.rotationAt = 0;
+            const shot = this.nextInRotation();
+            if (shot != this.shot) {
+                this.cutTo(c, shot, new ShotOptions(), false, NaN);
+            } else {
+                this.elapsed = 0.0;
+                this.duration = this.rng.range(7.0, 9.0);
+            }
+        }
+    }
+
+    /** A camera chosen by hand (cameraman.js's select): the director stops; the train is sent on if it must be. */
+    select(c: ShotContext, shot: int, o: ShotOptions) {
+        this.director = false;
+        this.planShot = -1;
+        this.pendingShot = -1;
+        this.cutTo(c, shot, o, false, NaN);
+    }
+
+    /** A composed shot from the capture tools (cameraman.js's compose): no director, nothing waiting. */
+    compose(c: ShotContext, shot: int, o: ShotOptions) {
+        this.director = false;
+        this.pendingShot = -1;
+        this.planShot = -1;
+        this.begin(shot, c, o);
+    }
+
+    /** Sends the train somewhere else, cutting only once that place has streamed in. */
+    private travelThenBegin(shot: int, s: number, o: ShotOptions) {
+        this.pendingShot = shot;
+        this.pendingS = s;
+        this.pendingWaited = 0.0;
+        this.pendingOpts = o.copy();
+    }
+
+    private cutTo(c: ShotContext, shot: int, o: ShotOptions, force: boolean, teleportS: number) {
+        if (teleportS != teleportS && !this.fits(shot, c) && !force) {
+            const s = this.place(shot, c);
+            if (s == s) {
+                this.travelThenBegin(shot, s, o);
+                return;
+            }
+        }
+        if (teleportS == teleportS) {
+            this.travelThenBegin(shot, teleportS, o);
+            return;
+        }
+        this.begin(shot, c, o);
+    }
+
+    private nextInRotation(): int {
+        const shot = SH_ROTATION[this.rotationAt % SH_ROTATION.length];
+        this.rotationAt++;
+        return shot;
+    }
+
+    /** Arc position at which a natural cut to the tunnel take or the viaduct should happen; NaN if none. */
+    private naturalStart(shot: int, c: ShotContext): number {
+        const terrain = this.world.value.terrain;
+        return shot == SHOT_TUNNEL ? shTunnelNatural(terrain, c) : shBridgeNatural(terrain, c);
+    }
+
+    /** Decides the take after this one, early enough to preload wherever it takes place. */
+    private makePlan(c: ShotContext) {
+        let shot = this.nextInRotation();
+        if (shot == this.shot) {
+            shot = this.nextInRotation();
+        }
+        const later = new ShotContext();
+        later.sFront = c.sFront + c.speed * this.duration;
+        later.speed = c.speed;
+        // A tunnel exit or viaduct coming up on its own is better than jumping: time the cut to it.
+        const naturals: int[] = [SHOT_TUNNEL, SHOT_BRIDGE];
+        for (const natural of naturals) {
+            if (natural == this.shot) {
+                continue;
+            }
+            const start = this.naturalStart(natural, c);
+            if (start != start || c.speed < 5.0) {
+                continue;
+            }
+            const wait = (start - c.sFront) / c.speed;
+            if (wait > 5.6 && wait < 10.8) {
+                this.duration = wait;
+                if (natural != shot) {
+                    this.rotationAt--;
+                }
+                this.planShot = natural;
+                this.planTeleport = NaN;
+                return;
+            }
+        }
+        this.planShot = shot;
+        this.planTeleport = this.fits(shot, later) ? NaN : this.place(shot, later);
+    }
+
+    private directorCut(c: ShotContext) {
+        let shot = this.planShot;
+        let teleport = this.planTeleport;
+        if (shot < 0) {
+            shot = this.nextInRotation();
+            teleport = NaN;
+        }
+        this.planShot = -1;
+        if (this.fits(shot, c)) {
+            this.cutTo(c, shot, new ShotOptions(), false, NaN);
+            return;
+        }
+        const s = teleport == teleport ? teleport : this.place(shot, c);
+        if (s == s && s > c.sFront - 5.0) {
+            this.travelThenBegin(shot, s, new ShotOptions());
+            return;
+        }
+        this.cutTo(c, this.fits(SHOT_INTERIOR, c) ? SHOT_INTERIOR : SHOT_DRONE, new ShotOptions(), true, NaN);
     }
 
     /** The window seat: the eye settles on the lamp-lit saloon. */
