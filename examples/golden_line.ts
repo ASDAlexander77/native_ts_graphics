@@ -18,7 +18,8 @@ import { Motes } from "../core/golden_line_motes";
 import { Bloom } from "../core/golden_line_bloom";
 import { Cameraman, ShotContext, ShotOptions, ShotPose, SHOT_NAMES, shTrainLength, SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB } from "../core/golden_line_shots";
 import { Birds } from "../core/golden_line_birds";
-import { Hud } from "../core/golden_line_hud";
+import { Hud, HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../core/golden_line_hud";
+import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../core/golden_line_sound";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -60,7 +61,9 @@ import { Hud } from "../core/golden_line_hud";
 // -clock <seconds> holds the ride's clock still, as the original's captures are taken. The HUD
 // (golden_line_hud.ts, hud.js) shows the hour, the next station, the speed and the buttons; H (or its button)
 // hides it all for photo mode, a click or Escape brings it back, / shows the keys (-nohud: no HUD; -hud: in
-// a -test still too). The sound isn't ported yet.
+// a -test still too). The soundtrack (golden_line_sound.ts, audio/*.js) is synthesised from a bank of samples
+// built in code (golden_line_soundbank.ts) through Web Audio's nodes (core/web_audio.cpp, on miniaudio): M
+// (or its button) mutes it; -nosound goes without (as a -test does).
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -388,6 +391,8 @@ namespace GoldenLine {
         noHud = false;
         // -noshadows: no sun shadow cascades (the baked hill shadows stay).
         noShadows = false;
+        // -nosound: no sound (a -test never has any).
+        noSound = false;
         variant = 0;
         side = 1.0;
         sideSet = false;
@@ -422,6 +427,8 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-noshadows") {
                     this.noShadows = true;
+                } else if (arg == "-nosound") {
+                    this.noSound = true;
                 } else if (arg == "-hud") {
                     this.hud = true;
                 } else if (arg == "-nohud") {
@@ -619,6 +626,9 @@ namespace GoldenLine {
         private bloom: Bloom;
         // the HUD and photo mode (hud.js): its words in the ImGui pass, its shapes over the finished frame
         readonly hud: Hud;
+        // the soundtrack (audio/index.js), fed after the camera is placed each frame
+        private sound: Sound;
+        private soundFrame = new SoundFrame();
         private pressX = 0.0;
         private pressY = 0.0;
         private pressMoved = 0.0;
@@ -678,6 +688,7 @@ namespace GoldenLine {
             // (in a -test still only when asked for: its shades cover the corners the test looks at)
             this.hud.enabled = !args.noUI && !args.noHud && (!args.test || args.hud);
             this.hud.still = args.test && args.hud;
+            this.sound = new Sound(!args.test && !args.noSound);
             this.birds = new Birds(app, this.world);
             this.structures = new StructuresRenderer(app, this.world);
             this.shadows = new SunShadows(app);
@@ -892,6 +903,12 @@ namespace GoldenLine {
                 hud.reveal("Controls", 6.0, true);
                 return 1;
             }
+            if (key == Key.M) {
+                if (this.sound.state != SOUND_NONE) {
+                    hud.reveal(this.sound.toggleMute() ? "Sound off" : "Sound on", 2.0, false);
+                }
+                return 1;
+            }
             return 0;
         }
 
@@ -901,6 +918,9 @@ namespace GoldenLine {
                 if (action == Action.Press) {
                     // a press on one of the HUD's buttons is not a drag on the scene
                     if (this.hud.press(this.mouseX, this.mouseY)) {
+                        if (this.hud.takeSoundPress()) {
+                            this.sound.toggleMute();
+                        }
                         return 1;
                     }
                     this.pressX = this.mouseX;
@@ -959,6 +979,8 @@ namespace GoldenLine {
             ride.topSpeed = MAX_SPEED;
             ride.inCab = this.targetShot == SHOT_CAB;
             ride.director = this.director;
+            const sound = this.sound.state;
+            this.hud.sound = sound == SOUND_NONE ? HUD_SOUND_NONE : sound == SOUND_OFF ? HUD_SOUND_OFF : HUD_SOUND_ON;
             this.hud.update(world, elapsed);
             this.cloudShiftX += elapsedSeconds * 0.00042;
             this.cloudShiftY += elapsedSeconds * 0.00017;
@@ -1417,6 +1439,34 @@ namespace GoldenLine {
 
         // The engine's steam for this frame (effects/index.js's update): the camera, the hour's light, the
         // engine; after a cut the plume is rebuilt as if the engine had been running all along.
+        /** The soundtrack's frame (main.js's frame record), from the camera as the steam's frame has it. */
+        updateSound() {
+            const f = this.steam.frame;
+            const sf = this.soundFrame;
+            sf.dt = this.lastDt;
+            sf.time = this.time;
+            sf.sFront = f.sFront;
+            sf.speed = f.speed;
+            sf.interior = f.interior;
+            sf.tunnelFactor = f.tunnelFactor;
+            sf.t = this.tod.t;
+            sf.x = f.camX;
+            sf.y = f.camY;
+            sf.z = f.camZ;
+            sf.rx = f.rightX;
+            sf.ry = f.rightY;
+            sf.rz = f.rightZ;
+            sf.fx = f.forwardX;
+            sf.fy = f.forwardY;
+            sf.fz = f.forwardZ;
+            this.sound.update(this.world.value, sf);
+        }
+
+        /** Stops the sound (its device and thread) before the app goes. */
+        stopSound() {
+            this.sound.destroy();
+        }
+
         updateSteam(commandList: CommandList, width: int, height: int, originZ: number) {
             const steam = this.steam;
             const f = steam.frame;
@@ -1808,6 +1858,9 @@ namespace GoldenLine {
             const firstFrame = !this.hdr;
             // (everything streamed in at once: the first frame, a test still, or the train sent elsewhere)
             const urgent = firstFrame || this.args.test || this.jumped;
+            if (this.jumped) {
+                this.sound.onJump();
+            }
             this.jumped = false;
             if (!this.hdrFramebuffer) {
                 this.createTargets(width, height);
@@ -1828,6 +1881,7 @@ namespace GoldenLine {
                 this.renderedCuts = this.cameraman.cuts;
                 this.train.cut();
                 this.water.cut();
+                this.sound.onCut(SHOT_NAMES[this.cameraman.shot]);
             }
             // The train first: the camera may ride in it.
             this.train.place(this.trainFront(), this.time, this.trainSpeed, this.lastDt, this.tod.numbers[LAMPS], urgent);
@@ -1859,6 +1913,7 @@ namespace GoldenLine {
             this.updateConstants(width, height, originZ);
             commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
             this.updateSteam(commandList, width, height, originZ);
+            this.updateSound();
             this.updateBirds(commandList, height, width / height, originZ);
             this.updateShadows(commandList, width, height, originZ);
 
@@ -2087,6 +2142,7 @@ namespace GoldenLine {
         const input = new InputPass(app.handle);
 
         app.run();
+        pass.stopSound();
         let result = 0;
         if (test) {
             // (a still with the HUD isn't checked: its shades darken the corners the checks look at)

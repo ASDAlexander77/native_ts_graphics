@@ -836,6 +836,22 @@ add_custom_command(
 add_custom_target(check_interop_types DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/check_interop_types.stamp")
 add_dependencies(donut_interop_static check_interop_types)
 
+# miniaudio (one header, public domain or MIT-0): the playback device of core/web_audio.cpp (the
+# golden_line example's sound), as core/nri's (the same tag). Its own CMake project isn't used.
+include(FetchContent)
+FetchContent_Declare(miniaudio
+    GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+    GIT_TAG 0.11.21
+    GIT_SHALLOW TRUE
+    SOURCE_SUBDIR header-only)
+FetchContent_MakeAvailable(miniaudio)
+set_source_files_properties(core/web_audio.cpp PROPERTIES INCLUDE_DIRECTORIES "${miniaudio_SOURCE_DIR}")
+if (NOT WIN32)
+    # miniaudio loads the audio backends at run time (dlopen) and renders on a thread of its own
+    find_package(Threads REQUIRED)
+    set(WEB_AUDIO_LIBRARIES ${CMAKE_DL_LIBS} Threads::Threads)
+endif()
+
 # The same API as bin/donut_interop_shared.dll, for running the .ts files under tslang's JIT:
 #   tslang --emit=jit --shared-libs=build/bin/donut_interop_shared.dll examples/<example>.ts
 # It sits next to bin/shaders and bin/media, where it looks them up (see Donut_SetAppName).
@@ -860,7 +876,8 @@ set(JIT_MODULE_SOURCES
     core/omm_bake.cpp
     core/ptlas.cpp
     core/clas.cpp
-    core/msvc_fast_math.cpp)
+    core/msvc_fast_math.cpp
+    core/web_audio.cpp)
 if (WIN32)
     # denoised_rtao is Windows only (its PBRT parser includes windows.h, it decodes with WIC).
     list(APPEND JIT_MODULE_SOURCES core/denoised_rtao.cpp core/pbrt/PBRTParser.cpp core/pbrt/PlyParser.cpp
@@ -902,7 +919,7 @@ if (NOT ANDROID)
     add_library(donut_interop_shared SHARED core/donut_interop.cpp ${JIT_MODULE_SOURCES})
     configure_donut_interop(donut_interop_shared)
     target_compile_definitions(donut_interop_shared PRIVATE DONUT_INTEROP_SHARED)
-    target_link_libraries(donut_interop_shared PRIVATE basisu_transcoder ${OMM_SDK_LIBRARIES})
+    target_link_libraries(donut_interop_shared PRIVATE basisu_transcoder ${OMM_SDK_LIBRARIES} ${WEB_AUDIO_LIBRARIES})
     if (RTXMG_DIR)
         target_link_libraries(donut_interop_shared PRIVATE rtxmg)
     endif()
@@ -3734,7 +3751,8 @@ add_tslang_example(golden_line core/golden_line_world.ts core/golden_line_trees.
     core/golden_line_signs.ts
     core/golden_line_shadowfit.ts core/golden_line_shadows.ts core/golden_line_puffs.ts
     core/golden_line_plume.ts core/golden_line_steam.ts core/golden_line_birds.ts core/golden_line_motes.ts core/golden_line_bloom.ts core/golden_line_shots.ts
-    core/golden_line_hud.ts)
+    core/golden_line_hud.ts core/golden_line_soundbank.ts core/golden_line_sound.ts core/web_audio.ts core/web_audio.cpp)
+target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
 add_tslang_example_test(golden_line SUFFIX seat ARGS -shot seat)

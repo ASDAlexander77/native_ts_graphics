@@ -172,7 +172,35 @@ const HUD_HINT: string[] = ["C driver's cab ", "\u00b7", " D director ", "\u00b7
 // (the page's HTML folds runs of spaces into one)
 const HUD_TOAST: string[] = ["Photo mode ", "\u00b7", " click, H or Esc brings the controls back"];
 const HUD_TIP_PHOTO: string[] = ["Photo mode ", "\u00b7", " H"];
-const HUD_TIP_SOUND: string[] = ["Sound is not available"];
+// the sound button's tips, by HUD_SOUND_* state
+const HUD_TIP_SOUND: string[][] = [["Sound is not available"], ["Sound on ", "·", " M"], ["Sound off ", "·", " M"]];
+
+/** The sound button's states: no sound to be had, sound on, muted. */
+export const HUD_SOUND_NONE = 0;
+export const HUD_SOUND_ON = 1;
+export const HUD_SOUND_OFF = 2;
+
+/** An svg arc of radius r from (ax, ay) to (bx, by), bulging to the right of the way along it, as n pieces. */
+function hudArc(ax: number, ay: number, bx: number, by: number, r: number, n: int): number[] {
+    const mx = (ax + bx) / 2.0, my = (ay + by) / 2.0;
+    const dx = bx - ax, dy = by - ay;
+    const half = Math.sqrt(dx * dx + dy * dy) / 2.0;
+    const back = Math.sqrt(r * r - half * half);
+    // the centre lies to the left of the way along (y down: left of (dx, dy) is (dy, -dx))
+    const cx = mx + dy / (2.0 * half) * back, cy = my - dx / (2.0 * half) * back;
+    const a0 = Math.atan2(ay - cy, ax - cx);
+    let a1 = Math.atan2(by - cy, bx - cx);
+    if (a1 < a0) {
+        a1 += 2.0 * Math.PI;
+    }
+    const points: number[] = [];
+    for (let i = 0; i <= n; i++) {
+        const a = a0 + (a1 - a0) * i / n;
+        points.push(cx + r * Math.cos(a));
+        points.push(cy + r * Math.sin(a));
+    }
+    return points;
+}
 
 /** One face at one size, and where its glyphs sit in a CSS line box. */
 @final
@@ -280,6 +308,10 @@ export class Hud {
     private hoverSound = false;
     private hoverPhotoAt = -1e9;
     private hoverSoundAt = -1e9;
+
+    // the sound: its state (HUD_SOUND_*, set each frame) and a press on its button not yet taken
+    sound: int = HUD_SOUND_NONE;
+    private soundPressed = false;
 
     // the screen
     width = 1280.0;
@@ -439,8 +471,21 @@ export class Hud {
             this.setPhoto(true);
             return true;
         }
-        // (the sound button: there is no sound yet, so it is disabled)
-        return y >= top && y < top + 44.0 && x >= e + 54.0 && x < e + 98.0;
+        if (y >= top && y < top + 44.0 && x >= e + 54.0 && x < e + 98.0) {
+            // (disabled when there is no sound to be had)
+            if (this.sound != HUD_SOUND_NONE) {
+                this.soundPressed = true;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** Whether the sound button was pressed since the last call. */
+    takeSoundPress(): boolean {
+        const pressed = this.soundPressed;
+        this.soundPressed = false;
+        return pressed;
     }
 
     // ------------------------------------------------------------ per frame
@@ -636,13 +681,18 @@ export class Hud {
             const by = H - E - 44.0;
             this.button(E, by, this.hoverPhoto, false, a);
             this.photoIcon(E + 11.0, by + 11.0, a);
-            this.button(E + 54.0, by, this.hoverSound, true, a);
-            this.mutedIcon(E + 65.0, by + 11.0, a * 0.4);
+            const noSound = this.sound == HUD_SOUND_NONE;
+            this.button(E + 54.0, by, this.hoverSound, noSound, a);
+            if (this.sound == HUD_SOUND_ON) {
+                this.soundIcon(E + 65.0, by + 11.0, a);
+            } else {
+                this.mutedIcon(E + 65.0, by + 11.0, noSound ? a * 0.4 : a);
+            }
             if (this.hoverPhoto) {
                 this.tip(E, by, HUD_TIP_PHOTO, a * Math.min(1.0, (this.now - this.hoverPhotoAt) / 0.18));
             }
             if (this.hoverSound) {
-                this.tip(E + 54.0, by, HUD_TIP_SOUND, a * Math.min(1.0, (this.now - this.hoverSoundAt) / 0.18));
+                this.tip(E + 54.0, by, HUD_TIP_SOUND[this.sound], a * Math.min(1.0, (this.now - this.hoverSoundAt) / 0.18));
             }
         }
 
@@ -868,6 +918,13 @@ export class Hud {
 
     private photoIcon(x: number, y: number, alpha: number) {
         this.polyline(x, y, [3.5, 8.5, 6.7, 8.5, 8.3, 6.1, 15.7, 6.1, 17.3, 8.5, 20.5, 8.5, 20.5, 18.5, 3.5, 18.5], true, 3.4, alpha);
+    }
+
+    // the speaker sounding: its two waves, the svg's arcs (radius 4 and 7.4 about (12.34, 12)) as polylines
+    private soundIcon(x: number, y: number, alpha: number) {
+        this.polyline(x, y, [4.0, 9.5, 7.2, 9.5, 12.0, 5.6, 12.0, 18.4, 7.2, 14.5, 4.0, 14.5], true, 0.0, alpha);
+        this.polyline(x, y, hudArc(15.2, 9.2, 15.2, 14.8, 4.0, 6), false, 0.0, alpha);
+        this.polyline(x, y, hudArc(17.6, 6.8, 17.6, 17.2, 7.4, 10), false, 0.0, alpha);
     }
 
     private mutedIcon(x: number, y: number, alpha: number) {

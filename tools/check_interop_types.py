@@ -135,6 +135,7 @@ HANDLES = {
     "RtxcrScene": "RtxcrSceneHandle",
     "RtxmgDemo": "RtxmgDemoHandle",
     "RtxcrNrd": "RtxcrNrdHandle",
+    "WebAudio": "WebAudioHandle",
     "RtxptRenderer": "RtxptRendererHandle",
     "GltfModel": "GltfModelHandle",
     "GltfMesh": "GltfMeshHandle",
