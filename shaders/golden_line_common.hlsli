@@ -107,6 +107,18 @@ float3 applyFog(float3 color, float3 world)
     return color * T + hazeColor(rd) * (1 - T);
 }
 
+// atmosphere.js's aerialAt: the colour of the air in front of a world point, and how much of it shows through.
+float4 aerialAt(float3 world)
+{
+    float3 v = world - g.cameraPos.xyz;
+    float dist = length(v);
+    float3 rd = v / max(dist, 1e-4);
+    float air = max(dist - 35, 0);
+    float depth = g.fogSun.w * air + valleyDepth(g.cameraPos.xyz, rd, dist) * sstep(20, 220, dist);
+    float3 T = exp(-float3(0.9, 1.0, 1.16) * (depth * g.valley.z));
+    return float4(hazeColor(rd), dot(T, 1.0 / 3.0));
+}
+
 float cloudDensity(float2 p, float level)
 {
     float a = t_noise.SampleLevel(s_wrap, p, level).r;

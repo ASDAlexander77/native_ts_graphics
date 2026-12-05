@@ -128,6 +128,19 @@ enum CommonSampler {
 // Uploads a level of a texture from data, its rows (of 4 x 4 blocks for block-compressed formats)
 // rowPitch bytes apart, copied during the call, into an open command list.
 @nodrops declare function Donut_WriteTextureLevel(commandList: CommandListHandle, texture: TextureHandle, mipLevel: int, data: Opaque, rowPitch: int): void;
+// Volume texture of width x height x depth (one level) for shaders to read (Texture3D<...>), written
+// with Donut_WriteVolumeTexture or, if unorderedAccess, by compute shaders too (RWTexture3D<...>);
+// resting at ShaderResource.
+@nodrops declare function Donut_CreateVolumeTexture(app: AppHandle, width: int, height: int, depth: int, format: Format,
+    unorderedAccess: boolean, debugName: string): TextureHandle;
+// Texture of width x height with mipLevels levels that compute shaders write (RWTexture2D<...>, level 0
+// with Donut_BindTextureUAV) and Donut_CreateMipMapGenPass fills down; resting at ShaderResource.
+@nodrops declare function Donut_CreateMipmappedUAVTexture(app: AppHandle, width: int, height: int, mipLevels: int, format: Format,
+    debugName: string): TextureHandle;
+// Uploads a volume texture from data: rows rowPitch bytes apart, slices depthPitch bytes apart, copied
+// during the call, into an open command list.
+@nodrops declare function Donut_WriteVolumeTexture(commandList: CommandListHandle, texture: TextureHandle, data: Opaque, rowPitch: int,
+    depthPitch: int): void;
 // Render target that shaders also read and write as a UAV (RWTexture2D<...>), resting at
 // UnorderedAccess.
 @nodrops declare function Donut_CreateRenderTargetUAVTexture(app: AppHandle, width: int, height: int, format: Format, debugName: string): TextureHandle;

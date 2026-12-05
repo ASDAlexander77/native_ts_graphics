@@ -111,18 +111,6 @@ float glints(float2 xz, float dist)
     return lerp(facets(xz, size), facets(xz + 17.3, size * 2), frac(lod));
 }
 
-// atmosphere.js's aerialAt: the haze colour toward a world point and the air's transmittance to it.
-float4 aerialAt(float3 world)
-{
-    float3 v = world - g.cameraPos.xyz;
-    float dist = length(v);
-    float3 rd = v / max(dist, 1e-4);
-    float air = max(dist - 35, 0);
-    float depth = g.fogSun.w * air + valleyDepth(g.cameraPos.xyz, rd, dist) * sstep(20, 220, dist);
-    float3 T = exp(-float3(0.9, 1.0, 1.16) * (depth * g.valley.z));
-    return float4(hazeColor(rd), dot(T, 1.0 / 3));
-}
-
 float2 layerUV(float2 xz, int k)
 {
     return float2(xz.x * LAYER_A[k] + xz.y * LAYER_B[k], xz.y * LAYER_A[k] - xz.x * LAYER_B[k]) / LAYER_SIZE[k];
