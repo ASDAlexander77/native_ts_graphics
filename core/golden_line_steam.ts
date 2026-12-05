@@ -8,8 +8,8 @@
 // line, splatted on the CPU every frame; and before them the plume's soft shadow on the land, a box
 // multiplying the finished colour, looked up in the plume's map toward the sun.
 //
-// Not ported: the original's dazzle (the extra exposure of the shot breaking out of a bore, which our
-// camera never takes) and the drone's swollen plume (golden_line_plume.ts leaves `aerial` at 0).
+// As the engine breaks out of a bore the tunnel take opens the eye wide (SteamLight.dazzle, its extra
+// exposure): the steam then takes back about half of it, so that it glows and still shows its billows.
 //
 // Imported with `import { Steam, SteamLight } from "../core/golden_line_steam";` (from examples/).
 
@@ -71,6 +71,8 @@ export class SteamLight {
     lightX = 0.0;
     lightY = 1.0;
     lightZ = 0.0;
+    // the tunnel take's extra exposure (main.js's frame.dazzle), 0 elsewhere
+    dazzle = 0.0;
 }
 
 function smWrap(v: number): number {
@@ -278,6 +280,16 @@ export class Steam {
         this.set4(SC_DRIFT, smWrap(-t * 0.045), smWrap(-t * 0.062), smWrap(t * 0.036), this.depthA);
         this.set4(SC_DRIFT_BROAD, smWrap(-t * 0.0255), smWrap(-t * 0.034), smWrap(t * 0.021), this.depthB);
         this.lightSmoke(light);
+        // Steam is the brightest thing in a dazzled frame and would burn out to a flat white shape.
+        if (light.dazzle != 0.0) {
+            const held = 1.0 / (1.0 + light.dazzle * 0.55);
+            const slots: int[] = [SC_SUN, SC_SKY, SC_SIDE, SC_GROUND, SC_RIM];
+            for (const slot of slots) {
+                for (let k = 0; k < 3; k++) {
+                    c[slot + k] = <f32>(c[slot + k] * held);
+                }
+            }
+        }
         this.placeSun(light, width, height);
         const mouth = frame.tunnelFactor * (1.0 - 0.8 * light.lamps);
         this.set4(SC_PORTAL, 1.0 * 0.6 * mouth, 0.82 * 0.6 * mouth, 0.58 * 0.6 * mouth, 0.0);

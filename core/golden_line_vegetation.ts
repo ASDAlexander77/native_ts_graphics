@@ -7,7 +7,7 @@
 // Imported with `import { TreeRenderer } from "../core/golden_line_vegetation";` (from examples/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "./donut";
-import { World, TerrainMesh, terrainColumns, deg, SEG_VIADUCT, SEG_RIVER, SEG_TUNNEL, SUN_DIR_X, SUN_DIR_Z } from "./golden_line_world";
+import { World, TerrainMesh, terrainColumns, deg, hypot2, SEG_VIADUCT, SEG_RIVER, SEG_TUNNEL, SUN_DIR_X, SUN_DIR_Z } from "./golden_line_world";
 import { buildTrees, TREE_TYPES, TREE_STRIDE, TREE_BUSH } from "./golden_line_trees";
 import { LsFarmSite, lsSiteFarm } from "./golden_line_lineside";
 import { Geo, Prototype, buildPrototype, PROTO_COUNT } from "./golden_line_treegen";
@@ -88,7 +88,12 @@ const VEG_SLICES: number[] = [0.0, 19.0, 15.0, 68.0, 56.0, 218.0, 180.0, 660.0];
 const VEG_VERTEX_FLOATS: int = 15;
 
 // struct TreeGlobals: six planes, the camera and level-of-detail scale, the wind, the cascades' slices, the sun.
-const VEG_GLOBAL_FLOATS: int = 52;
+// The viewpoints trees are kept out of (trees.js's CLEARANCE): none, the viaduct, beside the rails, the drone.
+export const VEG_CLEAR_NONE: int = 0;
+export const VEG_CLEAR_BRIDGE: int = 1;
+export const VEG_CLEAR_TRACKSIDE: int = 2;
+export const VEG_CLEAR_DRONE: int = 3;
+const VEG_GLOBAL_FLOATS: int = 60;          // TreeGlobals (shaders/golden_line_trees.hlsl)
 
 const MODE_BARK: int = 0;
 const MODE_NEAR: int = 1;
@@ -354,6 +359,14 @@ export class TreeRenderer {
 
     private app: App;
     private world: Shared<World>;
+    // keepViewOpen's latch: where the rule was set up, and for which cut
+    private latchCut: int = -1;
+    private latchX = 0.0;
+    private latchY = 0.0;
+    private latchZ = 0.0;
+    private latchSlope = 0.0;
+    private latchOffset = 1.0;
+    private latchHeight = 0.0;
     // the last chunk's farm, sited on its trees before any were cleared (for the lineside planner)
     private farm = new LsFarmSite();
     private protos: Prototype[] = [];
@@ -429,6 +442,7 @@ export class TreeRenderer {
         for (let i = 0; i < VEG_GLOBAL_FLOATS; i++) {
             this.globals.push(<f32>0.0);
         }
+        this.globals[58] = <f32>1.0;            // clearB: no rule (0, 0, 1, 0)
         this.quad = new MeshRange(0, 0);
     }
 
@@ -1029,6 +1043,66 @@ export class TreeRenderer {
         }
         while (slots.length > keptCount) {
             slots.pop();
+        }
+    }
+
+    /**
+     * The rule that keeps a viewpoint open (trees.js's CLEARANCE and keepViewOpen): a tree that would wall
+     * off the view grows only as high as the sight line allows. rule: VEG_CLEAR_NONE, _BRIDGE, _TRACKSIDE
+     * or _DRONE; the camera in true world, which way it looks (its forward's y), its vertical field of
+     * view (degrees), its render-space x and z; cut: the shots so far, jumped: the train was sent on.
+     */
+    keepViewOpen(rule: int, cut: int, jumped: boolean, eyeX: number, eyeY: number, eyeZ: number, forwardY: number,
+        fovDeg: number, originZ: number, camX: number, camZ: number) {
+        const g = this.globals;
+        if (rule == VEG_CLEAR_NONE) {
+            g[56] = <f32>0.0;
+            g[57] = <f32>0.0;
+            g[58] = <f32>1.0;
+            g[59] = <f32>0.0;
+            this.latchCut = -1;
+            return;
+        }
+        const track = this.world.value.track;
+        const radial = rule != VEG_CLEAR_DRONE;
+        const reach = rule == VEG_CLEAR_BRIDGE ? 190.0 : rule == VEG_CLEAR_TRACKSIDE ? 8.5 : 520.0;
+        const below = rule == VEG_CLEAR_BRIDGE ? 0.22 : -0.1;
+        const lift = rule == VEG_CLEAR_TRACKSIDE ? 0.6 : 0.0;
+        const rail = track.Y(eyeZ);
+        // A new shot, or a trackside camera that has set itself up again further down the line.
+        const moved = radial && hypot2(eyeX - this.latchX, eyeZ - this.latchZ) > 60.0;
+        if (this.latchCut != cut || jumped || moved) {
+            this.latchCut = cut;
+            this.latchX = eyeX;
+            this.latchZ = eyeZ;
+            this.latchY = eyeY + lift;
+            if (radial) {
+                const pitch = Math.asin(Math.max(-1.0, Math.min(1.0, forwardY)));
+                this.latchSlope = Math.tan(pitch - deg(fovDeg) * below);
+            }
+            const offset = eyeX - track.X(eyeZ);
+            this.latchOffset = Math.abs(offset) < 8.0 ? (offset < 0.0 ? -8.0 : 8.0) : offset;
+            this.latchHeight = eyeY - rail;
+        }
+        if (radial) {
+            g[52] = <f32>this.latchX;
+            g[53] = <f32>(this.latchZ - originZ);
+            g[54] = <f32>this.latchSlope;
+            g[55] = <f32>this.latchY;
+            g[56] = <f32>1.0;
+            g[57] = <f32>reach;
+            g[58] = <f32>1.0;
+            g[59] = <f32>0.0;
+        } else {
+            // Distance is measured from the flying camera, but only far out, where it cannot be seen to matter.
+            g[52] = <f32>camX;
+            g[53] = <f32>camZ;
+            g[54] = <f32>0.0;
+            g[55] = <f32>(rail + this.latchHeight);
+            g[56] = <f32>2.0;
+            g[57] = <f32>reach;
+            g[58] = <f32>this.latchOffset;
+            g[59] = <f32>rail;
         }
     }
 

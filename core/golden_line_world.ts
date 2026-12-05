@@ -548,6 +548,21 @@ export class Layout {
         return this.segments[this.indexAt(z)];
     }
 
+    // The index of the first segment of `type` whose centre lies beyond z (layout.js's nextOfType).
+    nextOfType(type: int, z: number): int {
+        let i = this.indexAt(z);
+        for (;;) {
+            while (i >= this.segments.length) {
+                this.generateNext();
+            }
+            const seg = this.segments[i];
+            if (seg.type == type && seg.zc > z) {
+                return i;
+            }
+            i++;
+        }
+    }
+
     // The indices in segments of all segments overlapping [a, b].
     inRange(a: number, b: number): int[] {
         this.ensure(b + 1.0);

@@ -335,6 +335,12 @@ export class StructuresRenderer {
     private packX = 1e9;
     private packZ = 1e9;
     private dirty = true;
+    // a stretch of the pole line a camera take leaves out (setClearPoles)
+    private clearOn = false;
+    // the tunnel take's extra exposure (main.js's frame.dazzle): the dark of a mouth stays dark under it
+    dazzle = 0.0;
+    private clearZ0 = 0.0;
+    private clearZ1 = 0.0;
     private anchorZ = 0.0;
     private wireCount: int = 0;
     private wireAnchor = 0.0;
@@ -1203,7 +1209,7 @@ export class StructuresRenderer {
         gl[1] = <f32>(this.tunnelOut - originZ);
         gl[2] = <f32>this.inside;
         // seen from daylight the dark inside a mouth goes down with the day outside
-        gl[3] = <f32>(1.2 * (1.0 - 0.86 * this.lamps));
+        gl[3] = <f32>(1.2 * (1.0 - 0.86 * this.lamps) / (1.0 + this.dazzle));
         gl[4] = <f32>this.cabX;
         gl[5] = <f32>this.cabY;
         gl[6] = <f32>(this.cabZ - originZ);
@@ -1329,6 +1335,25 @@ export class StructuresRenderer {
         }
     }
 
+    /**
+     * A composed camera take can ask for a stretch of the pole line [z0, z1] to be left out of its frame
+     * (an empty list: none). A change re-packs the pools on the spot, where the cut hides it.
+     */
+    setClearPoles(range: number[]): void {
+        const on = range.length == 2;
+        const z0 = on ? range[0] : 0.0, z1 = on ? range[1] : 0.0;
+        if (on != this.clearOn || z0 != this.clearZ0 || z1 != this.clearZ1) {
+            this.clearOn = on;
+            this.clearZ0 = z0;
+            this.clearZ1 = z1;
+            this.dirty = true;
+        }
+    }
+
+    private cleared(z: number): boolean {
+        return this.clearOn && z > this.clearZ0 && z < this.clearZ1;
+    }
+
     /** lineside.js's packRing: the items within reach, nearest first, into the ring's near and far pools. */
     private packRing(commandList: CommandList, r: StRing): void {
         const cx = this.cameraX, cz = this.cameraZ;
@@ -1344,6 +1369,9 @@ export class StructuresRenderer {
             }
             const list = this.chunks[c].items.list(r.kind);
             for (let i = 0; i < list.length; i++) {
+                if (r.kind == LS_POLES && this.cleared(list[i].z)) {
+                    continue;
+                }
                 const dx = list[i].x - cx, ddz = list[i].z - cz;
                 const dist = dx * dx + ddz * ddz;
                 if (dist < reach * reach) {
@@ -1409,6 +1437,9 @@ export class StructuresRenderer {
         for (let c = 0; c < this.chunks.length; c++) {
             const wires = this.chunks[c].items.wires;
             for (let i = 0; i < wires.length; i++) {
+                if (this.cleared(wires[i].az) || this.cleared(wires[i].bz)) {
+                    continue;
+                }
                 const dx = wires[i].ax - cx, dz = wires[i].az - cz;
                 const dist = dx * dx + dz * dz;
                 if (dist < 420.0 * 420.0) {
