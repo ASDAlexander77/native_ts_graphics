@@ -148,7 +148,7 @@ enum AppOptions {
     // With D3D12, shaders index ResourceDescriptorHeap[] (the root signatures of pipelines with a mutable
     // bindless layout get CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED).
     HeapDirectlyIndexed = 2048,
-    // The device made through Streamline (after Streamline_Init, core/streamline.cpp; nothing without it):
+    // The device made through Streamline (after Streamline_Init, examples/streamline_demo/streamline.cpp; nothing without it):
     // D3D12's by its interposer, Vulkan's with the interposer as the Vulkan loader.
     Streamline = 4096
 }

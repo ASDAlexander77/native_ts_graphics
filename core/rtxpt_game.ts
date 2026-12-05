@@ -918,7 +918,7 @@ export class RtxptGame {
         this.playSpeed = 3;
     }
 
-    // GameScene::SceneLoaded: after the scene file loaded (rtxpt: core/rtxpt.cpp's LoadScene, before the rest of the
+    // GameScene::SceneLoaded: after the scene file loaded (rtxpt: examples/rtxpt/rtxpt.cpp's LoadScene, before the rest of the
     // loading, FinishLoadingScene), in `world`. The game's files are in <assets>/SampleGame/<scene file name without .json>.
     sceneLoaded(world: GameWorld, scenePath: string, assetsPath: string, propShowTags: string, propCameraAttach: string) {
         this.deinitialize();

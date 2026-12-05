@@ -1,6 +1,6 @@
 // The Golden Line's bloom: three.js r187's BloomNode (examples/jsm/tsl/display/BloomNode.js; three.js MIT
 // License, Copyright 2010-2026 three.js authors) with golden-line's capped high pass (render/pipeline.js;
-// MIT License, Copyright (c) 2026 Prasenjit (StarKnightt)). Driven by core/golden_line_bloom.ts: the
+// MIT License, Copyright (c) 2026 Prasenjit (StarKnightt)). Driven by examples/golden_line/golden_line_bloom.ts: the
 // bright areas at half size, five levels blurred by a separable gaussian, summed into the glow.
 
 #include <donut/shaders/binding_helpers.hlsli>

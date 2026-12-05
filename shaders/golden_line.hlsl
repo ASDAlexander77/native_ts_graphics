@@ -389,7 +389,7 @@ float4 terrain_ps(TerrainVaryings i) : SV_Target
 // Tone mapping: three's ACES Filmic, into the 8-bit sRGB output.
 
 Texture2D<float4> t_hdr : register(t0);
-Texture2D<float4> t_glow : register(t1);     // the bloom, at half size (core/golden_line_bloom.ts)
+Texture2D<float4> t_glow : register(t1);     // the bloom, at half size (examples/golden_line/golden_line_bloom.ts)
 SamplerState s_glow : register(s1);
 
 void tonemap_vs(uint id : SV_VertexID, out float4 position : SV_Position)

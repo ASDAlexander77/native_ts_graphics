@@ -1,5 +1,5 @@
 /// <reference path="../donut_handles.d.ts" />
-// RTX Path Tracing (core/rtxpt.cpp; the rtxpt example links it)
+// RTX Path Tracing (examples/rtxpt/rtxpt.cpp; the rtxpt example links it)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class RtxptRendererHandle { private readonly __rtxptRenderer: index; }
@@ -50,7 +50,7 @@
 // 1 render targets made, 2 passes, 4 acceleration structures.
 @nodrops declare function Donut_RtxptRendererPrepare(rtxptRenderer: RtxptRendererHandle, width: int, height: int, displayWidth: int, displayHeight: int, needNewPasses: boolean,
     rebuildAccelStructs: boolean, neeatQualityPreset: int): int;
-// Takes the frame's settings (examples/rtxpt.ts's FRAME_SETTINGS_SIZE bytes) and records everything up to the path
+// Takes the frame's settings (examples/rtxpt/rtxpt.ts's FRAME_SETTINGS_SIZE bytes) and records everything up to the path
 // tracing pass. True if the environment map changed: reset the accumulation at the next frame.
 @nodrops declare function Donut_RtxptRendererBeginFrame(rtxptRenderer: RtxptRendererHandle, commandList: CommandListHandle, frameSettings: Ref<f32>): boolean;
 // The path tracer (the frame settings' samples per pixel): the reference one, or in real-time mode the denoising

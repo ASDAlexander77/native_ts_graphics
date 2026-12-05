@@ -1,7 +1,7 @@
 // The Golden Line's dust in the sunbeams: a port of golden-line's src/effects/motes.js material
 // (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026 Prasenjit (StarKnightt)).
 //
-// One instanced quad per mote (core/golden_line_motes.ts lights them): each drifts about its home in the
+// One instanced quad per mote (examples/golden_line/golden_line_motes.ts lights them): each drifts about its home in the
 // camera coach, follows the sun's ray to the wall on the sunny side and lights up only if it leaves through
 // a window opening; a few millimetres across but never thinner than about a pixel (dimmed to keep its
 // energy), it blazes looking toward the light, winks as it turns, and stays faint against the chair back

@@ -38,7 +38,7 @@
 // This file only gathers the declarations, grouped by what they do, in core/interop/: the app and
 // window, the device's support, resources, pipelines, bindings, commands, ray tracing, D3D12-only
 // features, assets, Donut's scene and render passes, DLSS, ImGui and math, implemented in
-// core/donut_interop.cpp (math also in core/msvc_fast_math.cpp); then one file per optional C++
+// core/donut_interop.cpp (math also in examples/raytracing_mini_engine/msvc_fast_math.cpp); then one file per optional C++
 // module (core/<module>.cpp, linked only into the examples that use it), with the handles of its
 // objects. A part references the parts whose enums and types it uses (tslang, unlike tsc, needs a
 // type declared before it's used), and the order here follows that. tools/check_interop_types.py

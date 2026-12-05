@@ -19,6 +19,7 @@ modules with it.
 """
 
 import os
+import posixpath
 import re
 import sys
 import textwrap
@@ -118,26 +119,26 @@ CLASSES = {
 # Classes whose functions an optional C++ file defines -> (module in core/, that file): emitted into
 # the module rather than donut.ts, for the examples linking the file to import.
 MODULES = {
-    "PbrtScene": ("pbrt_scene", "core/denoised_rtao.cpp"),
+    "PbrtScene": ("pbrt_scene", "examples/denoised_rtao/denoised_rtao.cpp"),
     "RtxcrScene": ("rtxcr_scene", "core/rtxcr.cpp"),
     "RtxcrNrd": ("rtxcr_scene", "core/rtxcr.cpp"),
-    "RtxmgDemo": ("rtxmg", "core/rtxmg.cpp"),
-    "RtxptRenderer": ("rtxpt_renderer", "core/rtxpt.cpp"),
+    "RtxmgDemo": ("rtxmg", "examples/rtxmg_demo/rtxmg.cpp"),
+    "RtxptRenderer": ("rtxpt_renderer", "examples/rtxpt/rtxpt.cpp"),
     "SdkMesh": ("sdk_mesh", "core/sdkmesh.cpp"),
     "MeshletModel": ("meshlet_model", "core/meshlet_model.cpp"),
-    "ObjModel": ("obj_model", "core/obj_model.cpp"),
-    "PagedImageSet": ("paged_images", "core/paged_images.cpp"),
-    "OmmBaker": ("omm_bake", "core/omm_bake.cpp"),
+    "ObjModel": ("obj_model", "examples/sakura_forest_ser/obj_model.cpp"),
+    "PagedImageSet": ("paged_images", "examples/memory_management/paged_images.cpp"),
+    "OmmBaker": ("omm_bake", "examples/opacity_micromaps/omm_bake.cpp"),
     "Ptlas": ("ptlas", "core/ptlas.cpp"),
-    "WebAudio": ("web_audio", "core/web_audio.cpp"),
-    "Clas": ("clas", "core/clas.cpp"),
-    "FbcTexture": ("fbc_texture", "core/fast_block_compress.cpp"),
+    "WebAudio": ("web_audio", "examples/golden_line/web_audio.cpp"),
+    "Clas": ("clas", "examples/clustered_geometry/clas.cpp"),
+    "FbcTexture": ("fbc_texture", "examples/fast_block_compress/fast_block_compress.cpp"),
     "TranscodedTexture": ("transcoded_texture", "core/basis_transcoder.cpp"),
-    "VideoPlayer": ("video_player", "core/video_player.cpp"),
+    "VideoPlayer": ("video_player", "examples/video_texture/video_player.cpp"),
     "DirectXCollision": ("directx_collision", "core/directx_collision.cpp"),
     "Rotation": ("directx_collision", "core/directx_collision.cpp"),
-    "Rtao": ("pbrt_scene", "core/denoised_rtao.cpp"),
-    "Images": ("pbrt_scene", "core/denoised_rtao.cpp"),
+    "Rtao": ("pbrt_scene", "examples/denoised_rtao/denoised_rtao.cpp"),
+    "Images": ("pbrt_scene", "examples/denoised_rtao/denoised_rtao.cpp"),
 }
 
 # Further parameter names that hold one of those objects.
@@ -446,7 +447,7 @@ def parse(source):
             match = re.match(r"declare function (\w+)\((.*)\)\s*:\s*(.+);$", text)
             if not match:
                 sys.exit(f"can't parse: {text}")
-            # Only the Donut_* functions are wrapped: others (core/streamline.cpp's Streamline_*) stay
+            # Only the Donut_* functions are wrapped: others (examples/streamline_demo/streamline.cpp's Streamline_*) stay
             # free functions.
             if not match.group(1).startswith("Donut_"):
                 comments = []
@@ -584,10 +585,30 @@ def handle_type(cls, handles):
     return f"{cls}Handle" if f"{cls}Handle" in handles else "Opaque"
 
 
+# The folder of a module only one example imports: that example's (examples/<example>/, beside its
+# main source). The others are in core/.
+MODULE_DIRS = {
+    "pbrt_scene": "examples/denoised_rtao",
+    "rtxmg": "examples/rtxmg_demo",
+    "rtxpt_renderer": "examples/rtxpt",
+    "obj_model": "examples/sakura_forest_ser",
+    "paged_images": "examples/memory_management",
+    "omm_bake": "examples/opacity_micromaps",
+    "web_audio": "examples/golden_line",
+    "clas": "examples/clustered_geometry",
+    "fbc_texture": "examples/fast_block_compress",
+    "video_player": "examples/video_texture",
+}
+
+
+def module_dir(module):
+    return MODULE_DIRS.get(module, "core")
+
+
 MODULE_HEADER = (
     "{classes}, as in donut.ts, over the Donut_* functions {source} defines, kept out of donut.ts "
     "(which every example links) for the examples that link {source}: import with "
-    "`import {{ {names} }} from \"../core/{module}\";` (from examples/) and list core/{module}.ts with "
+    "`import {{ {names} }} from \"{import_path}\";` (from {importer}) and list {dir}/{module}.ts with "
     "{source} in the example's add_tslang_example sources."
 )
 
@@ -631,12 +652,16 @@ def generate(functions, handles, module=None):
     if module:
         classes = [cls for cls in all_classes if MODULES.get(cls, (None,))[0] == module]
         source = MODULES[classes[0]][1]
+        folder = module_dir(module)
+        local = folder != "core"
         text = MODULE_HEADER.format(
             classes=("The " + classes[0] + " class" if len(classes) == 1 else "The classes " + ", ".join(classes)),
-            source=source, names=", ".join(classes), module=module)
+            source=source, names=", ".join(classes), module=module, dir=folder,
+            import_path=("./" if local else "../core/") + module, importer=(folder + "/" if local else "examples/"))
+        interop = posixpath.relpath("core/donut_interop.d.ts", folder)
         out = ["// Generated by tools/generate_donut_wrappers.py from donut_interop.d.ts: don't edit, regenerate.", "//"]
         out += ["// " + line for line in textwrap.wrap(text, 100 - len("// "), break_on_hyphens=False)]
-        out += ["", '/// <reference path="donut_interop.d.ts" />']
+        out += ["", f'/// <reference path="{interop}" />']
     else:
         classes = [cls for cls in all_classes if cls not in MODULES]
         out = [HEADER.rstrip("\n")]
@@ -746,7 +771,7 @@ def main():
     with open(GLOBALS, "w", encoding="utf-8", newline="\n") as f:
         f.write(generate_globals(classes))
     for module in sorted({m for m, _ in MODULES.values()}):
-        with open(os.path.join(ROOT, "core", module + ".ts"), "w", encoding="utf-8", newline="\n") as f:
+        with open(os.path.join(ROOT, module_dir(module), module + ".ts"), "w", encoding="utf-8", newline="\n") as f:
             f.write(generate(functions, handles, module))
 
 

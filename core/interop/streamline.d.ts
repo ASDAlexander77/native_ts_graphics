@@ -1,6 +1,6 @@
 /// <reference path="../donut_handles.d.ts" />
 /// <reference path="app.d.ts" />
-// NVIDIA Streamline (core/streamline.cpp; the streamline_demo example links it, with WITH_STREAMLINE)
+// NVIDIA Streamline (examples/streamline_demo/streamline.cpp; the streamline_demo example links it, with WITH_STREAMLINE)
 
 // Streamline's features (sl::kFeature* in sl_core_types.h; Latewarp isn't in the 2.12.0 release, not loaded:
 // the demo reports its status only).

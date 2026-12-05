@@ -10,7 +10,7 @@
 //*********************************************************
 
 // DirectX-Graphics-Samples' D3D12RaytracingSakuraForestSER Raytracing.hlsl, for
-// examples/sakura_forest_ser.ts: a ray generation shader tracing primary rays through hit objects
+// examples/sakura_forest_ser/sakura_forest_ser.ts: a ray generation shader tracing primary rays through hit objects
 // (HitObject::TraceRay, MaybeReorderThread by the hit, by a reflection hint, or by both, then
 // HitObject::Invoke), closest hit shaders per material, and a fractal sky (Star Nest) in the miss
 // shader. Shader model 6.9; column-major matrices, as the sample compiles it at run time.

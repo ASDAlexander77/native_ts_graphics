@@ -1,10 +1,10 @@
 /// <reference path="../donut_handles.d.ts" />
-// OBJ models (core/obj_model.cpp)
+// OBJ models (examples/sakura_forest_ser/obj_model.cpp)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class ObjModelHandle { private readonly __objModel: index; }
 
-// Wavefront OBJ models (core/obj_model.cpp, linked only into the examples that list it):
+// Wavefront OBJ models (examples/sakura_forest_ser/obj_model.cpp, linked only into the examples that list it):
 // DirectX-Graphics-Samples' D3D12RaytracingSakuraForestSER loader (ObjModelLoader), objects by their
 // `o` names, then an object's triangles as three vertices each. Free it with Donut_DestroyObjModel.
 @nodrops declare function Donut_CreateObjModel(): ObjModelHandle;

@@ -1,4 +1,4 @@
-// The Golden Line's HUD shapes (core/golden_line_hud.ts): the soft shades behind the corners, the rules,
+// The Golden Line's HUD shapes (examples/golden_line/golden_line_hud.ts): the soft shades behind the corners, the rules,
 // the approach line and the gauge, the buttons and their icons, the toast and the tips, laid over the
 // finished frame in one full-screen pass that takes the blit's place. Each shape gives a coverage and a
 // colour; they are laid over one another in order (strokes marked to join make one shape, so an icon's
@@ -33,7 +33,7 @@ void hud_vs(uint id : SV_VertexID, out float4 position : SV_Position)
     position = float4(uv.x * 2 - 1, 1 - uv.y * 2, 0, 1);
 }
 
-// the gradients' stops (core/golden_line_hud.ts's HG_*): alpha at a position 0..1
+// the gradients' stops (examples/golden_line/golden_line_hud.ts's HG_*): alpha at a position 0..1
 float stopsAt(int set, float t)
 {
     t = saturate(t);

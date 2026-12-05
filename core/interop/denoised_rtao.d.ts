@@ -1,5 +1,5 @@
 /// <reference path="../donut_handles.d.ts" />
-// PBRT scenes and RTAO sample sets (core/denoised_rtao.cpp; the denoised_rtao example links it)
+// PBRT scenes and RTAO sample sets (examples/denoised_rtao/denoised_rtao.cpp; the denoised_rtao example links it)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class PbrtSceneHandle { private readonly __pbrtScene: index; }

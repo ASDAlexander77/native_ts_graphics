@@ -110,7 +110,7 @@ Rules for `donut_interop.d.ts`:
 ### 2. C++ side
 
 - The `extern "C"` functions in `core/donut_interop.cpp`, `core/sdkmesh.cpp`,
-  `core/video_player.cpp`, `core/basis_transcoder.cpp`, `core/fast_block_compress.cpp` and
+  `examples/video_texture/video_player.cpp`, `core/basis_transcoder.cpp`, `examples/fast_block_compress/fast_block_compress.cpp` and
   `core/directx_collision.cpp` take and return the real pointer types (`App*`, `FrameContext*`,
   `TsRenderPass*`, `nvrhi::IBuffer*`, `nvrhi::ITexture*`, `nvrhi::rt::IAccelStruct*`,
   `donut::engine::Scene*`, `TriangleBlas*`, ...) instead of `void*`.

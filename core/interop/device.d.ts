@@ -198,7 +198,7 @@ enum ComputeDerivatives {
 // D3D12's conservative rasterization tier (0 for none); 0 on other graphics APIs.
 @nodrops declare function Donut_GetD3D12ConservativeRasterizationTier(app: AppHandle): int;
 @nodrops declare function Donut_GetRendererString(app: AppHandle): string;
-// The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. core/paged_images.cpp).
+// The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. examples/memory_management/paged_images.cpp).
 @nodrops declare function Donut_GetNvrhiDevice(app: AppHandle): Opaque;
 // 1 if core/nvrhi.ts can call NVRHI's interfaces in this build: their vtables, member function
 // convention and std::string are MSVC x64's (core/nvrhi_abi.win32.ts) or those of Android's clang

@@ -1,5 +1,5 @@
 /// <reference path="../donut_handles.d.ts" />
-// RTXDI (core/rtxdi.cpp; the RTXDI examples link it): what doesn't depend on a sample's shaders. The Minimal
+// RTXDI (examples/rtxdi_minimal/rtxdi.cpp; the RTXDI examples link it): what doesn't depend on a sample's shaders. The Minimal
 // Sample's resources, light preparation and constants are core/interop/rtxdi_minimal.d.ts'.
 
 // Handles of the module's objects (see donut_handles.d.ts).
