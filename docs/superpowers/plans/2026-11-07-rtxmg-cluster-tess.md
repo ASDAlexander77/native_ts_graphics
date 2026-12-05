@@ -6,7 +6,7 @@
 
 **Architecture (RTXCR-style split, chosen 2026-11-07):**
 - **Native glue `core/rtxmg.cpp`** (in `donut_interop_shared` when `RTXMG_DIR` is set) owns the RTXMG library objects: `RTXMGScene` (load, pose animation, refresh), `ClusterTessellator` + `ClusterTessAccels`, the HiZ `ZBuffer` and its prepass, and the TLAS (instance descs + `fill_instance_descs`). It hands the TypeScript side the TLAS, buffers and descriptor table it binds.
-- **TypeScript `examples/rtxmg_demo.ts`** owns the app: args and scene settings, camera, the path tracer pipeline and shader table, its binding sets, accumulation, envmap importance-sampling tables, the blit (expose, ACES, sRGB), `-test`.
+- **TypeScript `examples/rtxmg_demo/rtxmg_demo.ts`** owns the app: args and scene settings, camera, the path tracer pipeline and shader table, its binding sets, accumulation, envmap importance-sampling tables, the blit (expose, ACES, sRGB), `-test`.
 - **Library build:** our CMake adds `${RTXMG_DIR}/rtxmg` and `${RTXMG_DIR}/extern/osd_lite` as subdirectories against our Donut (same commit since PR #290), fetching what RTXMG's root CMake fetches (meshoptimizer v1.1, mimalloc v2.1.7, implot v0.17) and defining the variables its sub-CMake files read (`DONUT_DIR`, `RTXMG_SHADERS_*`, `RTXMG_SHADERMAKE_OPTIONS*`). `rtxmg/CMakeLists.txt` links `envmap` (a `demo/envmap` target): add `${RTXMG_DIR}/demo/envmap` as well.
 - **Demo shaders** (`rtxmg_demo_path_tracer.hlsl` with `VERTEX_NORMALS=0 CLUSTER_LOD_SHADING=0`, `blit.hlsl`, `lerp_keyframes.hlsl`, `zrender.hlsl`) compile in place via our own `shaders/rtxmg_demo.cfg` with `--sourceDir ${RTXMG_DIR}/demo`, RTXMG's options (`--hlsl2021`, SM 6_6, SPIR-V `--vulkanMemoryLayout scalar -Vd`).
 
@@ -40,7 +40,7 @@
 - [ ] Wrappers via `generate_donut_wrappers.py` conventions; donut.ts regenerated, never hand-edited.
 
 ### Task 4: TypeScript example, first frame
-- [ ] `examples/rtxmg_demo.ts`: Args (`--scene`, `-width`, `-height`, `-frames`, `-test`, `-testOutput`), Vulkan device with ray tracing + cluster extension, bindless layout from the glue, path tracer pipeline (raygen, miss, shadow miss, subd hit group, null shadow hit group, LOD hit groups with dummies), `allowClusters`, accumulation, envmap CDFs (`compute_conditional`, prefix scan, `compute_marginal`), blit.
+- [ ] `examples/rtxmg_demo/rtxmg_demo.ts`: Args (`--scene`, `-width`, `-height`, `-frames`, `-test`, `-testOutput`), Vulkan device with ray tracing + cluster extension, bindless layout from the glue, path tracer pipeline (raygen, miss, shadow miss, subd hit group, null shadow hit group, LOD hit groups with dummies), `allowClusters`, accumulation, envmap CDFs (`compute_conditional`, prefix scan, `compute_marginal`), blit.
 - [ ] `-dx12` exits 77 with the reason.
 
 ### Task 5: Match the reference, tests

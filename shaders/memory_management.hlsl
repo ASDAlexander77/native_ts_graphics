@@ -1,5 +1,5 @@
 // DirectX-Graphics-Samples' D3D12MemoryManagement shaders (Texture.hlsl, Color.hlsl) for
-// examples/memory_management.ts: a screen-space rectangle per draw, textured (an image, modulated
+// examples/memory_management/memory_management.ts: a screen-space rectangle per draw, textured (an image, modulated
 // by a color) or filled with a color, under the sample's orthographic camera. The rectangle's
 // corners come from push constants rather than a vertex buffer, in the sample's vertex order.
 //

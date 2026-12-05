@@ -19,7 +19,7 @@ the tag; library submodule `Libraries/Rtxdi` at `d28e20f`).
 
 ## Goals
 
-- New example `rtxdi_minimal` (`examples/rtxdi_minimal.ts`) reproducing the Minimal Sample's frame:
+- New example `rtxdi_minimal` (`examples/rtxdi_minimal/rtxdi_minimal.ts`) reproducing the Minimal Sample's frame:
   - loads `Assets/Media/Arcade/Arcade.gltf` from the RTXDI checkout;
   - the sample's camera: first-person, `LookAt((-1.658, 1.577, 1.69), (-0.9645, 1.2672, 1.0396))`,
     move speed 3, vertical FOV 60°, reverse-Z infinite projection with near 0.01
@@ -130,7 +130,7 @@ the tag; library submodule `Libraries/Rtxdi` at `d28e20f`).
 The sample's own C++ (~1.7k lines: `main.cpp`, `PrepareLightsPass`, `RenderPass`, `RtxdiResources`,
 `RenderTargets`, `SampleScene`, `UserInterface`) is rewritten as our code.
 
-- **TypeScript** (`examples/rtxdi_minimal.ts` + reusable `core/rtxdi_*.ts` modules): app/frame loop,
+- **TypeScript** (`examples/rtxdi_minimal/rtxdi_minimal.ts` + reusable `core/rtxdi_*.ts` modules): app/frame loop,
   camera, view + previous view, UI, Args, render targets (two G-buffer sets ping-ponged), the two
   passes' pipelines and binding sets, dispatch, blit, test mode.
 - **C++ glue** (`core/rtxdi.cpp`), *Claude's call*: everything that touches RTXDI's C++ types or the
@@ -177,7 +177,7 @@ superset: adds analytic and environment lights), RTXDI resources, render-target 
 reference-verification recipe. What gets replaced: the single fused `Render.hlsl` becomes the Full
 Sample's multi-pass pipeline (G-buffer pass, initial/temporal/spatial passes, shading, denoisers).
 So `core/rtxdi_*.ts` holds the reusable parts (context wrapper, resources, light preparation) and
-`examples/rtxdi_minimal.ts` only the minimal-specific frame.
+`examples/rtxdi_minimal/rtxdi_minimal.ts` only the minimal-specific frame.
 
 ## Verification
 
@@ -197,7 +197,7 @@ So `core/rtxdi_*.ts` holds the reusable parts (context wrapper, resources, light
 - Ref-vs-ref run-to-run variation is measured first, so port differences are judged against it.
 - ctest: `rtxdi_minimal.dx12`, `rtxdi_minimal.vk` (headless, `test_check.ts` thresholds), only when
   `RTXDI_DIR` is set.
-- JIT run (`tslang --shared-libs=... examples/rtxdi_minimal.ts -- ...`) matches the AOT build.
+- JIT run (`tslang --shared-libs=... examples/rtxdi_minimal/rtxdi_minimal.ts -- ...`) matches the AOT build.
 
 ## Left to the builder
 

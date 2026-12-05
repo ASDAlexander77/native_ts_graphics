@@ -39,7 +39,7 @@
 @nodrops declare function Donut_RtxmgEndFrame(rtxmgDemo: RtxmgDemoHandle): void;
 // Writes the blit's constants (ACES tone mapping at exposure) into an open command list.
 @nodrops declare function Donut_RtxmgWriteBlitParams(rtxmgDemo: RtxmgDemoHandle, openCommandList: CommandListHandle, exposure: number): void;
-// A buffer the path tracer or the blit binds (RTXMG_BUFFER_* in examples/rtxmg_demo.ts), a dummy for
+// A buffer the path tracer or the blit binds (RTXMG_BUFFER_* in examples/rtxmg_demo/rtxmg_demo.ts), a dummy for
 // one the scene hasn't; null for an unknown index.
 @nodrops declare function Donut_RtxmgGetBuffer(rtxmgDemo: RtxmgDemoHandle, which: int): BufferHandle;
 // A texture they bind (RTXMG_TEXTURE_*): the environment map (black without one) and the outputs.

@@ -4,7 +4,7 @@
 // puff_density_cs fills a 128^3 volume with one variant's cauliflower (lobes blended into one body,
 // eroded by turbulence, torn for the wispy variants); puff_march_cs marches it toward the viewer for
 // each texel of the variant's tile, lighting every sample from six directions (eight growing steps toward
-// each light; two exponentials stand in for multiple scattering). core/golden_line_puffs.ts runs both for
+// each light; two exponentials stand in for multiple scattering). examples/golden_line/golden_line_puffs.ts runs both for
 // the sixteen variants in turn.
 
 #include <donut/shaders/binding_helpers.hlsli>

@@ -986,7 +986,7 @@ elseif(NOT WIN32)
     list(APPEND TSLANG_LINK_LIBS "stdc++" "m" "pthread" "dl" "rt")
 endif()
 
-# One executable per example, built from examples/<name>.ts, plus any further sources given after the name.
+# One executable per example, built from examples/<name>.ts (or examples/<name>/<name>.ts), plus any further sources given after the name.
 # Its shaders, if any (the <name>_shaders target), must be compiled into
 # bin/shaders/<name>/<dxbc|dxil|spirv>: donut_interop loads them from the folder named after the
 # executable.
@@ -1062,6 +1062,17 @@ if (ANDROID)
     endif()
 endif()
 
+# The main source of the example <name>: examples/<name>/<name>.ts when the example has modules of
+# its own (they sit beside it in examples/<name>/; core/ holds what several examples share), else
+# examples/<name>.ts.
+function(tslang_example_main name out)
+    if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/${name}/${name}.ts")
+        set(${out} examples/${name}/${name}.ts PARENT_SCOPE)
+    else()
+        set(${out} examples/${name}.ts PARENT_SCOPE)
+    endif()
+endfunction()
+
 # lib<name>.so and bin/<name>.apk (see above), with the media files and folders listed in
 # <media> (paths in the media folder) and the further sources after it. Its shaders are
 # <name>_shaders', or with SHADERS <target>, that target's (shaders/<target without _shaders>).
@@ -1070,7 +1081,7 @@ endif()
 # examples/nri/<name>.ts instead of examples/<name>.ts.
 function(add_tslang_android_app name media)
     cmake_parse_arguments(PARSE_ARGV 2 APP "NRI" "SHADERS;SOURCE" "")
-    set(source examples/${name}.ts)
+    tslang_example_main(${name} source)
     if (APP_SOURCE)
         set(source ${APP_SOURCE})
     elseif (APP_NRI)
@@ -1394,15 +1405,16 @@ endforeach()
 add_library(tslang_core OBJECT ${TSLANG_CORE_SOURCES})
 tslang_own_facts(${TSLANG_CORE_SOURCES})
 
-# add_tslang_example(<name> [MEDIA <path>...] [<source>...]): examples/<name>.ts and the further
+# add_tslang_example(<name> [MEDIA <path>...] [<source>...]): its main source (tslang_example_main) and the further
 # sources. MEDIA lists the files and folders of the media folder it reads (paths in it), which
 # go into its APK on Android; on the desktop the whole folder is next to the executables.
 function(add_tslang_example name)
     cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "" "MEDIA")
+    tslang_example_main(${name} main)
     # .ts files compile with the TSLANG command. Most targets have no .cpp, so link with the C++
     # rule explicitly: the C++ link flags (debug info, CRT) apply and the tslang compile flags
     # stay off the link line.
-    add_executable(${name} examples/${name}.ts ${EXAMPLE_UNPARSED_ARGUMENTS})
+    add_executable(${name} ${main} ${EXAMPLE_UNPARSED_ARGUMENTS})
     set(module_ts ${EXAMPLE_UNPARSED_ARGUMENTS})
     list(FILTER module_ts INCLUDE REGEX "\\.ts$")
     # The example imports the modules listed with it, and compiles their declarations in; so may
@@ -1410,8 +1422,8 @@ function(add_tslang_example name)
     set(module_ts_paths ${module_ts})
     list(TRANSFORM module_ts_paths PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
     set_source_files_properties(${module_ts} PROPERTIES OBJECT_DEPENDS "${TSLANG_CORE_SOURCES_WITH_DECLARATIONS};${module_ts_paths}")
-    set_source_files_properties(examples/${name}.ts PROPERTIES OBJECT_DEPENDS "${TSLANG_CORE_SOURCES_WITH_DECLARATIONS};${module_ts_paths}")
-    tslang_own_facts(examples/${name}.ts ${module_ts})
+    set_source_files_properties(${main} PROPERTIES OBJECT_DEPENDS "${TSLANG_CORE_SOURCES_WITH_DECLARATIONS};${module_ts_paths}")
+    tslang_own_facts(${main} ${module_ts})
     set_target_properties(${name} PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(${name} PRIVATE tslang_core ${TSLANG_LINK_LIBS} donut_interop_static)
     if (TARGET ${name}_shaders)
@@ -3699,7 +3711,7 @@ add_tslang_example_test(dynamic_uniform_buffers_nri)
 # command lists of their own (draw batches on the thread pool: the sample's secondary command
 # buffers), each object's parameter block a slice of one constant buffer (the sample's dynamic
 # offsets). The simulation runs on the main thread (the sample's workers step it too). The teapot
-# is core/hologram_teapot.ts (from the sample's Meshes.teapot.h, Chromium's BSD notice kept).
+# is examples/hologram/hologram_teapot.ts (from the sample's Meshes.teapot.h, Chromium's BSD notice kept).
 donut_compile_shaders_all_platforms(
     TARGET hologram_shaders
     PROJECT_NAME "Hologram"
@@ -3707,7 +3719,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hologram.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/hologram
 )
-add_tslang_example(hologram core/hologram_teapot.ts)
+add_tslang_example(hologram examples/hologram/hologram_teapot.ts)
 if (TSLANG_MEMORY_MODEL STREQUAL "own")
     # -mm=own refuses the icosphere builder keeping a borrowed array element in a field of a
     # temporary (TSLANG_ISSUES.md 228): count that object until tslang accepts it. After the global
@@ -3719,12 +3731,12 @@ add_tslang_example_test(hologram SUFFIX single_threaded ARGS -s)
 
 # Port of golden-line (github.com/StarKnightt/golden-line, MIT), a three.js WebGPU page: an endless
 # railway through countryside at golden hour. Its ground and sky so far: the world generated on the
-# CPU as the original does (core/golden_line_world.ts, checked against the original's arrays), its
-# terrain and atmosphere node materials in shaders/golden_line.hlsl; its trees (core/golden_line_trees.ts,
+# CPU as the original does (examples/golden_line/golden_line_world.ts, checked against the original's arrays), its
+# terrain and atmosphere node materials in shaders/golden_line.hlsl; its trees (examples/golden_line/golden_line_trees.ts,
 # _treegen.ts, _textures.ts, _vegetation.ts) culled and drawn by shaders/golden_line_trees.hlsl; its water
-# (core/golden_line_water.ts, shaders/golden_line_water.hlsl) with a planar mirror; its grass, wheat,
-# flowers and reeds (core/golden_line_grass.ts, shaders/golden_line_grass.hlsl); its train
-# (core/golden_line_train.ts with the meshes of _loco.ts, _tender.ts, _coach.ts, built with the three.js
+# (examples/golden_line/golden_line_water.ts, shaders/golden_line_water.hlsl) with a planar mirror; its grass, wheat,
+# flowers and reeds (examples/golden_line/golden_line_grass.ts, shaders/golden_line_grass.hlsl); its train
+# (examples/golden_line/golden_line_train.ts with the meshes of _loco.ts, _tender.ts, _coach.ts, built with the three.js
 # geometry ports of _traingeo.ts, _extrude.ts and _wheels.ts; shaders/golden_line_train.hlsl), and inside
 # it the footplate with its crew (_cab.ts) and the furnished saloon (_saloon.ts, its light baked by _bake.ts;
 # shaders/golden_line_interior.hlsl); and its structures beside the line: the track and sleepers (_trackway.ts),
@@ -3741,17 +3753,17 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_structures.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_hud.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
-add_tslang_example(golden_line core/golden_line_world.ts core/golden_line_trees.ts core/golden_line_treegen.ts
-    core/golden_line_textures.ts core/golden_line_vegetation.ts core/golden_line_water.ts core/golden_line_grass.ts
-    core/golden_line_train.ts core/golden_line_traingeo.ts core/golden_line_extrude.ts core/golden_line_wheels.ts
-    core/golden_line_loco.ts core/golden_line_tender.ts core/golden_line_coach.ts core/golden_line_cab.ts core/golden_line_saloon.ts core/golden_line_bake.ts
-    core/golden_line_structkit.ts core/golden_line_surfaces.ts core/golden_line_trackway.ts core/golden_line_lineside.ts
-    core/golden_line_structures.ts core/golden_line_bridgekit.ts core/golden_line_bridges.ts
-    core/golden_line_tunnel.ts core/golden_line_portal.ts core/golden_line_houses.ts core/golden_line_station.ts
-    core/golden_line_signs.ts
-    core/golden_line_shadowfit.ts core/golden_line_shadows.ts core/golden_line_puffs.ts
-    core/golden_line_plume.ts core/golden_line_steam.ts core/golden_line_birds.ts core/golden_line_motes.ts core/golden_line_bloom.ts core/golden_line_shots.ts
-    core/golden_line_hud.ts core/golden_line_soundbank.ts core/golden_line_sound.ts core/web_audio.ts core/web_audio.cpp)
+add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
+    examples/golden_line/golden_line_textures.ts examples/golden_line/golden_line_vegetation.ts examples/golden_line/golden_line_water.ts examples/golden_line/golden_line_grass.ts
+    examples/golden_line/golden_line_train.ts examples/golden_line/golden_line_traingeo.ts examples/golden_line/golden_line_extrude.ts examples/golden_line/golden_line_wheels.ts
+    examples/golden_line/golden_line_loco.ts examples/golden_line/golden_line_tender.ts examples/golden_line/golden_line_coach.ts examples/golden_line/golden_line_cab.ts examples/golden_line/golden_line_saloon.ts examples/golden_line/golden_line_bake.ts
+    examples/golden_line/golden_line_structkit.ts examples/golden_line/golden_line_surfaces.ts examples/golden_line/golden_line_trackway.ts examples/golden_line/golden_line_lineside.ts
+    examples/golden_line/golden_line_structures.ts examples/golden_line/golden_line_bridgekit.ts examples/golden_line/golden_line_bridges.ts
+    examples/golden_line/golden_line_tunnel.ts examples/golden_line/golden_line_portal.ts examples/golden_line/golden_line_houses.ts examples/golden_line/golden_line_station.ts
+    examples/golden_line/golden_line_signs.ts
+    examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
+    examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts
+    examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/web_audio.ts core/web_audio.cpp)
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
@@ -4060,7 +4072,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fast_block_compress_quad.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/fast_block_compress
 )
-add_tslang_example(fast_block_compress core/text_format.ts core/fbc_texture.ts core/fast_block_compress.cpp core/fbc_cpu.cpp MEDIA fast_block_compress)
+add_tslang_example(fast_block_compress core/text_format.ts examples/fast_block_compress/fbc_texture.ts core/fast_block_compress.cpp core/fbc_cpu.cpp MEDIA fast_block_compress)
 add_tslang_example_test(fast_block_compress)
 if (XBOX_ATG_SAMPLES_DIR)
     set(fbc_media)
@@ -4115,7 +4127,7 @@ if (WIN32)
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/video_texture.hlsl
         OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/video_texture
     )
-    add_tslang_example(video_texture core/matrix.ts core/video_player.ts core/video_player.cpp MEDIA fonts video_texture)
+    add_tslang_example(video_texture core/matrix.ts examples/video_texture/video_player.ts core/video_player.cpp MEDIA fonts video_texture)
     add_tslang_example_test(video_texture)
     target_link_libraries(video_texture PRIVATE delayimp)
     target_link_options(video_texture PRIVATE /DELAYLOAD:mfplat.dll)
@@ -4480,10 +4492,10 @@ donut_compile_shaders(
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/opacity_micromaps/spirv
 )
 if (NVRHI_WITH_DX12)
-    add_tslang_example(opacity_micromaps core/directx_math.ts core/omm_bake.ts core/omm_bake.cpp core/d3d12_agility_sdk.cpp
+    add_tslang_example(opacity_micromaps core/directx_math.ts examples/opacity_micromaps/omm_bake.ts core/omm_bake.cpp core/d3d12_agility_sdk.cpp
         MEDIA fonts opacity_micromaps)
 else()
-    add_tslang_example(opacity_micromaps core/directx_math.ts core/omm_bake.ts core/omm_bake.cpp MEDIA fonts opacity_micromaps)
+    add_tslang_example(opacity_micromaps core/directx_math.ts examples/opacity_micromaps/omm_bake.ts core/omm_bake.cpp MEDIA fonts opacity_micromaps)
 endif()
 target_link_libraries(opacity_micromaps PRIVATE ${OMM_SDK_LIBRARIES})
 add_tslang_example_test(opacity_micromaps)
@@ -4590,7 +4602,7 @@ donut_compile_shaders(
 )
 if (D3D12_PREVIEW_SDK_VERSION AND DXC_PREVIEW_PATH)
     # core/ptlas.cpp: Donut_EnableD3D12RaytracingPreview.
-    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts core/clas.ts core/clas.cpp core/ptlas.cpp core/d3d12_preview_sdk.cpp)
+    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts examples/clustered_geometry/clas.ts core/clas.cpp core/ptlas.cpp core/d3d12_preview_sdk.cpp)
     add_tslang_example_test(clustered_geometry APIS dx12)
     # The traditional path (a DXR1 BLAS per object), COMPRESSED1 vertices, and settings switched while it
     # runs (rebuilds: traditional and back, 1000 clones, CLASes sized first).
@@ -4599,7 +4611,7 @@ if (D3D12_PREVIEW_SDK_VERSION AND DXC_PREVIEW_PATH)
     add_tslang_example_test(clustered_geometry SUFFIX switches APIS dx12
         ARGS -at 1:geom-traditional -at 2:geom-clusters -at 2:extra-1k -at 3:alloc-getsizes)
 else()
-    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts core/clas.ts core/clas.cpp core/ptlas.cpp)
+    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts examples/clustered_geometry/clas.ts core/clas.cpp core/ptlas.cpp)
 endif()
 add_dependencies(clustered_geometry clustered_geometry_spirv_shaders)
 add_tslang_example_test(clustered_geometry APIS vk)
@@ -4876,7 +4888,7 @@ if (WIN32)
         SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/denoised_rtao/spirv
         SHADERMAKE_OPTIONS_SPIRV "--vulkanMemoryLayout dx"
     )
-    add_tslang_example(denoised_rtao core/directx_math.ts core/pbrt_scene.ts core/denoised_rtao.cpp core/pbrt/PBRTParser.cpp core/pbrt/PlyParser.cpp
+    add_tslang_example(denoised_rtao core/directx_math.ts examples/denoised_rtao/pbrt_scene.ts core/denoised_rtao.cpp core/pbrt/PBRTParser.cpp core/pbrt/PlyParser.cpp
         MEDIA denoised_rtao)
     add_dxgs_media_directory(denoised_rtao denoised_rtao
         Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingRealTimeDenoisedAmbientOcclusion/Assets)
@@ -5045,7 +5057,7 @@ if (NVRHI_WITH_DX12)
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/sakura_forest_ser/dxil
         SHADER_MODEL 6_9
     )
-    add_tslang_example(sakura_forest_ser core/directx_math.ts core/obj_model.ts core/obj_model.cpp core/d3d12_agility_sdk.cpp
+    add_tslang_example(sakura_forest_ser core/directx_math.ts examples/sakura_forest_ser/obj_model.ts core/obj_model.cpp core/d3d12_agility_sdk.cpp
         MEDIA fonts)
     set(sakura_dir "Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingSakuraForestSER")
     if (DIRECTX_GRAPHICS_SAMPLES_DIR AND NOT EXISTS "${DIRECTX_GRAPHICS_SAMPLES_DIR}/${sakura_dir}")
@@ -5075,7 +5087,7 @@ if (NVRHI_WITH_DX12)
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/memory_management.hlsl
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/memory_management/dxil
     )
-    add_tslang_example(memory_management core/paged_images.ts core/paged_images.cpp MEDIA fonts)
+    add_tslang_example(memory_management examples/memory_management/paged_images.ts core/paged_images.cpp MEDIA fonts)
     add_dxgs_media(memory_management memory_management TechniqueDemos/D3D12MemoryManagement/src/TileGrid.dds)
     add_tslang_example_test(memory_management APIS dx12)
     add_tslang_example_test(memory_management SUFFIX budget APIS dx12 ARGS -budget 512)
@@ -5481,7 +5493,7 @@ endif()
 # Under the NVIDIA RTX SDKs License like RTXCR, so nothing of it is copied here: with RTXPT_DIR set to
 # a checkout, the sample's renderer library (scene, materials, lights, environment map, the path tracer's
 # run-time pipeline baker, tone mapping, accumulation: rtxpt_core) and its shaders compile in place;
-# examples/rtxpt.ts is the sample's host (Sample.cpp) and core/rtxpt.cpp the glue.
+# examples/rtxpt/rtxpt.ts is the sample's host (Sample.cpp) and core/rtxpt.cpp the glue.
 if (RTXPT_DIR)
     # Tracy's headers: RTXPT's code marks profiler zones, which are empty without TRACY_ENABLE.
     FetchContent_Declare(tracy
@@ -5620,9 +5632,9 @@ if (RTXPT_DIR)
 
     # The path tracer is shader model 6.9 on D3D12 (DXR 1.2's hit objects): the Agility SDK runtime.
     if (NVRHI_WITH_DX12)
-        add_tslang_example(rtxpt core/rtxpt_renderer.ts core/rtxpt_game.ts core/rtxpt.cpp core/d3d12_agility_sdk.cpp MEDIA fonts)
+        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts core/rtxpt_game.ts core/rtxpt.cpp core/d3d12_agility_sdk.cpp MEDIA fonts)
     else()
-        add_tslang_example(rtxpt core/rtxpt_renderer.ts core/rtxpt_game.ts core/rtxpt.cpp MEDIA fonts)
+        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts core/rtxpt_game.ts core/rtxpt.cpp MEDIA fonts)
     endif()
     add_dependencies(rtxpt rtxpt_shaders rtxpt_nrd_shaders rtxpt_dynamic_shaders)
     target_link_libraries(rtxpt PRIVATE rtxpt_core)
@@ -5722,9 +5734,9 @@ if (RTXDI_DIR)
         endif()
     endif()
 
-    # core/rtxdi_di.ts: what the RTXDI samples share (the context, resources and light preparation, the
+    # examples/rtxdi_minimal/rtxdi_di.ts: what the RTXDI samples share (the context, resources and light preparation, the
     # render targets); add_tslang_example makes rtxdi_minimal depend on rtxdi_minimal_shaders.
-    add_tslang_example(rtxdi_minimal core/matrix.ts core/text_format.ts core/rtxdi_di.ts ${RTXDI_GLUE_SOURCES} MEDIA fonts)
+    add_tslang_example(rtxdi_minimal core/matrix.ts core/text_format.ts examples/rtxdi_minimal/rtxdi_di.ts ${RTXDI_GLUE_SOURCES} MEDIA fonts)
     target_link_libraries(rtxdi_minimal PRIVATE rtxdi_runtime)
     # Sanity checks (-test), not reference compares: reference comparisons need a build of the original sample
     # (its MinimalSample.exe, from RTXDI_DIR). noresampling: initial sampling only; unbiased: the sample's
@@ -5767,9 +5779,9 @@ if (RTXMG_DIR)
     unset(SHADERMAKE_DXC_PATH)
     if (NVRHI_D3D12_WITH_DXRCLUSTER)
         # The Agility SDK runtime in bin/D3D12, the 1.722 preview with DXR clusters (Developer Mode only).
-        add_tslang_example(rtxmg_demo core/rtxmg.ts ${RTXMG_GLUE_SOURCES} core/d3d12_agility_sdk.cpp)
+        add_tslang_example(rtxmg_demo examples/rtxmg_demo/rtxmg.ts ${RTXMG_GLUE_SOURCES} core/d3d12_agility_sdk.cpp)
     else()
-        add_tslang_example(rtxmg_demo core/rtxmg.ts ${RTXMG_GLUE_SOURCES})
+        add_tslang_example(rtxmg_demo examples/rtxmg_demo/rtxmg.ts ${RTXMG_GLUE_SOURCES})
     endif()
     target_link_libraries(rtxmg_demo PRIVATE rtxmg)
     add_dependencies(rtxmg_demo rtxmg_demo_shaders cluster_tess_shaders hiz_shaders envmap_shaders)

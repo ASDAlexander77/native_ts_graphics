@@ -12,7 +12,7 @@
 //
 #pragma once
 
-// examples/clustered_geometry.ts: the HLSL half only (the C++ half's #include <DirectXMath.h> would
+// examples/clustered_geometry/clustered_geometry.ts: the HLSL half only (the C++ half's #include <DirectXMath.h> would
 // stop ShaderMake's include scan); the structures are mirrored in the example.
 #include "HlslCompat.h"
 

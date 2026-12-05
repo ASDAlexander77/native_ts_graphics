@@ -1,5 +1,5 @@
 // A part of Web Audio, rendered as the specification and Chrome render it, for the Golden Line's
-// soundtrack (core/golden_line_sound.ts, a port of a page written for Chrome): gains, biquad filters,
+// soundtrack (examples/golden_line/golden_line_sound.ts, a port of a page written for Chrome): gains, biquad filters,
 // stereo panners, delays (in a cycle too), a dynamics compressor, a wave shaper, a convolver, buffer
 // sources, oscillators (with a periodic wave) and constant sources; their audio parameters, with
 // automation events and audio-rate inputs; 128-frame quanta. Realtime (a miniaudio playback device:
@@ -12,7 +12,7 @@
 // oscillator started within a quantum reading the quantum's parameter values from the first, a cycle
 // a quantum late at each trip (a node pulled while it renders hands out its last output) and the
 // compressor's kernel (its detector starting at 0).
-// Donut_*WebAudio* (core/interop/web_audio.d.ts; core/web_audio.ts wraps them as WebAudio).
+// Donut_*WebAudio* (core/interop/web_audio.d.ts; examples/golden_line/web_audio.ts wraps them as WebAudio).
 
 #ifndef NOMINMAX
 #define NOMINMAX

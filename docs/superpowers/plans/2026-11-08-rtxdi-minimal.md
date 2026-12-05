@@ -4,7 +4,7 @@
 
 **Goal:** A tslang example, `rtxdi_minimal`, that ports RTXDI 3.0.0's Minimal Sample (fused single-pass ReSTIR DI on the Arcade) on D3D12 and Vulkan and matches the reference build frame by frame.
 
-**Architecture:** RTXDI (NVIDIA RTX SDKs License) is used in place from a checkout via `RTXDI_DIR`, the `rtxpt` way: its host library compiles as static `rtxdi_runtime`, the Minimal Sample's two HLSL files compile by ShaderMake from `RTXDI_DIR/Samples/MinimalSample/Shaders`. Native glue `core/rtxdi.cpp` owns everything touching RTXDI C++ types or `ShaderParameters.h` layouts (context, resources, light preparation, constant buffers) behind a flat C API typed in `core/interop/rtxdi.d.ts`. TypeScript holds the app: reusable `core/rtxdi_di.ts` (context/resources/light-prep wrappers, render targets) and the minimal frame in `examples/rtxdi_minimal.ts`.
+**Architecture:** RTXDI (NVIDIA RTX SDKs License) is used in place from a checkout via `RTXDI_DIR`, the `rtxpt` way: its host library compiles as static `rtxdi_runtime`, the Minimal Sample's two HLSL files compile by ShaderMake from `RTXDI_DIR/Samples/MinimalSample/Shaders`. Native glue `core/rtxdi.cpp` owns everything touching RTXDI C++ types or `ShaderParameters.h` layouts (context, resources, light preparation, constant buffers) behind a flat C API typed in `core/interop/rtxdi.d.ts`. TypeScript holds the app: reusable `examples/rtxdi_minimal/rtxdi_di.ts` (context/resources/light-prep wrappers, render targets) and the minimal frame in `examples/rtxdi_minimal/rtxdi_minimal.ts`.
 
 **Tech Stack:** tslang, Donut/NVRHI (D3D12, Vulkan, inline ray queries), RTXDI SDK 3.0.0, CMake/CTest, HLSL via ShaderMake (DXC).
 
@@ -22,7 +22,7 @@
 - `core/donut.ts` is generated: `python tools/generate_donut_wrappers.py`, never hand-edited.
 - tslang bugs go to `I:\TypeScriptCompiler\TSLANG_ISSUES.md` (Open section) with repro and workaround.
 - Work in a git worktree of branch `rtxdi-minimal` (`superpowers:using-git-worktrees`; memory `worktree-build-setup` for submodules/_deps) — never `git switch` the main checkout `I:\native_ts_graphics`, other sessions share it.
-- Commits on branch `rtxdi-minimal`; messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never stage the unrelated working-tree files (`core/pbrt_scene.ts`, `core/rtxcr_scene.ts`, `core/rtxmg.ts`, `docs/mimalloc.md`).
+- Commits on branch `rtxdi-minimal`; messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never stage the unrelated working-tree files (`examples/denoised_rtao/pbrt_scene.ts`, `core/rtxcr_scene.ts`, `examples/rtxmg_demo/rtxmg.ts`, `docs/mimalloc.md`).
 
 ## Review Focus
 
@@ -88,12 +88,12 @@ Work in `E:\Gits\RTXDI`. Save the patch as `<notes folder>/rtxdi_minimal_referen
 ### Task 4: Reusable TS module + PrepareLights pass
 
 **Files:**
-- Create: `core/rtxdi_di.ts`
-- Test: `examples/rtxdi_minimal.ts` (skeleton: loads Arcade synchronously in test mode, builds AS, runs PrepareLights only, test checks)
+- Create: `examples/rtxdi_minimal/rtxdi_di.ts`
+- Test: `examples/rtxdi_minimal/rtxdi_minimal.ts` (skeleton: loads Arcade synchronously in test mode, builds AS, runs PrepareLights only, test checks)
 
 **Interfaces:**
 - Consumes: Task 3 API.
-- Produces (in `core/rtxdi_di.ts`):
+- Produces (in `examples/rtxdi_minimal/rtxdi_di.ts`):
   - `class RtxdiDI { context; resources; constructor(app: App, scene: SceneHandle, width: int, height: int); prepareLights(commandList): int; setFrameIndex(i: int): void; buffer(which: RtxdiBuffer): BufferHandle; dispose(): void }`
   - `class RtxdiGBuffer { depth; normals; geoNormals; diffuseAlbedo; specularRough; hdrColor; constructor(app: App, width: int, height: int) }` — formats R32_FLOAT, R32_UINT×4, RGBA16_FLOAT as `RenderTargets.cpp`; `class RtxdiRenderTargets { current: RtxdiGBuffer; previous: RtxdiGBuffer; swap(): void }` (check `RenderTargets.cpp` for which textures are doubled and mirror it).
   - `class PrepareLightsPass { constructor(app, bindlessLayout, scene); createBindingSet(di: RtxdiDI): void; dispatch(commandList, di: RtxdiDI): void }` — bindings as `PrepareLightsPass.cpp` (register numbers from `PrepareLights.hlsl`), shader `rtxdi_minimal/PrepareLights_main`.
@@ -102,15 +102,15 @@ Work in `E:\Gits\RTXDI`. Save the patch as `<notes folder>/rtxdi_minimal_referen
 
 - [ ] **Step 1: Write the failing test** — skeleton's `-test` check: `Rtxdi_PrepareLights` returned > 0 lights, and the read-back `LightDataBuffer` has every light's `radiance` nonzero and `center` finite (`isFinite32`); `TestCheck` result names the first failing light.
 - [ ] **Step 2: Run** `build-rtxdi/bin/rtxdi_minimal.exe -dx12 -test`; expected FAIL (pass not implemented).
-- [ ] **Step 3:** Implement `core/rtxdi_di.ts` and the skeleton.
+- [ ] **Step 3:** Implement `examples/rtxdi_minimal/rtxdi_di.ts` and the skeleton.
 - [ ] **Step 4: Run** `-dx12 -test -debug` and `-vk -test -debug`; expected PASS, zero validation messages on both (Review Focus 4).
 - [ ] **Step 5: Commit** `rtxdi_minimal: RTXDI resources and light preparation`.
 
 ### Task 5: The Render pass, UI, Args — the full minimal frame
 
 **Files:**
-- Modify: `examples/rtxdi_minimal.ts`, `core/rtxdi_di.ts` (add `RenderPass`)
-- Modify: `CMakeLists.txt` (`add_tslang_example(rtxdi_minimal core/rtxdi_di.ts ${RTXDI_GLUE_SOURCES} MEDIA fonts)`; add `rtxdi_minimal_shaders` dependency; D3D12 needs no Agility for SM 6.5 — don't link it unless the ray query needs it)
+- Modify: `examples/rtxdi_minimal/rtxdi_minimal.ts`, `examples/rtxdi_minimal/rtxdi_di.ts` (add `RenderPass`)
+- Modify: `CMakeLists.txt` (`add_tslang_example(rtxdi_minimal examples/rtxdi_minimal/rtxdi_di.ts ${RTXDI_GLUE_SOURCES} MEDIA fonts)`; add `rtxdi_minimal_shaders` dependency; D3D12 needs no Agility for SM 6.5 — don't link it unless the ray query needs it)
 
 **Interfaces:**
 - `class RenderPass { constructor(app, bindlessLayout, scene); createBindingSets(tlas: AccelStructHandle, targets: RtxdiRenderTargets, di: RtxdiDI): void; render(commandList, di: RtxdiDI, view: ViewHandle, prevView: ViewHandle, s: RtxdiMinimalSettings, width: int, height: int): void; nextFrame(): void }` — two binding sets (current/previous G-buffer as UAVs t0–t4/u2–u6 per `RAB_Buffers.hlsli`), `nextFrame` swaps them; dispatch `div_ceil(w, RTXDI_SCREEN_SPACE_GROUP_SIZE) × div_ceil(h, ...)` (group size value read from the RTXDI header, as a TS const with a comment).
@@ -140,6 +140,6 @@ Work in `E:\Gits\RTXDI`. Save the patch as `<notes folder>/rtxdi_minimal_referen
 - Modify: `CMakeLists.txt` (tests inside `if (RTXDI_DIR)`), `README.md` (example section + screenshot from a headless dump converted to JPG, credits/license note as rtxpt's)
 
 - [ ] **Step 1:** `add_tslang_example_test(rtxdi_minimal ARGS -width 1280 -height 720 -frames 60)` plus `SUFFIX unbiased ARGS ... -unbiased` and `SUFFIX moving ARGS ... -moveCamera 0.01 0 0`; `NO_DEBUG` on vk only if Task 4 Step 4 could not silence the warning (comment why). Run `ctest --test-dir build-rtxdi -R rtxdi_minimal`; expected all pass.
-- [ ] **Step 2: JIT:** `tslang --shared-libs=build-rtxdi/bin/donut_interop_shared.dll examples/rtxdi_minimal.ts -- -dx12 -test -dumpFrame 60 -dumpPath <scratch>/jit.bin -width 1280 -height 720` → bit-identical to the AOT dump (Review Focus 5).
+- [ ] **Step 2: JIT:** `tslang --shared-libs=build-rtxdi/bin/donut_interop_shared.dll examples/rtxdi_minimal/rtxdi_minimal.ts -- -dx12 -test -dumpFrame 60 -dumpPath <scratch>/jit.bin -width 1280 -height 720` → bit-identical to the AOT dump (Review Focus 5).
 - [ ] **Step 3:** Full `ctest` in `build-rtxdi` (needs the asset dirs per memory `asset-folders-for-full-ctest`); expected no new failures vs main.
 - [ ] **Step 4: Commit** `rtxdi_minimal: tests and README`; then ask the user before pushing / opening the PR.

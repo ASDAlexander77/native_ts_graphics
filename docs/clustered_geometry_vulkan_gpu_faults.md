@@ -1,6 +1,6 @@
 # ClusteredGeometry on Vulkan: GPU faults (resolved)
 
-`examples/clustered_geometry.ts` (the port of DirectX-Graphics-Samples' D3D12RaytracingClusteredGeometry) runs on
+`examples/clustered_geometry/clustered_geometry.ts` (the port of DirectX-Graphics-Samples' D3D12RaytracingClusteredGeometry) runs on
 D3D12's preview and, since #280, on Vulkan through `VK_NV_cluster_acceleration_structure`. While the Vulkan path was
 being written, its test runs faulted the GPU twice, badly enough that the second time only a reboot brought the
 machine back. The cause was an undersized scratch buffer for cluster move operations, fixed in #280.

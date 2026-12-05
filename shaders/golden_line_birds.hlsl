@@ -1,7 +1,7 @@
 // The Golden Line's birds: a port of golden-line's src/effects/birds.js material
 // (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026 Prasenjit (StarKnightt)).
 //
-// One instanced draw of every bird (core/golden_line_birds.ts flies them): each wing bends at the shoulder
+// One instanced draw of every bird (examples/golden_line/golden_line_birds.ts flies them): each wing bends at the shoulder
 // and again at the elbow, the outer half swept back; each wing edge is pushed half a pixel up or down the
 // screen so that seen edge-on it still shows as a stroke; the plumage is dark with a breath of sky, veiled
 // by the air with distance and then fogged as everything else is; and birds too small to show a shape, or

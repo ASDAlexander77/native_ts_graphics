@@ -1,7 +1,7 @@
 // C++ glue of the rtxpt example (NVIDIA's RTX Path Tracing sample, github.com/NVIDIA-RTX/RTXPT): the
 // sample's renderer library (rtxpt_core in CMakeLists.txt: its scene, materials, lights, environment map,
 // the path tracer's run-time pipeline baker, tone mapping and accumulation, compiled from RTXPT_DIR in
-// place) driven for examples/rtxpt.ts, which is the sample's host: what Sample.cpp decides (settings,
+// place) driven for examples/rtxpt/rtxpt.ts, which is the sample's host: what Sample.cpp decides (settings,
 // camera, accumulation, when to rebuild) is there, and RtxptRenderer here holds the sample's C++ objects
 // and does its steps on them (Sample.cpp's and AdvancedSample.cpp's: the reference mode, and the real-time
 // mode with its denoising layers, NRD and TAA, or DLSS / DLSS-RR with upscaling; no RTXDI, SHaRC, sub-sampling,
@@ -112,7 +112,7 @@ void LocalConfig::PostMaterialLoad(donut::engine::Material&)
 {
 }
 
-// What examples/rtxpt.ts decides for a frame, as it writes it (its FS_* offsets): Sample.cpp's m_ui fields
+// What examples/rtxpt/rtxpt.ts decides for a frame, as it writes it (its FS_* offsets): Sample.cpp's m_ui fields
 // and camera that its Render reads. All 4 bytes.
 struct RtxptFrameSettings
 {
@@ -135,13 +135,13 @@ struct RtxptFrameSettings
     uint32_t taaEnableHistoryClamping; uint32_t taaUseHistoryClampRelax; float nrdDisocclusionThreshold; float nrdDisocclusionThresholdAlternate;
     uint32_t nrdUseAlternateDisocclusionThresholdMix; uint32_t samplesPerPixel;
 };
-static_assert(sizeof(RtxptFrameSettings) == 280, "RtxptFrameSettings: examples/rtxpt.ts's FRAME_SETTINGS_SIZE");
+static_assert(sizeof(RtxptFrameSettings) == 280, "RtxptFrameSettings: examples/rtxpt/rtxpt.ts's FRAME_SETTINGS_SIZE");
 static_assert(offsetof(RtxptFrameSettings, apertureRadius) == 48 && offsetof(RtxptFrameSettings, bounceCount) == 64
     && offsetof(RtxptFrameSettings, neeEnabled) == 96 && offsetof(RtxptFrameSettings, envMapEnabled) == 128
     && offsetof(RtxptFrameSettings, toneMapOperator) == 160 && offsetof(RtxptFrameSettings, bloomIntensity) == 192
     && offsetof(RtxptFrameSettings, realtimeMode) == 224 && offsetof(RtxptFrameSettings, resetRealtimeCaches) == 240
     && offsetof(RtxptFrameSettings, taaEnableHistoryClamping) == 256 && offsetof(RtxptFrameSettings, nrdUseAlternateDisocclusionThresholdMix) == 272,
-    "RtxptFrameSettings: examples/rtxpt.ts's FS_* offsets");
+    "RtxptFrameSettings: examples/rtxpt/rtxpt.ts's FS_* offsets");
 
 // Sample.cpp's: input 32-bit radiance scaled to fit the baker's 16-bit range.
 static const float c_envMapRadianceScale = 1.0f / 4.0f;
@@ -280,7 +280,7 @@ struct RtxptRenderer
     // The path tracer's size, and the display's (bigger with DLSS(-RR) upscaling; tone mapping and LdrColor's).
     uint2 renderSize = { 0, 0 };
     uint2 displaySize = { 0, 0 };
-    std::vector<ShaderMacro> globalMacros;      // examples/rtxpt.ts's (Sample::GetPTPipelineGlobalMacros)
+    std::vector<ShaderMacro> globalMacros;      // examples/rtxpt/rtxpt.ts's (Sample::GetPTPipelineGlobalMacros)
     nvrhi::BindingSetHandle bindingSet;
 
     RtxptFrameSettings settings = {};
@@ -818,7 +818,7 @@ struct RtxptRenderer
         denoisingGuidesBaker = std::make_shared<DenoisingGuidesBaker>(device, shaderFactory, renderTargets, shaderDebug, bindingLayout);
     }
 
-    // examples/rtxpt.ts's macros, then the lights baker's (Sample::GetPTPipelineGlobalMacros).
+    // examples/rtxpt/rtxpt.ts's macros, then the lights baker's (Sample::GetPTPipelineGlobalMacros).
     void GetGlobalMacros(std::vector<ShaderMacro>& macros)
     {
         macros = globalMacros;
@@ -1480,7 +1480,7 @@ extern "C"
         r->SetTogglableNodeSelected(index, shown);
     }
 
-    // The path tracer's global shader macros (Sample::GetPTPipelineGlobalMacros, examples/rtxpt.ts's): cleared,
+    // The path tracer's global shader macros (Sample::GetPTPipelineGlobalMacros, examples/rtxpt/rtxpt.ts's): cleared,
     // then added one by one. A change recompiles the path tracer at the next Prepare.
     DONUT_API void Donut_RtxptRendererClearShaderMacros(RtxptRenderer* r)
     {
@@ -1514,7 +1514,7 @@ extern "C"
             neeatQualityPreset);
     }
 
-    // The frame's settings (examples/rtxpt.ts's FRAME_SETTINGS_SIZE bytes) and scene time, then everything up
+    // The frame's settings (examples/rtxpt/rtxpt.ts's FRAME_SETTINGS_SIZE bytes) and scene time, then everything up
     // to the path tracing pass, recorded into the frame's command list. True if the environment map changed:
     // reset the accumulation at the next frame.
     DONUT_API bool Donut_RtxptRendererBeginFrame(RtxptRenderer* r, nvrhi::ICommandList* commandList, const float* frameSettings)

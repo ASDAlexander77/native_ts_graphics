@@ -16,7 +16,7 @@ enum RtxdiBuffer {
 
 // The host side of NVIDIA's RTXDI Minimal Sample (github.com/NVIDIA-RTX/RTXDI, Samples/MinimalSample) that
 // depends on its shaders: the buffers they read and write, the CPU half of the light preparation and the
-// resampling constants with the sample's settings; examples/rtxdi_minimal.ts runs the sample's two compute
+// resampling constants with the sample's settings; examples/rtxdi_minimal/rtxdi_minimal.ts runs the sample's two compute
 // shaders on them. Free the resources with Rtxdi_DestroyResources before the app.
 
 // The shaders' buffers on the app's device (Donut_GetNvrhiDevice), sized for the scene: the task and light

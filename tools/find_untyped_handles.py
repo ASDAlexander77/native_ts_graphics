@@ -1,4 +1,4 @@
-"""Lists the places in core/*.ts and examples/*.ts where Opaque stands for a handle: fields,
+"""Lists the places in core/*.ts and examples/[*/]*.ts where Opaque stands for a handle: fields,
 locals, parameters and callbacks still typed Opaque that hold, receive or pass typed handles.
 
     python tools/find_untyped_handles.py
@@ -44,7 +44,7 @@ def run_tsc():
         with open(config, "w", encoding="utf-8") as f:
             f.write('{"extends": %s, "compilerOptions": {"types": %s, "incremental": false}, "include": %s}' % (
                 json.dumps(os.path.join(ROOT, "tsconfig.json").replace("\\", "/")), entries,
-                json.dumps([os.path.join(ROOT, d, "*.ts").replace("\\", "/") for d in ("core", "examples")])))
+                json.dumps([os.path.join(ROOT, d, "*.ts").replace("\\", "/") for d in ("core", "examples", "examples/*")])))
         result = subprocess.run("npx --no-install tsc --noEmit -p " + config,
                                 cwd=ROOT, capture_output=True, text=True, shell=True)
     return result.stdout
