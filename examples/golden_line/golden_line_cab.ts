@@ -398,15 +398,50 @@ export function cabLimb(points: number[][], radii: number[], seg: int, wide: num
     const side: number[] = [right[0], right[1], right[2]];
     CAB_normalize(side);
     const u: number[] = [0.0, 0.0, 0.0], w: number[] = [0.0, 0.0, 0.0];
+    const radiusAt = (t: number): number => {
+        const k = t * (radii.length - 1);
+        let i: int = Math.floor(k);
+        if (i > radii.length - 2) i = radii.length - 2;
+        const fi: number = i;
+        return radii[i] + (radii[i + 1] - radii[i]) * (k - fi);
+    };
+    const frame = (tangent: number[]): void => {
+        const d = -(side[0] * tangent[0] + side[1] * tangent[1] + side[2] * tangent[2]);
+        u[0] = side[0] + tangent[0] * d; u[1] = side[1] + tangent[1] * d; u[2] = side[2] + tangent[2] * d;
+        CAB_normalize(u);
+        const c = CAB_cross(tangent, u);
+        CAB_normalize(c);
+        w[0] = c[0]; w[1] = c[1]; w[2] = c[2];
+    };
+    const ring = (centre: number[], r: number): void => {
+        const start = part.count();
+        for (let j = 0; j <= seg; j++) {
+            const a = (j / seg) * Math.PI * 2.0;
+            const c = Math.cos(a) * wide * r, s = Math.sin(a) * deep * r;
+            part.vert(centre[0] + u[0] * c + w[0] * s, centre[1] + u[1] * c + w[1] * s, centre[2] + u[2] * c + w[2] * s, 0.0, 1.0, 0.0, 0.0, 0.0);
+        }
+        rings.push(start);
+    };
     // rounded cap, rings, rounded cap
-    CAB_limbCap(part, rings, curve, radii, side, u, w, seg, wide, deep, 0.0, -1.0, 3, -1);
+    const cap = (t: number, dir: number, k0: int, kstep: int): void => {
+        const p = curve.getPointAt(t), tangent = curve.getTangentAt(t);
+        frame(tangent);
+        const r = radiusAt(t);
+        for (let q = 0; q < 3; q++) {
+            const k = k0 + kstep * q;
+            const a = (k / 3.0) * (Math.PI / 2.0);
+            const sc = dir * Math.sin(a) * r * 0.75;
+            ring([p[0] + tangent[0] * sc, p[1] + tangent[1] * sc, p[2] + tangent[2] * sc], CAB_max(0.002, Math.cos(a) * r));
+        }
+    };
+    cap(0.0, -1.0, 3, -1);
     for (let i = 0; i <= n; i++) {
         const t = i / n;
         const p = curve.getPointAt(t);
-        CAB_limbFrame(side, u, w, curve.getTangentAt(t));
-        CAB_limbRing(part, rings, u, w, seg, wide, deep, p, CAB_limbRadius(radii, t));
+        frame(curve.getTangentAt(t));
+        ring(p, radiusAt(t));
     }
-    CAB_limbCap(part, rings, curve, radii, side, u, w, seg, wide, deep, 1.0, 1.0, 1, 1);
+    cap(1.0, 1.0, 1, 1);
     for (let k = 0; k < rings.length - 1; k++) {
         const lo = rings[k], hi = rings[k + 1];
         for (let j = 0; j < seg; j++) part.quad(lo + j, lo + j + 1, hi + j + 1, hi + j);
@@ -420,44 +455,6 @@ export function cabLimb(points: number[][], radii: number[], seg: int, wide: num
     const out = (part.p[first * 3] - mid[0]) * nx + (part.p[first * 3 + 1] - mid[1]) * ny + (part.p[first * 3 + 2] - mid[2]) * nz;
     if (out < 0.0) part.flip();
     return part;
-}
-
-// cabLimb's helpers (closures in cab.js; module functions here so -mm=own sees what they touch)
-function CAB_limbRadius(radii: number[], t: number): number {
-    const k = t * (radii.length - 1);
-    let i: int = Math.floor(k);
-    if (i > radii.length - 2) i = radii.length - 2;
-    const fi: number = i;
-    return radii[i] + (radii[i + 1] - radii[i]) * (k - fi);
-}
-function CAB_limbFrame(side: number[], u: number[], w: number[], tangent: number[]): void {
-    const d = -(side[0] * tangent[0] + side[1] * tangent[1] + side[2] * tangent[2]);
-    u[0] = side[0] + tangent[0] * d; u[1] = side[1] + tangent[1] * d; u[2] = side[2] + tangent[2] * d;
-    CAB_normalize(u);
-    const c = CAB_cross(tangent, u);
-    CAB_normalize(c);
-    w[0] = c[0]; w[1] = c[1]; w[2] = c[2];
-}
-function CAB_limbRing(part: Part, rings: int[], u: number[], w: number[], seg: int, wide: number, deep: number, centre: number[], r: number): void {
-    const start = part.count();
-    for (let j = 0; j <= seg; j++) {
-        const a = (j / seg) * Math.PI * 2.0;
-        const c = Math.cos(a) * wide * r, s = Math.sin(a) * deep * r;
-        part.vert(centre[0] + u[0] * c + w[0] * s, centre[1] + u[1] * c + w[1] * s, centre[2] + u[2] * c + w[2] * s, 0.0, 1.0, 0.0, 0.0, 0.0);
-    }
-    rings.push(start);
-}
-function CAB_limbCap(part: Part, rings: int[], curve: CAB_Curve, radii: number[], side: number[], u: number[], w: number[],
-    seg: int, wide: number, deep: number, t: number, dir: number, k0: int, kstep: int): void {
-    const p = curve.getPointAt(t), tangent = curve.getTangentAt(t);
-    CAB_limbFrame(side, u, w, tangent);
-    const r = CAB_limbRadius(radii, t);
-    for (let q = 0; q < 3; q++) {
-        const k = k0 + kstep * q;
-        const a = (k / 3.0) * (Math.PI / 2.0);
-        const sc = dir * Math.sin(a) * r * 0.75;
-        CAB_limbRing(part, rings, u, w, seg, wide, deep, [p[0] + tangent[0] * sc, p[1] + tangent[1] * sc, p[2] + tangent[2] * sc], CAB_max(0.002, Math.cos(a) * r));
-    }
 }
 
 /** limb with the default options. */

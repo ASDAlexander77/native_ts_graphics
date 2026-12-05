@@ -860,20 +860,6 @@ function SAL_rearAt(B: SAL_ChairBack, x: number, y: number, lift: number): numbe
     return [q[0], q[1], q[2] - lift];
 }
 
-// (Module functions: -mm=own (pre-alpha145) takes a closure given straight to surface() as moving a
-// class-instance local it captures, so the chair back / wing could not be used again; a parameter it borrows.)
-function SAL_backFace(B: SAL_ChairBack, front: boolean): Part {
-    return surface((u: number, v: number): number[] => {
-        const x = B.gridX(u);
-        const t = 1.0 - Math.pow(1.0 - v, front ? 1.3 : 1.6);
-        return B.backPoint(x, 0.4 + (B.crownY(x) - 0.4) * t, front);
-    }, front ? 32 : 14, front ? 40 : 14, (x: number, y: number, z: number): number[] => [0.0, 0.05, front ? 1.0 : -1.0]);
-}
-function SAL_wingFace(W: SAL_Wing, outer: boolean): Part {
-    return surface((u: number, v: number): number[] => W.wingPoint(SAL_spread(u), 1.0 - Math.pow(1.0 - v, 1.5), outer), 16, 18,
-        (x: number, y: number, z: number): number[] => [outer ? 1.0 : -1.0, 0.0, 0.0]);
-}
-
 function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
     const out = new SAL_Chair();
     const legX: number[] = [-0.275, 0.275], legZ: number[] = [-0.235, 0.215];
@@ -899,7 +885,11 @@ function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
     const B = SAL_chairBack();
     for (let f = 0; f < 2; f++) {
         const front = f === 0;
-        const part = SAL_backFace(B, front);
+        const part = surface((u: number, v: number): number[] => {
+            const x = B.gridX(u);
+            const t = 1.0 - Math.pow(1.0 - v, front ? 1.3 : 1.6);
+            return B.backPoint(x, 0.4 + (B.crownY(x) - 0.4) * t, front);
+        }, front ? 32 : 14, front ? 40 : 14, (x: number, y: number, z: number): number[] => [0.0, 0.05, front ? 1.0 : -1.0]);
         if (front) out.add(SAL_VELVET, part, new Style().withFn(SAL_CH_COLOR, SAL_dimpled()));
         else out.add(SAL_VELVET, part, SAL_FIN.claret);
     }
@@ -946,7 +936,8 @@ function SAL_buildChair(C: SAL_Ctx): SAL_Chair {
         const s = si === 0 ? 1.0 : -1.0;
         for (let o = 0; o < 2; o++) {
             const outer = o === 0;
-            const face = SAL_wingFace(W, outer);
+            const face = surface((u: number, v: number): number[] => W.wingPoint(SAL_spread(u), 1.0 - Math.pow(1.0 - v, 1.5), outer), 16, 18,
+                (x: number, y: number, z: number): number[] => [outer ? 1.0 : -1.0, 0.0, 0.0]);
             const st = outer ? SAL_FIN.claret : SAL_FIN.crimson;
             if (s > 0.0) out.add(SAL_VELVET, face, st);
             else out.add(SAL_VELVET, face.mirrorX(), st);
