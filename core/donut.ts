@@ -148,6 +148,19 @@ export class App {
         return Donut_CreateTextureWithLevels(this.handle, width, height, mipLevels, format, debugName);
     }
 
+    // Volume texture of width x height x depth (one level) for shaders to read (Texture3D<...>), written
+    // with Donut_WriteVolumeTexture or, if unorderedAccess, by compute shaders too (RWTexture3D<...>);
+    // resting at ShaderResource.
+    createVolumeTexture(width: int, height: int, depth: int, format: Format, unorderedAccess: boolean, debugName: string): TextureHandle {
+        return Donut_CreateVolumeTexture(this.handle, width, height, depth, format, unorderedAccess, debugName);
+    }
+
+    // Texture of width x height with mipLevels levels that compute shaders write (RWTexture2D<...>, level 0
+    // with Donut_BindTextureUAV) and Donut_CreateMipMapGenPass fills down; resting at ShaderResource.
+    createMipmappedUAVTexture(width: int, height: int, mipLevels: int, format: Format, debugName: string): TextureHandle {
+        return Donut_CreateMipmappedUAVTexture(this.handle, width, height, mipLevels, format, debugName);
+    }
+
     // Render target that shaders also read and write as a UAV (RWTexture2D<...>), resting at
     // UnorderedAccess.
     createRenderTargetUAVTexture(width: int, height: int, format: Format, debugName: string): TextureHandle {
@@ -2276,6 +2289,12 @@ export class CommandList {
     // rowPitch bytes apart, copied during the call, into an open command list.
     writeTextureLevel(texture: TextureHandle, mipLevel: int, data: Opaque, rowPitch: int): void {
         Donut_WriteTextureLevel(this.handle, texture, mipLevel, data, rowPitch);
+    }
+
+    // Uploads a volume texture from data: rows rowPitch bytes apart, slices depthPitch bytes apart, copied
+    // during the call, into an open command list.
+    writeVolumeTexture(texture: TextureHandle, data: Opaque, rowPitch: int, depthPitch: int): void {
+        Donut_WriteVolumeTexture(this.handle, texture, data, rowPitch, depthPitch);
     }
 
     // Before a dispatch whose shaders write a buffer through its device address (NVRHI can't see

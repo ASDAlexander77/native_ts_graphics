@@ -6385,6 +6385,54 @@ extern "C"
             data, static_cast<size_t>(rowPitch));
     }
 
+    // Volume texture of width x height x depth in `format` (one level) for shaders to read
+    // (Texture3D<...>), written with Donut_WriteVolumeTexture or, if unorderedAccess, by compute shaders
+    // too (RWTexture3D<...>); resting at ShaderResource.
+    DONUT_API nvrhi::ITexture* Donut_CreateVolumeTexture(App* app, int width, int height, int depth, int format, bool unorderedAccess,
+        const char* debugName)
+    {
+        auto desc = nvrhi::TextureDesc()
+            .setDimension(nvrhi::TextureDimension::Texture3D)
+            .setFormat(static_cast<nvrhi::Format>(format))
+            .setWidth(static_cast<uint32_t>(width))
+            .setHeight(static_cast<uint32_t>(height))
+            .setDepth(static_cast<uint32_t>(depth))
+            .setIsUAV(unorderedAccess)
+            .setDebugName(debugName)
+            .setInitialState(nvrhi::ResourceStates::ShaderResource)
+            .setKeepInitialState(true);
+
+        App* a = app;
+        return a->Own(a->device()->createTexture(desc));
+    }
+
+    // Texture of width x height with mipLevels levels in `format` that compute shaders write
+    // (RWTexture2D<...>) and Donut_CreateMipMapGenPass fills down; resting at ShaderResource.
+    DONUT_API nvrhi::ITexture* Donut_CreateMipmappedUAVTexture(App* app, int width, int height, int mipLevels, int format,
+        const char* debugName)
+    {
+        auto desc = nvrhi::TextureDesc()
+            .setFormat(static_cast<nvrhi::Format>(format))
+            .setWidth(static_cast<uint32_t>(width))
+            .setHeight(static_cast<uint32_t>(height))
+            .setMipLevels(static_cast<uint32_t>(mipLevels))
+            .setIsUAV(true)
+            .setDebugName(debugName)
+            .setInitialState(nvrhi::ResourceStates::ShaderResource)
+            .setKeepInitialState(true);
+
+        App* a = app;
+        return a->Own(a->device()->createTexture(desc));
+    }
+
+    // Uploads a volume texture from data: rows rowPitch bytes apart, slices depthPitch bytes apart,
+    // copied during the call, recorded into an open command list.
+    DONUT_API void Donut_WriteVolumeTexture(nvrhi::ICommandList* commandList, nvrhi::ITexture* texture, const void* data, int rowPitch,
+        int depthPitch)
+    {
+        commandList->writeTexture(texture, 0, 0, data, static_cast<size_t>(rowPitch), static_cast<size_t>(depthPitch));
+    }
+
     // Render target of width x height in `format` that shaders also read and write as a UAV
     // (RWTexture2D<...>), e.g. one pass's output another's compute shaders read; resting at
     // UnorderedAccess. Returns null on failure.

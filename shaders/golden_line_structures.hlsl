@@ -838,18 +838,6 @@ float yardsIn(float fromIn, float toOut)
     return g.cameraPos.z > sg.tunnel.y ? toOut : g.cameraPos.z < sg.tunnel.x ? fromIn : min(fromIn, toOut);
 }
 
-// atmosphere.js's aerialAt: the colour of the air in front of a world point, and how much of it shows through.
-float4 aerialAt(float3 world)
-{
-    float3 v = world - g.cameraPos.xyz;
-    float dist = length(v);
-    float3 rd = v / max(dist, 1e-4);
-    float air = max(dist - 35, 0);
-    float depth = g.fogSun.w * air + valleyDepth(g.cameraPos.xyz, rd, dist) * sstep(20, 220, dist);
-    float3 T = exp(-float3(0.9, 1.0, 1.16) * (depth * g.valley.z));
-    return float4(hazeColor(rd), dot(T, 1.0 / 3.0));
-}
-
 struct LiningVertex
 {
     float3 position : POSITION;
