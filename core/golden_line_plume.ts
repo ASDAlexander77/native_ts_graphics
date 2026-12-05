@@ -10,8 +10,8 @@
 // ground shadow reads). Computes in doubles as the JavaScript does (the Float32Array maps rounded where it
 // stores them), so the same frames give the same puffs (checked against the original's dumps).
 //
-// The original's drone and inspect shots (frame.shotId) are not ported: frame.aerialShot stands for "the shot
-// is the drone or the inspect camera", which our app never sets, so `aerial` stays 0.
+// frame.aerialShot: the shot is the drone chase or a still (-eye) camera (the original's shotId 'drone' or
+// 'inspect'), from which the swollen tail of the plume is seen.
 //
 // Imported with `import { Plume, PlumeFrame } from "../core/golden_line_plume";` (from examples/).
 
@@ -422,7 +422,7 @@ export class PlumeFrame {
     forwardY = 0.0;
     forwardZ = 1.0;
     cut: int = 0;                 // counts the camera's cuts
-    aerialShot = false;           // the drone or inspect shot (never, in our app)
+    aerialShot = false;           // the drone chase or a still camera
     interior = false;             // the camera rides inside the train
     tunnelFactor = 0.0;           // how deep the camera is in a bore
     originZ = 0.0;                // the floating origin

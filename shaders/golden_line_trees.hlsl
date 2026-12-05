@@ -78,7 +78,14 @@ struct TreeGlobals
     float4 wind;             // xy: direction; z: time (seconds, wrapped); w: strength
     float4 cascades[4];      // the view-depth slice each shadow cascade covers, as a sphere (centre, radius)
     float4 sun;              // xyz: away from the sun; w: the slope of its rays (rise over run, at least 0.035)
+    // The rule that keeps a viewpoint open (trees.js's clearA, clearB). A: camera x, render z, sight slope,
+    // eye height. B: mode (0 none, 1 a still view, 2 the drone), reach in metres, the camera's offset from
+    // the line, rail height.
+    float4 clearA;
+    float4 clearB;
 };
+
+static const float LATERAL_BIAS = 2600;
 
 cbuffer c_Trees : register(b2)
 {
@@ -230,6 +237,12 @@ struct Instance
     float horizon;
 };
 
+// 1 for trees in the foreground of a wide static view (the viaduct shot, which holds reach 190).
+float wideView(float3 base)
+{
+    return step(0.5, tg.clearB.x) * step(tg.clearB.x, 1.5) * step(100, tg.clearB.y) * sstep(230, 170, length(base.xz - tg.clearA.xy));
+}
+
 Instance readInstance(uint instance)
 {
     uint idx = t_visible[draw.offset + instance];
@@ -244,7 +257,29 @@ Instance readInstance(uint instance)
     // b.x packs the offset from the line (half metres) with the yaw.
     float packed = floor(b.x / 8);
     inst.yaw = b.x - packed * 8;
-    inst.scale = a.w;
+    float lateral = packed * 0.5 - LATERAL_BIAS;
+    // A tree that would wall off the view grows only as high as the sight line allows, so the ground in
+    // front of a viewpoint stays wooded with young growth. The shadow casters follow the same rule.
+    float4 cA = tg.clearA, cB = tg.clearB;
+    float H = protoDims(inst.proto).x * a.w;
+    float level = length(inst.base.xz - cA.xy);
+    float radialTop = cA.w + level * cA.z;
+    float across = lateral / cB.z;                      // 0 on the line, 1 level with the camera
+    // (kept well under the lens's line to the wheels, so no crown ever stands across the running gear)
+    float planeTop = cB.w + 1.2 + (cA.w - cB.w - 1.5) * saturate(across) * 0.72;
+    float inBand = sstep(-0.25, 0.0, across) * (1 - sstep(abs(cB.z) + 10, abs(cB.z) + 16, abs(lateral)));
+    bool chase = cB.x > 1.5;
+    // The camera looks down, so a crown just under the drone's own flight line still fills the bottom of
+    // the frame. In that strip (again by distance from the track only) tops stay well below the lens.
+    float underLens = sstep(abs(cB.z) - 26, abs(cB.z) - 17, abs(lateral));
+    float chaseTop = lerp(planeTop, min(planeTop, cB.w + max((cA.w - cB.w) * 0.34, 2.8)), underLens);
+    float allowed = (chase ? chaseTop : radialTop) - inst.base.y;
+    float weight = saturate((cB.y - level) / (chase ? 90.0 : 24.0)) * (chase ? inBand : 1.0) * step(0.5, cB.x);
+    float shrink = lerp(1, clamp(allowed / max(H, 0.1), 0.16, 1), weight);
+    // The trees right under a long viewpoint are seen as a row of crowns: give them very unlike heights.
+    float uneven = frac(inst.rnd * 23.17) * 0.58 + 0.64;
+    inst.scale = a.w * shrink * lerp(1, uneven, wideView(inst.base) * (weight > 0.01 ? 0.45 : 1.0));
+    inst.widthJitter *= (1 - shrink) * 1.3 + 1;
     inst.tint = b.y;
     inst.horizon = b.w;
     return inst;
@@ -285,17 +320,23 @@ float handOver(Instance inst)
 void instanceColours(Instance inst, out float3 colA, out float3 colB)
 {
     uint p = inst.proto;
-    float t1 = sstep(0.0, 0.55, inst.tint);
-    float t2 = sstep(0.55, 1.0, inst.tint);
+    // (the same goes for the yellowest tints of birch and poplar in the foreground of a wide view)
+    float wide = wideView(inst.base);
+    float tone = inst.tint * (1 - wide * 0.62);
+    float t1 = sstep(0.0, 0.55, tone);
+    float t2 = sstep(0.55, 1.0, tone);
     float3 A = lerp(lerp(palette(p, 0), palette(p, 2), t1), palette(p, 4), t2);
     float3 B = lerp(lerp(palette(p, 1), palette(p, 3), t1), palette(p, 5), t2);
-    bool autumn = frac(inst.rnd * 13.71) < protoDims(p).w;
+    // No blazing autumn crown in the foreground of a wide view: at the edge of the frame it reads as a card.
+    bool autumn = frac(inst.rnd * 13.71) < protoDims(p).w * (1 - wide);
     float4 drift = t_noise.SampleLevel(s_wrap, inst.base.xz / 256, 0);
     float4 drift2 = t_noise.SampleLevel(s_wrap, inst.base.xz / 64 + float2(0.31, 0.12), 0);
     float bright = (frac(inst.rnd * 29.37) * 0.34 + 0.82) * ((drift.g - 0.5) * 0.7 + (drift2.r - 0.5) * 0.45 + 1);
     float3 warm = 1 + float3(0.3, 0.1, -0.12) * (drift.r - 0.5);
     colA = (autumn ? palette(p, 6) : A) * bright * warm;
-    colB = (autumn ? palette(p, 7) : B) * bright * warm;
+    // Under the wide view the leaves are turned toward olive: a yellow crown cut by the frame reads as a card.
+    float3 lighter = lerp(B, float3(B.y * 0.55, B.y * 0.7, B.z), wide);
+    colB = (autumn ? palette(p, 7) : lighter) * bright * warm;
 }
 
 struct TreeVertex
