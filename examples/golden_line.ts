@@ -16,8 +16,9 @@ import { SunShadows, SH_CASCADES } from "../core/golden_line_shadows";
 import { Steam, SteamLight } from "../core/golden_line_steam";
 import { Motes } from "../core/golden_line_motes";
 import { Bloom } from "../core/golden_line_bloom";
-import { Cameraman, ShotContext, ShotOptions, ShotPose, SHOT_NAMES, SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB } from "../core/golden_line_shots";
+import { Cameraman, ShotContext, ShotOptions, ShotPose, SHOT_NAMES, shTrainLength, SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB } from "../core/golden_line_shots";
 import { Birds } from "../core/golden_line_birds";
+import { Hud } from "../core/golden_line_hud";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -56,8 +57,10 @@ import { Birds } from "../core/golden_line_birds";
 // own; by hand the keys 1-5 and C choose a camera, and dragging with the left button looks about. After
 // dusk the engine's headlight throws its pool on the line ahead (train/index.js's SpotLight).
 // W and S open and close the throttle (or the panel's speed; -speed <m/s> starts the ride at it).
-// -clock <seconds> holds the ride's clock still, as the original's captures are taken. Photo mode and the
-// sound aren't ported yet.
+// -clock <seconds> holds the ride's clock still, as the original's captures are taken. The HUD
+// (golden_line_hud.ts, hud.js) shows the hour, the next station, the speed and the buttons; H (or its button)
+// hides it all for photo mode, a click or Escape brings it back, / shows the keys (-nohud: no HUD; -hud: in
+// a -test still too). The sound isn't ported yet.
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -119,6 +122,11 @@ namespace GoldenLine {
     // The panel's camera buttons, in the original's key order (1-5, C).
     const GL_SHOT_LABELS: string[] = ["Drone chase", "Beside the rails", "Viaduct", "Window seat", "Out of the tunnel", "Driver's cab"];
     const GL_SHOT_ORDER: int[] = [SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB];
+    // the HUD's label for each camera key (controls.js's SHOT_NAMES, the page folding their double spaces), in
+    // GL_SHOT_ORDER
+    const GL_SHOT_KEY_NAMES: string[] = ["1 Drone", "2 Trackside", "3 Viaduct", "4 Window seat", "5 Tunnel exit"];
+    // a click that wanders no further than this many pixels is a click, not a drag (controls.js's CLICK_SLOP)
+    const CLICK_SLOP = 6.0;
 
     // How far ahead of and behind the camera the ground is kept (the original's streamer).
     const BEHIND = 1100.0;
@@ -374,6 +382,10 @@ namespace GoldenLine {
         // -director: the original's director mode from the start (cameraman.js): it cuts from take to take
         // every 6 to 10 seconds, sending the train on down the line when the next take needs somewhere else.
         director = false;
+        // -hud: the HUD in a -test still too, all of it at once (the keys shown; the frame then goes unchecked);
+        // -nohud: no HUD at all.
+        hud = false;
+        noHud = false;
         // -noshadows: no sun shadow cascades (the baked hill shadows stay).
         noShadows = false;
         variant = 0;
@@ -410,6 +422,10 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-noshadows") {
                     this.noShadows = true;
+                } else if (arg == "-hud") {
+                    this.hud = true;
+                } else if (arg == "-nohud") {
+                    this.noHud = true;
                 } else if (arg == "-fov" && i + 1 < this.argc) {
                     this.fov = parseFloat(this[i + 1]);
                     i++;
@@ -601,6 +617,11 @@ namespace GoldenLine {
         private steam: Steam;
         private motes: Motes;
         private bloom: Bloom;
+        // the HUD and photo mode (hud.js): its words in the ImGui pass, its shapes over the finished frame
+        readonly hud: Hud;
+        private pressX = 0.0;
+        private pressY = 0.0;
+        private pressMoved = 0.0;
         private glowSampler: SamplerHandle | null = null;
         private steamLight = new SteamLight();
         private steamCut = true;
@@ -653,6 +674,10 @@ namespace GoldenLine {
             this.steam = new Steam(app, this.world);
             this.motes = new Motes(app);
             this.bloom = new Bloom(app);
+            this.hud = new Hud(app, shTrainLength());
+            // (in a -test still only when asked for: its shades cover the corners the test looks at)
+            this.hud.enabled = !args.noUI && !args.noHud && (!args.test || args.hud);
+            this.hud.still = args.test && args.hud;
             this.birds = new Birds(app, this.world);
             this.structures = new StructuresRenderer(app, this.world);
             this.shadows = new SunShadows(app);
@@ -802,6 +827,7 @@ namespace GoldenLine {
             this.tonemapLayout = app.createBindingLayout(tonemapLayoutDesc, ShaderType.All);
             // the glow (pipeline.js: bloom on real light), added by the tone mapping
             this.bloom.init("golden_line_bloom.hlsl");
+            this.hud.init("golden_line_hud.hlsl");
             this.glowSampler = app.createSampler(1, 0, 0);
 
             const pass = app.addPass();
@@ -815,7 +841,7 @@ namespace GoldenLine {
         }
 
         // The original's keys (controls.js): 1-5 the cameras, C into the driver's cab and back out to the
-        // drone, D director mode, W/S the throttle while held.
+        // drone, D director mode, W/S the throttle while held, H photo mode (Esc back out of it), ? the keys.
         onKey(key: Key, scancode: ScanCode, action: Action, mods: KeyMods): int {
             if (key == Key.W || key == Key.S) {
                 const held = action != Action.Release;
@@ -829,16 +855,41 @@ namespace GoldenLine {
             if (action != Action.Press) {
                 return 0;
             }
+            const hud = this.hud;
             if (key >= Key.Num1 && key <= Key.Num1 + 4) {
                 this.setShot(GL_SHOT_ORDER[key - Key.Num1]);
+                hud.reveal(GL_SHOT_KEY_NAMES[key - Key.Num1], 3.0, false);
                 return 1;
             }
             if (key == Key.C) {
-                this.setShot(this.targetShot != SHOT_CAB ? SHOT_CAB : SHOT_DRONE);
+                hud.setPhoto(false);
+                const into = this.targetShot != SHOT_CAB;
+                this.setShot(into ? SHOT_CAB : SHOT_DRONE);
+                hud.reveal(into ? "Driver's cab" : GL_SHOT_KEY_NAMES[0], 3.0, false);
                 return 1;
             }
             if (key == Key.D) {
+                hud.setPhoto(false);
                 this.setDirector(!this.director);
+                if (this.director) {
+                    hud.hideLabel();
+                } else {
+                    hud.reveal("Manual", 3.0, false);
+                }
+                return 1;
+            }
+            if (key == Key.H) {
+                if (!this.director) {
+                    hud.togglePhoto();
+                }
+                return 1;
+            }
+            if (key == Key.Escape) {
+                hud.setPhoto(false);
+                return 1;
+            }
+            if (key == Key.Slash) {
+                hud.reveal("Controls", 6.0, true);
                 return 1;
             }
             return 0;
@@ -847,6 +898,18 @@ namespace GoldenLine {
         // Dragging with the left button looks about (controls.js: 0.0023 and 0.0021 radians a pixel).
         onMouseButton(button: MouseButton, action: Action, mods: KeyMods): int {
             if (button == MouseButton.Left) {
+                if (action == Action.Press) {
+                    // a press on one of the HUD's buttons is not a drag on the scene
+                    if (this.hud.press(this.mouseX, this.mouseY)) {
+                        return 1;
+                    }
+                    this.pressX = this.mouseX;
+                    this.pressY = this.mouseY;
+                    this.pressMoved = 0.0;
+                } else if (this.dragging && this.pressMoved < CLICK_SLOP && !this.director) {
+                    // in photo mode a click is the way back
+                    this.hud.setPhoto(false);
+                }
                 this.dragging = action == Action.Press;
                 this.dragStarted = false;
             }
@@ -860,8 +923,13 @@ namespace GoldenLine {
                 }
                 this.dragStarted = true;
             }
+            if (this.dragging) {
+                this.pressMoved = Math.max(this.pressMoved, Math.sqrt((x - this.pressX) * (x - this.pressX) + (y - this.pressY) * (y - this.pressY)));
+            }
             this.mouseX = x;
             this.mouseY = y;
+            this.hud.mouseX = x;
+            this.hud.mouseY = y;
             return 0;
         }
 
@@ -881,6 +949,17 @@ namespace GoldenLine {
             if (this.riding && this.args.trainZ < 0.0) {
                 this.stepShot(elapsedSeconds);
             }
+            const ride = this.hud.ride;
+            const world = this.world.value;
+            ride.t = this.tod.t;
+            ride.stars = this.tod.numbers[STARS];
+            ride.sFront = this.trainFront();
+            ride.valley = world.terrain.biomeAt(world.track.zOfS(ride.sFront)).viaduct;
+            ride.speed = this.trainSpeed;
+            ride.topSpeed = MAX_SPEED;
+            ride.inCab = this.targetShot == SHOT_CAB;
+            ride.director = this.director;
+            this.hud.update(world, elapsed);
             this.cloudShiftX += elapsedSeconds * 0.00042;
             this.cloudShiftY += elapsedSeconds * 0.00017;
             this.app.setInformativeWindowTitle(WINDOW_TITLE);
@@ -902,6 +981,7 @@ namespace GoldenLine {
             this.birds.releasePipelines();
             this.motes.releasePipelines();
             this.bloom.releaseTargets();
+            this.hud.releasePipelines();
             this.terrainPipeline = null;
             this.terrainShadowPipeline = null;
             this.skyPipeline = null;
@@ -966,6 +1046,7 @@ namespace GoldenLine {
             this.birds.createPipelines(hdrFramebuffer);
             this.motes.createPipelines(hdrFramebuffer);
             this.bloom.createTargets(hdr, width, height);
+            this.hud.createPipelines(ldr);
 
             // The sky after the ground, only where nothing was drawn.
             const skyDesc = GraphicsPipelineDesc.create(this.skyVS, this.skyPS);
@@ -1856,7 +1937,13 @@ namespace GoldenLine {
             frame.drawAddBindingSet(this.tonemapSet);
             frame.drawVertices(3);
 
-            this.app.blitTexture(frame, ldr);
+            // the frame into the back buffer: with the HUD's shapes over it, else as it is (the HUD's words come
+            // after, in the ImGui pass)
+            this.hud.width = width;
+            this.hud.height = height;
+            if (!this.hud.draw(commandList, frame)) {
+                this.app.blitTexture(frame, ldr);
+            }
         }
 
         // The ground, the trees and the sky into a framebuffer of the HDR target's formats.
@@ -1910,12 +1997,28 @@ namespace GoldenLine {
         }
 
         init(app: App) {
-            return !app.addImGuiPass(this.buildUI).isNull();
+            const imgui = app.addImGuiPass(this.buildUI);
+            if (imgui.isNull()) {
+                return false;
+            }
+            this.pass.hud.initFonts(imgui);
+            return true;
         }
 
         buildUI() {
+            const hud = this.pass.hud;
+            hud.build();
+            // photo mode clears the screen, this panel too
+            if (hud.photo) {
+                return;
+            }
             const tod = this.pass.tod;
-            ImGui.setNextWindowPos(10.0, 10.0);
+            // (under the HUD's hour while the HUD is up)
+            if (hud.enabled && !this.pass.director) {
+                ImGui.setNextWindowPos(Math.min(34.0, Math.max(16.0, hud.width * 0.024)), 96.0);
+            } else {
+                ImGui.setNextWindowPos(10.0, 10.0);
+            }
             ImGui.begin("The Golden Line", true);
             const t = ImGui.sliderFloat("Hour", tod.t, 0.0, 1.0);
             if (t != tod.t) {
@@ -1966,6 +2069,7 @@ namespace GoldenLine {
         // (read before args moves into the pass)
         const noUI = args.noUI;
         const test = args.test;
+        const hud = args.hud;
         const view = args.view;
         const pass = new GroundAndSkyPass(app, args);
         if (!pass.init()) {
@@ -1985,7 +2089,8 @@ namespace GoldenLine {
         app.run();
         let result = 0;
         if (test) {
-            result = app.finishTest(checkFrame(app, view));
+            // (a still with the HUD isn't checked: its shades darken the corners the checks look at)
+            result = app.finishTest(hud ? "" : checkFrame(app, view));
         }
         app.destroy();
         return result;

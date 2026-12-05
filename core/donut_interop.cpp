@@ -8089,6 +8089,9 @@ extern "C"
     {
         donut::vfs::NativeFileSystem fs;
         auto font = imguiPass->CreateFontFromFile(fs, GetExecutablePath().parent_path() / path, float(size));
+        // (an unreadable file gives a font the pass doesn't keep: the pointer would dangle)
+        if (!font->HasFontData())
+            return nullptr;
         return font.get();
     }
 
