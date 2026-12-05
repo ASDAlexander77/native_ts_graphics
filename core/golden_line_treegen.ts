@@ -337,8 +337,7 @@ function solidBark(strip: int, r: number, g: number, b: number, aoAbove: number,
 
 // Swept tube along a polyline.
 function emitTube(geo: Geo, tube: Tube, sides: int, bark: Bark, atlas: boolean) {
-    // read through tube.pts, not a local of it: tslang -mm=own (pre-alpha145) takes an element of such a local, given to a
-    // method returning `this`, for a stored borrow
+    const pts = tube.pts;
     const radii = tube.radii;
     let frame = V0();
     let haveFrame = false;
@@ -349,9 +348,9 @@ function emitTube(geo: Geo, tube: Tube, sides: int, bark: Bark, atlas: boolean) 
     const vSpan = Math.max(0.9, Math.PI * 2.0 * (radii[0] * 0.8) * 4.0);
     const t = V0();
     const col: number[] = [0.0, 0.0, 0.0];
-    const n = tube.pts.length;
+    const n = pts.length;
     for (let i = 0; i < n; i++) {
-        t.copy(tube.pts[Math.min(n - 1, i + 1)]).sub(tube.pts[Math.max(0, i - 1)]).normalize();
+        t.copy(pts[Math.min(n - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize();
         if (!haveFrame) {
             haveFrame = true;
             frame.set(1.0, 0.0, 0.0);
@@ -362,14 +361,14 @@ function emitTube(geo: Geo, tube: Tube, sides: int, bark: Bark, atlas: boolean) 
         frame.addScaledVector(t, -frame.dot(t)).normalize();
         const side = V0().crossVectors(t, frame).normalize();
         if (i > 0) {
-            length += tube.pts[i].distanceTo(tube.pts[i - 1]);
+            length += pts[i].distanceTo(pts[i - 1]);
         }
-        bark.color(tube.pts[i].y, tube, col);
-        const ao = bark.ao(tube.pts[i].y);
+        bark.color(pts[i].y, tube, col);
+        const ao = bark.ao(pts[i].y);
         for (let k = 0; k <= sides; k++) {
             const ang = (k / sides) * Math.PI * 2.0;
             const dir = V0().addScaledVector(frame, Math.cos(ang)).addScaledVector(side, Math.sin(ang));
-            const p = V0().copy(tube.pts[i]).addScaledVector(dir, radii[i]);
+            const p = V0().copy(pts[i]).addScaledVector(dir, radii[i]);
             let u = 0.0;
             let v = 0.0;
             if (atlas) {

@@ -48,15 +48,15 @@ export function toInt32(x: number): int {
     return i;
 }
 
-// The rng.js constants above 0x7fffffff, as the int32 they wrap to.
-const H0: int = -1640531527;   // 0x9e3779b9
-const H1: int = -2048144789;   // 0x85ebca6b
-const H2: int = 739982445;     // 0x2c1b3c6d
-const H3: int = -1028477387;   // 0xc2b2ae35
-const H4: int = 695872825;     // 0x297a2d39
-const H5: int = 668265263;     // 0x27d4eb2f
-const H6: int = 374761393;     // 0x165667b1
-const MULBERRY: int = 1831565813;   // 0x6d2b79f5
+// The rng.js constants.
+const H0: int = 0x9e3779b9;
+const H1: int = 0x85ebca6b;
+const H2: int = 0x2c1b3c6d;
+const H3: int = 0xc2b2ae35;
+const H4: int = 0x297a2d39;
+const H5: int = 0x27d4eb2f;
+const H6: int = 0x165667b1;
+const MULBERRY: int = 0x6d2b79f5;
 
 // Math.hypot as V8 computes it (scaled by the largest value, Kahan-summed): tslang's own differs in
 // the last bit for about a third of all inputs.
@@ -96,25 +96,14 @@ export function hypot3(a: number, b: number, c: number): number {
     return Math.sqrt(sum[0]) * m;
 }
 
-// The unsigned 32 bits of h, as a double.
-function unsigned(h: int): number {
-    const d: number = h;
-    return d < 0.0 ? d + 4294967296.0 : d;
-}
-
-// x >>> n of the int32 x (n > 0), as an int32.
-function ushr(x: int, n: int): int {
-    return (x >> n) & ((1 << (32 - n)) - 1);
-}
-
 export function hash32(a: int, b: int, c: int): number {
     let h: int = H0 ^ Math.imul(a, H1);
-    h = Math.imul(h ^ ushr(h, 15), H2);
+    h = Math.imul(h ^ (h >>> 15), H2);
     h = h ^ Math.imul(b, H3);
-    h = Math.imul(h ^ ushr(h, 13), H4);
+    h = Math.imul(h ^ (h >>> 13), H4);
     h = h ^ Math.imul(c, H5);
-    h = Math.imul(h ^ ushr(h, 16), H6);
-    return unsigned(h ^ ushr(h, 15));
+    h = Math.imul(h ^ (h >>> 16), H6);
+    return (h ^ (h >>> 15)) >>> 0;
 }
 
 // Uniform [0, 1) from integer coordinates.
@@ -134,9 +123,9 @@ export class Rng {
     next(): number {
         this.s = this.s + MULBERRY;
         let t: int = this.s;
-        t = Math.imul(t ^ ushr(t, 15), t | 1);
-        t = t ^ (t + Math.imul(t ^ ushr(t, 7), t | 61));
-        return unsigned(t ^ ushr(t, 14)) / 4294967296.0;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t = t ^ (t + Math.imul(t ^ (t >>> 7), t | 61));
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296.0;
     }
 
     range(a: number, b: number): number {

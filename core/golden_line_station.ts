@@ -132,6 +132,7 @@ class SnCtx {
         }
         const zc = plan.zc;
         const side = plan.side;
+        this.name = plan.name;
         this.zc = zc;
         this.S = side;
         this.zRef = snRound(zc);
@@ -165,8 +166,6 @@ class SnCtx {
         this.churchD = plan.churchD;
         this.churchZ = plan.churchZ;
         this.churchYaw = plan.churchYaw;
-        // last: under -mm=own, assigning a string field ends the borrow of plan (TSLANG_ISSUES 242)
-        this.name = plan.name;
         this.buildingD = side * 12.4;
         this.buildingZ = zc - 6.0;
         this.towerD = -side * 8.5;

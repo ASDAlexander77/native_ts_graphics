@@ -65,24 +65,11 @@ function plmClamp(v: number, a: number, b: number): number {
     return v < a ? a : v > b ? b : v;
 }
 
-// x >>> n of the int32 x (n > 0), as an int32.
-function plmUshr(x: int, n: int): int {
-    return (x >> n) & ((1 << (32 - n)) - 1);
-}
-
-// The unsigned 32 bits of h, as a double.
-function plmUnsigned(h: int): number {
-    const d: number = h;
-    return d < 0.0 ? d + 4294967296.0 : d;
-}
-
 /** plume.js's hash(i, k): Math.imul and >>> on int32. */
 function plmHash(i: number, k: int): number {
-    let x: int = Math.imul(toInt32(i + 1.0) ^ Math.imul(k, 374761393), -1640531535);   // 2654435761
-    x = x ^ plmUshr(x, 15);
-    x = Math.imul(x, -2048144777);                                                      // 2246822519
-    x = x ^ plmUshr(x, 13);
-    return plmUnsigned(x) / 4294967296.0;
+    let x: int = Math.imul(toInt32(i + 1.0) ^ Math.imul(k, 374761393), 2654435761);
+    x ^= x >>> 15; x = Math.imul(x, 2246822519); x ^= x >>> 13;
+    return (x >>> 0) / 4294967296.0;
 }
 
 function plmGulpSize(i: number): number {
@@ -1063,9 +1050,7 @@ export class Plume {
         // At a crawl each beat is a separate ball; at speed they merge into a rolling column.
         const pulseDepth = lerp(0.85, 0.34, smoothstep(4.0, 20.0, speed)) * (1.0 - 0.55 * smoothstep(21.0, 34.0, speed));
         const pulse = 1.0 - pulseDepth + pulseDepth * beat * 4.0;
-        // ((chuff * 2654435761) >>> 0): the product in doubles (exact), then ToUint32
-        const product = chuff * 2654435761.0;
-        const strength = 0.78 + 0.22 * ((product - 4294967296.0 * Math.floor(product / 4294967296.0)) / 4294967296.0);
+        const strength = 0.78 + 0.22 * (((chuff * 2654435761) >>> 0) / 4294967296.0);
 
         // Gulps of exhaust: about four a second at speed. Most of each gulp's steam leaves in its middle.
         this.billowPhase += h * lerp(1.7, 2.5, smoothstep(3.0, 17.0, speed)) * (1.0 + 0.4 * noise.noise1(t * 1.9, 91.0));
@@ -1646,8 +1631,8 @@ export class Plume {
         const ref = this.puffs[this.alive[0]];
         const rx = ref.px, ry = ref.py, rz = ref.pz;
         let umin = 1e9, umax = -1e9, vmin = 1e9, vmax = -1e9;
-        this.sorted.length = 0;
         const sorted = this.sorted;
+        sorted.length = 0;
         for (let k = 0; k < this.alive.length; k++) {
             const i = this.alive[k];
             const p = this.puffs[i];
@@ -1785,8 +1770,8 @@ export class Plume {
         const fx = frame.forwardX, fy = frame.forwardY, fz = frame.forwardZ;
         const insideCam = frame.tunnelFactor;
         const distant = this.distant, aerial = this.aerialNow;
-        this.drawOrder.length = 0;
         const order = this.drawOrder;
+        order.length = 0;
         for (let k = 0; k < this.alive.length; k++) {
             const i = this.alive[k];
             const p = this.puffs[i];
@@ -1820,8 +1805,8 @@ export class Plume {
 
         const n = order.length;
         while (out.length < n * PLUME_FLOATS) out.push(<f32>0.0);
-        this.drawList.length = 0;
         const list = this.drawList;
+        list.length = 0;
         const originZ = frame.originZ;
         for (let d = 0; d < n; d++) {
             const p = this.puffs[order[d]];

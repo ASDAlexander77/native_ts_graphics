@@ -595,6 +595,7 @@ function buildWaterMesh(worldHandle: Shared<World>, seg: Segment, src: WaterSour
     {
         const indices = b.mesh.indices;
         const corners: int[] = [0, 0, 0, 0];
+        const grid: int[] = [];
         for (let j = 0; j < rows - 1; j++) {
             for (let i = 0; i < cols - 1; i++) {
                 const a = j * cols + i;
@@ -637,9 +638,7 @@ function buildWaterMesh(worldHandle: Shared<World>, seg: Segment, src: WaterSour
                     indices.push(id);
                     continue;
                 }
-                // a new list per cell: tslang -mm=own (pre-alpha145) takes emptying an int[] (`grid.length = 0`) to free
-                // any object, which would end the borrow of `lake`
-                const grid: int[] = [];
+                grid.length = 0;
                 for (let q = 0; q <= n; q++) {
                     for (let k = 0; k <= n; k++) {
                         const u = k / n;
