@@ -263,6 +263,17 @@ float4 paint_ps(PaintVaryings i) : SV_Target
     float3 directDiffuse = irradiance * diffuseContribution / PI * (1 - F);
     float3 directSpecular = irradiance * BRDF_GGX_F90(L, V, n, specularBlended, specularF90, r) * msComp;
     float3 ccDirect = saturate(dot(n, L)) * lightColor * BRDF_GGX_F90(L, V, n, 0.04, 1.0, ccR);
+    // the engine's own headlight after dusk (no shadow, nor the tunnel's darkness: it is a lamp)
+    if (g.headPos.w > 0)
+    {
+        float3 Lh;
+        float3 headColor = headlightAt(i.world, Lh);
+        float3 headIrradiance = saturate(dot(n, Lh)) * headColor;
+        float3 Fh = F_Schlick(specularColor, specularF90, saturate(dot(V, normalize(Lh + V))));
+        directDiffuse += headIrradiance * diffuseContribution / PI * (1 - Fh);
+        directSpecular += headIrradiance * BRDF_GGX_F90(Lh, V, n, specularBlended, specularF90, r) * msComp;
+        ccDirect += headIrradiance * BRDF_GGX_F90(Lh, V, n, 0.04, 1.0, ccR);
+    }
 
     // the hemisphere light and the environment
     float3 hemi = lerp(g.hemiGround.rgb, g.hemiSky.rgb, n.y * 0.5 + 0.5);

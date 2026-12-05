@@ -949,6 +949,19 @@ export class TrainRenderer {
         out[o + 14] = <f32>v.horizon;
     }
 
+    /**
+     * The engine's headlight for a train placed by place() with its front buffer at sFront (train/index.js's
+     * lights): [lamp x, y, z, aim x, y, z (true world), intensity in candela]. It shines on a point of the line
+     * 15 m ahead, a little below the rail, and comes up with the engine's lamps.
+     */
+    headlight(sFront: number): number[] {
+        const p = this.vehiclePoint(0, 0.0, ANCHOR_HEADLAMP[1], ANCHOR_HEADLAMP[2] + 0.12);
+        const f = new TrackFrame();
+        trackFrameAt(this.world.value.track, sFront + 15.0, f);
+        const lit = trnSmooth(0.08, 0.75, this.vehicles[0].lamps);
+        return [p[0], p[1], p[2], f.x, f.y - 0.35, f.z, 185.0 * lit];
+    }
+
     /** A new view (train/index.js's onCut): the next update settles at once instead of easing. */
     cut() {
         this.snap = true;

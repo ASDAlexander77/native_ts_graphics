@@ -36,6 +36,8 @@ struct Globals
     float4 ridgeShift23;     // layers 2 and 3
     float4 tone;             // exposure, width, height
     float4 mirror;           // the water's level, 1 while drawing its mirror image (else 0); z: lamps (0 by day, 1 lit)
+    float4 headPos;          // the engine's headlight (origin-relative); w: its intensity, 0 by day
+    float4 headDir;          // the beam's axis
 };
 
 cbuffer c_Globals : register(b0)
@@ -360,6 +362,26 @@ float3 envRadiance(float3 n)
 #endif
 
 // three's BRDF_GGX (D_GGX, V_GGX_SmithCorrelated, F_Schlick).
+// The engine's headlight (train/index.js): three's SpotLight(0xffd29a, intensity, 150 m, 0.45 rad, penumbra 1,
+// decay 1.75), casting no shadow. The light arriving at P, and in L the direction toward the lamp.
+static const float3 HEAD_COLOR = float3(1.0, 0.64447968196343608, 0.32314320910222849);   // 0xffd29a, linear
+static const float HEAD_CONE_COS = 0.90044710235267689;                                      // cos(0.45)
+static const float HEAD_REACH = 150.0;
+static const float HEAD_DECAY = 1.75;
+
+float3 headlightAt(float3 P, out float3 L)
+{
+    float3 v = g.headPos.xyz - P;
+    float d = length(v);
+    L = v / max(d, 1e-6);
+    // (the penumbra's cosine is cos(0.45 * (1 - 1)) = 1: the beam feathered all the way in)
+    float spot = smoothstep(HEAD_CONE_COS, 1.0, dot(-L, g.headDir.xyz));
+    float q = d / HEAD_REACH;
+    float cut = saturate(1 - q * q * q * q);
+    float falloff = 1.0 / max(pow(d, HEAD_DECAY), 0.01) * cut * cut;
+    return HEAD_COLOR * (g.headPos.w * spot * falloff);
+}
+
 float3 F_Schlick(float3 f0, float f90, float dotVH)
 {
     float fresnel = exp2((-5.55473 * dotVH - 6.98316) * dotVH);
