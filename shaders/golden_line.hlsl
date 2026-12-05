@@ -378,6 +378,8 @@ float4 terrain_ps(TerrainVaryings i) : SV_Target
 // Tone mapping: three's ACES Filmic, into the 8-bit sRGB output.
 
 Texture2D<float4> t_hdr : register(t0);
+Texture2D<float4> t_glow : register(t1);     // the bloom, at half size (core/golden_line_bloom.ts)
+SamplerState s_glow : register(s1);
 
 void tonemap_vs(uint id : SV_VertexID, out float4 position : SV_Position)
 {
@@ -394,7 +396,8 @@ float3 RRTAndODTFit(float3 v)
 
 float4 tonemap_ps(float4 position : SV_Position) : SV_Target
 {
-    float3 color = t_hdr.Load(int3(position.xy, 0)).rgb;
+    // the image and its glow (pipeline.js's color.add(glow)), before the exposure
+    float3 color = t_hdr.Load(int3(position.xy, 0)).rgb + t_glow.SampleLevel(s_glow, position.xy / g.tone.yz, 0).rgb;
     // The matrices by rows (each input row sums to 1), as dot products: a local float3x3 under
     // pack_matrix(row_major) came out transposed.
     color = color * g.tone.x / 0.6;
