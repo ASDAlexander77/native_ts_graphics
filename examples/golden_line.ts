@@ -55,8 +55,9 @@ import { Birds } from "../core/golden_line_birds";
 // down the line when the next take needs somewhere else, once that place has streamed in beside the train's
 // own; by hand the keys 1-5 and C choose a camera, and dragging with the left button looks about. After
 // dusk the engine's headlight throws its pool on the line ahead (train/index.js's SpotLight).
-// -clock <seconds> holds the ride's clock still, as the original's captures are taken. The throttle (W/S),
-// photo mode and the sound aren't ported yet.
+// W and S open and close the throttle (or the panel's speed; -speed <m/s> starts the ride at it).
+// -clock <seconds> holds the ride's clock still, as the original's captures are taken. Photo mode and the
+// sound aren't ported yet.
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -105,8 +106,11 @@ namespace GoldenLine {
 
     const WINDOW_TITLE = "Donut Example: The Golden Line";
 
-    // The ride: the original's cruising speed (main.js), 18 m/s.
+    // The ride: the original's cruising speed (main.js), 18 m/s, and its top speed; W/S (controls.js's
+    // throttle) speed it up or slow it down by 7.5 m/s every second they're held.
     const CRUISE = 18.0;
+    const MAX_SPEED = 36.0;
+    const THROTTLE = 7.5;
 
     // The cameras (the original's shots.js): from beside the line, the driver's cab, the window seat.
     const VIEW_OUTSIDE = 0;
@@ -335,6 +339,8 @@ namespace GoldenLine {
         time = 0.1;
         // -dayspeed <x>: how fast the day passes (1 by default; 0 holds the hour).
         daySpeed = 1.0;
+        // -speed <m/s>: the train's speed (18 by default, up to 36; composeNow's speed), W/S changing it after.
+        speed = CRUISE;
         // -eye <x> <y> <z> -target <x> <y> <z>: a still camera, in world metres (the original's
         // inspect shot with space 'world'), instead of the ride along the line.
         eye: number[] = [];
@@ -386,6 +392,9 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-dayspeed" && i + 1 < this.argc) {
                     this.daySpeed = parseFloat(this[i + 1]);
+                    i++;
+                } else if (arg == "-speed" && i + 1 < this.argc) {
+                    this.speed = parseFloat(this[i + 1]);
                     i++;
                 } else if (arg == "-eye" && i + 3 < this.argc) {
                     this.eye = [parseFloat(this[i + 1]), parseFloat(this[i + 2]), parseFloat(this[i + 3])];
@@ -605,6 +614,10 @@ namespace GoldenLine {
         private mirrorFramebuffer: FramebufferHandle | null = null;
         private mirrorConstants: f32[] = [];
         private lastDt = 0.0;
+        // the train's speed (main.js's state.speed), and the throttle held: 1 W, -1 S
+        trainSpeed = CRUISE;
+        private throttleUp = false;
+        private throttleDown = false;
         // when a piece of the place the director is about to send the train to was last built
         private elsewhereBuiltAt = -1e9;
         // the cameraman's cut count as of the last frame drawn
@@ -632,6 +645,7 @@ namespace GoldenLine {
             }
             this.tod = new TimeOfDay(args.time);
             this.tod.speed = args.daySpeed;
+            this.setSpeed(args.speed);
             this.trees = new TreeRenderer(app, this.world);
             this.water = new WaterRenderer(app, this.world);
             this.grass = new GrassRenderer(app, this.world);
@@ -801,8 +815,17 @@ namespace GoldenLine {
         }
 
         // The original's keys (controls.js): 1-5 the cameras, C into the driver's cab and back out to the
-        // drone, D director mode.
+        // drone, D director mode, W/S the throttle while held.
         onKey(key: Key, scancode: ScanCode, action: Action, mods: KeyMods): int {
+            if (key == Key.W || key == Key.S) {
+                const held = action != Action.Release;
+                if (key == Key.W) {
+                    this.throttleUp = held;
+                } else {
+                    this.throttleDown = held;
+                }
+                return 1;
+            }
             if (action != Action.Press) {
                 return 0;
             }
@@ -848,6 +871,11 @@ namespace GoldenLine {
             this.time += elapsedSeconds;
             this.lastDt = elapsedSeconds;
             this.tod.update(elapsedSeconds);
+            // the throttle (main.js's step)
+            const throttle = (this.throttleUp ? 1.0 : 0.0) - (this.throttleDown ? 1.0 : 0.0);
+            if (throttle != 0.0) {
+                this.setSpeed(this.trainSpeed + throttle * THROTTLE * elapsedSeconds);
+            }
             // (cameraman.update before the train moves on, as main.js's step; a train held still by -trainz
             // holds its shot too)
             if (this.riding && this.args.trainZ < 0.0) {
@@ -973,7 +1001,7 @@ namespace GoldenLine {
         compose(shot: int, opts: ShotOptions, at0: number, atPass: boolean) {
             const c = this.shotContext;
             const track = this.world.value.track;
-            c.speed = this.args.trainZ >= 0.0 ? 0.0 : CRUISE;
+            c.speed = this.args.trainZ >= 0.0 ? 0.0 : this.trainSpeed;
             c.sFront = this.args.trainZ >= 0.0 ? track.sOfZ(this.args.trainZ) : this.s;
             if (this.args.trainZ < 0.0 && !this.cameraman.fits(shot, c)) {
                 const placed = this.cameraman.place(shot, c);
@@ -1025,9 +1053,17 @@ namespace GoldenLine {
                 this.snapExposure = true;
                 this.view = glViewOf(cam.shot);
             }
+            if (this.args.trainZ < 0.0) {
+                c.speed = this.trainSpeed;
+            }
             this.s += c.speed * dt;
             c.sFront = this.s;
             cam.frame(c, dt);
+        }
+
+        // The train's speed (main.js's setSpeed): 0 to MAX_SPEED.
+        setSpeed(speed: number) {
+            this.trainSpeed = Math.min(Math.max(speed, 0.0), MAX_SPEED);
         }
 
         // A camera chosen by hand (cameraman.js's select): the director stops, and the train is sent on if the
@@ -1338,7 +1374,7 @@ namespace GoldenLine {
             f.time = this.time;
             f.dt = this.lastDt;
             f.sFront = this.trainFront();
-            f.speed = CRUISE;
+            f.speed = this.trainSpeed;
             f.interior = this.view == VIEW_SEAT;
             f.aerialShot = this.inspect || this.cameraman.shot == SHOT_DRONE;
             f.tunnelFactor = this.structures.tunnelFactor(eye[0], eye[1], eye[2]);
@@ -1713,7 +1749,7 @@ namespace GoldenLine {
                 this.water.cut();
             }
             // The train first: the camera may ride in it.
-            this.train.place(this.trainFront(), this.time, CRUISE, this.lastDt, this.tod.numbers[LAMPS], urgent);
+            this.train.place(this.trainFront(), this.time, this.trainSpeed, this.lastDt, this.tod.numbers[LAMPS], urgent);
             this.placeCamera();
             // The floating origin follows the ride in 1024 m steps.
             const focusZ = this.view != VIEW_OUTSIDE || this.args.vehicle >= 0 ? this.cameraEye[2]
@@ -1761,7 +1797,7 @@ namespace GoldenLine {
                 deg(this.fov), this.time);
             // The grass, wheat and flowers in view, placed into their draw lists.
             // The train: placed on the line, wheels and rods driven, lamps lit.
-            this.train.update(commandList, this.trainFront(), this.time, CRUISE, this.lastDt, originZ, this.tod.numbers[LAMPS],
+            this.train.update(commandList, this.trainFront(), this.time, this.trainSpeed, this.lastDt, originZ, this.tod.numbers[LAMPS],
                 this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ, this.view == VIEW_SEAT);
             this.updateMotes(height, originZ);
             this.grass.update(commandList, originZ, this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ,
@@ -1886,6 +1922,12 @@ namespace GoldenLine {
                 tod.set(t);
             }
             tod.speed = ImGui.sliderFloat("Day speed", tod.speed, 0.0, 20.0);
+            // the train's speed (hud.js's gauge, in km/h), set only when dragged; W/S too
+            const kmh: int = Math.round(this.pass.trainSpeed * 3.6);
+            const setKmh = ImGui.sliderInt("Speed (km/h)", kmh, 0, 130);
+            if (setKmh != kmh) {
+                this.pass.setSpeed(setKmh / 3.6);
+            }
             this.pass.riding = ImGui.checkbox("Ride", this.pass.riding);
             ImGui.sameLine();
             const director = ImGui.checkbox("Director", this.pass.director);
