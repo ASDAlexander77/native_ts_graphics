@@ -15,6 +15,7 @@ import { StructuresRenderer } from "../core/golden_line_structures";
 import { SunShadows, SH_CASCADES } from "../core/golden_line_shadows";
 import { Steam, SteamLight } from "../core/golden_line_steam";
 import { Motes } from "../core/golden_line_motes";
+import { Bloom } from "../core/golden_line_bloom";
 import { Birds } from "../core/golden_line_birds";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -43,9 +44,10 @@ import { Birds } from "../core/golden_line_birds";
 // an atlas baked at start-up (golden_line_puffs.ts, golden_line_steam.ts, shaders/golden_line_puffs.hlsl,
 // golden_line_steam.hlsl), with its soft shadow on the land; and the flocks of rooks, geese and pigeons
 // in its sky (golden_line_birds.ts, shaders/golden_line_birds.hlsl); and the dust hanging in the sunbeams
-// of the camera coach (golden_line_motes.ts, shaders/golden_line_motes.hlsl). -clock <seconds> holds the
-// ride's clock still, as the original's captures are taken. Bloom, the camera's shots and the sound aren't
-// ported yet.
+// of the camera coach (golden_line_motes.ts, shaders/golden_line_motes.hlsl); and the bloom on real light,
+// three's BloomNode widened while the eye is open in a bore (golden_line_bloom.ts,
+// shaders/golden_line_bloom.hlsl). -clock <seconds> holds the ride's clock still, as the original's captures
+// are taken. The camera's shots and the sound aren't ported yet.
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
     const EYE_OPEN = 3.8;
@@ -433,6 +435,8 @@ namespace GoldenLine {
         private train: TrainRenderer;
         private steam: Steam;
         private motes: Motes;
+        private bloom: Bloom;
+        private glowSampler: SamplerHandle | null = null;
         private steamLight = new SteamLight();
         private steamCut = true;
         private birds: Birds;
@@ -466,6 +470,7 @@ namespace GoldenLine {
             this.train = new TrainRenderer(app, this.world);
             this.steam = new Steam(app, this.world);
             this.motes = new Motes(app);
+            this.bloom = new Bloom(app);
             this.birds = new Birds(app, this.world);
             this.structures = new StructuresRenderer(app, this.world);
             this.shadows = new SunShadows(app);
@@ -602,7 +607,12 @@ namespace GoldenLine {
             const tonemapLayoutDesc = BindingLayoutDesc.create();
             tonemapLayoutDesc.layoutVolatileConstantBuffer(0);
             tonemapLayoutDesc.layoutTextureSRV(0);
+            tonemapLayoutDesc.layoutTextureSRV(1);
+            tonemapLayoutDesc.layoutSampler(1);
             this.tonemapLayout = app.createBindingLayout(tonemapLayoutDesc, ShaderType.All);
+            // the glow (pipeline.js: bloom on real light), added by the tone mapping
+            this.bloom.init("golden_line_bloom.hlsl");
+            this.glowSampler = app.createSampler(1, 0, 0);
 
             const pass = app.addPass();
             pass.setAnimateCallback(this.onAnimate);
@@ -644,6 +654,7 @@ namespace GoldenLine {
             this.steam.releasePipelines();
             this.birds.releasePipelines();
             this.motes.releasePipelines();
+            this.bloom.releaseTargets();
             this.terrainPipeline = null;
             this.terrainShadowPipeline = null;
             this.skyPipeline = null;
@@ -707,6 +718,7 @@ namespace GoldenLine {
             this.steam.createPipelines(hdr, depth);
             this.birds.createPipelines(hdrFramebuffer);
             this.motes.createPipelines(hdrFramebuffer);
+            this.bloom.createTargets(hdr, width, height);
 
             // The sky after the ground, only where nothing was drawn.
             const skyDesc = GraphicsPipelineDesc.create(this.skyVS, this.skyPS);
@@ -725,6 +737,8 @@ namespace GoldenLine {
             const setDesc = BindingSetDesc.create();
             setDesc.bindEntireConstantBuffer(0, this.constantBuffer);
             setDesc.bindTextureSRV(0, hdr);
+            setDesc.bindTextureSRV(1, this.bloom.glow());
+            setDesc.bindSampler(1, this.glowSampler);
             this.tonemapSet = app.createBindingSetForLayout(setDesc, this.tonemapLayout);
         }
 
@@ -1398,6 +1412,11 @@ namespace GoldenLine {
             this.steam.draw(commandList, frame);
             // The dust in the sunbeams of the camera coach.
             this.motes.draw(commandList, frame, hdrFramebuffer);
+            // The glow of whatever is brighter than daylight, wider while the eye is open in a bore (main.js's
+            // setGlare; the shots' own dazzle isn't ported).
+            const open = this.view == VIEW_SEAT ? 0.0 : Math.min(1.0, Math.max(0.0, (this.exposureAdapt - 1.0) / (EYE_OPEN - 1.0)));
+            this.bloom.setGlare(open, 0.0);
+            this.bloom.draw(frame);
 
             frame.beginDrawToFramebuffer(tonemapPipeline, ldrFramebuffer);
             frame.drawAddBindingSet(this.tonemapSet);
