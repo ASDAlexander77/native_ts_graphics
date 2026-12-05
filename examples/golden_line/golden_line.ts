@@ -62,7 +62,7 @@ import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "./golden_line_sound";
 // (golden_line_hud.ts, hud.js) shows the hour, the next station, the speed and the buttons; H (or its button)
 // hides it all for photo mode, a click or Escape brings it back, / shows the keys (-nohud: no HUD; -hud: in
 // a -test still too). The soundtrack (golden_line_sound.ts, audio/*.js) is synthesised from a bank of samples
-// built in code (golden_line_soundbank.ts) through Web Audio's nodes (core/web_audio.cpp, on miniaudio): M
+// built in code (golden_line_soundbank.ts) through Web Audio's nodes (examples/golden_line/web_audio.cpp, on miniaudio): M
 // (or its button) mutes it; -nosound goes without (as a -test does).
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)

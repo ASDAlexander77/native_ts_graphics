@@ -119,26 +119,26 @@ CLASSES = {
 # Classes whose functions an optional C++ file defines -> (module in core/, that file): emitted into
 # the module rather than donut.ts, for the examples linking the file to import.
 MODULES = {
-    "PbrtScene": ("pbrt_scene", "core/denoised_rtao.cpp"),
+    "PbrtScene": ("pbrt_scene", "examples/denoised_rtao/denoised_rtao.cpp"),
     "RtxcrScene": ("rtxcr_scene", "core/rtxcr.cpp"),
     "RtxcrNrd": ("rtxcr_scene", "core/rtxcr.cpp"),
-    "RtxmgDemo": ("rtxmg", "core/rtxmg.cpp"),
-    "RtxptRenderer": ("rtxpt_renderer", "core/rtxpt.cpp"),
+    "RtxmgDemo": ("rtxmg", "examples/rtxmg_demo/rtxmg.cpp"),
+    "RtxptRenderer": ("rtxpt_renderer", "examples/rtxpt/rtxpt.cpp"),
     "SdkMesh": ("sdk_mesh", "core/sdkmesh.cpp"),
     "MeshletModel": ("meshlet_model", "core/meshlet_model.cpp"),
-    "ObjModel": ("obj_model", "core/obj_model.cpp"),
-    "PagedImageSet": ("paged_images", "core/paged_images.cpp"),
-    "OmmBaker": ("omm_bake", "core/omm_bake.cpp"),
+    "ObjModel": ("obj_model", "examples/sakura_forest_ser/obj_model.cpp"),
+    "PagedImageSet": ("paged_images", "examples/memory_management/paged_images.cpp"),
+    "OmmBaker": ("omm_bake", "examples/opacity_micromaps/omm_bake.cpp"),
     "Ptlas": ("ptlas", "core/ptlas.cpp"),
-    "WebAudio": ("web_audio", "core/web_audio.cpp"),
-    "Clas": ("clas", "core/clas.cpp"),
-    "FbcTexture": ("fbc_texture", "core/fast_block_compress.cpp"),
+    "WebAudio": ("web_audio", "examples/golden_line/web_audio.cpp"),
+    "Clas": ("clas", "examples/clustered_geometry/clas.cpp"),
+    "FbcTexture": ("fbc_texture", "examples/fast_block_compress/fast_block_compress.cpp"),
     "TranscodedTexture": ("transcoded_texture", "core/basis_transcoder.cpp"),
-    "VideoPlayer": ("video_player", "core/video_player.cpp"),
+    "VideoPlayer": ("video_player", "examples/video_texture/video_player.cpp"),
     "DirectXCollision": ("directx_collision", "core/directx_collision.cpp"),
     "Rotation": ("directx_collision", "core/directx_collision.cpp"),
-    "Rtao": ("pbrt_scene", "core/denoised_rtao.cpp"),
-    "Images": ("pbrt_scene", "core/denoised_rtao.cpp"),
+    "Rtao": ("pbrt_scene", "examples/denoised_rtao/denoised_rtao.cpp"),
+    "Images": ("pbrt_scene", "examples/denoised_rtao/denoised_rtao.cpp"),
 }
 
 # Further parameter names that hold one of those objects.
@@ -447,7 +447,7 @@ def parse(source):
             match = re.match(r"declare function (\w+)\((.*)\)\s*:\s*(.+);$", text)
             if not match:
                 sys.exit(f"can't parse: {text}")
-            # Only the Donut_* functions are wrapped: others (core/streamline.cpp's Streamline_*) stay
+            # Only the Donut_* functions are wrapped: others (examples/streamline_demo/streamline.cpp's Streamline_*) stay
             # free functions.
             if not match.group(1).startswith("Donut_"):
                 comments = []

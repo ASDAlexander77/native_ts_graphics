@@ -1,13 +1,13 @@
 // donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
 // would load it twice if this file referenced it too.
-import { InputPass } from "../core/input_pass";
-import { Args } from "../core/args";
-import { TestCheck, unsupported } from "../core/test_check";
+import { InputPass } from "../../core/input_pass";
+import { Args } from "../../core/args";
+import { TestCheck, unsupported } from "../../core/test_check";
 import {
     XM_2PI, XM_PI, XM_PIDIV2, cross3, dot3, fromRows, matrixInverse, matrixMultiply, matrixRotationQuaternion,
     matrixRotationX, matrixRotationY, matrixTranspose, normalize3, quaternionConjugate, quaternionRotationMatrix,
     floor4, reciprocal, reciprocalSqrt, row, transformNormal3, vdiv, vector3Rotate, vmul,
-} from "../core/directx_math";
+} from "../../core/directx_math";
 
 namespace RaytracingMiniEngine {
     const WINDOW_TITLE = "D3D12RaytracingMiniEngineSample";
@@ -459,7 +459,7 @@ namespace RaytracingMiniEngine {
     // textures and the mesh's index) the instance ID and a bindless texture table. MiniEngine's
     // camera (FlyingFPSCamera, Camera) and shadow camera are computed as it computes them, to the
     // last bit (core/directx_math.ts; MSVC's /fp:fast sincos and reciprocal estimates for the sun and
-    // SSAO's constants: core/msvc_fast_math.cpp). MiniEngine's frame around the ray tracing is ported
+    // SSAO's constants: examples/raytracing_mini_engine/msvc_fast_math.cpp). MiniEngine's frame around the ray tracing is ported
     // too: the depth prepass, the sun's shadow map and the color pass (its model shaders, depth
     // clipping on, TAA's half-pixel viewport offset), SSAO (on by default, as the sample's; -ssao 0
     // clears its buffer to 1), and the camera velocities, TAA blend and sharpening MiniEngine runs

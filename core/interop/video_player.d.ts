@@ -1,10 +1,10 @@
 /// <reference path="../donut_handles.d.ts" />
-// Video decoding into textures (core/video_player.cpp)
+// Video decoding into textures (examples/video_texture/video_player.cpp)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class VideoPlayerHandle { private readonly __videoPlayer: index; }
 
-// The Xbox ATG VideoTexturePC12 sample's MediaEnginePlayer (core/video_player.cpp, linked only into
+// The Xbox ATG VideoTexturePC12 sample's MediaEnginePlayer (examples/video_texture/video_player.cpp, linked only into
 // the examples that list it; Windows): Media Foundation's Media Engine playing a video file (path
 // relative to the executable's directory) on a D3D11 device of the adapter with this LUID
 // (Donut_GetAdapterLuid; 0, 0: any), muted or not, playing as soon as it can. Null (after printing

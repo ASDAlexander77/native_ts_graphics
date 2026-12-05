@@ -1,7 +1,7 @@
 """Checks that core/donut_interop.d.ts declares the interop functions as the C++ defines them.
 
-Every Donut_* (and Streamline_*, core/streamline.cpp's, and Rtxdi_*, core/rtxdi.cpp's and core/rtxdi_minimal.cpp's) function defined in an `extern "C"` block of
-core/*.cpp must be declared in
+Every Donut_* (and Streamline_*, examples/streamline_demo/streamline.cpp's, and Rtxdi_*, examples/rtxdi_minimal/rtxdi.cpp's and examples/rtxdi_minimal/rtxdi_minimal.cpp's) function defined in an `extern "C"` block of
+core/*.cpp and examples/*/*.cpp must be declared in
 donut_interop.d.ts with the same parameters, and each C++ type must map to the TypeScript type
 TYPES (or HANDLES, for object pointers) gives it. The callback types (RenderFn <->
 RenderCallback, ...) are compared the same way.
@@ -236,7 +236,8 @@ def parse_cpp(root):
     functions = {}
     callbacks = {}
     unexported = []
-    for path in sorted(glob.glob(os.path.join(root, "core", "*.cpp"))):
+    for path in sorted(glob.glob(os.path.join(root, "core", "*.cpp")) +
+                       glob.glob(os.path.join(root, "examples", "*", "*.cpp"))):
         with open(path, encoding="utf-8") as f:
             text = f.read()
         rel = os.path.relpath(path, root).replace("\\", "/")

@@ -1,5 +1,5 @@
 // RTXDI's ReSTIR DI (github.com/NVIDIA-RTX/RTXDI) on Donut, the parts its samples share: the ReSTIR DI
-// context and resources with the light preparation (core/rtxdi.cpp and core/rtxdi_minimal.cpp, over RTXDI's
+// context and resources with the light preparation (examples/rtxdi_minimal/rtxdi.cpp and examples/rtxdi_minimal/rtxdi_minimal.cpp, over RTXDI's
 // runtime library), the G-buffer render targets of the current and the previous frame, and the PrepareLights
 // pass, which turns the scene's emissive triangles into RTXDI's light buffer; and the Minimal Sample's fused
 // Render pass with its settings.
@@ -7,7 +7,7 @@
 // shaders are the sample's, compiled in place from RTXDI_DIR (rtxdi_minimal_shaders in CMakeLists.txt).
 //
 // Imported with `import { RtxdiDI, ... } from "./rtxdi_di";` (from examples/); list examples/rtxdi_minimal/rtxdi_di.ts with
-// core/rtxdi.cpp and core/rtxdi_minimal.cpp (RTXDI_GLUE_SOURCES) in the example's add_tslang_example sources.
+// examples/rtxdi_minimal/rtxdi.cpp and examples/rtxdi_minimal/rtxdi_minimal.cpp (RTXDI_GLUE_SOURCES) in the example's add_tslang_example sources.
 //
 // The sample is under the NVIDIA RTX SDKs License. This software contains source code provided by NVIDIA
 // Corporation.

@@ -1,6 +1,6 @@
 // C++ helpers of the denoised_rtao example (DirectX-Graphics-Samples'
 // D3D12RaytracingRealTimeDenoisedAmbientOcclusion): its PBRT scenes, loaded with the sample's own
-// parser (core/pbrt, based on DuosRenderer) into the sample's vertex layout, and its RTAO sample
+// parser (examples/denoised_rtao/pbrt, based on DuosRenderer) into the sample's vertex layout, and its RTAO sample
 // sets, made by the sample's multi-jittered sampler. Both use the C++ standard library's random
 // engine and distributions (MSVC's), as the sample does, so they come out the same.
 //
@@ -16,7 +16,7 @@
 #include <random>
 #include <wincodec.h>
 
-#include "donut_api.h"
+#include "../../core/donut_api.h"
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")

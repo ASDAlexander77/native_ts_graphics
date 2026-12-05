@@ -11,14 +11,14 @@ This document records what happened, how the cause was found, and how to work on
 
 | | |
 |---|---|
-| Code | merged in #280 (`core/clas.cpp`, the argument-filling shaders, `shaders/clustered_geometry_spirv.cfg`) |
+| Code | merged in #280 (`examples/clustered_geometry/clas.cpp`, the argument-filling shaders, `shaders/clustered_geometry_spirv.cfg`) |
 | Machine | NVIDIA GeForce RTX 5080, driver 621.14, Windows 11, Vulkan SDK 1.4.321.1 |
 | Before the fix | plain and traditional runs passed; the mode-switch run, `-vk -test -at 1:geom-traditional -at 2:geom-clusters -at 2:extra-1k -at 3:alloc-getsizes`, faulted the GPU |
 | After the fix | with `-debug`, the plain run, each switch alone (`geom-traditional`, `extra-1k`, `alloc-getsizes`) and the full mode-switch run pass, with the validation layer clean and no driver events; all 7 `clustered_geometry` CTests (4 D3D12, 3 Vulkan) pass |
 
 ## What the Vulkan path does
 
-- `core/clas.cpp` calls `vkGetClusterAccelerationStructureBuildSizesNV` and `vkCmdBuildClusterAccelerationStructureIndirectNV`
+- `examples/clustered_geometry/clas.cpp` calls `vkGetClusterAccelerationStructureBuildSizesNV` and `vkCmdBuildClusterAccelerationStructureIndirectNV`
   through `vkGetDeviceProcAddr`, as `core/ptlas.cpp` does for partitioned TLASes. It translates the D3D12 operation
   description (types, modes, flags, limits) into `VkClusterAccelerationStructureInputInfoNV`.
   - Allow data access `0x100` becomes `VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR`.

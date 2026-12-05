@@ -1,5 +1,5 @@
 /// <reference path="../donut_handles.d.ts" />
-// Web Audio, the part the Golden Line's soundtrack uses (core/web_audio.cpp; the golden_line example
+// Web Audio, the part the Golden Line's soundtrack uses (examples/golden_line/web_audio.cpp; the golden_line example
 // links it). Nodes, buffers and the destination (node 0) are numbered; a node's parameters too, in
 // the order of its kind's (GainNode: gain; BiquadFilterNode: frequency, Q, detune; StereoPannerNode:
 // pan; DelayNode: delayTime; DynamicsCompressorNode: threshold, knee, ratio, attack, release;

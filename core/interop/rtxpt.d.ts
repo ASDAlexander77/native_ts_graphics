@@ -1,5 +1,5 @@
 /// <reference path="../donut_handles.d.ts" />
-// RTX Path Tracing (core/rtxpt.cpp; the rtxpt example links it)
+// RTX Path Tracing (examples/rtxpt/rtxpt.cpp; the rtxpt example links it)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class RtxptRendererHandle { private readonly __rtxptRenderer: index; }

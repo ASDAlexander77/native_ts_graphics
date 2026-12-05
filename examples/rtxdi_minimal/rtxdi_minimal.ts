@@ -51,7 +51,7 @@ namespace RtxdiMinimal {
     const LIGHT_CENTER = 0;
     const LIGHT_RADIANCE = 4;
 
-    // The ray masks of the sample's ShaderParameters.h (INSTANCE_MASK_*; core/rtxdi_minimal.cpp asserts them):
+    // The ray masks of the sample's ShaderParameters.h (INSTANCE_MASK_*; examples/rtxdi_minimal/rtxdi_minimal.cpp asserts them):
     // the TLAS instances' masks by content.
     const INSTANCE_MASK_OPAQUE = 0x01;
     const INSTANCE_MASK_ALPHA_TESTED = 0x02;

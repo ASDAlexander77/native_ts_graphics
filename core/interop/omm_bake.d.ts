@@ -1,11 +1,11 @@
 /// <reference path="../donut_handles.d.ts" />
 /// <reference path="resources.d.ts" />
-// Opacity micromap baking with the OMM SDK (core/omm_bake.cpp)
+// Opacity micromap baking with the OMM SDK (examples/opacity_micromaps/omm_bake.cpp)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class OmmBakerHandle extends ObjectHandle { private readonly __ommBaker: index; }
 
-// Opacity micromaps baked at run time (core/omm_bake.cpp, linked only into the examples that list it):
+// Opacity micromaps baked at run time (examples/opacity_micromaps/omm_bake.cpp, linked only into the examples that list it):
 // the GPU baker of NVIDIA's Opacity Micro-Map SDK (fetched at configure time, WITH_OMM_SDK, Windows)
 // on the app's device (Donut_GetNvrhiDevice; D3D12 or Vulkan). Null without the SDK or on failure.
 // Free it with Donut_DestroyOmmBaker before the app: it holds its bakes' buffers.

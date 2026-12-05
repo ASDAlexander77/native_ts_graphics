@@ -41,7 +41,7 @@
 #include <thread>
 #include <vector>
 
-#include "donut_api.h"
+#include "../../core/donut_api.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -955,7 +955,7 @@ struct PagedImageSet
 extern "C"
 {
     // Images streamed into video memory a mip level at a time under the memory budget
-    // (core/paged_images.cpp, linked only into the examples that list it): DirectX-Graphics-Samples'
+    // (examples/memory_management/paged_images.cpp, linked only into the examples that list it): DirectX-Graphics-Samples'
     // D3D12MemoryManagement's paging. Initialize it with Donut_InitPagedImageSet; free it with
     // Donut_DestroyPagedImageSet before the app.
     DONUT_API PagedImageSet* Donut_CreatePagedImageSet()

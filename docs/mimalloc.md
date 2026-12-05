@@ -134,7 +134,7 @@ Fine as they are:
   buffers).
 
 Checked on 2026-11-08: the only `malloc`/`free` calls in `core/` are `FbcAlignedMalloc` /
-`FbcAlignedFree` (`core/fbc_cpu_compat.h`) and the BMP buffer in `core/pbrt/PBRTParser.cpp`, both
+`FbcAlignedFree` (`examples/fast_block_compress/fbc_cpu_compat.h`) and the BMP buffer in `examples/denoised_rtao/pbrt/PBRTParser.cpp`, both
 allocated and freed on the C++ side; `cgltf_free` in `core/donut_interop.cpp` releases cgltf's own
 data. Everything else crosses as handles with a destroy function. `nri_interop` has not been
 checked. A quick search to repeat:

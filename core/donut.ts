@@ -628,7 +628,7 @@ export class App {
         return Donut_GetRendererString(this.handle);
     }
 
-    // The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. core/paged_images.cpp).
+    // The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. examples/memory_management/paged_images.cpp).
     getNvrhiDevice(): Opaque {
         return Donut_GetNvrhiDevice(this.handle);
     }
@@ -3063,7 +3063,7 @@ export class RtPipelineDesc {
         Donut_RtPipelineSetAllowOpacityMicromaps(this.handle, allow);
     }
 
-    // Whether the pipeline's rays may hit cluster BLASes (core/clas.cpp; D3D12's preview, off by default).
+    // Whether the pipeline's rays may hit cluster BLASes (examples/clustered_geometry/clas.cpp; D3D12's preview, off by default).
     setAllowClusteredGeometry(allow: boolean): void {
         Donut_RtPipelineSetAllowClusteredGeometry(this.handle, allow);
     }

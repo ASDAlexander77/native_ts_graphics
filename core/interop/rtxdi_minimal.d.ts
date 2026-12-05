@@ -1,6 +1,6 @@
 /// <reference path="../donut_handles.d.ts" />
-// The RTXDI Minimal Sample's resources, light preparation and constants (core/rtxdi_minimal.cpp, over the
-// sample's ShaderParameters.h; the rtxdi_minimal example links it with core/rtxdi.cpp).
+// The RTXDI Minimal Sample's resources, light preparation and constants (examples/rtxdi_minimal/rtxdi_minimal.cpp, over the
+// sample's ShaderParameters.h; the rtxdi_minimal example links it with examples/rtxdi_minimal/rtxdi.cpp).
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class RtxdiResourcesHandle { private readonly __rtxdiResources: index; }

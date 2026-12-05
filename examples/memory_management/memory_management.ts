@@ -149,7 +149,7 @@ namespace MemoryManagement {
     // whose levels are backed by heaps of their own, mapped and filled on a copy queue, made
     // resident again or evicted by priority (the level visible at the camera's zoom, then the one
     // above it and the visible ones of images near the view, then everything round-robin), each
-    // drawn from its most detailed level resident (core/paged_images.cpp). The UI: mip overlays
+    // drawn from its most detailed level resident (examples/memory_management/paged_images.cpp). The UI: mip overlays
     // (m), statistics with a memory graph (s), budget overrides in 128 MB steps (+/-), a detached
     // paging camera (d) and which camera the mouse moves (c), v-sync (v). D3D12 only (residency is
     // D3D12's: MakeResident / Evict).

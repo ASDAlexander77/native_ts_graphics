@@ -14,7 +14,7 @@ import { RtxptGame, GameWorld } from "../../core/rtxpt_game";
 //
 // This file is the sample's host (Sample.cpp, AdvancedSample.cpp): its settings (SampleUIData, the
 // "Balanced" performance preset), the camera, the path tracer's shader macros, the accumulation and when
-// to rebuild what. core/rtxpt.cpp holds the sample's renderer library (compiled from the checkout) and
+// to rebuild what. examples/rtxpt/rtxpt.cpp holds the sample's renderer library (compiled from the checkout) and
 // does the steps: the scene, materials, NEE-AT lights and environment map, the acceleration structures, the
 // path tracing passes (compiled at run time per material), accumulation or the denoiser and TAA, bloom and
 // tone mapping. Of the real-time mode, ReSTIR, SHaRC and sub-sampling are not ported. Its AA is the sample's
@@ -48,7 +48,7 @@ namespace Rtxpt {
         Ready = 3
     }
 
-    // RtxptFrameSettings (core/rtxpt.cpp), as byte offsets; all fields 4 bytes.
+    // RtxptFrameSettings (examples/rtxpt/rtxpt.cpp), as byte offsets; all fields 4 bytes.
     const FRAME_SETTINGS_SIZE = 280;
     const FS_CAMERA_POS = 0;
     const FS_FOV_Y = 12;
@@ -156,7 +156,7 @@ namespace Rtxpt {
         return x != x;
     }
 
-    // A struct written as 4-byte fields at byte offsets, for core/rtxpt.cpp to read.
+    // A struct written as 4-byte fields at byte offsets, for examples/rtxpt/rtxpt.cpp to read.
     class ConstantBlock {
         data: f32[] = [];
         byteSize: int;
@@ -394,7 +394,7 @@ namespace Rtxpt {
         private cameraVerticalFov = 1.0471975511965976;
         private cameraZNear = 0.001;
 
-        // DLSS and DLSS-RR (the real-time mode's realtimeAA 2 and 3, run by core/rtxpt.cpp) and DLSS-NR (null handles
+        // DLSS and DLSS-RR (the real-time mode's realtimeAA 2 and 3, run by examples/rtxpt/rtxpt.cpp) and DLSS-NR (null handles
         // without support), the window size they're set up for, and whether DLSS-NR ran last frame (else it starts
         // without history). The frames' size (the DLSS mode's with DLSS or DLSS-RR, else the window's), and the DLSS
         // mode's size for the window (optimalKey: the window size and mode it is for).
@@ -662,7 +662,7 @@ namespace Rtxpt {
             return 1;
         }
 
-        // Sample::GetPTPipelineGlobalMacros (the lights baker adds its own in core/rtxpt.cpp).
+        // Sample::GetPTPipelineGlobalMacros (the lights baker adds its own in examples/rtxpt/rtxpt.cpp).
         private updateShaderMacros() {
             const s = this.settings;
             const names: string[] = [];
@@ -712,7 +712,7 @@ namespace Rtxpt {
             }
         }
 
-        // Sample::Animate, then the setup Sample::Render does before recording (core/rtxpt.cpp executes command
+        // Sample::Animate, then the setup Sample::Render does before recording (examples/rtxpt/rtxpt.cpp executes command
         // lists of its own for it, which it can't while the frame's is open).
         onAnimate(elapsedSeconds: number) {
             // The loading's steps between frames (they execute command lists of their own), then the renderer's setup

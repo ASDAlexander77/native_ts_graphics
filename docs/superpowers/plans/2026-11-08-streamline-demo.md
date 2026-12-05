@@ -4,7 +4,7 @@
 
 **Goal:** A tslang example, `streamline_demo`, that ports NVIDIA's Streamline Sample 2.12.0 frame on its `sponza-plus` scene and drives Streamline's DLSS-SR, DLSS-RR, DeepDVC, Reflex, DLSS-G (and Latewarp if the public SDK has it) on D3D12 and Vulkan.
 
-**Architecture:** Streamline 2.12.0 (MIT) is fetched at configure time as the signed release zip. The sample itself (NVIDIA RTX SDKs license) is used in place from a checkout, the RTXPT/RTXCR way: `STREAMLINE_SAMPLE_DIR` points at it, its ray-gen and UI-composite HLSL compile from there, nothing is copied. Native glue `core/streamline.cpp` loads `sl.interposer.dll` by full path (works under the JIT), hooks Donut's device creation through a new Donut patch, and exposes a flat C API typed in `core/interop/streamline.d.ts`. `examples/streamline_demo.ts` is the sample's host (`StreamlineSample.cpp`), reusing Donut render passes the way `examples/feature_demo.ts` does.
+**Architecture:** Streamline 2.12.0 (MIT) is fetched at configure time as the signed release zip. The sample itself (NVIDIA RTX SDKs license) is used in place from a checkout, the RTXPT/RTXCR way: `STREAMLINE_SAMPLE_DIR` points at it, its ray-gen and UI-composite HLSL compile from there, nothing is copied. Native glue `examples/streamline_demo/streamline.cpp` loads `sl.interposer.dll` by full path (works under the JIT), hooks Donut's device creation through a new Donut patch, and exposes a flat C API typed in `core/interop/streamline.d.ts`. `examples/streamline_demo/streamline_demo.ts` is the sample's host (`StreamlineSample.cpp`), reusing Donut render passes the way `examples/feature_demo.ts` does.
 
 **Tech Stack:** tslang, Donut/NVRHI (D3D12, Vulkan), Streamline SDK 2.12.0, CMake/CTest, HLSL via ShaderMake.
 
@@ -70,10 +70,10 @@ Nothing here is committed. Work in `E:\Gits\Streamline_Sample`; keep the dump pa
 ### Task 3: Native Streamline glue + device hook
 
 **Files:**
-- Create: `core/streamline.cpp`, `core/interop/streamline.d.ts`
+- Create: `examples/streamline_demo/streamline.cpp`, `core/interop/streamline.d.ts`
 - Create: `patches/Donut-streamline-device-hooks.patch` (appended last to the Donut patch list in `CMakeLists.txt` ~line 170)
 - Modify: `core/donut_interop.cpp` (`Donut_CreateAppWithOptions`: new option bit), `core/interop/app.d.ts` (`AppOptions.Streamline = 4096`)
-- Modify: `CMakeLists.txt` (`core/streamline.cpp` into `JIT_MODULE_SOURCES` and the example when `WITH_STREAMLINE`)
+- Modify: `CMakeLists.txt` (`examples/streamline_demo/streamline.cpp` into `JIT_MODULE_SOURCES` and the example when `WITH_STREAMLINE`)
 - Regenerate: `core/donut.ts`
 
 **Interfaces (C API, all `@nodrops declare function` in `streamline.d.ts`):**
@@ -81,9 +81,9 @@ Nothing here is committed. Work in `E:\Gits\Streamline_Sample`; keep the dump pa
 - `Streamline_IsFeatureSupported(app: AppHandle, feature: StreamlineFeature): int` and `Streamline_FeatureStatusText(feature): string` (copied string).
 - `Streamline_Shutdown(): void` — clears tags, `slShutdown`; must run before `Donut_DestroyApp`.
 - `enum StreamlineFeature { DLSS = 0, Reflex = 3, PCL = 4, DeepDVC = 5, Latewarp = 6, DLSS_G = 1000, DLSS_RR = 1001 }` (= `sl::kFeature*` in `sl_core_types.h`).
-- Donut patch: `DeviceCreationParameters` gains `std::function<HRESULT(IUnknown* adapter, D3D_FEATURE_LEVEL, REFIID, void**)> d3d12CreateDevice` and `std::function<HRESULT(UINT, REFIID, void**)> createDxgiFactory2`, used by `DeviceManager_DX12` when set; Vulkan uses Donut's existing `vulkanLibraryName` (set to the interposer's full path) and the GLFW loader (`glfwInitVulkanLoader` with the interposer's `vkGetInstanceProcAddr`). `AppOption_Streamline` fills these from `core/streamline.cpp` and adds the four Vulkan extensions above.
+- Donut patch: `DeviceCreationParameters` gains `std::function<HRESULT(IUnknown* adapter, D3D_FEATURE_LEVEL, REFIID, void**)> d3d12CreateDevice` and `std::function<HRESULT(UINT, REFIID, void**)> createDxgiFactory2`, used by `DeviceManager_DX12` when set; Vulkan uses Donut's existing `vulkanLibraryName` (set to the interposer's full path) and the GLFW loader (`glfwInitVulkanLoader` with the interposer's `vkGetInstanceProcAddr`). `AppOption_Streamline` fills these from `examples/streamline_demo/streamline.cpp` and adds the four Vulkan extensions above.
 
-- [ ] **Step 1: Write the failing test** — `examples/streamline_demo.ts` minimal: `Streamline_Init`, create app with `AppOptions.Streamline`, log one line per feature `"<name>: supported|<reason>"`, `Streamline_Shutdown`, destroy app. Under `-test` with `-slDisable` (skip `Streamline_Init`): every feature reports unsupported, exit `TEST_SKIPPED`. Register `add_tslang_example_test(streamline_demo ARGS -width 1280 -height 720)` and a `_vk` variant.
+- [ ] **Step 1: Write the failing test** — `examples/streamline_demo/streamline_demo.ts` minimal: `Streamline_Init`, create app with `AppOptions.Streamline`, log one line per feature `"<name>: supported|<reason>"`, `Streamline_Shutdown`, destroy app. Under `-test` with `-slDisable` (skip `Streamline_Init`): every feature reports unsupported, exit `TEST_SKIPPED`. Register `add_tslang_example_test(streamline_demo ARGS -width 1280 -height 720)` and a `_vk` variant.
 - [ ] **Step 2:** Build; run `ctest --preset streamline -R streamline_demo` → FAIL (symbols undefined).
 - [ ] **Step 3:** Implement the patch, glue and option as above; regenerate `donut.ts`.
 - [ ] **Step 4:** Run the tests. Expected on RTX GPU: PASS with DLSS, DLSS_RR, DeepDVC, Reflex supported; exit 0 (clean shutdown). Also run with `-debug`: no NVRHI/D3D/VK validation errors.
@@ -93,7 +93,7 @@ Nothing here is committed. Work in `E:\Gits\Streamline_Sample`; keep the dump pa
 ### Task 4: Port the sample's frame (no Streamline features)
 
 **Files:**
-- Modify: `examples/streamline_demo.ts` (scene, passes, UI, `StreamlineDemoArgs extends Args`)
+- Modify: `examples/streamline_demo/streamline_demo.ts` (scene, passes, UI, `StreamlineDemoArgs extends Args`)
 - Create: `shaders/streamline_demo.cfg` (compiles `${STREAMLINE_SAMPLE_DIR}/src/StreamlineSample.hlsl` `-T lib -D REFLECT_MATERIALS={0,1}` and the UI-composite PS, `--sourceDir ${STREAMLINE_SAMPLE_DIR}/src`)
 - Modify: `CMakeLists.txt` (`STREAMLINE_SAMPLE_DIR` cache PATH; example built only when it and `WITH_STREAMLINE` are set; `MEDIA fonts sponza-plus.scene.json glTF-Sample-Assets`)
 
@@ -109,7 +109,7 @@ Nothing here is committed. Work in `E:\Gits\Streamline_Sample`; keep the dump pa
 
 ### Task 5: DLSS-SR, constants, common tags, Reflex/PCL markers
 
-**Files:** Modify `core/streamline.cpp`, `core/interop/streamline.d.ts`, `examples/streamline_demo.ts`; regenerate `core/donut.ts`.
+**Files:** Modify `examples/streamline_demo/streamline.cpp`, `core/interop/streamline.d.ts`, `examples/streamline_demo/streamline_demo.ts`; regenerate `core/donut.ts`.
 
 **Interfaces:**
 - `Streamline_BeginFrame(): int` (frame token + `slReflexSleep` — get the token **always**, not only with Reflex, unlike the sample), `Streamline_PclMarker(marker: int): void`, `Streamline_SetReflex(mode: int, fpsCap: int): void`, `Streamline_ReflexLatencyMs(): number`.
@@ -146,7 +146,7 @@ Nothing here is committed. Work in `E:\Gits\Streamline_Sample`; keep the dump pa
 
 ### Task 8: DLSS Frame Generation (+ UI tagging, swapchain recreation)
 
-**Files:** `core/streamline.cpp`, `streamline.d.ts`, the Donut patch (D3D12 swapchain re-creation hook in `BeginFrame`), `examples/streamline_demo.ts`.
+**Files:** `examples/streamline_demo/streamline.cpp`, `streamline.d.ts`, the Donut patch (D3D12 swapchain re-creation hook in `BeginFrame`), `examples/streamline_demo/streamline_demo.ts`.
 
 **Interfaces:** `Streamline_SetDlssG(mode: int, framesToGenerate: int): void` (`eRetainResourcesWhenOff`; off while the mouse is over ImGui), `Streamline_DlssGState(): int` (`status | numFramesActuallyPresented << 8`), `Streamline_TagUi(cmd, uiColorAlpha: TextureHandle, uiAlpha: TextureHandle, backbufferW: int, backbufferH: int): void`; args `-dlssg <multiplier 2..4>` (forces Reflex ≥1, as the sample).
 

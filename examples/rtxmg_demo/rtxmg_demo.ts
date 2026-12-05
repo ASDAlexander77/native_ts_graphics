@@ -3,7 +3,7 @@
 // rebuilt on the GPU), path traced with accumulation and tone mapped as the demo does.
 //
 // The library's work (scene, cluster tessellator, HiZ culling, TLAS, the environment map's sampling
-// tables) is core/rtxmg.cpp's, over RTXMG_DIR's library; this file is the demo's app: the path tracer's
+// tables) is examples/rtxmg_demo/rtxmg.cpp's, over RTXMG_DIR's library; this file is the demo's app: the path tracer's
 // pipeline, shader table and binding set, the trace, the blit and the window. Vulkan (its
 // VK_NV_cluster_acceleration_structure) or D3D12 with NVRHI's DXR cluster build (NVRHI_D3D12_WITH_DXRCLUSTER:
 // the preview Agility SDK, shader model 6.10, Windows' Developer Mode and driver 621.01+). Run with:
@@ -21,7 +21,7 @@ namespace RtxmgDemoExample {
     // D3D12 path tracer declares (no NVAPI here: only its root signature slot, never written).
     const NVAPI_SHADER_EXT_SLOT = 1000;
 
-    // core/rtxmg.cpp's RtxmgResource and RtxmgTexture.
+    // examples/rtxmg_demo/rtxmg.cpp's RtxmgResource and RtxmgTexture.
     const RTXMG_BUFFER_LIGHTING = 0;
     const RTXMG_BUFFER_RENDER_PARAMS = 1;
     const RTXMG_BUFFER_INSTANCES = 2;
@@ -156,7 +156,7 @@ namespace RtxmgDemoExample {
             return true;
         }
 
-        // The binding sets over what core/rtxmg.cpp holds now (it makes some of it again as the tessellation
+        // The binding sets over what examples/rtxmg_demo/rtxmg.cpp holds now (it makes some of it again as the tessellation
         // grows or the window resizes).
         private createBindingSets() {
             const r = this.rtxmg;

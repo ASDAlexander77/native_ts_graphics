@@ -2,7 +2,7 @@
 // a sample's shaders: the ReSTIR DI context of RTXDI's runtime library (rtxdi_runtime in CMakeLists.txt,
 // compiled from RTXDI_DIR in place) with its neighbor offsets, the scene's ray tracing acceleration structures
 // and a float dump of a render target. What depends on the Minimal Sample's ShaderParameters.h (its resources,
-// light preparation and constants) is core/rtxdi_minimal.cpp's. The values and the behaviour follow the
+// light preparation and constants) is examples/rtxdi_minimal/rtxdi_minimal.cpp's. The values and the behaviour follow the
 // sample's host; the code is this repository's. Built only with RTXDI_DIR.
 //
 // This software contains source code provided by NVIDIA Corporation.
@@ -32,7 +32,7 @@
 
 #include <Rtxdi/DI/ReSTIRDI.h>
 
-#include "donut_api.h"
+#include "../../core/donut_api.h"
 
 // core/donut_interop.cpp's app, its NVRHI device and its texture readback.
 struct App;

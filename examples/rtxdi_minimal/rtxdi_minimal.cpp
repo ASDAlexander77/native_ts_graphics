@@ -5,7 +5,7 @@
 // create the passes and bind the shaders (RTXDI_DIR's, compiled in place) on them. The structures the shaders
 // read come from the sample's ShaderParameters.h, included in place (this file's include path, set in
 // CMakeLists.txt). The values and the behaviour follow the sample's host; the code is this repository's.
-// core/rtxdi.cpp has the parts that don't depend on the sample. Built only with RTXDI_DIR.
+// examples/rtxdi_minimal/rtxdi.cpp has the parts that don't depend on the sample. Built only with RTXDI_DIR.
 //
 // This software contains source code provided by NVIDIA Corporation.
 //
@@ -33,7 +33,7 @@
 
 #include <Rtxdi/DI/ReSTIRDI.h>
 
-#include "donut_api.h"
+#include "../../core/donut_api.h"
 
 // The sample's constant buffer, task and light structures, which its shaders include (ShaderParameters.h,
 // on donut::math's types).
@@ -45,7 +45,7 @@ static_assert(sizeof(RAB_LightInfo) == 32, "RAB_LightInfo is two uint4s");
 static_assert(sizeof(PrepareLightsTask) == 16, "PrepareLightsTask is one uint4");
 static_assert(sizeof(PrepareLightsConstants) == 4, "PrepareLightsConstants is one uint");
 static_assert(sizeof(ResamplingConstants) % 16 == 0, "ResamplingConstants fills whole constant buffer registers");
-// The ray masks examples/rtxdi_minimal/rtxdi_minimal.ts passes to Rtxdi_BuildSceneAccelStructs (core/rtxdi.cpp).
+// The ray masks examples/rtxdi_minimal/rtxdi_minimal.ts passes to Rtxdi_BuildSceneAccelStructs (examples/rtxdi_minimal/rtxdi.cpp).
 static_assert(INSTANCE_MASK_OPAQUE == 1 && INSTANCE_MASK_ALPHA_TESTED == 2 && INSTANCE_MASK_TRANSPARENT == 4,
     "examples/rtxdi_minimal/rtxdi_minimal.ts's INSTANCE_MASK_* are the shaders'");
 

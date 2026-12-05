@@ -110,7 +110,7 @@ namespace OpacityMicromaps {
     // the sample's: O micromaps, Q/W level, F state count, R camera rotation, Z/X zoom, A any-hit
     // shader, H shows where it ran, B rebuilds the acceleration structures every frame. With -bake
     // the sets are baked at run time instead, by the Opacity Micro-Map SDK's GPU baker
-    // (core/omm_bake.cpp), each when first selected.
+    // (examples/opacity_micromaps/omm_bake.cpp), each when first selected.
     class OpacityMicromapsPass {
         private app: App;
         private bindingLayout: BindingLayoutHandle;

@@ -187,10 +187,10 @@ set(DONUT_PATCHES
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/Donut-input-binding-set-vertex-buffer-change.patch"
     # SetDirectoryWithExecutable: GetDirectoryWithExecutable is where code looks for files next to the
     # executable, which under tslang's JIT is tslang.exe's folder, not bin/; rtxpt's run-time shader
-    # compiler (RTXPT_DIR's) finds ShaderDynamic/ there, so core/rtxpt.cpp points it at bin/.
+    # compiler (RTXPT_DIR's) finds ShaderDynamic/ there, so examples/rtxpt/rtxpt.cpp points it at bin/.
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/Donut-executable-directory-override.patch"
     # DeviceCreationParameters::d3d12CreateDevice and createDxgiFactory2: D3D12's device and DXGI factory made by
-    # the application's functions when set, as core/streamline.cpp has Streamline's interposer make them (it is
+    # the application's functions when set, as examples/streamline_demo/streamline.cpp has Streamline's interposer make them (it is
     # loaded at run time from bin/streamline/, so its exports can't be linked in place of d3d12.lib and dxgi.lib);
     # and swapChainRecreationRequested / swapChainRecreation: D3D12's swap chain made again at a frame's start when
     # asked, as DLSS-G needs when it's turned on or off (loaded only while it's on).
@@ -200,7 +200,7 @@ set(DONUT_PATCHES
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/Donut-hidden-window.patch"
     # DeviceCreationParameters::recreateWindowSurfaceAfterDevice (Vulkan): the window's surface made again once the
     # device exists, as Streamline's interposer passes surface creation to its plugins (DLSS-G learns the window
-    # a swap chain presents to there) only once it has a device (core/streamline.cpp).
+    # a swap chain presents to there) only once it has a device (examples/streamline_demo/streamline.cpp).
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/Donut-vulkan-surface-after-device.patch"
     # Android: the activity's window replaced by another (after the background, or the activity made
     # again for a configuration or theme change, which core/android_app_glue.c lives through): the
@@ -313,7 +313,7 @@ set(DONUT_NVRHI_PATCHES
     # update on TLAS ... before the same TLAS was initially built"; partitioned_tlas -tlas).
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/nvrhi-tlas-from-buffer-refit.patch"
     # rt::PipelineDesc::allowClusters sets D3D12's preview pipeline flag ALLOW_CLUSTERED_GEOMETRY also
-    # without NVRHI_D3D12_WITH_DXRCLUSTER, for cluster BLASes core/clas.cpp builds (clustered_geometry).
+    # without NVRHI_D3D12_WITH_DXRCLUSTER, for cluster BLASes examples/clustered_geometry/clas.cpp builds (clustered_geometry).
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/nvrhi-d3d12-clustered-geometry-pipeline.patch"
 )
 
@@ -508,7 +508,7 @@ unset(CMAKE_POLICY_VERSION_MINIMUM)
 unset(CMAKE_PROJECT_zstd_INCLUDE_BEFORE)
 
 # RTX Mega Geometry's library (RTXMG_DIR/rtxmg: subdivision surfaces, cluster tessellation, cluster LOD,
-# HiZ, its scene), built from the checkout against this Donut (the version RTXMG pins), for core/rtxmg.cpp.
+# HiZ, its scene), built from the checkout against this Donut (the version RTXMG pins), for examples/rtxmg_demo/rtxmg.cpp.
 # Under the NVIDIA RTX SDKs License: built in place, nothing copied. Its CMake files read what RTXMG's root
 # CMakeLists.txt defines (DONUT_DIR, RTXMG_SHADER*), and link what it fetches (meshoptimizer, mimalloc,
 # implot); demo/envmap is added too, as rtxmg links its target.
@@ -630,7 +630,7 @@ if (WITH_D3D12_PREVIEW_SDK AND WIN32 AND NVRHI_WITH_DX12)
         set_source_files_properties(core/d3d12_preview_sdk.cpp PROPERTIES
             COMPILE_DEFINITIONS DONUT_D3D12_PREVIEW_SDK_VERSION=${D3D12_PREVIEW_SDK_VERSION})
         # The preview's clustered geometry operations (clustered_geometry).
-        set_source_files_properties(core/clas.cpp PROPERTIES
+        set_source_files_properties(examples/clustered_geometry/clas.cpp PROPERTIES
             COMPILE_DEFINITIONS DONUT_CLAS_WITH_D3D12_PREVIEW=1
             INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/d3d12_preview")
     endif()
@@ -695,7 +695,7 @@ endif()
 
 # NVIDIA Streamline 2.12.0 (github.com/NVIDIA-RTX/Streamline), for the streamline_demo example: its
 # interposer and plugins (DLSS, DLSS-RR, DeepDVC, Reflex/PCL, DLSS-G) are loaded at run time from
-# bin/streamline/ by core/streamline.cpp. The release zip (~232 MB, headers + signed bin/x64) is fetched
+# bin/streamline/ by examples/streamline_demo/streamline.cpp. The release zip (~232 MB, headers + signed bin/x64) is fetched
 # at configure time into the build folder (STREAMLINE_FETCH_DIR to share one). The SDK is MIT-licensed, but
 # the plugin and NGX DLLs in it are under NVIDIA's own licenses (license files next to them in bin/x64):
 # none of it may be committed here. Latewarp isn't in the 2.12.0 release (no sl.latewarp.dll or
@@ -750,7 +750,7 @@ use_external_checkout(STREAMLINE_SAMPLE_DIR Streamline_Sample WHEN_EMPTY)
 
 # NVIDIA's Opacity Micro-Map SDK (github.com/NVIDIAGameWorks/Opacity-MicroMap-SDK): its GPU baker and
 # the baker's NVRHI layer (omm-lib, omm-gpu-nvrhi), for opacity_micromaps -bake, which bakes the
-# micromaps at run time (core/omm_bake.cpp). Fetched at configure time into the build folder, with
+# micromaps at run time (examples/opacity_micromaps/omm_bake.cpp). Fetched at configure time into the build folder, with
 # only the submodules omm-lib builds from (ShaderMake is Donut's). It's under the NVIDIA RTX SDKs
 # license (LICENSE.txt in it): nothing of it may be committed here. Its layer links nvrhi_d3d12, so
 # Windows only.
@@ -816,10 +816,11 @@ add_library(donut_interop_static STATIC core/donut_interop.cpp)
 configure_donut_interop(donut_interop_static)
 
 # core/donut_interop.d.ts (with core/interop/*.d.ts, which it references) declares the functions
-# core/*.cpp define, by hand: check that each declaration matches its definition, handle types
+# core/*.cpp and examples/*/*.cpp define, by hand: check that each declaration matches its definition, handle types
 # included, and that no handle is a void*, before building the C++.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-file(GLOB INTEROP_CPP_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/core/*.cpp")
+file(GLOB INTEROP_CPP_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/core/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/*/*.cpp")
 file(GLOB INTEROP_DECLARATIONS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/core/interop/*.d.ts")
 add_custom_command(
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/check_interop_types.stamp"
@@ -836,7 +837,7 @@ add_custom_command(
 add_custom_target(check_interop_types DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/check_interop_types.stamp")
 add_dependencies(donut_interop_static check_interop_types)
 
-# miniaudio (one header, public domain or MIT-0): the playback device of core/web_audio.cpp (the
+# miniaudio (one header, public domain or MIT-0): the playback device of examples/golden_line/web_audio.cpp (the
 # golden_line example's sound), as core/nri's (the same tag). Its own CMake project isn't used.
 include(FetchContent)
 FetchContent_Declare(miniaudio
@@ -845,7 +846,7 @@ FetchContent_Declare(miniaudio
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR header-only)
 FetchContent_MakeAvailable(miniaudio)
-set_source_files_properties(core/web_audio.cpp PROPERTIES INCLUDE_DIRECTORIES "${miniaudio_SOURCE_DIR}")
+set_source_files_properties(examples/golden_line/web_audio.cpp PROPERTIES INCLUDE_DIRECTORIES "${miniaudio_SOURCE_DIR}")
 if (NOT WIN32)
     # miniaudio loads the audio backends at run time (dlopen) and renders on a thread of its own
     find_package(Threads REQUIRED)
@@ -865,51 +866,51 @@ endif()
 # transcoder, the fast block compressor, the paged images, the PTLAS builds (on D3D12 the JIT gets
 # the pinned Agility SDK, not the preview: Vulkan only), and (Windows) the video player.
 set(JIT_MODULE_SOURCES
-    core/obj_model.cpp
+    examples/sakura_forest_ser/obj_model.cpp
     core/sdkmesh.cpp
     core/meshlet_model.cpp
     core/directx_collision.cpp
     core/basis_transcoder.cpp
-    core/fast_block_compress.cpp
-    core/fbc_cpu.cpp
-    core/paged_images.cpp
-    core/omm_bake.cpp
+    examples/fast_block_compress/fast_block_compress.cpp
+    examples/fast_block_compress/fbc_cpu.cpp
+    examples/memory_management/paged_images.cpp
+    examples/opacity_micromaps/omm_bake.cpp
     core/ptlas.cpp
-    core/clas.cpp
-    core/msvc_fast_math.cpp
-    core/web_audio.cpp)
+    examples/clustered_geometry/clas.cpp
+    examples/raytracing_mini_engine/msvc_fast_math.cpp
+    examples/golden_line/web_audio.cpp)
 if (WIN32)
     # denoised_rtao is Windows only (its PBRT parser includes windows.h, it decodes with WIC).
-    list(APPEND JIT_MODULE_SOURCES core/denoised_rtao.cpp core/pbrt/PBRTParser.cpp core/pbrt/PlyParser.cpp
-        core/video_player.cpp)
+    list(APPEND JIT_MODULE_SOURCES examples/denoised_rtao/denoised_rtao.cpp examples/denoised_rtao/pbrt/PBRTParser.cpp examples/denoised_rtao/pbrt/PlyParser.cpp
+        examples/video_texture/video_player.cpp)
 endif()
 if (OMM_SDK_LIBRARIES)
-    set_source_files_properties(core/omm_bake.cpp PROPERTIES COMPILE_DEFINITIONS DONUT_WITH_OMM_SDK=1)
+    set_source_files_properties(examples/opacity_micromaps/omm_bake.cpp PROPERTIES COMPILE_DEFINITIONS DONUT_WITH_OMM_SDK=1)
 endif()
 if (RTXPT_DIR)
-    list(APPEND JIT_MODULE_SOURCES core/rtxpt.cpp)
+    list(APPEND JIT_MODULE_SOURCES examples/rtxpt/rtxpt.cpp)
 endif()
 if (RTXDI_DIR)
     if (RTXPT_DIR)
         message(FATAL_ERROR "RTXDI_DIR and RTXPT_DIR cannot both be set: RTXPT bundles its own RTXDI library, which would clash with RTXDI_DIR's (configure one example family per build directory)")
     endif()
-    # The glue to RTXDI (core/rtxdi.cpp) and to the Minimal Sample's shaders (core/rtxdi_minimal.cpp), linked
+    # The glue to RTXDI (examples/rtxdi_minimal/rtxdi.cpp) and to the Minimal Sample's shaders (examples/rtxdi_minimal/rtxdi_minimal.cpp), linked
     # into rtxdi_minimal, and into donut_interop_shared for the JIT.
-    set(RTXDI_GLUE_SOURCES core/rtxdi.cpp core/rtxdi_minimal.cpp)
+    set(RTXDI_GLUE_SOURCES examples/rtxdi_minimal/rtxdi.cpp examples/rtxdi_minimal/rtxdi_minimal.cpp)
     list(APPEND JIT_MODULE_SOURCES ${RTXDI_GLUE_SOURCES})
 endif()
 if (RTXMG_DIR)
-    # core/rtxmg.cpp includes RTXMG's library and demo headers (C++23) and the demo's HiZ prepass, built in place.
-    set(RTXMG_GLUE_SOURCES core/rtxmg.cpp "${RTXMG_DIR}/demo/zrenderer.cpp")
+    # examples/rtxmg_demo/rtxmg.cpp includes RTXMG's library and demo headers (C++23) and the demo's HiZ prepass, built in place.
+    set(RTXMG_GLUE_SOURCES examples/rtxmg_demo/rtxmg.cpp "${RTXMG_DIR}/demo/zrenderer.cpp")
     list(APPEND JIT_MODULE_SOURCES ${RTXMG_GLUE_SOURCES})
     set_source_files_properties(${RTXMG_GLUE_SOURCES} PROPERTIES
         INCLUDE_DIRECTORIES "${RTXMG_DIR}/demo;${RTXMG_DIR}/rtxmg/include;${RTXMG_DIR};${RTXMG_DIR}/extern"
         COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/std:c++latest;/wd5333,-std=c++23>")
 endif()
 if (STREAMLINE_INCLUDE_DIR)
-    # Streamline's headers only: its interposer is loaded at run time (core/streamline.cpp).
-    list(APPEND JIT_MODULE_SOURCES core/streamline.cpp)
-    set_source_files_properties(core/streamline.cpp PROPERTIES INCLUDE_DIRECTORIES "${STREAMLINE_INCLUDE_DIR}")
+    # Streamline's headers only: its interposer is loaded at run time (examples/streamline_demo/streamline.cpp).
+    list(APPEND JIT_MODULE_SOURCES examples/streamline_demo/streamline.cpp)
+    set_source_files_properties(examples/streamline_demo/streamline.cpp PROPERTIES INCLUDE_DIRECTORIES "${STREAMLINE_INCLUDE_DIR}")
 endif()
 if (RTXCR_DIR)
     list(APPEND JIT_MODULE_SOURCES core/rtxcr.cpp)
@@ -3763,7 +3764,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts
-    examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/web_audio.ts core/web_audio.cpp)
+    examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
@@ -4056,7 +4057,7 @@ endif()
 # Port of the Xbox ATG FastBlockCompress sample (github.com/microsoft/Xbox-ATG-Samples,
 # XDKSamples/Graphics/FastBlockCompress): BC1, BC3 and BC5 compression at run time in compute shaders
 # (into R32G32_UINT / R32G32B32A32_UINT textures copied into BC textures) or on the CPU (the sample's
-# SSE2 compressor, core/fbc_cpu.cpp), compared with offline BC and BC7 versions side by side, RMS
+# SSE2 compressor, examples/fast_block_compress/fbc_cpu.cpp), compared with offline BC and BC7 versions side by side, RMS
 # errors and timings shown. Its images are the sample's, not in this repo: point
 # XBOX_ATG_SAMPLES_DIR at an Xbox-ATG-Samples checkout.
 set(XBOX_ATG_SAMPLES_DIR "" CACHE PATH "Xbox-ATG-Samples checkout (github.com/microsoft/Xbox-ATG-Samples)")
@@ -4072,7 +4073,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fast_block_compress_quad.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/fast_block_compress
 )
-add_tslang_example(fast_block_compress core/text_format.ts examples/fast_block_compress/fbc_texture.ts core/fast_block_compress.cpp core/fbc_cpu.cpp MEDIA fast_block_compress)
+add_tslang_example(fast_block_compress core/text_format.ts examples/fast_block_compress/fbc_texture.ts examples/fast_block_compress/fast_block_compress.cpp examples/fast_block_compress/fbc_cpu.cpp MEDIA fast_block_compress)
 add_tslang_example_test(fast_block_compress)
 if (XBOX_ATG_SAMPLES_DIR)
     set(fbc_media)
@@ -4115,7 +4116,7 @@ add_tslang_nri_example(simple_hdr_nri SHADERS simple_hdr_shaders core/text_forma
 add_tslang_example_test(simple_hdr_nri)
 
 # Port of the Xbox ATG VideoTexturePC12 sample (PCSamples/Graphics/VideoTexturePC12): a video played
-# by Media Foundation's Media Engine (core/video_player.cpp) into a texture shared with the app's
+# by Media Foundation's Media Engine (examples/video_texture/video_player.cpp) into a texture shared with the app's
 # device (D3D12, D3D11; through memory on Vulkan), on a spinning lit cube or as a sprite. Windows
 # only; mfplat.dll is delay-loaded (Windows N editions lack it). The video is the sample's
 # (XBOX_ATG_SAMPLES_DIR above), the text's font DONUT_SAMPLES_MEDIA_DIR's.
@@ -4127,7 +4128,7 @@ if (WIN32)
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/video_texture.hlsl
         OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/video_texture
     )
-    add_tslang_example(video_texture core/matrix.ts examples/video_texture/video_player.ts core/video_player.cpp MEDIA fonts video_texture)
+    add_tslang_example(video_texture core/matrix.ts examples/video_texture/video_player.ts examples/video_texture/video_player.cpp MEDIA fonts video_texture)
     add_tslang_example_test(video_texture)
     target_link_libraries(video_texture PRIVATE delayimp)
     target_link_options(video_texture PRIVATE /DELAYLOAD:mfplat.dll)
@@ -4482,7 +4483,7 @@ endfunction()
 # path), Vulkan VK_EXT_opacity_micromap. Its model, micromaps and textures (~190 MB) are the
 # sample's: point DIRECTX_GRAPHICS_SAMPLES_DIR at a DirectX-Graphics-Samples checkout. With -bake
 # (WITH_OMM_SDK) the micromaps are baked at run time instead, by the Opacity Micro-Map SDK's GPU
-# baker (core/omm_bake.cpp).
+# baker (examples/opacity_micromaps/omm_bake.cpp).
 donut_compile_shaders(
     TARGET opacity_micromaps_shaders
     PROJECT_NAME "Opacity Micromaps"
@@ -4492,10 +4493,10 @@ donut_compile_shaders(
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/opacity_micromaps/spirv
 )
 if (NVRHI_WITH_DX12)
-    add_tslang_example(opacity_micromaps core/directx_math.ts examples/opacity_micromaps/omm_bake.ts core/omm_bake.cpp core/d3d12_agility_sdk.cpp
+    add_tslang_example(opacity_micromaps core/directx_math.ts examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/d3d12_agility_sdk.cpp
         MEDIA fonts opacity_micromaps)
 else()
-    add_tslang_example(opacity_micromaps core/directx_math.ts examples/opacity_micromaps/omm_bake.ts core/omm_bake.cpp MEDIA fonts opacity_micromaps)
+    add_tslang_example(opacity_micromaps core/directx_math.ts examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp MEDIA fonts opacity_micromaps)
 endif()
 target_link_libraries(opacity_micromaps PRIVATE ${OMM_SDK_LIBRARIES})
 add_tslang_example_test(opacity_micromaps)
@@ -4575,7 +4576,7 @@ add_tslang_example_test(partitioned_tlas SUFFIX mode2 APIS vk ARGS -mode 2)
 
 # Port of DirectX-Graphics-Samples' D3D12RaytracingClusteredGeometry: spheres, a torus, a cube, a Klein
 # bottle and a glass slab floor decomposed into clusters of up to 256 triangles, each a CLAS built by
-# GPU-driven operations (core/clas.cpp), each object a cluster BLAS of its CLASes; an animated sphere's
+# GPU-driven operations (examples/clustered_geometry/clas.cpp), each object a cluster BLAS of its CLASes; an animated sphere's
 # CLASes instantiated every frame from cluster templates and its deformed vertices; a spiral of clones;
 # glass, chrome and per-cluster colors through ClusterID(). D3D12's preview (as partitioned_tlas) and
 # the preview DXC's shader model 6.10, or Vulkan's VK_NV_cluster_acceleration_structure (no COMPRESSED1
@@ -4602,7 +4603,7 @@ donut_compile_shaders(
 )
 if (D3D12_PREVIEW_SDK_VERSION AND DXC_PREVIEW_PATH)
     # core/ptlas.cpp: Donut_EnableD3D12RaytracingPreview.
-    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts examples/clustered_geometry/clas.ts core/clas.cpp core/ptlas.cpp core/d3d12_preview_sdk.cpp)
+    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts examples/clustered_geometry/clas.ts examples/clustered_geometry/clas.cpp core/ptlas.cpp core/d3d12_preview_sdk.cpp)
     add_tslang_example_test(clustered_geometry APIS dx12)
     # The traditional path (a DXR1 BLAS per object), COMPRESSED1 vertices, and settings switched while it
     # runs (rebuilds: traditional and back, 1000 clones, CLASes sized first).
@@ -4611,7 +4612,7 @@ if (D3D12_PREVIEW_SDK_VERSION AND DXC_PREVIEW_PATH)
     add_tslang_example_test(clustered_geometry SUFFIX switches APIS dx12
         ARGS -at 1:geom-traditional -at 2:geom-clusters -at 2:extra-1k -at 3:alloc-getsizes)
 else()
-    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts examples/clustered_geometry/clas.ts core/clas.cpp core/ptlas.cpp)
+    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts examples/clustered_geometry/clas.ts examples/clustered_geometry/clas.cpp core/ptlas.cpp)
 endif()
 add_dependencies(clustered_geometry clustered_geometry_spirv_shaders)
 add_tslang_example_test(clustered_geometry APIS vk)
@@ -4648,7 +4649,7 @@ donut_compile_shaders(
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/raytracing_mini_engine/spirv
     SHADERMAKE_OPTIONS "--hlsl2021"
 )
-add_tslang_example(raytracing_mini_engine core/directx_math.ts core/msvc_fast_math.cpp)
+add_tslang_example(raytracing_mini_engine core/directx_math.ts examples/raytracing_mini_engine/msvc_fast_math.cpp)
 add_dependencies(raytracing_mini_engine raytracing_mini_engine_raster_shaders)
 if (DIRECTX_GRAPHICS_SAMPLES_DIR)
     set(sponza_dir "Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingMiniEngineSample/Sponza")
@@ -4873,7 +4874,7 @@ endfunction()
 # ambient occlusion at one ray per pixel, denoised spatio-temporally (reverse reprojection into a
 # temporal cache, variance-guided blending, an edge-stopping a-trous filter, a disocclusion blur),
 # over a scene of PBRT models (a house, cars, a dragon, a spaceship: the sample's parser, in
-# core/pbrt) and procedural grass a compute shader regenerates every frame; a specular path tracer
+# examples/denoised_rtao/pbrt) and procedural grass a compute shader regenerates every frame; a specular path tracer
 # makes the G-buffer. Its assets (~140 MB) are the sample's, from DIRECTX_GRAPHICS_SAMPLES_DIR.
 # Ray tracing pipelines: D3D12 or Vulkan. Windows only: the textures are loaded through WIC, and the
 # PBRT parser takes its definitions from windows.h.
@@ -4888,7 +4889,7 @@ if (WIN32)
         SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/denoised_rtao/spirv
         SHADERMAKE_OPTIONS_SPIRV "--vulkanMemoryLayout dx"
     )
-    add_tslang_example(denoised_rtao core/directx_math.ts examples/denoised_rtao/pbrt_scene.ts core/denoised_rtao.cpp core/pbrt/PBRTParser.cpp core/pbrt/PlyParser.cpp
+    add_tslang_example(denoised_rtao core/directx_math.ts examples/denoised_rtao/pbrt_scene.ts examples/denoised_rtao/denoised_rtao.cpp examples/denoised_rtao/pbrt/PBRTParser.cpp examples/denoised_rtao/pbrt/PlyParser.cpp
         MEDIA denoised_rtao)
     add_dxgs_media_directory(denoised_rtao denoised_rtao
         Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingRealTimeDenoisedAmbientOcclusion/Assets)
@@ -5043,7 +5044,7 @@ endif()
 # traced into hit objects and reordered (MaybeReorderThread) by the hit, a reflection hint, or both.
 # D3D12 only (shader model 6.9 hit objects, the Agility SDK runtime); the state object comes from
 # the DXIL library's subobjects (the sample builds them in C++), its OBJ models load with the
-# sample's loader (core/obj_model.cpp). Its models and textures come from DIRECTX_GRAPHICS_SAMPLES_DIR,
+# sample's loader (examples/sakura_forest_ser/obj_model.cpp). Its models and textures come from DIRECTX_GRAPHICS_SAMPLES_DIR,
 # a checkout from August 2025 or later (the sample is newer than some). The tests fix the
 # random forest's seeds and run each sort mode.
 if (NVRHI_WITH_DX12)
@@ -5057,7 +5058,7 @@ if (NVRHI_WITH_DX12)
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/sakura_forest_ser/dxil
         SHADER_MODEL 6_9
     )
-    add_tslang_example(sakura_forest_ser core/directx_math.ts examples/sakura_forest_ser/obj_model.ts core/obj_model.cpp core/d3d12_agility_sdk.cpp
+    add_tslang_example(sakura_forest_ser core/directx_math.ts examples/sakura_forest_ser/obj_model.ts examples/sakura_forest_ser/obj_model.cpp core/d3d12_agility_sdk.cpp
         MEDIA fonts)
     set(sakura_dir "Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingSakuraForestSER")
     if (DIRECTX_GRAPHICS_SAMPLES_DIR AND NOT EXISTS "${DIRECTX_GRAPHICS_SAMPLES_DIR}/${sakura_dir}")
@@ -5075,7 +5076,7 @@ endif()
 # 4096 x 4096 generated checkerboards) streamed into video memory a mip level at a time under the
 # process's DXGI budget: reserved textures, each level backed by heaps of its own, mapped and filled
 # on a copy queue by a paging thread that makes them resident again (MakeResident) or evicts them
-# (Evict) by priority (core/paged_images.cpp). D3D12 only. TileGrid.dds comes from
+# (Evict) by priority (examples/memory_management/paged_images.cpp). D3D12 only. TileGrid.dds comes from
 # DIRECTX_GRAPHICS_SAMPLES_DIR (without it, only the generated images). The tests: everything paged
 # in under the kernel's budget (a 16 GB card's), paging under a 512 MB override, and trimming to it
 # once everything is in.
@@ -5087,7 +5088,7 @@ if (NVRHI_WITH_DX12)
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/memory_management.hlsl
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/memory_management/dxil
     )
-    add_tslang_example(memory_management examples/memory_management/paged_images.ts core/paged_images.cpp MEDIA fonts)
+    add_tslang_example(memory_management examples/memory_management/paged_images.ts examples/memory_management/paged_images.cpp MEDIA fonts)
     add_dxgs_media(memory_management memory_management TechniqueDemos/D3D12MemoryManagement/src/TileGrid.dds)
     add_tslang_example_test(memory_management APIS dx12)
     add_tslang_example_test(memory_management SUFFIX budget APIS dx12 ARGS -budget 512)
@@ -5493,7 +5494,7 @@ endif()
 # Under the NVIDIA RTX SDKs License like RTXCR, so nothing of it is copied here: with RTXPT_DIR set to
 # a checkout, the sample's renderer library (scene, materials, lights, environment map, the path tracer's
 # run-time pipeline baker, tone mapping, accumulation: rtxpt_core) and its shaders compile in place;
-# examples/rtxpt/rtxpt.ts is the sample's host (Sample.cpp) and core/rtxpt.cpp the glue.
+# examples/rtxpt/rtxpt.ts is the sample's host (Sample.cpp) and examples/rtxpt/rtxpt.cpp the glue.
 if (RTXPT_DIR)
     # Tracy's headers: RTXPT's code marks profiler zones, which are empty without TRACY_ENABLE.
     FetchContent_Declare(tracy
@@ -5559,7 +5560,7 @@ if (RTXPT_DIR)
     target_compile_definitions(rtxpt_core PUBLIC RTXPT_D3D12_WITH_NVAPI=0
         RTXPT_D3D_AGILITY_SDK_VERSION=${DONUT_D3D_AGILITY_SDK_VERSION})
     set(RTXPT_GLUE_INCLUDES "${RTXPT_SOURCE_DIR};${RTXPT_DIR}/External;${RTXPT_DIR}/External/Rtxdi/Include;${RTXPT_DIR}/External/Nrd/Include;${RTXPT_DIR}/External/cxxopts/include;${tracy_SOURCE_DIR}/public")
-    set_source_files_properties(core/rtxpt.cpp PROPERTIES
+    set_source_files_properties(examples/rtxpt/rtxpt.cpp PROPERTIES
         INCLUDE_DIRECTORIES "${RTXPT_GLUE_INCLUDES}"
         COMPILE_DEFINITIONS "RTXPT_D3D12_WITH_NVAPI=0;RTXPT_D3D_AGILITY_SDK_VERSION=${DONUT_D3D_AGILITY_SDK_VERSION}"
         COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/std:c++20,-std=c++20>")
@@ -5606,7 +5607,7 @@ if (RTXPT_DIR)
 
     # The path tracer's shaders compile at run time (a permutation per material and setting), by the DXC
     # of RTXPT's checkout, from bin/ShaderDynamic/: the layout RTXPT's ShaderCompilerUtils looks for
-    # next to the executable (core/rtxpt.cpp makes that bin/ under the JIT too). Donut's shader headers
+    # next to the executable (examples/rtxpt/rtxpt.cpp makes that bin/ under the JIT too). Donut's shader headers
     # are this repository's, which the C++ side's structures (materials, lights) come from.
     set(RTXPT_DYNAMIC_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/ShaderDynamic")
     set(RTXPT_DXC_DIR "${RTXPT_DIR}/External/dxc/build/native/bin/x64")
@@ -5632,9 +5633,9 @@ if (RTXPT_DIR)
 
     # The path tracer is shader model 6.9 on D3D12 (DXR 1.2's hit objects): the Agility SDK runtime.
     if (NVRHI_WITH_DX12)
-        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts core/rtxpt_game.ts core/rtxpt.cpp core/d3d12_agility_sdk.cpp MEDIA fonts)
+        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts core/rtxpt_game.ts examples/rtxpt/rtxpt.cpp core/d3d12_agility_sdk.cpp MEDIA fonts)
     else()
-        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts core/rtxpt_game.ts core/rtxpt.cpp MEDIA fonts)
+        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts core/rtxpt_game.ts examples/rtxpt/rtxpt.cpp MEDIA fonts)
     endif()
     add_dependencies(rtxpt rtxpt_shaders rtxpt_nrd_shaders rtxpt_dynamic_shaders)
     target_link_libraries(rtxpt PRIVATE rtxpt_core)
@@ -5687,11 +5688,11 @@ if (RTXDI_DIR)
     set_target_properties(rtxdi_runtime PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
     target_include_directories(rtxdi_runtime PUBLIC ${RTXDI_DIR}/Libraries/Rtxdi/Include)
 
-    # The glue includes the library's headers; core/rtxdi_minimal.cpp also the Minimal Sample's
-    # ShaderParameters.h in place (it declares the structures the shaders read), core/rtxdi.cpp doesn't.
-    set_source_files_properties(core/rtxdi.cpp PROPERTIES
+    # The glue includes the library's headers; examples/rtxdi_minimal/rtxdi_minimal.cpp also the Minimal Sample's
+    # ShaderParameters.h in place (it declares the structures the shaders read), examples/rtxdi_minimal/rtxdi.cpp doesn't.
+    set_source_files_properties(examples/rtxdi_minimal/rtxdi.cpp PROPERTIES
         INCLUDE_DIRECTORIES "${RTXDI_DIR}/Libraries/Rtxdi/Include")
-    set_source_files_properties(core/rtxdi_minimal.cpp PROPERTIES
+    set_source_files_properties(examples/rtxdi_minimal/rtxdi_minimal.cpp PROPERTIES
         INCLUDE_DIRECTORIES "${RTXDI_DIR}/Libraries/Rtxdi/Include;${RTXDI_DIR}/Samples/MinimalSample/Shaders")
     if (TARGET donut_interop_shared)
         target_link_libraries(donut_interop_shared PRIVATE rtxdi_runtime)
@@ -5791,7 +5792,7 @@ if (RTXMG_DIR)
         --media ${RTXMG_DIR}/assets --scene subdivision/amy_kitchenset.scene.json)
 endif()
 
-# NVIDIA Streamline (WITH_STREAMLINE above): core/streamline.cpp starts it from bin/streamline/ and hooks the
+# NVIDIA Streamline (WITH_STREAMLINE above): examples/streamline_demo/streamline.cpp starts it from bin/streamline/ and hooks the
 # device's creation (AppOptions.Streamline); D3D12 and Vulkan.
 # The frame is the Streamline Sample's (STREAMLINE_SAMPLE_DIR above), whose shaders compile in place: its
 # ray generation library (REFLECT_MATERIALS 1 on D3D12, 0 on Vulkan, as the sample loads them) and the UI
@@ -5808,7 +5809,7 @@ if (WITH_STREAMLINE AND WIN32 AND STREAMLINE_SAMPLE_DIR)
         SHADERMAKE_OPTIONS "--sourceDir ${STREAMLINE_SAMPLE_DIR}/src"
         SHADERMAKE_OPTIONS_SPIRV "--tRegShift 200 --sRegShift 128 --bRegShift 300 --uRegShift 400"
     )
-    add_tslang_example(streamline_demo core/matrix.ts core/streamline.cpp MEDIA fonts sponza-plus.scene.json glTF-Sample-Assets)
+    add_tslang_example(streamline_demo core/matrix.ts examples/streamline_demo/streamline.cpp MEDIA fonts sponza-plus.scene.json glTF-Sample-Assets)
     add_dependencies(streamline_demo copy_streamline_binaries)
     # DLSS, DLSS-RR, DeepDVC and Reflex supported, or skipped (no RTX GPU, old driver); then without
     # Streamline (-slDisable), where nothing may report supported: always skipped, failed otherwise. Both
@@ -5816,7 +5817,7 @@ if (WITH_STREAMLINE AND WIN32 AND STREAMLINE_SAMPLE_DIR)
     add_tslang_example_test(streamline_demo ARGS -width 1280 -height 720)
     add_tslang_example_test(streamline_demo SUFFIX sl_disabled ARGS -width 1280 -height 720 -slDisable)
     # Reflex low latency with DLSS. On Vulkan under the validation layer its sleep (NvLowLatencyVk) crashed in the
-    # driver unless the layer's handle wrapping is off, which core/streamline.cpp sees to.
+    # driver unless the layer's handle wrapping is off, which examples/streamline_demo/streamline.cpp sees to.
     add_tslang_example_test(streamline_demo SUFFIX reflex ARGS -width 1280 -height 720 -reflex 1 -dlss 3)
     # The sample's frame 120 at its size, in its scene, one test per lighting / anti-aliasing mode of its
     # reference frames (ray traced, deferred, TAA), each saving its frame (bin/streamline_demo_<mode>_<api>.png)

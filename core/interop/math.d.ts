@@ -15,11 +15,11 @@
 // The C runtime's log2f and exp2f of (float)x (MiniEngine's ExpVar settings go through both).
 @nodrops declare function Donut_Log2f(x: number): number;
 @nodrops declare function Donut_Exp2f(x: number): number;
-// MSVC's /fp:fast sinf and cosf of (float)x into dst[0] and dst[1] (core/msvc_fast_math.cpp, linked only
+// MSVC's /fp:fast sinf and cosf of (float)x into dst[0] and dst[1] (examples/raytracing_mini_engine/msvc_fast_math.cpp, linked only
 // into the examples that list it): its cosine can differ from cosf's in the last bits.
 @nodrops declare function Donut_FastSinCosf(x: number, dst: Ref<f32>): void;
 // The CPU's approximate reciprocal of (float)x (SSE's rcpss; 1 / x without SSE): MSVC's /fp:fast divides
-// by it and a Newton-Raphson step (core/msvc_fast_math.cpp).
+// by it and a Newton-Raphson step (examples/raytracing_mini_engine/msvc_fast_math.cpp).
 @nodrops declare function Donut_ApproxRcpf(x: number): number;
 // The engine's next number from std::uniform_real_distribution<float>(a, b).
 @nodrops declare function Donut_RandomUniformFloat(randomEngine: RandomEngineHandle, a: number, b: number): number;

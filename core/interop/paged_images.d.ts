@@ -1,11 +1,11 @@
 /// <reference path="../donut_handles.d.ts" />
-// Images streamed into video memory a mip level at a time (core/paged_images.cpp)
+// Images streamed into video memory a mip level at a time (examples/memory_management/paged_images.cpp)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class PagedImageSetHandle extends ObjectHandle { private readonly __pagedImageSet: index; }
 
 // Images streamed into video memory a mip level at a time under the memory budget
-// (core/paged_images.cpp, linked only into the examples that list it; D3D12):
+// (examples/memory_management/paged_images.cpp, linked only into the examples that list it; D3D12):
 // DirectX-Graphics-Samples' D3D12MemoryManagement's paging: reserved textures, each level backed by
 // heaps of its own, mapped and filled on a copy queue by a paging thread, made resident again or
 // evicted by the images' priorities under the DXGI budget. Free it with Donut_DestroyPagedImageSet

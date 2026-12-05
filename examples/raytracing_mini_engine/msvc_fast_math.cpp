@@ -17,7 +17,7 @@
 extern "C" __m128 __libm_sse2_sincosf_(float x);
 #endif
 
-#include "donut_api.h"
+#include "../../core/donut_api.h"
 
 extern "C"
 {

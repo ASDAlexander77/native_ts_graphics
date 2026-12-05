@@ -572,7 +572,7 @@ These need something NRI does not provide:
 - **nvrhi_direct**, **headless**: these examples are about NVRHI itself.
 - **memory_management**: reserved textures whose mip levels are backed by heaps of their own,
   made resident and evicted by priority under the DXGI budget (D3D12's MakeResident / Evict, through
-  `core/paged_images.cpp`): NRI has neither sparse resources (as for **reserved_resources**) nor
+  `examples/memory_management/paged_images.cpp`): NRI has neither sparse resources (as for **reserved_resources**) nor
   residency control.
 - **raytracing_library_subobjects**: it's about the state object's subobjects (root signatures, their
   associations, hit groups, shader and pipeline configs) defined in the DXIL library itself, and its

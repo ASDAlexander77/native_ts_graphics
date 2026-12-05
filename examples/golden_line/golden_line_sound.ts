@@ -1,6 +1,6 @@
 // The Golden Line's soundtrack (the original's src/audio: index.js, engine.js, graph.js, spatial.js and
 // layers/*.js), synthesised from the sound bank (golden_line_soundbank.ts) through Web Audio's nodes
-// (core/web_audio.cpp, which renders them as Chrome does): the wheels on the rail joints, the engine's
+// (examples/golden_line/web_audio.cpp, which renders them as Chrome does): the wheels on the rail joints, the engine's
 // exhaust beats and steam, the rolling roar of the train, the chime whistle, the wind, birds and
 // crickets, and what the window seat adds. Made of the same calls in the same order as the page makes
 // (a node's number is its place in that order); every frame turns the ride's state into parameter

@@ -83,7 +83,7 @@ the tag; library submodule `Libraries/Rtxdi` at `d28e20f`).
   reason in a comment.
 - `RTXPT_DIR` and `RTXDI_DIR` in one build tree are **unsupported for now** *(Claude's call)*:
   `rtxpt_core` exports RTXPT's older RTXDI headers as a PUBLIC include into the one JIT DLL
-  (`donut_interop_shared`), which would leak into `core/rtxdi.cpp`. Configure stops with a clear
+  (`donut_interop_shared`), which would leak into `examples/rtxdi_minimal/rtxdi.cpp`. Configure stops with a clear
   error if both are set; the separate `*-rtxdi` presets keep them apart. Revisit (per-source
   include isolation) when the Full Sample port needs it.
 - Vulkan: the Render pass uses inline ray queries (`RaytracingAccelerationStructure` + `RayQuery`
@@ -95,7 +95,7 @@ the tag; library submodule `Libraries/Rtxdi` at `d28e20f`).
   `Donut_GetMeshInstanceGeometryCount`, …), scene buffers (`Donut_GetSceneBuffer`), descriptor
   table manager / bindless layout, scene loading with a descriptor table.
 - `core/donut.ts` is generated — never hand-edited; new interop goes in a new `.d.ts` in
-  `core/interop/` (e.g. `rtxdi.d.ts`) plus `core/rtxdi.cpp`, then the generator is rerun.
+  `core/interop/` (e.g. `rtxdi.d.ts`) plus `examples/rtxdi_minimal/rtxdi.cpp`, then the generator is rerun.
 
 ## Decided shape
 
@@ -117,8 +117,8 @@ the tag; library submodule `Libraries/Rtxdi` at `d28e20f`).
   `RTXDI_DIR/Libraries/Rtxdi/Include` and **our** Donut shader headers (the scene's
   `InstanceData`/`GeometryData`/`MaterialConstants` layouts must match our Donut's scene buffers —
   the RTXPT precedent). Output `bin/shaders/rtxdi_minimal/{dxil,spirv}`.
-- **Native glue** `core/rtxdi.cpp` (with the license notice "This software contains source code
-  provided by NVIDIA Corporation." where the supplement asks for it, as `core/rtxpt.cpp` does), and
+- **Native glue** `examples/rtxdi_minimal/rtxdi.cpp` (with the license notice "This software contains source code
+  provided by NVIDIA Corporation." where the supplement asks for it, as `examples/rtxpt/rtxpt.cpp` does), and
   `core/interop/rtxdi.d.ts`.
 - **Assets** referenced in place (`RTXDI_DIR/Assets/Media`); the example takes the Arcade path from
   a build-time define or a link next to the executable, like rtxpt's `Assets` junction. For ctest
@@ -133,7 +133,7 @@ The sample's own C++ (~1.7k lines: `main.cpp`, `PrepareLightsPass`, `RenderPass`
 - **TypeScript** (`examples/rtxdi_minimal/rtxdi_minimal.ts` + reusable `core/rtxdi_*.ts` modules): app/frame loop,
   camera, view + previous view, UI, Args, render targets (two G-buffer sets ping-ponged), the two
   passes' pipelines and binding sets, dispatch, blit, test mode.
-- **C++ glue** (`core/rtxdi.cpp`), *Claude's call*: everything that touches RTXDI's C++ types or the
+- **C++ glue** (`examples/rtxdi_minimal/rtxdi.cpp`), *Claude's call*: everything that touches RTXDI's C++ types or the
   sample's `ShaderParameters.h` struct layouts:
   - an opaque `RtxdiDIContext` handle wrapping `rtxdi::ReSTIRDIContext` (create with render size,
     `SetFrameIndex`, buffer indices, reservoir buffer parameters, neighbor-offset count);

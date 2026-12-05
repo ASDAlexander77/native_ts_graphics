@@ -74,7 +74,7 @@
 #include <windows.h>
 #endif
 
-#include "donut_api.h"
+#include "../../core/donut_api.h"
 
 using namespace donut;
 using namespace donut::math;

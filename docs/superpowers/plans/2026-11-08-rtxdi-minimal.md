@@ -4,7 +4,7 @@
 
 **Goal:** A tslang example, `rtxdi_minimal`, that ports RTXDI 3.0.0's Minimal Sample (fused single-pass ReSTIR DI on the Arcade) on D3D12 and Vulkan and matches the reference build frame by frame.
 
-**Architecture:** RTXDI (NVIDIA RTX SDKs License) is used in place from a checkout via `RTXDI_DIR`, the `rtxpt` way: its host library compiles as static `rtxdi_runtime`, the Minimal Sample's two HLSL files compile by ShaderMake from `RTXDI_DIR/Samples/MinimalSample/Shaders`. Native glue `core/rtxdi.cpp` owns everything touching RTXDI C++ types or `ShaderParameters.h` layouts (context, resources, light preparation, constant buffers) behind a flat C API typed in `core/interop/rtxdi.d.ts`. TypeScript holds the app: reusable `examples/rtxdi_minimal/rtxdi_di.ts` (context/resources/light-prep wrappers, render targets) and the minimal frame in `examples/rtxdi_minimal/rtxdi_minimal.ts`.
+**Architecture:** RTXDI (NVIDIA RTX SDKs License) is used in place from a checkout via `RTXDI_DIR`, the `rtxpt` way: its host library compiles as static `rtxdi_runtime`, the Minimal Sample's two HLSL files compile by ShaderMake from `RTXDI_DIR/Samples/MinimalSample/Shaders`. Native glue `examples/rtxdi_minimal/rtxdi.cpp` owns everything touching RTXDI C++ types or `ShaderParameters.h` layouts (context, resources, light preparation, constant buffers) behind a flat C API typed in `core/interop/rtxdi.d.ts`. TypeScript holds the app: reusable `examples/rtxdi_minimal/rtxdi_di.ts` (context/resources/light-prep wrappers, render targets) and the minimal frame in `examples/rtxdi_minimal/rtxdi_minimal.ts`.
 
 **Tech Stack:** tslang, Donut/NVRHI (D3D12, Vulkan, inline ray queries), RTXDI SDK 3.0.0, CMake/CTest, HLSL via ShaderMake (DXC).
 
@@ -14,7 +14,7 @@
 
 - Reference checkout `E:\Gits\RTXDI`, RTXDI SDK v3.0.0 (commit `1b55517`, library `Libraries/Rtxdi` at `d28e20f`). Reference exe `E:\Gits\RTXDI\build\bin\MinimalSample.exe`.
 - Nothing from `RTXDI_DIR` committed: no code, no shaders, no assets, no reference images. The reference dump patch stays uncommitted in the RTXDI working tree, saved as a file in the session-notes folder.
-- `core/rtxdi.cpp` carries the notice "This software contains source code provided by NVIDIA Corporation." (as `core/rtxpt.cpp`).
+- `examples/rtxdi_minimal/rtxdi.cpp` carries the notice "This software contains source code provided by NVIDIA Corporation." (as `examples/rtxpt/rtxpt.cpp`).
 - `RTXDI_DIR` and `RTXPT_DIR` together: configure fails with `message(FATAL_ERROR ...)` explaining why (old RTXDI headers in `rtxpt_core`'s PUBLIC includes).
 - Shader compile options as the reference: `--shaderModel 6_5 --vulkanVersion 1.2 --relaxedInclude "../Types.h" -D SPIRV` (SPIR-V) and `NVRHI_DEFAULT_VK_REGISTER_OFFSETS`.
 - Frame parameters as the sample: camera `LookAt((-1.658, 1.577, 1.69), (-0.9645, 1.2672, 1.0396))`, move speed 3, vertical FOV 60°, `perspProjD3DStyleReverse(60°, aspect, 0.01)`, no jitter, render size = back buffer, HDR output (RGBA16_FLOAT) blitted unmodified.
@@ -30,7 +30,7 @@
 2. **Ping-pong swap order** — binding sets, G-buffer current/previous and `viewPrevious` swapped *after* submit, once per frame; an off-by-one only shows with a moving camera. Test: Task 6 Step 4 (moving-camera compare).
 3. **Window resize** — context, render targets, RTXDI resources and binding sets recreated (sample nulls them in `BackBufferResized`), no validation errors. Test: Task 5 Step 5 (`-test -resizeAt 10`).
 4. **Vulkan validation** — the neighbor-offsets buffer padding must silence the README's known warning; `-debug` runs must log zero validation messages. Test: Task 4 Step 4.
-5. **JIT vs AOT** — `core/rtxdi.cpp` + `rtxdi_runtime` linked into `donut_interop_shared`; shaders found from `bin/` under `tslang.exe`. Test: Task 7 Step 2.
+5. **JIT vs AOT** — `examples/rtxdi_minimal/rtxdi.cpp` + `rtxdi_runtime` linked into `donut_interop_shared`; shaders found from `bin/` under `tslang.exe`. Test: Task 7 Step 2.
 
 ---
 
@@ -42,7 +42,7 @@
 - Modify: `CMakePresets.json` (configure/build presets `default-rtxdi`, `release-rtxdi`, binaryDir `build-rtxdi` / `build-release-rtxdi`, `RTXDI_DIR = E:/Gits/RTXDI`, inheriting like `default-rtxpt`)
 
 **Interfaces:**
-- Produces: CMake `RTXDI_DIR` (PATH, default ""); static target `rtxdi_runtime` (all of `RTXDI_DIR/Libraries/Rtxdi/Source/*.cpp`, PUBLIC include `RTXDI_DIR/Libraries/Rtxdi/Include`); target `rtxdi_minimal_shaders` → `bin/shaders/rtxdi_minimal/{dxil,spirv}/{PrepareLights,Render}_main.*`; CMake var `RTXDI_GLUE_SOURCES = core/rtxdi.cpp` appended to `JIT_MODULE_SOURCES`; a `bin/Assets` junction → `RTXDI_DIR/Assets` (as rtxpt's, guarded by `NOT EXISTS`).
+- Produces: CMake `RTXDI_DIR` (PATH, default ""); static target `rtxdi_runtime` (all of `RTXDI_DIR/Libraries/Rtxdi/Source/*.cpp`, PUBLIC include `RTXDI_DIR/Libraries/Rtxdi/Include`); target `rtxdi_minimal_shaders` → `bin/shaders/rtxdi_minimal/{dxil,spirv}/{PrepareLights,Render}_main.*`; CMake var `RTXDI_GLUE_SOURCES = examples/rtxdi_minimal/rtxdi.cpp` appended to `JIT_MODULE_SOURCES`; a `bin/Assets` junction → `RTXDI_DIR/Assets` (as rtxpt's, guarded by `NOT EXISTS`).
 
 - [ ] **Step 1:** Add the block: guard `if (RTXDI_DIR AND RTXPT_DIR) message(FATAL_ERROR "...")`; `rtxdi_runtime` (or `add_subdirectory(${RTXDI_DIR}/Libraries/Rtxdi ...)` if it configures cleanly — pick one, comment why); `donut_compile_shaders(TARGET rtxdi_minimal_shaders PROJECT_NAME "RTXDI" CONFIG shaders/rtxdi_minimal.cfg INCLUDES ${RTXDI_DIR}/Libraries/Rtxdi/Include ... SHADER_MODEL 6_5 SHADERMAKE_OPTIONS "--sourceDir ${RTXDI_DIR}/Samples/MinimalSample/Shaders --vulkanVersion 1.2 --relaxedInclude ../Types.h" ...)` (our `compileshaders.cmake` emits `--shaderModel` from `SHADER_MODEL`, default 6_5 — keep it explicit; don't use rtxpt's `-m 6_9`), with the reference's `-D SPIRV` for SPIR-V and VK register offsets (match `E:\Gits\RTXDI\External\donut\compileshaders.cmake`'s handling of `NVRHI_DEFAULT_VK_REGISTER_OFFSETS`). Donut shader includes are ours. License comment like rtxpt's.
 - [ ] **Step 2:** `shaders/rtxdi_minimal.cfg`: `PrepareLights.hlsl -T cs -E main` and `Render.hlsl -T cs -E main`.
@@ -64,8 +64,8 @@ Work in `E:\Gits\RTXDI`. Save the patch as `<notes folder>/rtxdi_minimal_referen
 ### Task 3: Native glue — context, resources, constants
 
 **Files:**
-- Create: `core/rtxdi.cpp`, `core/interop/rtxdi.d.ts`
-- Modify: `CMakeLists.txt` (`core/rtxdi.cpp` per-source includes: `RTXDI_DIR/Libraries/Rtxdi/Include`, `RTXDI_DIR/Samples/MinimalSample/Shaders` for `ShaderParameters.h`; link `rtxdi_runtime` into `donut_interop_shared` and the example)
+- Create: `examples/rtxdi_minimal/rtxdi.cpp`, `core/interop/rtxdi.d.ts`
+- Modify: `CMakeLists.txt` (`examples/rtxdi_minimal/rtxdi.cpp` per-source includes: `RTXDI_DIR/Libraries/Rtxdi/Include`, `RTXDI_DIR/Samples/MinimalSample/Shaders` for `ShaderParameters.h`; link `rtxdi_runtime` into `donut_interop_shared` and the example)
 - Regenerate: `core/donut.ts`
 
 **Interfaces (all `@nodrops declare function` in `rtxdi.d.ts`; handle types declared like other interop handles):**
@@ -81,7 +81,7 @@ Work in `E:\Gits\RTXDI`. Save the patch as `<notes folder>/rtxdi_minimal_referen
 - `Rtxdi_SaveTextureRGBA32F(app: AppHandle, texture: TextureHandle, path: string): int` — readback + the Task 2 dump format; nonzero on success.
 
 - [ ] **Step 1:** Write `rtxdi.d.ts` with the declarations above and comments in the house style; regenerate `core/donut.ts`; expected: generator succeeds, `git diff --stat core/donut.ts` shows only rtxdi additions.
-- [ ] **Step 2:** Implement `core/rtxdi.cpp`. `static_assert` that `sizeof(RAB_LightInfo) == 32` and `sizeof(PrepareLightsTask) == 16` so layout drift fails at compile time.
+- [ ] **Step 2:** Implement `examples/rtxdi_minimal/rtxdi.cpp`. `static_assert` that `sizeof(RAB_LightInfo) == 32` and `sizeof(PrepareLightsTask) == 16` so layout drift fails at compile time.
 - [ ] **Step 3: Build** `cmake --build build-rtxdi --target donut_interop_shared`; expected: links (no duplicate `rtxdi::` symbols).
 - [ ] **Step 4: Commit** `rtxdi: native glue for ReSTIR DI context, resources and constants`.
 

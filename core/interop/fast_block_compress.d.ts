@@ -1,12 +1,12 @@
 /// <reference path="../donut_handles.d.ts" />
 /// <reference path="resources.d.ts" />
-// FBC block compression of DDS images (core/fast_block_compress.cpp)
+// FBC block compression of DDS images (examples/fast_block_compress/fast_block_compress.cpp)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class FbcTextureHandle { private readonly __fbcTexture: index; }
 
-// The Xbox ATG FastBlockCompress sample's CPU side (core/fast_block_compress.cpp with the sample's
-// CPU compressor, core/fbc_cpu.cpp, linked only into the examples that list them). A DDS file in
+// The Xbox ATG FastBlockCompress sample's CPU side (examples/fast_block_compress/fast_block_compress.cpp with the sample's
+// CPU compressor, examples/fast_block_compress/fbc_cpu.cpp, linked only into the examples that list them). A DDS file in
 // memory (square, a power of two, 32-bit BGRA / BGRX / RGBA) decoded to RGBA8 levels in the
 // sample's CPU compressor layout (16-byte aligned, natural pitches, 2x2 and 1x1 replicated to 4x4;
 // X8 alpha read as 255). Null on failure; free it with Donut_DestroyFbcTexture.

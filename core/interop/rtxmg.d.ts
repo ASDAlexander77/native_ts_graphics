@@ -1,5 +1,5 @@
 /// <reference path="../donut_handles.d.ts" />
-// RTX Mega Geometry (core/rtxmg.cpp; the rtxmg_demo example links it)
+// RTX Mega Geometry (examples/rtxmg_demo/rtxmg.cpp; the rtxmg_demo example links it)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class RtxmgDemoHandle { private readonly __rtxmgDemo: index; }

@@ -1,11 +1,11 @@
 // donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
 // would load it twice if this file referenced it too.
-import { InputPass } from "../core/input_pass";
-import { Args } from "../core/args";
-import { TestCheck, unsupported } from "../core/test_check";
-import { radiansF32 } from "../core/matrix";
+import { InputPass } from "../../core/input_pass";
+import { Args } from "../../core/args";
+import { TestCheck, unsupported } from "../../core/test_check";
+import { radiansF32 } from "../../core/matrix";
 
-// NVIDIA Streamline (github.com/NVIDIA-RTX/Streamline) on Donut: core/streamline.cpp loads its interposer and
+// NVIDIA Streamline (github.com/NVIDIA-RTX/Streamline) on Donut: examples/streamline_demo/streamline.cpp loads its interposer and
 // plugins from bin/streamline/ and hooks the app's device creation (AppOptions.Streamline). The frame is the
 // Streamline Sample's (github.com/NVIDIA-RTX/Streamline_Sample, its StreamlineSample::RenderScene): Sponza
 // with a dancing robot, cascaded shadow maps, a G-buffer, then ray traced lighting (the sample's ray
@@ -13,7 +13,7 @@ import { radiansF32 } from "../core/matrix";
 // procedural sky, bloom, DLSS-SR, TAA or none (then optionally DLSS Ray Reconstruction), tone mapping with
 // auto exposure, and optionally DeepDVC; DLSS Frame Generation at present, with the UI drawn into a layer
 // of its own (its color and alpha), put over the frame and tagged for it. Streamline's frame token,
-// Reflex and PCL markers come from the device manager's frame callbacks (core/streamline.cpp).
+// Reflex and PCL markers come from the device manager's frame callbacks (examples/streamline_demo/streamline.cpp).
 namespace StreamlineDemo {
     // Test mode: the frames rendered: the last one is the sample's frame 120 (its reference frames', at
     // 1/60 s a frame), the 121st it renders.

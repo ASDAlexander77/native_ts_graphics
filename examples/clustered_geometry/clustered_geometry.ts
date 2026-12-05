@@ -50,7 +50,7 @@ namespace ClusteredGeometry {
     const ATTRIBUTE_SIZE = 8;
     const MAX_RECURSION_DEPTH = 16;
 
-    // core/clas.cpp's operation description (ClasParam) and D3D12's values.
+    // examples/clustered_geometry/clas.cpp's operation description (ClasParam) and D3D12's values.
     const CLAS_PARAM_COUNT = 17;
     const OP_MOVE = 0;
     const OP_BLAS_FROM_CLAS = 1;
@@ -1535,7 +1535,7 @@ namespace ClusteredGeometry {
 
     // ---- The GPU side ----------------------------------------------------------------------------
 
-    // core/clas.cpp's operation description.
+    // examples/clustered_geometry/clas.cpp's operation description.
     function clasParams(type: int, mode: int, flags: int, maxArgCount: int): int[] {
         const params: int[] = [];
         for (let i = 0; i < CLAS_PARAM_COUNT; i++) {

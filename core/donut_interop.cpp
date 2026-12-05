@@ -2745,7 +2745,7 @@ bool UseD3D12RuntimeUnderJit(const char* folder, unsigned version)
 
 namespace donut_interop
 {
-    // Set by Streamline_Init (core/streamline.cpp, linked only where Streamline is): what AppOptions.Streamline
+    // Set by Streamline_Init (examples/streamline_demo/streamline.cpp, linked only where Streamline is): what AppOptions.Streamline
     // does to the device's parameters, to have Streamline's interposer make the device. Empty otherwise.
     std::function<void(nvrhi::GraphicsAPI, donut::app::DeviceCreationParameters&)> g_StreamlineConfigureDevice;
     // Also Streamline_Init's: what AppOptions.Streamline does to the new app's device manager (its frame
@@ -2884,7 +2884,7 @@ extern "C"
         // EnableCoreFeatures).
         if ((options & AppOption_RayTracing) != 0)
             params.optionalVulkanDeviceExtensions.push_back(VK_NV_PARTITIONED_ACCELERATION_STRUCTURE_EXTENSION_NAME);
-        // Clustered geometry (core/clas.cpp; Donut chains its feature).
+        // Clustered geometry (examples/clustered_geometry/clas.cpp; Donut chains its feature).
         if ((options & AppOption_RayTracing) != 0)
             params.optionalVulkanDeviceExtensions.push_back(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME);
         // Advanced blend operations (Donut_GetAdvancedBlendOperations).
@@ -3740,7 +3740,7 @@ extern "C"
         return app->deviceManager->GetRendererString();
     }
 
-    // The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. core/paged_images.cpp).
+    // The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. examples/memory_management/paged_images.cpp).
     DONUT_API void* Donut_GetNvrhiDevice(App* app)
     {
         return app->device();

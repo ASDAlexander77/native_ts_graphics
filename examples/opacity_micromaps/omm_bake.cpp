@@ -20,7 +20,7 @@
 #include <memory>
 #include <vector>
 
-#include "donut_api.h"
+#include "../../core/donut_api.h"
 
 #if defined(DONUT_WITH_OMM_SDK)
 #include <omm-gpu-nvrhi.h>
@@ -103,7 +103,7 @@ namespace
 
 extern "C"
 {
-    // The Opacity Micro-Map SDK's GPU baker (core/omm_bake.cpp, linked only into the examples that
+    // The Opacity Micro-Map SDK's GPU baker (examples/opacity_micromaps/omm_bake.cpp, linked only into the examples that
     // list it) on the app's device (Donut_GetNvrhiDevice; D3D12 or Vulkan). Returns null without the
     // SDK (WITH_OMM_SDK, Windows) or on failure. Free it with Donut_DestroyOmmBaker before the app:
     // it holds its bakes' buffers.
