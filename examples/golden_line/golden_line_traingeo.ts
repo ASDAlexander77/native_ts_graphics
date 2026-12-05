@@ -77,19 +77,6 @@ export function mFromUp(dx: number, dy: number, dz: number): number[] {
 
 // ---------------------------------------------------------------- parts
 
-/**
- * Copies the first n numbers of a callback's result into dst. (Under -mm=own a callback's result
- * cannot be held in a local here: given straight to this function it is read at once.)
- */
-export function geoTake(dst: number[], r: number[], n: int): void {
-    for (let q = 0; q < n; q++) dst[q] = r[q];
-}
-
-/** Appends the 2D points of a callback's result to dst, flattened. */
-function geoTakePoints(dst: number[], pts: number[][]): void {
-    for (let q = 0; q < pts.length; q++) { dst.push(pts[q][0]); dst.push(pts[q][1]); }
-}
-
 @final
 export class Part {
     p: number[] = [];
@@ -182,9 +169,8 @@ export class Part {
     mirrorX(): Part { return this.clone().apply(mScale(-1.0, 1.0, 1.0)); }
     /** Move every vertex through fn(x, y, z) -> [x, y, z], then rebuild smooth normals if asked. */
     warp(fn: PFn, recompute: boolean): this {
-        const r: number[] = [0.0, 0.0, 0.0];
         for (let k = 0; k < this.p.length; k += 3) {
-            geoTake(r, fn(this.p[k], this.p[k + 1], this.p[k + 2]), 3);
+            const r = fn(this.p[k], this.p[k + 1], this.p[k + 2]);
             this.p[k] = r[0]; this.p[k + 1] = r[1]; this.p[k + 2] = r[2];
         }
         if (recompute) this.computeNormals();
@@ -575,15 +561,13 @@ export function sphere(r: number, w: int, h: int): Part {
 @lends("part")
 export function orient(part: Part, hint: PFn): Part {
     let score = 0.0;
-    const h: number[] = [0.0, 0.0, 0.0];
     for (let k = 0; k < part.i.length; k += 3) {
         const p = part.p, ix = part.i;
         const a = ix[k] * 3, b = ix[k + 1] * 3, c = ix[k + 2] * 3;
         const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
         const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        const cx = (p[a] + p[b] + p[c]) / 3.0, cy = (p[a + 1] + p[b + 1] + p[c + 1]) / 3.0, cz = (p[a + 2] + p[b + 2] + p[c + 2]) / 3.0;
-        geoTake(h, hint(cx, cy, cz), 3);
+        const h = hint((p[a] + p[b] + p[c]) / 3.0, (p[a + 1] + p[b + 1] + p[c + 1]) / 3.0, (p[a + 2] + p[b + 2] + p[c + 2]) / 3.0);
         score += nx * h[0] + ny * h[1] + nz * h[2];
     }
     if (score < 0.0) part.flip();
@@ -596,10 +580,9 @@ export function orient(part: Part, hint: PFn): Part {
  */
 export function surfaceRaw(fn: UVFn, nu: int, nv: int): Part {
     const part = new Part();
-    const r: number[] = [0.0, 0.0, 0.0];
     for (let j = 0; j <= nv; j++) {
         for (let i = 0; i <= nu; i++) {
-            geoTake(r, fn(i / nu, j / nv), 3);
+            const r = fn(i / nu, j / nv);
             part.vert(r[0], r[1], r[2], 0.0, 1.0, 0.0, i / nu, j / nv);
         }
     }
@@ -635,10 +618,9 @@ export function polygon(outer: number[][], holes: number[][][], map: MapFn, norm
     const flat: number[] = [];
     for (let k = 0; k < outer.length; k++) { flat.push(outer[k][0]); flat.push(outer[k][1]); }
     for (let h = 0; h < holes.length; h++) for (let k = 0; k < holes[h].length; k++) { flat.push(holes[h][k][0]); flat.push(holes[h][k][1]); }
-    const r: number[] = [0.0, 0.0, 0.0];
     for (let k = 0; k < flat.length; k += 2) {
         const qa = flat[k], qb = flat[k + 1];
-        geoTake(r, map(qa, qb), 3);
+        const r = map(qa, qb);
         part.vert(r[0], r[1], r[2], nx, ny, nz, qa, qb);
     }
     const p = part.p;
@@ -733,14 +715,9 @@ export function moulding(outline: OutlineFn, profile: number[][], map: Map3Fn, u
     const loops: number[][][] = [];
     for (let k = 0; k < profile.length; k++) {
         const height = profile[k][1];
-        const flat: number[] = [];
-        geoTakePoints(flat, outline(profile[k][0]));
+        const o = outline(profile[k][0]);
         const loop: number[][] = [];
-        const m: number[] = [0.0, 0.0, 0.0];
-        for (let q = 0; q < flat.length; q += 2) {
-            geoTake(m, map(flat[q], flat[q + 1], height), 3);
-            loop.push([m[0], m[1], m[2]]);
-        }
+        for (let q = 0; q < o.length; q++) loop.push(map(o[q][0], o[q][1], height));
         loops.push(loop);
     }
     let cx = 0.0, cy = 0.0, cz = 0.0;
@@ -902,10 +879,8 @@ export class Bucket {
             const f = style.fnOf(ch);
             if (f) {
                 const fn = f.value;
-                const r: number[] = [];
-                for (let q = 0; q < size; q++) r.push(0.0);
                 for (let v = 0; v < verts; v++) {
-                    geoTake(r, fn(part.p[v * 3], part.p[v * 3 + 1], part.p[v * 3 + 2], part.n[v * 3], part.n[v * 3 + 1], part.n[v * 3 + 2], part.t[v * 2], part.t[v * 2 + 1]), size);
+                    const r = fn(part.p[v * 3], part.p[v * 3 + 1], part.p[v * 3 + 2], part.n[v * 3], part.n[v * 3 + 1], part.n[v * 3 + 2], part.t[v * 2], part.t[v * 2 + 1]);
                     for (let q = 0; q < size; q++) this.extra[c].push(r[q]);
                 }
             } else {

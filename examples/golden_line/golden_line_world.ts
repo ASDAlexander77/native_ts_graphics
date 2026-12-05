@@ -437,17 +437,7 @@ export class Layout {
                 prev = t;
             }
             if (ok || attempt == 59) {
-                // Refilled in place: under -mm=own a reassigned field ends the borrows of the layout.
-                for (let k = 0; k < order.length; k++) {
-                    if (k < this.bag.length) {
-                        this.bag[k] = order[k];
-                    } else {
-                        this.bag.push(order[k]);
-                    }
-                }
-                while (this.bag.length > order.length) {
-                    this.bag.pop();
-                }
+                this.bag = order;
                 this.bagNext = 0;
                 return;
             }
