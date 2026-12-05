@@ -112,6 +112,7 @@ CLASSES = {
     "stagingTexture": "StagingTexture",
     "randomEngine": "RandomEngine",
     "hostCopiedTexture": "HostCopiedTexture",
+    "webAudio": "WebAudio",
 }
 
 # Classes whose functions an optional C++ file defines -> (module in core/, that file): emitted into
@@ -128,6 +129,7 @@ MODULES = {
     "PagedImageSet": ("paged_images", "core/paged_images.cpp"),
     "OmmBaker": ("omm_bake", "core/omm_bake.cpp"),
     "Ptlas": ("ptlas", "core/ptlas.cpp"),
+    "WebAudio": ("web_audio", "core/web_audio.cpp"),
     "Clas": ("clas", "core/clas.cpp"),
     "FbcTexture": ("fbc_texture", "core/fast_block_compress.cpp"),
     "TranscodedTexture": ("transcoded_texture", "core/basis_transcoder.cpp"),

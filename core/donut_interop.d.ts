@@ -29,6 +29,7 @@
 /// <reference path="interop/rtxpt.d.ts" />
 /// <reference path="interop/rtxmg.d.ts" />
 /// <reference path="interop/rtxcr.d.ts" />
+/// <reference path="interop/web_audio.d.ts" />
 /// <reference path="interop/streamline.d.ts" />
 /// <reference path="interop/rtxdi.d.ts" />
 /// <reference path="interop/rtxdi_minimal.d.ts" />
