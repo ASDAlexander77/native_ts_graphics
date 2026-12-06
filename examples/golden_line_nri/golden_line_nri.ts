@@ -9,6 +9,7 @@ import { NriTrees } from "./golden_line_nri_trees";
 import { NriWater } from "./golden_line_nri_water";
 import { NriGrass } from "./golden_line_nri_grass";
 import { NriStructures } from "./golden_line_nri_structures";
+import { NriTrain } from "./golden_line_nri_train";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
 import { World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, deg } from "../golden_line/golden_line_world";
 import {
@@ -42,12 +43,14 @@ namespace GoldenLineNri {
     const Z_NEAR = 0.5;
     const Z_FAR = 14000.0;
 
+    // The train's speed (the Donut example's CRUISE, m/s): it rocks and rolls on the move.
+    const TRAIN_SPEED = 18.0;
     // The hour the ride starts at (-time's default in the Donut example).
     const START_TIME = 0.1;
 
     // The Donut example's options this stage takes: -time <0..1> the hour; -eye <x> <y> <z> -target <x> <y> <z>
     // a still camera in world metres; -fov <degrees>; -base <z> the z the floating origin and the valley
-    // mist follow (the eye's by default).
+    // mist follow (the eye's by default); -trainz <z> where the train stands; -clock <seconds> the clock held.
     @final
     class GoldenLineNriArgs {
         time = START_TIME;
@@ -57,6 +60,10 @@ namespace GoldenLineNri {
         base = -1.0;
         // -noshadows: no sun shadow cascades (the baked hill shadows stay)
         noShadows = false;
+        // -trainz <z>: the z of the train's front buffer (by default -base's, else the start's)
+        trainZ = -1.0;
+        // -clock <seconds>: the clock held there (wind, water, the train's rocking), as the Donut example's
+        clock = -1.0;
 
         // Registers the options with the sample (NRIFramework would reject them), then reads them.
         parse(sample: NriSample, argc: int, argv: Ref<string>) {
@@ -66,6 +73,8 @@ namespace GoldenLineNri {
             sample.addExampleOptionWithValues("-fov", 1);
             sample.addExampleOptionWithValues("-base", 1);
             sample.addExampleOption("-noshadows");
+            sample.addExampleOptionWithValues("-trainz", 1);
+            sample.addExampleOptionWithValues("-clock", 1);
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 if (arg == "-time" && i + 1 < argc) {
@@ -87,6 +96,12 @@ namespace GoldenLineNri {
                     i++;
                 } else if (arg == "-noshadows") {
                     this.noShadows = true;
+                } else if (arg == "-trainz" && i + 1 < argc) {
+                    this.trainZ = parseFloat(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                } else if (arg == "-clock" && i + 1 < argc) {
+                    this.clock = parseFloat(Nri.getArg(argc, argv, i + 1));
+                    i++;
                 }
             }
         }
@@ -195,6 +210,7 @@ namespace GoldenLineNri {
         private water: NriWater;
         private grass: NriGrass;
         private structures: NriStructures;
+        private train: NriTrain;
         private mirrorConstants: f32[] = [];
         private tod: TimeOfDay;
         private fov = 40.0;
@@ -268,6 +284,7 @@ namespace GoldenLineNri {
             this.water = new NriWater(this.world);
             this.grass = new NriGrass(this.world);
             this.structures = new NriStructures(this.world);
+            this.train = new NriTrain(this.world);
             for (let i = 0; i < G_FLOATS; i++) {
                 this.mirrorConstants.push(<f32>0.0);
             }
@@ -638,6 +655,11 @@ namespace GoldenLineNri {
                 "media/golden_line/")) {
                 return false;
             }
+            // The train: the same again, without the slopes.
+            if (!this.train.init(device, this.queue, this.shaders, constantBuffer, this.constantStride, COPIES, q, noiseView, shView,
+                shadowViews, this.shadowMapViews, shadowSampler, HDR_FORMAT, DEPTH_FORMAT, SHADOW_FORMAT, "media/golden_line/")) {
+                return false;
+            }
             // (the shared views owned by this.descriptors, once the sets are written)
             this.descriptors.push(noiseView, normalView, glowView, shView, shStorageView);
             return true;
@@ -722,6 +744,17 @@ namespace GoldenLineNri {
             this.originZ = Math.floor(this.rideZ / ORIGIN_STEP) * ORIGIN_STEP;
         }
 
+        // Where the train's front buffer stands, as an arc length (the Donut example's trainFront for a still
+        // camera: -trainZ, else -base, else the start).
+        trainFront(): number {
+            const track = this.world.value.track;
+            const args = this.args;
+            if (args.trainZ >= 0.0) {
+                return track.sOfZ(args.trainZ);
+            }
+            return track.sOfZ(args.base >= 0.0 ? args.base : START_Z);
+        }
+
         // All the chunks about the camera, at once (streaming follows the moving camera, a later stage).
         streamChunks() {
             const first: int = Math.floor((this.cameraEye[2] - BEHIND) / CHUNK_LEN);
@@ -777,6 +810,7 @@ namespace GoldenLineNri {
             this.trees.addChunk(index, mesh);
             this.grass.addChunk(index, shared);
             this.structures.addChunk(index, shared, this.trees.farmSite());
+            this.train.addChunk(index, shared);
         }
 
         private set4(offset: int, x: number, y: number, z: number, w: number) {
@@ -977,6 +1011,7 @@ namespace GoldenLineNri {
             }
             this.structures.drawShadows(commandBuffer, slot, COPY_SHADOW + i, this.originZ);
             this.trees.drawShadows(commandBuffer, slot, COPY_SHADOW + i, i);
+            this.train.drawShadows(commandBuffer, slot, COPY_SHADOW + i);
             commandBuffer.endRendering();
             commandBuffer.textureBarrier(texture, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
         }
@@ -1013,6 +1048,8 @@ namespace GoldenLineNri {
             if (copy == COPY_MAIN) {
                 this.grass.draw(commandBuffer, slot);
             }
+            // the train, then the shade it gathers on the ballast
+            this.train.draw(commandBuffer, slot, copy, copy == COPY_MIRROR);
             commandBuffer.setDescriptorPool(pool);
             commandBuffer.setPipelineLayout(drawLayout);
             commandBuffer.setDescriptorSet(0, drawSet);
@@ -1027,6 +1064,8 @@ namespace GoldenLineNri {
             if (copy == COPY_MAIN) {
                 this.structures.drawGlow(commandBuffer, slot, copy, this.originZ);
             }
+            // its lamps' halos (additive, after the sky)
+            this.train.drawLights(commandBuffer, slot, copy, copy == COPY_MIRROR);
         }
 
         latencySleep(frameIndex: int) {
@@ -1074,9 +1113,14 @@ namespace GoldenLineNri {
                 return;
             }
 
-            this.time = frameIndex / 60.0;
+            this.time = this.args.clock >= 0.0 ? this.args.clock : frameIndex / 60.0;
+            // The train first (it lights the bores it stands in): placed on the line, its wheels, rods, lamps and fire
+            const sFront = this.trainFront();
+            this.train.place(sFront, this.time, TRAIN_SPEED, 1.0 / 60.0, this.tod.numbers[LAMPS], frameIndex == 0);
             this.updateConstants();
             const slot = frameIndex % this.queuedFrames.length;
+            this.train.update(slot, sFront, this.time, TRAIN_SPEED, 1.0 / 60.0, this.originZ, this.tod.numbers[LAMPS], this.cameraEye[0],
+                this.cameraEye[1], this.cameraEye[2] - this.originZ, false);
             constantBuffer.write((slot * COPIES + COPY_MAIN) * this.constantStride, Ref(this.constants[0]), GLOBALS_SIZE);
             // The sun's cascades fitted to the view, and the Globals seen from each one's camera
             this.updateShadows();
@@ -1131,8 +1175,10 @@ namespace GoldenLineNri {
                 this.cameraEye[2] - this.originZ, this.time, frameIndex == 0);
             // The permanent way and everything beside the line: the tunnel state, the stone window and the
             // lineside pools re-packed about the camera
+            const train = this.train;
             this.structures.update(commandBuffer, frameIndex, slot, this.originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
-                this.cameraTarget[2] - this.cameraEye[2], this.tod.numbers[LAMPS], frameIndex == 0);
+                this.cameraTarget[2] - this.cameraEye[2], train.vehiclePoint(0, 0.0, 2.45, -4.9), train.vehiclePoint(0, 0.0, 1.95, 6.85),
+                train.vehiclePoint(0, 0.0, 0.0, 0.0)[2], this.tod.numbers[LAMPS], frameIndex == 0);
             commandBuffer.setDescriptorPool(pool);
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js)
@@ -1270,6 +1316,7 @@ namespace GoldenLineNri {
                 this.water.destroy();
                 this.grass.destroy();
                 this.structures.destroy();
+                this.train.destroy();
                 for (const view of this.shadowMapViews) {
                     view.destroy();
                 }

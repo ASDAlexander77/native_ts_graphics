@@ -610,21 +610,22 @@ export class NriStructures {
     }
 
     /**
-     * The frame's work (outside a rendering pass): the engine's lights and the lamps (StructureCore.setEngine),
+     * The frame's work (outside a rendering pass): the engine's lights (its cab, its headlamp, true world) and
+     * the lamps (StructureCore.setEngine),
      * the tunnel state, the segments streamed in, the stones and the lineside pools re-packed; their meshes
      * made, the instance pool's changes copied in through this frame's staging, the frame's StructureGlobals,
      * wires and signs written. Camera in true world coordinates; forwardZ: the sign of its view along +z.
      */
     update(commandBuffer: NriCommandBuffer, frameIndex: int, frameSlot: int, originZ: number, camX: number, camY: number, camZ: number,
-        forwardZ: number, lamps: number, all: boolean) {
+        forwardZ: number, cab: number[], head: number[], locoZ: number, lamps: number, all: boolean) {
         const core = this.core;
         const instanceBuffer = this.instanceBuffer;
         const globalsBuffer = this.globalsBuffer;
         if (!instanceBuffer || !globalsBuffer) {
             return;
         }
-        // (no train yet: its lights stay out of reach)
-        core.setEngine([0.0, -1000.0, 0.0], [0.0, -1000.0, 0.0], -1e9, lamps);
+        // (its engine lights the bore it runs through: index.js's LOCO_ANCHORS)
+        core.setEngine(cab, head, locoZ, lamps);
         core.update(originZ, camX, camY, camZ, forwardZ, false, all);
         this.drain(frameIndex);
         const frame = this.frames[frameSlot];

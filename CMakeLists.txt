@@ -1081,7 +1081,7 @@ endfunction()
 # nri_interop's library (libnri_interop.so, packaged with it), not Donut's; its source is
 # examples/nri/<name>.ts instead of examples/<name>.ts.
 function(add_tslang_android_app name media)
-    cmake_parse_arguments(PARSE_ARGV 2 APP "NRI" "SHADERS;SOURCE" "")
+    cmake_parse_arguments(PARSE_ARGV 2 APP "NRI;DONUT_SHADERS" "SHADERS;SOURCE" "")
     tslang_example_main(${name} source)
     if (APP_SOURCE)
         set(source ${APP_SOURCE})
@@ -1118,6 +1118,10 @@ function(add_tslang_android_app name media)
     set(extra_libs)
     if (APP_NRI)
         list(APPEND extra_libs --extra-lib "$<TARGET_FILE:nri_interop>")
+        # (an NRI app that draws with Donut's blit, say, asks for Donut's shaders: DONUT_SHADERS)
+        if (APP_DONUT_SHADERS)
+            list(APPEND assets --assets "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/framework=shaders/framework")
+        endif()
     else()
         list(APPEND assets --assets "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/framework=shaders/framework")
     endif()
@@ -1557,15 +1561,15 @@ if (WIN32)
 endif()
 add_dependencies(nri_interop nri_interop_build)
 
-# add_tslang_nri_example(<name> [SOURCE <main.ts>] [SHADERS <target>] [<source>...] [MEDIA <folder>...]):
+# add_tslang_nri_example(<name> [SOURCE <main.ts>] [SHADERS <target>] [DONUT_SHADERS] [<source>...] [MEDIA <folder>...]):
 # examples/nri/<name>.ts (or SOURCE's file), rendering with NRI through core/nri/nri_interop.d.ts, the shaders it
-# loads, compiled by <target>, the media/ folders it reads (copied beside it, in the APK's assets),
-# and the further sources: modules it imports that need nothing of Donut (core/random.ts; the
+# loads, compiled by <target>, Donut's shaders (shaders/framework, donut_shaders: its blit, say) with
+# DONUT_SHADERS, the media/ folders it reads (copied beside it, in the APK's assets), and the further sources: modules it imports that need nothing of Donut (core/random.ts; the
 # modules it imports, all the way down, are added whether listed or not: core/nri.ts). It links
 # nri_interop, and nothing of Donut (tslang_core, donut_interop_static). On Android, only the app
 # (<name>_app, <name>_apk): its window is the activity's.
 function(add_tslang_nri_example name)
-    cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "SHADERS;SOURCE" "MEDIA")
+    cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "DONUT_SHADERS" "SHADERS;SOURCE" "MEDIA")
     set(main examples/nri/${name}.ts)
     if (EXAMPLE_SOURCE)
         set(main ${EXAMPLE_SOURCE})
@@ -1603,8 +1607,16 @@ function(add_tslang_nri_example name)
             "${CMAKE_CURRENT_SOURCE_DIR}/core/nri/nri_interop.d.ts;${imports}")
     endforeach()
     tslang_own_facts(${main} ${module_ts})
+    set(donut_shaders_option)
+    if (EXAMPLE_DONUT_SHADERS)
+        set(donut_shaders_option DONUT_SHADERS)
+    endif()
     if (ANDROID)
-        add_tslang_android_app(${name} "${EXAMPLE_MEDIA}" SHADERS ${EXAMPLE_SHADERS} SOURCE ${main} NRI ${EXAMPLE_UNPARSED_ARGUMENTS})
+        add_tslang_android_app(${name} "${EXAMPLE_MEDIA}" SHADERS ${EXAMPLE_SHADERS} SOURCE ${main} NRI ${donut_shaders_option}
+            ${EXAMPLE_UNPARSED_ARGUMENTS})
+        if (EXAMPLE_DONUT_SHADERS AND TARGET donut_shaders)
+            add_dependencies(${name}_app donut_shaders)
+        endif()
         return()
     endif()
     add_executable(${name} ${main} ${EXAMPLE_UNPARSED_ARGUMENTS})
@@ -1616,6 +1628,9 @@ function(add_tslang_nri_example name)
     if (EXAMPLE_MEDIA)
         add_dependencies(${name} copy_media)
     endif()
+    if (EXAMPLE_DONUT_SHADERS AND TARGET donut_shaders)
+        add_dependencies(${name} donut_shaders)
+    endif()
 endfunction()
 
 # basic_triangle with NRI and NRIFramework instead of Donut: basic_triangle's shaders.
@@ -1624,14 +1639,18 @@ add_tslang_example_test(basic_triangle_nri)
 
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
 # examples/golden_line are shared).
-add_tslang_nri_example(golden_line_nri SOURCE examples/golden_line_nri/golden_line_nri.ts SHADERS golden_line_shaders
-    core/nri_frame_ring.ts core/nri_swap_chain.ts MEDIA golden_line)
+# (Donut's blit, shaders/framework, fills the train's textures' mip chains as Donut's TextureCache does.)
+add_tslang_nri_example(golden_line_nri SOURCE examples/golden_line_nri/golden_line_nri.ts SHADERS golden_line_shaders DONUT_SHADERS
+    core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts MEDIA golden_line)
 add_tslang_example_test(golden_line_nri)
 # (the lake by the opening, from above: the water and its mirror)
 add_tslang_example_test(golden_line_nri SUFFIX lake ARGS -eye 200 30 1500 -target 260 -5 1800)
 # (a tunnel portal in its cutting, the track into it; a town at dusk, its lamps lit)
 add_tslang_example_test(golden_line_nri SUFFIX tunnel ARGS -eye -42 2.5 2850 -target -45.3 1 2901)
 add_tslang_example_test(golden_line_nri SUFFIX town ARGS -time 0.8 -eye -12 8 5050 -target -72 2 5160)
+# (the train beside the line by day, its engine nearest; and from behind at dusk, its windows lit)
+add_tslang_example_test(golden_line_nri SUFFIX train ARGS -clock 0 -trainz 1120 -eye 24 1.5 1128 -target 12 0.5 1098)
+add_tslang_example_test(golden_line_nri SUFFIX train_dusk ARGS -clock 0 -time 0.8 -trainz 1120 -eye 25 3 990 -target 18 1 1030)
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(
@@ -3765,7 +3784,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_structures.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_hud.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
-add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_sky.ts examples/golden_line/golden_line_treecore.ts examples/golden_line/golden_line_watercore.ts examples/golden_line/golden_line_grasscore.ts examples/golden_line/golden_line_structurecore.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
+add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_sky.ts examples/golden_line/golden_line_treecore.ts examples/golden_line/golden_line_watercore.ts examples/golden_line/golden_line_grasscore.ts examples/golden_line/golden_line_structurecore.ts examples/golden_line/golden_line_traincore.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
     examples/golden_line/golden_line_textures.ts examples/golden_line/golden_line_vegetation.ts examples/golden_line/golden_line_water.ts examples/golden_line/golden_line_grass.ts
     examples/golden_line/golden_line_train.ts examples/golden_line/golden_line_traingeo.ts examples/golden_line/golden_line_extrude.ts examples/golden_line/golden_line_wheels.ts
     examples/golden_line/golden_line_loco.ts examples/golden_line/golden_line_tender.ts examples/golden_line/golden_line_coach.ts examples/golden_line/golden_line_cab.ts examples/golden_line/golden_line_saloon.ts examples/golden_line/golden_line_bake.ts
