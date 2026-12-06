@@ -85,6 +85,9 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${NRI_OUTPUT_DIR}")
 # shader instrumented; layer 1.4.321 dereferenced null in gpuav PostSubmit now and then): patched to
 # ask only when VK_KHRONOS_VALIDATION_PRINTF_ENABLE is set, as Nri_CreateDevice does for shader printf.
 # Its window is always shown: patched with SampleBase::m_HiddenWindow, which -test sets (headless runs).
+# Its Vulkan backend takes the first physical device with the adapter's LUID, and Windows' Dozen (Mesa's Vulkan over
+# D3D12, "Microsoft Direct3D12 (<GPU>)") shares the GPU's LUID and can come first, so -vk ran on D3D12: patched to
+# skip layered drivers (VK_DRIVER_ID_MESA_DOZEN) when the adapter's own driver is there, in the adapter list too.
 # The patch step resets both checkouts first, so the patches always apply to clean files.
 # A checkout given with FETCHCONTENT_SOURCE_DIR_NRIFRAMEWORK isn't patched.
 include(FetchContent)
@@ -147,6 +150,9 @@ FetchContent_Declare(nriframework
             -P "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.cmake"
     COMMAND
         "${CMAKE_COMMAND}" -DREPOSITORY=External/NRI "-DPATCH=${NRI_PATCHES_DIR}/NRI-vk-debug-printf-on-request.patch"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.cmake"
+    COMMAND
+        "${CMAKE_COMMAND}" -DREPOSITORY=External/NRI "-DPATCH=${NRI_PATCHES_DIR}/NRI-vk-skip-layered-drivers.patch"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.cmake"
     COMMAND
         "${CMAKE_COMMAND}" "-DPATCH=${NRI_PATCHES_DIR}/NRIFramework-android-platform.patch"
