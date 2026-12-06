@@ -5,6 +5,8 @@ import {
     Nri, NriBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout,
     NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTextureLevels,
 } from "../../core/nri";
+import { NriTrees } from "./golden_line_nri_trees";
+import { NriWater } from "./golden_line_nri_water";
 import { World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, deg } from "../golden_line/golden_line_world";
 import {
     TimeOfDay, VERTEX_FLOATS, G_FLOATS, G_CAMERA_POS, G_CAMERA_RIGHT, G_CAMERA_UP, G_CAMERA_FORWARD, G_SUN_DIR, G_LIGHT_DIR, G_SUN_COLOR,
@@ -33,15 +35,60 @@ namespace GoldenLineNri {
     const BEHIND = 1100.0;
     const AHEAD = 2500.0;
 
-    // The original's camera: 0.5 m to 14 km, a 40 degree field of view.
+    // The original's camera: 0.5 m to 14 km.
     const Z_NEAR = 0.5;
     const Z_FAR = 14000.0;
-    const FOV = 40.0;
 
     // The hour the ride starts at (-time's default in the Donut example).
     const START_TIME = 0.1;
 
+    // The Donut example's options this stage takes: -time <0..1> the hour; -eye <x> <y> <z> -target <x> <y> <z>
+    // a still camera in world metres; -fov <degrees>; -base <z> the z the floating origin and the valley
+    // mist follow (the eye's by default).
+    @final
+    class GoldenLineNriArgs {
+        time = START_TIME;
+        eye: number[] = [];
+        target: number[] = [];
+        fov = 40.0;
+        base = -1.0;
+
+        // Registers the options with the sample (NRIFramework would reject them), then reads them.
+        parse(sample: NriSample, argc: int, argv: Ref<string>) {
+            sample.addExampleOptionWithValues("-time", 1);
+            sample.addExampleOptionWithValues("-eye", 3);
+            sample.addExampleOptionWithValues("-target", 3);
+            sample.addExampleOptionWithValues("-fov", 1);
+            sample.addExampleOptionWithValues("-base", 1);
+            for (let i = 1; i < argc; i++) {
+                const arg = Nri.getArg(argc, argv, i);
+                if (arg == "-time" && i + 1 < argc) {
+                    this.time = parseFloat(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                } else if (arg == "-eye" && i + 3 < argc) {
+                    this.eye = [parseFloat(Nri.getArg(argc, argv, i + 1)), parseFloat(Nri.getArg(argc, argv, i + 2)),
+                        parseFloat(Nri.getArg(argc, argv, i + 3))];
+                    i += 3;
+                } else if (arg == "-target" && i + 3 < argc) {
+                    this.target = [parseFloat(Nri.getArg(argc, argv, i + 1)), parseFloat(Nri.getArg(argc, argv, i + 2)),
+                        parseFloat(Nri.getArg(argc, argv, i + 3))];
+                    i += 3;
+                } else if (arg == "-fov" && i + 1 < argc) {
+                    this.fov = parseFloat(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                } else if (arg == "-base" && i + 1 < argc) {
+                    this.base = parseFloat(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                }
+            }
+        }
+    }
+
     const HDR_FORMAT = NriFormat.RGBA16_SFLOAT;
+    // The copies of the Globals a queued frame writes: the frame's own, the water's mirror's.
+    const COPIES = 2;
+    const COPY_MAIN = 0;
+    const COPY_MIRROR = 1;
     const DEPTH_FORMAT = NriFormat.D32_SFLOAT;
 
     // The Globals constant buffer's size in bytes, and the shadow constants' (golden_line_shadow.hlsli's
@@ -102,8 +149,8 @@ namespace GoldenLineNri {
     // What a queued frame owns: its Globals (a copy in the constant buffer) and the sets that read it.
     @final
     class QueuedFrame {
-        constructor(public globalsView: NriDescriptor, public drawSet: NriDescriptorSet, public envSet: NriDescriptorSet,
-            public tonemapSet: NriDescriptorSet) {
+        constructor(public globalsView: NriDescriptor, public mirrorGlobalsView: NriDescriptor, public drawSet: NriDescriptorSet,
+            public mirrorDrawSet: NriDescriptorSet, public envSet: NriDescriptorSet, public tonemapSet: NriDescriptorSet) {
         }
     }
 
@@ -115,14 +162,22 @@ namespace GoldenLineNri {
         private width: int = 0;
         private height: int = 0;
         private viewFormat: NriFormat = 0;
+        // the shaders' path prefix: shaders/golden_line/<dxil|spirv>/golden_line_
+        private shaders: string = "";
         private test: boolean = false;
         private readbackBuffer: NriBuffer | null = null;
         private rowPitch: int = 0;
         private readbackFormat: NriFormat = 0;
 
         // The world, the hour, the camera.
-        private world: World = new World(SEED);
-        private tod: TimeOfDay = new TimeOfDay(START_TIME);
+        private world: Shared<World> = new Shared(new World(SEED));
+        private trees: NriTrees;
+        private water: NriWater;
+        private mirrorConstants: f32[] = [];
+        private tod: TimeOfDay;
+        private fov = 40.0;
+        // the z the valley mist follows
+        private rideZ = START_Z;
         private cameraEye: number[] = [0.0, 0.0, 0.0];
         private cameraTarget: number[] = [0.0, 0.0, 0.0];
         private originZ: number = 0.0;
@@ -130,6 +185,8 @@ namespace GoldenLineNri {
         private constants: f32[] = [];
         private shadowConstants: f32[] = [];
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
+        // whether the mirror image was ever drawn (else cleared once: the water reads it)
+        private mirrorCleared = false;
 
         // Layouts, pipelines, the pool and the shared resources.
         private drawLayout: NriPipelineLayout | null = null;
@@ -149,6 +206,8 @@ namespace GoldenLineNri {
         private normalTexture: NriTexture | null = null;
         private noShadowTextures: NriTexture[] = [];
         private noShadowAttachments: NriDescriptor[] = [];
+        private noShadowViews: NriDescriptor[] = [];
+        private shadowView: NriDescriptor | null = null;
         private glowTexture: NriTexture | null = null;
         private wrapSampler: NriDescriptor | null = null;
         private clampSampler: NriDescriptor | null = null;
@@ -163,10 +222,25 @@ namespace GoldenLineNri {
         private hdrAttachment: NriDescriptor | null = null;
         private hdrView: NriDescriptor | null = null;
         private depthAttachment: NriDescriptor | null = null;
+        // The water's mirror image: half the frame's size (three's reflector, resolutionScale 0.5), its depth.
+        private mirror: NriTexture | null = null;
+        private mirrorDepth: NriTexture | null = null;
+        private mirrorAttachment: NriDescriptor | null = null;
+        private mirrorView: NriDescriptor | null = null;
+        private mirrorDepthAttachment: NriDescriptor | null = null;
+        private mirrorWidth: int = 1;
+        private mirrorHeight: int = 1;
 
-        constructor(private sample: NriSample) {
+        constructor(private sample: NriSample, private args: GoldenLineNriArgs) {
+            this.tod = new TimeOfDay(args.time);
+            this.fov = args.fov;
             for (let i = 0; i < G_FLOATS; i++) {
                 this.constants.push(<f32>0.0);
+            }
+            this.trees = new NriTrees(this.world);
+            this.water = new NriWater(this.world);
+            for (let i = 0; i < G_FLOATS; i++) {
+                this.mirrorConstants.push(<f32>0.0);
             }
             for (let i = 0; i < SHADOW_FLOATS; i++) {
                 this.shadowConstants.push(<f32>0.0);
@@ -186,6 +260,8 @@ namespace GoldenLineNri {
 
             let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, TEST_FRAMES);
             if (result == 0 && this.test) {
+                console.log(`Trees: ${this.trees.treeCount()}`);
+                console.log(this.water.describe());
                 const failure = checkFrame(this.readBack(), this.width, this.height);
                 console.log(failure == "" ? "Test PASSED" : `Test FAILED: ${failure}`);
                 result = failure == "" ? 0 : 1;
@@ -223,7 +299,8 @@ namespace GoldenLineNri {
             if (!this.createResources(device, queuedFrameNum)) {
                 return 0;
             }
-            if (!this.createPipelines(device, `shaders/golden_line/${folder}/golden_line_`)) {
+            this.shaders = `shaders/golden_line/${folder}/golden_line_`;
+            if (!this.createPipelines(device, this.shaders)) {
                 return 0;
             }
             if (!this.createQueuedFrames(device, queuedFrameNum)) {
@@ -234,6 +311,7 @@ namespace GoldenLineNri {
             }
             this.placeCamera();
             this.streamChunks(device);
+            this.water.stream(0, this.cameraEye[2], NaN, false, true);
             return 1;
         }
 
@@ -294,7 +372,7 @@ namespace GoldenLineNri {
 
             // Globals, one copy to a queued frame (the host writes the next while the GPU reads the last)
             this.constantStride = 512;
-            this.constantBuffer = device.createHostBuffer(queuedFrameNum * this.constantStride, NriBufferUsage.ConstantBuffer);
+            this.constantBuffer = device.createHostBuffer(queuedFrameNum * COPIES * this.constantStride, NriBufferUsage.ConstantBuffer);
             this.shadowBuffer = device.createHostBuffer(SHADOW_STRIDE, NriBufferUsage.ConstantBuffer);
             if (!this.constantBuffer || !this.shadowBuffer) {
                 return false;
@@ -407,7 +485,7 @@ namespace GoldenLineNri {
                 return false;
             }
             const q = queuedFrameNum;
-            const pool = device.createDescriptorPoolWithBuffers(3 * q + 1, 3 * q + 2, 3 * q + 2, 5 * q + 5, 0, q, q, 0);
+            const pool = device.createDescriptorPoolWithBuffers(4 * q + 1, 4 * q + 2, 4 * q + 2, 7 * q + 5, 0, 2 * q, q, 0);
             this.descriptorPool = pool;
             if (!pool) {
                 return false;
@@ -424,32 +502,39 @@ namespace GoldenLineNri {
 
             const shadowSet = pool.allocateDescriptorSet(drawLayout, 1, 0);
             this.shadowSet = shadowSet;
-            const shadowView = shadowBuffer.createConstantView(0, SHADOW_STRIDE);
+            this.shadowView = shadowBuffer.createConstantView(0, SHADOW_STRIDE);
+            const shadowView = this.shadowView;
             if (!shadowSet || !shadowView) {
                 return false;
             }
             shadowSet.updateDescriptor(0, 0, shadowView);
-            this.descriptors.push(shadowView);
             for (let i = 0; i < 4; i++) {
-                const view = this.noShadowTextures[i].createView(NriFormat.D16_UNORM);
-                shadowSet.updateDescriptor(1, i, view);
-                this.descriptors.push(view);
+                this.noShadowViews.push(this.noShadowTextures[i].createView(NriFormat.D16_UNORM));
+                shadowSet.updateDescriptor(1, i, this.noShadowViews[i]);
             }
             shadowSet.updateDescriptor(2, 0, shadowSampler);
 
             for (let i = 0; i < q; i++) {
-                const globalsView = constantBuffer.createConstantView(i * this.constantStride, this.constantStride);
+                const globalsView = constantBuffer.createConstantView((i * COPIES + COPY_MAIN) * this.constantStride, this.constantStride);
+                const mirrorGlobalsView = constantBuffer.createConstantView((i * COPIES + COPY_MIRROR) * this.constantStride,
+                    this.constantStride);
                 const drawSet = pool.allocateDescriptorSet(drawLayout, 0, 0);
+                const mirrorDrawSet = pool.allocateDescriptorSet(drawLayout, 0, 0);
                 const envSet = pool.allocateDescriptorSet(envLayout, 0, 0);
                 const tonemapSet = pool.allocateDescriptorSet(tonemapLayout, 0, 0);
-                if (!globalsView || !drawSet || !envSet || !tonemapSet) {
+                if (!globalsView || !mirrorGlobalsView || !drawSet || !mirrorDrawSet || !envSet || !tonemapSet) {
                     return false;
                 }
                 drawSet.updateDescriptor(0, 0, globalsView);
+                mirrorDrawSet.updateDescriptor(0, 0, mirrorGlobalsView);
                 drawSet.updateDescriptor(1, 0, noiseView);
                 drawSet.updateDescriptor(1, 1, normalView);
                 drawSet.updateDescriptor(2, 0, shView);
                 drawSet.updateDescriptor(3, 0, wrap);
+                mirrorDrawSet.updateDescriptor(1, 0, noiseView);
+                mirrorDrawSet.updateDescriptor(1, 1, normalView);
+                mirrorDrawSet.updateDescriptor(2, 0, shView);
+                mirrorDrawSet.updateDescriptor(3, 0, wrap);
                 envSet.updateDescriptor(0, 0, globalsView);
                 envSet.updateDescriptor(1, 0, noiseView);
                 envSet.updateDescriptor(2, 0, shStorageView);
@@ -458,7 +543,17 @@ namespace GoldenLineNri {
                 tonemapSet.updateDescriptor(1, 1, glowView);
                 tonemapSet.updateDescriptor(2, 0, clamp);
                 // (the queued frame owns its Globals view)
-                this.queuedFrames.push(new QueuedFrame(globalsView, drawSet, envSet, tonemapSet));
+                this.queuedFrames.push(new QueuedFrame(globalsView, mirrorGlobalsView, drawSet, mirrorDrawSet, envSet, tonemapSet));
+            }
+            // The trees read the same Globals, noise, slopes, harmonics and shadows.
+            if (!this.trees.init(device, this.queue, this.shaders, constantBuffer, this.constantStride, COPIES, q, noiseView, normalView,
+                shView, shadowView, this.noShadowViews, shadowSampler, HDR_FORMAT, DEPTH_FORMAT)) {
+                return false;
+            }
+            // The water: the frames' own Globals, the noise.
+            if (!this.water.init(device, this.queue, this.shaders, constantBuffer, this.constantStride, COPIES, q, noiseView,
+                HDR_FORMAT, DEPTH_FORMAT)) {
+                return false;
             }
             // (the shared views owned by this.descriptors, once the sets are written)
             this.descriptors.push(noiseView, normalView, glowView, shView, shStorageView);
@@ -483,6 +578,23 @@ namespace GoldenLineNri {
                     queuedFrame.tonemapSet.updateDescriptor(1, 0, view);
                 }
             }
+            this.mirrorWidth = Math.max(1, this.width >> 1);
+            this.mirrorHeight = Math.max(1, this.height >> 1);
+            const mirror = device.createRenderTargetTexture(this.queue, this.mirrorWidth, this.mirrorHeight, HDR_FORMAT);
+            const mirrorDepth = device.createDepthTexture(this.queue, this.mirrorWidth, this.mirrorHeight, DEPTH_FORMAT);
+            this.mirror = mirror;
+            this.mirrorDepth = mirrorDepth;
+            if (!mirror || !mirrorDepth) {
+                return false;
+            }
+            this.mirrorAttachment = mirror.createColorAttachmentView(HDR_FORMAT);
+            this.mirrorView = mirror.createView(HDR_FORMAT);
+            this.mirrorDepthAttachment = mirrorDepth.createDepthAttachmentView(DEPTH_FORMAT);
+            const mirrorView = this.mirrorView;
+            if (mirrorView) {
+                this.water.setMirror(mirrorView);
+            }
+            this.mirrorCleared = false;
             return true;
         }
 
@@ -492,6 +604,16 @@ namespace GoldenLineNri {
             destroyDescriptor(this.depthAttachment);
             destroyTexture(this.hdr);
             destroyTexture(this.depth);
+            destroyDescriptor(this.mirrorAttachment);
+            destroyDescriptor(this.mirrorView);
+            destroyDescriptor(this.mirrorDepthAttachment);
+            destroyTexture(this.mirror);
+            destroyTexture(this.mirrorDepth);
+            this.mirrorAttachment = null;
+            this.mirrorView = null;
+            this.mirrorDepthAttachment = null;
+            this.mirror = null;
+            this.mirrorDepth = null;
             this.hdrAttachment = null;
             this.hdrView = null;
             this.depthAttachment = null;
@@ -502,12 +624,19 @@ namespace GoldenLineNri {
         // A fixed camera at the opening's place, the engine's side of the line (the Donut example's
         // opening take is the cameraman's, a later stage).
         placeCamera() {
-            const track = this.world.track;
+            const track = this.world.value.track;
             const z = START_Z;
-            this.cameraEye = [track.X(z) + 17.2, track.Y(z) + 3.15, z - 18.0];
-            this.cameraTarget = [track.X(z + 40.0), track.Y(z + 40.0) + 2.0, z + 40.0];
+            const args = this.args;
+            if (args.eye.length == 3 && args.target.length == 3) {
+                this.cameraEye = [args.eye[0], args.eye[1], args.eye[2]];
+                this.cameraTarget = [args.target[0], args.target[1], args.target[2]];
+            } else {
+                this.cameraEye = [track.X(z) + 17.2, track.Y(z) + 3.15, z - 18.0];
+                this.cameraTarget = [track.X(z + 40.0), track.Y(z + 40.0) + 2.0, z + 40.0];
+            }
             // The floating origin follows the ride in 1024 m steps.
-            this.originZ = Math.floor(z / ORIGIN_STEP) * ORIGIN_STEP;
+            this.rideZ = args.base >= 0.0 ? args.base : this.cameraEye[2];
+            this.originZ = Math.floor(this.rideZ / ORIGIN_STEP) * ORIGIN_STEP;
         }
 
         // All the chunks about the camera, at once (streaming follows the moving camera, a later stage).
@@ -520,7 +649,7 @@ namespace GoldenLineNri {
         }
 
         buildChunk(device: NriDevice, index: int) {
-            const mesh = this.world.buildChunk(index);
+            const mesh = this.world.value.buildChunk(index);
             const vertices: f32[] = [];
             for (let v = 0; v < mesh.vertexCount; v++) {
                 for (let k = 0; k < 3; k++) {
@@ -553,6 +682,7 @@ namespace GoldenLineNri {
             if (vertexBuffer && indexBuffer) {
                 this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
             }
+            this.trees.addChunk(index, mesh);
         }
 
         private set4(offset: int, x: number, y: number, z: number, w: number) {
@@ -601,7 +731,7 @@ namespace GoldenLineNri {
             const ux = ry * fz - rz * fy;
             const uy = rz * fx - rx * fz;
             const uz = rx * fy - ry * fx;
-            const tanY = Math.tan(deg(FOV) / 2.0);
+            const tanY = Math.tan(deg(this.fov) / 2.0);
             const tanX = tanY * width / height;
             // Reversed depth: 1 at the near plane, 0 at the far.
             const a = Z_NEAR / (Z_FAR - Z_NEAR);
@@ -637,7 +767,7 @@ namespace GoldenLineNri {
             this.setColor(G_FOG_SUN, C_FOG_SUN, 1.0, p[FOG_DENSITY]);
             this.setColor(G_FOG_AWAY, C_FOG_AWAY, 1.0, p[VALLEY_DENSITY]);
             // The valley mist lies about 33 m below the line at the ride's position.
-            this.set4(G_VALLEY, this.world.track.Y(START_Z) - 33.0, 1.0 / 19.0, 1.0 - inside * 0.9, p[CLOUD_AMOUNT]);
+            this.set4(G_VALLEY, this.world.value.track.Y(this.rideZ) - 33.0, 1.0 / 19.0, 1.0 - inside * 0.9, p[CLOUD_AMOUNT]);
             this.setColor(G_CLOUD_LIT, C_CLOUD_LIT, 1.0, p[STARS]);
             this.setColor(G_CLOUD_SHADE, C_CLOUD_SHADE, 1.0, p[GROUND_FILL]);
             this.set4(G_CLOUD_SHIFT, 0.0, 0.0, 0.0, 0.0);
@@ -658,6 +788,72 @@ namespace GoldenLineNri {
             // (no headlight yet: intensity 0, the beam's axis any unit vector)
             this.set4(G_HEAD_POS, 0.0, 0.0, 0.0, 0.0);
             this.set4(G_HEAD_DIR, 0.0, 0.0, 1.0, 0.0);
+            this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
+        }
+
+        // The Globals for the water's mirror image: the frame's, reflected across y = level, the valley mist's
+        // floor dropped by mistDrop (the Donut example's updateMirrorConstants).
+        updateMirrorConstants(level: number, mistDrop: number) {
+            const c = this.constants;
+            const m = this.mirrorConstants;
+            for (let i = 0; i < G_FLOATS; i++) {
+                m[i] = c[i];
+            }
+            // worldToClip * reflection across y = level, by rows.
+            for (let r = 0; r < 4; r++) {
+                const y: number = c[r * 4 + 1];
+                const w: number = c[r * 4 + 3];
+                m[r * 4 + 1] = <f32>(-y);
+                m[r * 4 + 3] = <f32>(w + 2.0 * level * y);
+            }
+            const camY: number = c[G_CAMERA_POS + 1];
+            m[G_CAMERA_POS + 1] = <f32>(2.0 * level - camY);
+            const rightY: number = c[G_CAMERA_RIGHT + 1];
+            const upY: number = c[G_CAMERA_UP + 1];
+            const forwardY: number = c[G_CAMERA_FORWARD + 1];
+            const valley: number = c[G_VALLEY];
+            m[G_CAMERA_RIGHT + 1] = <f32>(-rightY);
+            m[G_CAMERA_UP + 1] = <f32>(-upY);
+            m[G_CAMERA_FORWARD + 1] = <f32>(-forwardY);
+            m[G_VALLEY] = <f32>(valley - mistDrop);
+            m[G_MIRROR] = <f32>level;
+            m[G_MIRROR + 1] = <f32>1.0;
+        }
+
+        // The ground, the trees (the near ones unless `near` is false) and the sky, inside a rendering pass
+        // of the HDR formats, with the frame's Globals copy `copy`.
+        drawWorld(commandBuffer: NriCommandBuffer, queuedFrame: QueuedFrame, slot: int, copy: int, near: boolean) {
+            const pool = this.descriptorPool;
+            const drawLayout = this.drawLayout;
+            const terrainPipeline = this.terrainPipeline;
+            const skyPipeline = this.skyPipeline;
+            const shadowSet = this.shadowSet;
+            if (!pool || !drawLayout || !terrainPipeline || !skyPipeline || !shadowSet) {
+                return;
+            }
+            const drawSet = copy == COPY_MIRROR ? queuedFrame.mirrorDrawSet : queuedFrame.drawSet;
+            commandBuffer.setDescriptorPool(pool);
+            commandBuffer.setPipelineLayout(drawLayout);
+            commandBuffer.setDescriptorSet(0, drawSet);
+            commandBuffer.setDescriptorSet(1, shadowSet);
+            commandBuffer.setPipeline(terrainPipeline);
+            const pc = this.pushConstants;
+            for (const chunk of this.chunks) {
+                pc[2] = <f32>(chunk.z0 - this.originZ);
+                commandBuffer.setRootConstants(0, Ref(pc[0]), 16);
+                commandBuffer.setVertexBuffer(0, chunk.vertexBuffer, 0, VERTEX_FLOATS * 4);
+                commandBuffer.setIndexBuffer(chunk.indexBuffer, 0, NriIndexType.UInt32);
+                commandBuffer.drawIndexed(chunk.indexCount, 1, 0, 0, 0);
+            }
+            this.trees.draw(commandBuffer, slot, copy, near);
+            commandBuffer.setDescriptorPool(pool);
+            commandBuffer.setPipelineLayout(drawLayout);
+            commandBuffer.setDescriptorSet(0, drawSet);
+            commandBuffer.setDescriptorSet(1, shadowSet);
+            commandBuffer.setPipeline(skyPipeline);
+            pc[2] = <f32>0.0;
+            commandBuffer.setRootConstants(0, Ref(pc[0]), 16);
+            commandBuffer.draw(3, 1, 0, 0);
         }
 
         latencySleep(frameIndex: int) {
@@ -707,7 +903,16 @@ namespace GoldenLineNri {
 
             this.time = frameIndex / 60.0;
             this.updateConstants();
-            constantBuffer.write((frameIndex % this.queuedFrames.length) * this.constantStride, Ref(this.constants[0]), GLOBALS_SIZE);
+            const slot = frameIndex % this.queuedFrames.length;
+            constantBuffer.write((slot * COPIES + COPY_MAIN) * this.constantStride, Ref(this.constants[0]), GLOBALS_SIZE);
+            // The water's mirror: which body owns it this frame, and the world reflected in it
+            this.water.choose(this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - this.originZ, this.originZ,
+                1.0 / 60.0);
+            const mirrorOn = this.water.mirrorOn;
+            if (mirrorOn) {
+                this.updateMirrorConstants(this.water.mirrorLevel, this.water.mirrorMistDrop(this.cameraEye[1]));
+                constantBuffer.write((slot * COPIES + COPY_MIRROR) * this.constantStride, Ref(this.mirrorConstants[0]), GLOBALS_SIZE);
+            }
 
             const texture = this.swapChain.texture(index);
             const commandBuffer = this.frames.commandBuffer(frameIndex);
@@ -736,7 +941,32 @@ namespace GoldenLineNri {
             commandBuffer.dispatch(1, 1, 1);
             commandBuffer.bufferBarrier(shBuffer, NriBufferState.Storage, NriBufferState.PixelShaderResource);
 
-            // The ground, then the sky where nothing was drawn, into the HDR image
+            // The trees in view, sorted into their draw lists
+            this.trees.cull(commandBuffer, slot, this.originZ, this.constants, this.cameraEye[0], this.cameraEye[1],
+                this.cameraEye[2] - this.originZ, deg(this.fov), this.time);
+            commandBuffer.setDescriptorPool(pool);
+
+            // The water's mirror image: the ground, the middle and far trees and the sky, reflected (cleared
+            // once when there is none yet: the water reads it)
+            const mirror = this.mirror;
+            const mirrorAttachment = this.mirrorAttachment;
+            const mirrorDepthAttachment = this.mirrorDepthAttachment;
+            if ((mirrorOn || !this.mirrorCleared) && mirror && mirrorAttachment && mirrorDepthAttachment) {
+                commandBuffer.textureBarrier(mirror, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+                commandBuffer.beginRenderingWithDepth(mirrorAttachment, mirrorDepthAttachment);
+                commandBuffer.clearColor(0.0, 0.0, 0.0, 0.0);
+                commandBuffer.clearDepth(0.0);
+                if (mirrorOn) {
+                    commandBuffer.setViewport(0.0, 0.0, this.mirrorWidth, this.mirrorHeight);
+                    commandBuffer.setScissor(0, 0, this.mirrorWidth, this.mirrorHeight);
+                    this.drawWorld(commandBuffer, queuedFrame, slot, COPY_MIRROR, false);
+                }
+                commandBuffer.endRendering();
+                commandBuffer.textureBarrier(mirror, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+                this.mirrorCleared = true;
+            }
+
+            // The ground, the trees, then the sky where nothing was drawn, into the HDR image; the water over them
             commandBuffer.textureBarrier(hdr, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
             commandBuffer.beginRenderingWithDepth(hdrAttachment, depthAttachment);
             commandBuffer.clearColor(0.0, 0.0, 0.0, 0.0);
@@ -744,22 +974,8 @@ namespace GoldenLineNri {
             commandBuffer.clearDepth(0.0);
             commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
             commandBuffer.setScissor(0, 0, this.width, this.height);
-            commandBuffer.setPipelineLayout(drawLayout);
-            commandBuffer.setDescriptorSet(0, queuedFrame.drawSet);
-            commandBuffer.setDescriptorSet(1, shadowSet);
-            commandBuffer.setPipeline(terrainPipeline);
-            const pc = this.pushConstants;
-            for (const chunk of this.chunks) {
-                pc[2] = <f32>(chunk.z0 - this.originZ);
-                commandBuffer.setRootConstants(0, Ref(pc[0]), 16);
-                commandBuffer.setVertexBuffer(0, chunk.vertexBuffer, 0, VERTEX_FLOATS * 4);
-                commandBuffer.setIndexBuffer(chunk.indexBuffer, 0, NriIndexType.UInt32);
-                commandBuffer.drawIndexed(chunk.indexCount, 1, 0, 0, 0);
-            }
-            commandBuffer.setPipeline(skyPipeline);
-            pc[2] = <f32>0.0;
-            commandBuffer.setRootConstants(0, Ref(pc[0]), 16);
-            commandBuffer.draw(3, 1, 0, 0);
+            this.drawWorld(commandBuffer, queuedFrame, slot, COPY_MAIN, true);
+            this.water.draw(commandBuffer, slot, this.originZ);
             commandBuffer.endRendering();
             commandBuffer.textureBarrier(hdr, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
 
@@ -768,6 +984,7 @@ namespace GoldenLineNri {
             commandBuffer.beginRendering(this.swapChain.colorAttachment(index));
             commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
             commandBuffer.setScissor(0, 0, this.width, this.height);
+            commandBuffer.setDescriptorPool(pool);
             commandBuffer.setPipelineLayout(tonemapLayout);
             commandBuffer.setDescriptorSet(0, queuedFrame.tonemapSet);
             commandBuffer.setPipeline(tonemapPipeline);
@@ -819,6 +1036,7 @@ namespace GoldenLineNri {
                 }
                 for (const queuedFrame of this.queuedFrames) {
                     queuedFrame.globalsView.destroy();
+                    queuedFrame.mirrorGlobalsView.destroy();
                 }
                 destroyDescriptor(this.wrapSampler);
                 destroyDescriptor(this.clampSampler);
@@ -849,6 +1067,12 @@ namespace GoldenLineNri {
                 for (const texture of this.noShadowTextures) {
                     texture.destroy();
                 }
+                this.trees.destroy();
+                this.water.destroy();
+                for (const view of this.noShadowViews) {
+                    view.destroy();
+                }
+                destroyDescriptor(this.shadowView);
                 this.swapChain.destroy();
                 destroyBuffer(this.readbackBuffer);
                 this.frames.destroy();
@@ -861,7 +1085,9 @@ namespace GoldenLineNri {
     export function main(argc: int, argv: Ref<string>) {
         const sample = NriSample.create();
         sample.useResizableWindow();
-        return new GoldenLine(sample).run(argc, argv);
+        const args = new GoldenLineNriArgs();
+        args.parse(sample, argc, argv);
+        return new GoldenLine(sample, args).run(argc, argv);
     }
 }
 

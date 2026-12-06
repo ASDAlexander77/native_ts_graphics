@@ -14,11 +14,11 @@ import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame,
 import {
     World, TerrainMesh, GroundSample, Rng, smoothstep, toInt32, hypot2, CHUNK_LEN, NO_WATER, LINE_GROUND,
 } from "./golden_line_world";
-import { TerrainHeights, frustumPlanes } from "./golden_line_vegetation";
+import { TerrainHeights, frustumPlanes } from "./golden_line_treecore";
 import {
     MipLevel, grassChain, grassRect, GRASS_EAR, GRASS_SEED, GRASS_FLOWER, GRASS_SOLID, GRASS_WHEAT_CARD, GRASS_GRASS_CARD,
 } from "./golden_line_textures";
-import { WaterSource } from "./golden_line_water";
+import { WaterSource } from "./golden_line_watercore";
 import { toF32 } from "./golden_line_trees";
 
 // The ground window (config.js): lateral offsets -128 .. 128 m around the line, 1 m apart, rows 2 m

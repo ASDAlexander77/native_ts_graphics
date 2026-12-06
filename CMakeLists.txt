@@ -1627,6 +1627,8 @@ add_tslang_example_test(basic_triangle_nri)
 add_tslang_nri_example(golden_line_nri SOURCE examples/golden_line_nri/golden_line_nri.ts SHADERS golden_line_shaders
     core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(golden_line_nri)
+# (the lake by the opening, from above: the water and its mirror)
+add_tslang_example_test(golden_line_nri SUFFIX lake ARGS -eye 200 30 1500 -target 260 -5 1800)
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(
@@ -3760,7 +3762,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_structures.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_hud.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
-add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_sky.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
+add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_sky.ts examples/golden_line/golden_line_treecore.ts examples/golden_line/golden_line_watercore.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
     examples/golden_line/golden_line_textures.ts examples/golden_line/golden_line_vegetation.ts examples/golden_line/golden_line_water.ts examples/golden_line/golden_line_grass.ts
     examples/golden_line/golden_line_train.ts examples/golden_line/golden_line_traingeo.ts examples/golden_line/golden_line_extrude.ts examples/golden_line/golden_line_wheels.ts
     examples/golden_line/golden_line_loco.ts examples/golden_line/golden_line_tender.ts examples/golden_line/golden_line_coach.ts examples/golden_line/golden_line_cab.ts examples/golden_line/golden_line_saloon.ts examples/golden_line/golden_line_bake.ts
