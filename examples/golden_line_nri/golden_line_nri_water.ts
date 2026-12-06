@@ -255,6 +255,11 @@ export class NriWater {
         this.core.cut();
     }
 
+    // Whether the water bodies within [z - behind, z + ahead] are streamed in (WaterCore.streamedAround).
+    streamedAround(z: number, behind: number, ahead: number): boolean {
+        return this.core.streamedAround(z, behind, ahead);
+    }
+
     // The water (inside the scene's rendering pass, after the opaque world and the sky); leaves the
     // pass' descriptor pool and layout set to this module's.
     draw(commandBuffer: NriCommandBuffer, frameSlot: int, originZ: number) {

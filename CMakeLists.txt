@@ -1651,6 +1651,8 @@ add_tslang_example_test(golden_line_nri SUFFIX town ARGS -time 0.8 -eye -12 8 50
 # (the train beside the line by day, its engine nearest; and from behind at dusk, its windows lit)
 add_tslang_example_test(golden_line_nri SUFFIX train ARGS -clock 0 -trainz 1120 -eye 24 1.5 1128 -target 12 0.5 1098)
 add_tslang_example_test(golden_line_nri SUFFIX train_dusk ARGS -clock 0 -time 0.8 -trainz 1120 -eye 25 3 990 -target 18 1 1030)
+add_tslang_example_test(golden_line_nri SUFFIX seat ARGS -clock 0 -shot seat)
+add_tslang_example_test(golden_line_nri SUFFIX cab ARGS -clock 0 -shot cab)
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(
@@ -3793,7 +3795,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_tunnel.ts examples/golden_line/golden_line_portal.ts examples/golden_line/golden_line_houses.ts examples/golden_line/golden_line_station.ts
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
-    examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts
+    examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
     examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)

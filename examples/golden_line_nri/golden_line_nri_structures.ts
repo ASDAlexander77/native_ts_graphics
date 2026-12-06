@@ -106,6 +106,16 @@ export class NriStructures {
         return this.core.eyeDark;
     }
 
+    /** The tunnel take's extra exposure (main.js's frame.dazzle): the dark of a mouth stays dark under it. */
+    set dazzle(value: number) {
+        this.core.dazzle = value;
+    }
+
+    /** A stretch of the pole line a camera take leaves out (empty: none). */
+    setClearPoles(range: number[]) {
+        this.core.setClearPoles(range);
+    }
+
     // Everything: shaders (shaders/golden_line/<folder>/golden_line_), the scene's Globals (a copy every
     // globalsStride bytes, `copies` of them to a queued frame: drawn with any one of them), the noise, slopes
     // and sky harmonics views, the sun's shadow constants (one to a queued frame), maps and sampler (set 1),
@@ -617,7 +627,7 @@ export class NriStructures {
      * wires and signs written. Camera in true world coordinates; forwardZ: the sign of its view along +z.
      */
     update(commandBuffer: NriCommandBuffer, frameIndex: int, frameSlot: int, originZ: number, camX: number, camY: number, camZ: number,
-        forwardZ: number, cab: number[], head: number[], locoZ: number, lamps: number, all: boolean) {
+        forwardZ: number, cab: number[], head: number[], locoZ: number, lamps: number, interior: boolean, all: boolean) {
         const core = this.core;
         const instanceBuffer = this.instanceBuffer;
         const globalsBuffer = this.globalsBuffer;
@@ -626,7 +636,7 @@ export class NriStructures {
         }
         // (its engine lights the bore it runs through: index.js's LOCO_ANCHORS)
         core.setEngine(cab, head, locoZ, lamps);
-        core.update(originZ, camX, camY, camZ, forwardZ, false, all);
+        core.update(originZ, camX, camY, camZ, forwardZ, interior, all);
         this.drain(frameIndex);
         const frame = this.frames[frameSlot];
         globalsBuffer.write(frameSlot * STRUCTURE_GLOBALS_STRIDE, Ref(core.globals[0]), ST_GLOBAL_FLOATS * 4);
