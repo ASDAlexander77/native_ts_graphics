@@ -1,0 +1,15 @@
+diff --git a/Source/Shared/HelperInterface.hpp b/Source/Shared/HelperInterface.hpp
+index 43ad672..92b85c0 100644
+--- a/Source/Shared/HelperInterface.hpp
++++ b/Source/Shared/HelperInterface.hpp
+@@ -30,7 +30,9 @@ static void DoTransition(const CoreInterface& m_iCore, CommandBuffer* commandBuf
+             barrier = {};
+             barrier.texture = textureUploadDesc.texture;
+             barrier.mipNum = textureDesc.mipNum;
+-            barrier.layerNum = textureDesc.layerNum;
++            // (all of a 3D texture's slices: Vulkan's 2D-array-compatible 3D images, with VK_KHR_maintenance9, take
++            // the layer range of a barrier as slices, so its one layer left all but the first undefined)
++            barrier.layerNum = textureDesc.type == TextureType::TEXTURE_3D ? REMAINING : textureDesc.layerNum;
+             barrier.before = barrierMode == BarrierMode::FINAL ? copyDestState : unknownState;
+             barrier.after = barrierMode == BarrierMode::INITIAL ? copyDestState : textureUploadDesc.after;
+ 

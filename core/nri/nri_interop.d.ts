@@ -763,6 +763,8 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
     stride: int): NriBufferHandle | null;
 // Copies byteSize bytes of data (Ref of an f32 array element) into the buffer at offset; 0 on failure.
 @nodrops declare function Nri_WriteBuffer(buffer: NriBufferHandle, offset: int, data: Ref<f32>, byteSize: int): int;
+// As Nri_WriteBuffer, of bytes (<Opaque>Ref of a byte array element): texels for Nri_CmdUploadBufferToTexture.
+@nodrops declare function Nri_WriteBufferBytes(buffer: NriBufferHandle, offset: int, data: Opaque, byteSize: int): int;
 // A view of byteSize bytes of the buffer from offset, as a constant buffer; null on failure.
 // A buffer of byteSize bytes of structures stride bytes each in device memory, which compute
 // shaders write (RWStructuredBuffer) and shaders read (StructuredBuffer), with data uploaded on the
@@ -928,6 +930,11 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Copies the texture's top left width x height pixels (in NriTextureState.CopySource) into the
 // buffer, rows rowPitch bytes apart (a multiple of Nri_GetUploadBufferTextureRowAlignment).
 @nodrops declare function Nri_CmdReadbackTextureToBuffer(commandBuffer: NriCommandBufferHandle, buffer: NriBufferHandle, rowPitch: int, texture: NriTextureHandle, width: int, height: int): void;
+// Copies the buffer's bytes from offset (a multiple of 512), rows rowPitch bytes apart (a multiple of
+// Nri_GetUploadBufferTextureRowAlignment), into the texture's top left width x height pixels (mip 0, in
+// NriTextureState.CopyDestination): a texture rewritten every frame from a queued frame's own upload buffer.
+@nodrops declare function Nri_CmdUploadBufferToTexture(commandBuffer: NriCommandBufferHandle, texture: NriTextureHandle, width: int,
+    height: int, buffer: NriBufferHandle, offset: int, rowPitch: int): void;
 
 // Submission
 // Runs the command buffer once waitSemaphore (a swap chain's acquire) is signaled; signals
@@ -1621,6 +1628,20 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_CreateStorageTextureView(texture: NriTextureHandle, format: NriFormat): NriDescriptorHandle;
 // A view of all the layers of a 2D texture array's mip 0 for compute shaders to write (RWTexture2DArray).
 @nodrops declare function Nri_CreateStorageTextureArrayView(texture: NriTextureHandle, format: NriFormat): NriDescriptorHandle;
+// A width x height x depth 3D texture (one mip: Texture3D) filled with data (<Opaque>Ref of a byte array
+// element; rows rowPitch bytes apart, slices slicePitch apart), written by compute shaders too
+// (RWTexture3D) if storage is 1, left in state; null on failure. Destroyed with Nri_DestroyTexture.
+@nodrops declare function Nri_CreateVolumeTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int, depth: int,
+    format: NriFormat, data: Opaque, rowPitch: int, slicePitch: int, storage: int, state: NriTextureState): NriTextureHandle | null;
+// A view of a 3D texture for shaders to read (Texture3D).
+@nodrops declare function Nri_CreateVolumeView(texture: NriTextureHandle, format: NriFormat): NriDescriptorHandle;
+// A view of a 3D texture's mip 0, all its slices, for compute shaders to write (RWTexture3D).
+@nodrops declare function Nri_CreateStorageVolumeView(texture: NriTextureHandle, format: NriFormat): NriDescriptorHandle;
+// A width x height texture of mipNum mips that compute shaders write (Nri_CreateStorageTextureView:
+// mip 0) and that is rendered into too (Nri_CreateColorAttachmentMipView: its mips filled from the level
+// above), left in NriTextureState.Storage; null on failure. Destroyed with Nri_DestroyTexture.
+@nodrops declare function Nri_CreateMipmappedStorageTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int,
+    mipNum: int, format: NriFormat): NriTextureHandle | null;
 // A width x height R8_UINT shading rate attachment (a texel per Nri_GetShadingRateTileSize square of
 // pixels: log2(width) << 2 | log2(height)), filled with data (Ref of an int array element: 4 texels
 // an int; rows rowPitch bytes apart), written by compute shaders too if storage is 1 (a view:

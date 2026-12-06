@@ -43,6 +43,9 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${NRI_OUTPUT_DIR}")
 # logic_op_dynamic_state_nri.
 # Its upload helper maps an upload buffer it didn't create when no buffer has data (only transitions):
 # patched, for oit_linked_lists_nri's uninitialized fragment buffer.
+# It transitions a 3D texture's one layer around an upload, and Vulkan (VK_KHR_maintenance9) takes a 2D-array-compatible
+# 3D image's layers as its slices, leaving all but the first undefined: patched to transition them all, for
+# golden_line_nri's steam volumes.
 # Its D3D12 committed textures (without the Agility SDK) keep a "small resource" alignment guessed
 # from the first mip's bytes, which D3D12 rejects when the 4 KB tiles don't fit (a 120 x 67 RGBA16F
 # texture): patched to leave the alignment to D3D12MA, as the Agility SDK path does.
@@ -85,6 +88,9 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${NRI_OUTPUT_DIR}")
 # shader instrumented; layer 1.4.321 dereferenced null in gpuav PostSubmit now and then): patched to
 # ask only when VK_KHRONOS_VALIDATION_PRINTF_ENABLE is set, as Nri_CreateDevice does for shader printf.
 # Its window is always shown: patched with SampleBase::m_HiddenWindow, which -test sets (headless runs).
+# Its Vulkan backend takes the first physical device with the adapter's LUID, and Windows' Dozen (Mesa's Vulkan over
+# D3D12, "Microsoft Direct3D12 (<GPU>)") shares the GPU's LUID and can come first, so -vk ran on D3D12: patched to
+# skip layered drivers (VK_DRIVER_ID_MESA_DOZEN) when the adapter's own driver is there, in the adapter list too.
 # The patch step resets both checkouts first, so the patches always apply to clean files.
 # A checkout given with FETCHCONTENT_SOURCE_DIR_NRIFRAMEWORK isn't patched.
 include(FetchContent)
@@ -111,6 +117,9 @@ FetchContent_Declare(nriframework
             -P "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.cmake"
     COMMAND
         "${CMAKE_COMMAND}" -DREPOSITORY=External/NRI "-DPATCH=${NRI_PATCHES_DIR}/NRI-upload-buffers-without-data.patch"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.cmake"
+    COMMAND
+        "${CMAKE_COMMAND}" -DREPOSITORY=External/NRI "-DPATCH=${NRI_PATCHES_DIR}/NRI-volume-upload-barriers.patch"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.cmake"
     COMMAND
         "${CMAKE_COMMAND}" -DREPOSITORY=External/NRI "-DPATCH=${NRI_PATCHES_DIR}/NRI-d3d12-committed-texture-alignment.patch"
@@ -147,6 +156,9 @@ FetchContent_Declare(nriframework
             -P "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.cmake"
     COMMAND
         "${CMAKE_COMMAND}" -DREPOSITORY=External/NRI "-DPATCH=${NRI_PATCHES_DIR}/NRI-vk-debug-printf-on-request.patch"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.cmake"
+    COMMAND
+        "${CMAKE_COMMAND}" -DREPOSITORY=External/NRI "-DPATCH=${NRI_PATCHES_DIR}/NRI-vk-skip-layered-drivers.patch"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.cmake"
     COMMAND
         "${CMAKE_COMMAND}" "-DPATCH=${NRI_PATCHES_DIR}/NRIFramework-android-platform.patch"

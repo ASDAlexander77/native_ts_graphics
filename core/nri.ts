@@ -656,6 +656,12 @@ export class NriBuffer {
         return Nri_WriteBuffer(this.handle, offset, data, byteSize);
     }
 
+    // As Nri_WriteBuffer, of bytes (<Opaque>Ref of a byte array element): texels for Nri_CmdUploadBufferToTexture.
+    // (Nri_WriteBufferBytes)
+    writeBytes(offset: int, data: Opaque, byteSize: int): int {
+        return Nri_WriteBufferBytes(this.handle, offset, data, byteSize);
+    }
+
     // -testOutput (if given) for an RGBA16_SFLOAT texture read back into the buffer (rowPitch bytes a row),
     // as Donut saves a float back buffer: clamped to [0, 1], sRGB-encoded. 1, or 0 on failure.
     // (Nri_WriteTestOutputRGBA16F)
@@ -1126,6 +1132,14 @@ export class NriCommandBuffer {
         Nri_CmdUpdateUpdatableBlas(this.handle, blas.handle, vertexBuffer.handle, vertexOffset, indexBuffer.handle, indexOffset);
     }
 
+    // Copies the buffer's bytes from offset (a multiple of 512), rows rowPitch bytes apart (a multiple of
+    // Nri_GetUploadBufferTextureRowAlignment), into the texture's top left width x height pixels (mip 0, in
+    // NriTextureState.CopyDestination): a texture rewritten every frame from a queued frame's own upload buffer.
+    // (Nri_CmdUploadBufferToTexture)
+    uploadBufferToTexture(texture: NriTexture, width: int, height: int, buffer: NriBuffer, offset: int, rowPitch: int) {
+        Nri_CmdUploadBufferToTexture(this.handle, texture.handle, width, height, buffer.handle, offset, rowPitch);
+    }
+
     // Writes the GPU's timestamp into query offset once the commands before have completed.
     // (Nri_CmdWriteTimestamp)
     writeTimestamp(queryPool: NriQueryPool, offset: int) {
@@ -1471,6 +1485,15 @@ export class NriDevice {
     createMeshPipeline(pipelineLayout: NriPipelineLayout, msPath: string, msEntry: string, psPath: string, psEntry: string, colorFormat: NriFormat): NriPipeline | null {
         const result = Nri_CreateMeshPipeline(this.handle, pipelineLayout.handle, msPath, msEntry, psPath, psEntry, colorFormat);
         return result ? new NriPipeline(result) : null;
+    }
+
+    // A width x height texture of mipNum mips that compute shaders write (Nri_CreateStorageTextureView:
+    // mip 0) and that is rendered into too (Nri_CreateColorAttachmentMipView: its mips filled from the level
+    // above), left in NriTextureState.Storage; null on failure. Destroyed with Nri_DestroyTexture.
+    // (Nri_CreateMipmappedStorageTexture)
+    createMipmappedStorageTexture(queue: NriQueue, width: int, height: int, mipNum: int, format: NriFormat): NriTexture | null {
+        const result = Nri_CreateMipmappedStorageTexture(this.handle, queue.handle, width, height, mipNum, format);
+        return result ? new NriTexture(result) : null;
     }
 
     // As Nri_CreateDepthTexture, with sampleNum samples per pixel; null on failure.
@@ -1829,6 +1852,15 @@ export class NriDevice {
     createUploadedStructuredBufferFromPointer(queue: NriQueue, data: Opaque, byteSize: int, stride: int): NriBuffer | null {
         const result = Nri_CreateUploadedStructuredBufferFromPointer(this.handle, queue.handle, data, byteSize, stride);
         return result ? new NriBuffer(result) : null;
+    }
+
+    // A width x height x depth 3D texture (one mip: Texture3D) filled with data (<Opaque>Ref of a byte array
+    // element; rows rowPitch bytes apart, slices slicePitch apart), written by compute shaders too
+    // (RWTexture3D) if storage is 1, left in state; null on failure. Destroyed with Nri_DestroyTexture.
+    // (Nri_CreateVolumeTexture)
+    createVolumeTexture(queue: NriQueue, width: int, height: int, depth: int, format: NriFormat, data: Opaque, rowPitch: int, slicePitch: int, storage: int, state: NriTextureState): NriTexture | null {
+        const result = Nri_CreateVolumeTexture(this.handle, queue.handle, width, height, depth, format, data, rowPitch, slicePitch, storage, state);
+        return result ? new NriTexture(result) : null;
     }
 
     // (Nri_DestroyDevice)
@@ -3570,10 +3602,22 @@ export class NriTexture {
         return new NriDescriptor(Nri_CreateStorageTextureView(this.handle, format));
     }
 
+    // A view of a 3D texture's mip 0, all its slices, for compute shaders to write (RWTexture3D).
+    // (Nri_CreateStorageVolumeView)
+    createStorageVolumeView(format: NriFormat): NriDescriptor {
+        return new NriDescriptor(Nri_CreateStorageVolumeView(this.handle, format));
+    }
+
     // A view of a 2D texture's mips for shaders to read.
     // (Nri_CreateTextureView)
     createView(format: NriFormat): NriDescriptor {
         return new NriDescriptor(Nri_CreateTextureView(this.handle, format));
+    }
+
+    // A view of a 3D texture for shaders to read (Texture3D).
+    // (Nri_CreateVolumeView)
+    createVolumeView(format: NriFormat): NriDescriptor {
+        return new NriDescriptor(Nri_CreateVolumeView(this.handle, format));
     }
 
     // Destroys a texture Nri_CreateDepthTexture made and frees its memory.

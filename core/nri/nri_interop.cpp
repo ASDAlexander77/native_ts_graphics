@@ -2466,6 +2466,12 @@ extern "C"
         return 1;
     }
 
+    // As Nri_WriteBuffer, of bytes (a byte array's data): a texture's texels for Nri_CmdUploadBufferToTexture.
+    NRI_INTEROP_API int Nri_WriteBufferBytes(nri::Buffer* buffer, int offset, const void* data, int byteSize)
+    {
+        return Nri_WriteBuffer(buffer, offset, data, byteSize);
+    }
+
     // A buffer of byteSize bytes of structures stride bytes each (4: raw, a ByteAddressBuffer's) in
     // device memory, which compute shaders write (RWStructuredBuffer) and shaders read
     // (StructuredBuffer), with data uploaded on the queue (which this waits for), then in state (an
@@ -3540,6 +3546,25 @@ extern "C"
         region.depth = 1;
         region.planes = nri::PlaneBits::COLOR;
         NRI.CmdReadbackTextureToBuffer(*commandBuffer, *buffer, layout, *texture, region);
+    }
+
+    // Copies the buffer's bytes from offset (a multiple of the upload slice alignment, 512 covers all),
+    // rows rowPitch bytes apart (a multiple of Nri_GetUploadBufferTextureRowAlignment), into the texture's
+    // top left width x height pixels (mip 0, layer 0), in NriTextureState.CopyDestination: a texture
+    // rewritten every frame from a queued frame's own upload buffer, in the frame's command buffer.
+    NRI_INTEROP_API void Nri_CmdUploadBufferToTexture(nri::CommandBuffer* commandBuffer, nri::Texture* texture, int width, int height,
+        nri::Buffer* buffer, int offset, int rowPitch)
+    {
+        nri::TextureDataLayoutDesc layout = {};
+        layout.offset = (uint64_t)offset;
+        layout.rowPitch = (uint32_t)rowPitch;
+        layout.slicePitch = (uint32_t)rowPitch * (uint32_t)height;
+        nri::TextureRegionDesc region = {};
+        region.width = (nri::Dim_t)width;
+        region.height = (nri::Dim_t)height;
+        region.depth = 1;
+        region.planes = nri::PlaneBits::COLOR;
+        NRI.CmdUploadBufferToTexture(*commandBuffer, *texture, region, *buffer, layout);
     }
 
     // --- Submission -----------------------------------------------------------------------------
@@ -6089,6 +6114,86 @@ extern "C"
         nri::Descriptor* view = nullptr;
         NRI.CreateTexture2DView(desc, view);
         return view;
+    }
+
+    // A width x height x depth 3D texture (one mip: Texture3D) filled with data (rows rowPitch bytes
+    // apart, slices slicePitch apart), written by compute shaders too (RWTexture3D) if storage is 1, in
+    // device memory, moved on the queue (which this waits for) to state (an NriTextureState); null on
+    // failure.
+    NRI_INTEROP_API nri::Texture* Nri_CreateVolumeTexture(nri::Device* device, nri::Queue* queue, int width, int height, int depth,
+        int format, const void* data, int rowPitch, int slicePitch, int storage, int state)
+    {
+        nri::TextureDesc desc = ShaderResourceTextureDesc(width, height, format);
+        desc.type = nri::TextureType::TEXTURE_3D;
+        desc.depth = (nri::Dim_t)depth;
+        if (storage != 0)
+            desc.usage = nri::TextureUsageBits::SHADER_RESOURCE | nri::TextureUsageBits::SHADER_RESOURCE_STORAGE;
+        nri::Texture* texture = nullptr;
+        if (NRI.CreateCommittedTexture(*device, nri::MemoryLocation::DEVICE, 0.0f, desc, texture) != nri::Result::SUCCESS)
+            return nullptr;
+
+        nri::TextureSubresourceUploadDesc subresource = { data, (uint32_t)depth, (uint32_t)rowPitch, (uint32_t)slicePitch };
+        nri::TextureUploadDesc upload = {};
+        upload.subresources = &subresource;
+        upload.texture = texture;
+        upload.after = TextureState(state);
+        upload.planes = nri::PlaneBits::ALL;
+        if (NRI.UploadData(*queue, &upload, 1, nullptr, 0) != nri::Result::SUCCESS)
+        {
+            NRI.DestroyTexture(texture);
+            return nullptr;
+        }
+        return texture;
+    }
+
+    // A view of a 3D texture for shaders to read (Texture3D).
+    NRI_INTEROP_API nri::Descriptor* Nri_CreateVolumeView(nri::Texture* texture, int format)
+    {
+        const nri::TextureDesc& textureDesc = NRI.GetTextureDesc(*texture);
+        nri::Texture3DViewDesc desc = { texture, nri::Texture3DViewType::SHADER_RESOURCE_3D, (nri::Format)format, 0, textureDesc.mipNum,
+            0, textureDesc.depth };
+        nri::Descriptor* view = nullptr;
+        NRI.CreateTexture3DView(desc, view);
+        return view;
+    }
+
+    // A view of a 3D texture's mip 0, all its slices, for compute shaders to write (RWTexture3D).
+    NRI_INTEROP_API nri::Descriptor* Nri_CreateStorageVolumeView(nri::Texture* texture, int format)
+    {
+        // (the slices counted: D3D12's UAV takes NRI's REMAINING as none)
+        const nri::Dim_t depth = NRI.GetTextureDesc(*texture).depth;
+        nri::Texture3DViewDesc desc = { texture, nri::Texture3DViewType::SHADER_RESOURCE_STORAGE_3D, (nri::Format)format, 0, 1,
+            0, depth };
+        nri::Descriptor* view = nullptr;
+        NRI.CreateTexture3DView(desc, view);
+        return view;
+    }
+
+    // A width x height texture of mipNum mips that compute shaders write (Nri_CreateStorageTextureView:
+    // mip 0) and that is rendered into too (Nri_CreateColorAttachmentMipView: its mips filled from the
+    // level above), in device memory, moved on the queue (which this waits for) to NriTextureState.Storage;
+    // null on failure.
+    NRI_INTEROP_API nri::Texture* Nri_CreateMipmappedStorageTexture(nri::Device* device, nri::Queue* queue, int width, int height,
+        int mipNum, int format)
+    {
+        nri::TextureDesc desc = ShaderResourceTextureDesc(width, height, format);
+        desc.usage = nri::TextureUsageBits::SHADER_RESOURCE | nri::TextureUsageBits::SHADER_RESOURCE_STORAGE
+            | nri::TextureUsageBits::COLOR_ATTACHMENT;
+        desc.mipNum = (nri::Dim_t)mipNum;
+        nri::Texture* texture = nullptr;
+        if (NRI.CreateCommittedTexture(*device, nri::MemoryLocation::DEVICE, 0.0f, desc, texture) != nri::Result::SUCCESS)
+            return nullptr;
+
+        nri::TextureUploadDesc upload = {};
+        upload.texture = texture;
+        upload.after = TextureState(6);
+        upload.planes = nri::PlaneBits::ALL;
+        if (NRI.UploadData(*queue, &upload, 1, nullptr, 0) != nri::Result::SUCCESS)
+        {
+            NRI.DestroyTexture(texture);
+            return nullptr;
+        }
+        return texture;
     }
 
     // A width x height R8_UINT shading rate attachment (a texel per Nri_GetShadingRateTileSize square
