@@ -324,6 +324,10 @@ export class SteamCore {
         const ux = frame.upX, uy = frame.upY, uz = frame.upZ;
         const fx = frame.forwardX, fy = frame.forwardY, fz = frame.forwardZ;
         const tanX = this.tanX, tanY = this.tanY;
+        // The grid is 16:9 whatever the view's shape: a disc round on screen spans `stretch` times as many
+        // cells across as down (1 for a 16:9 view, as field.js assumed; about 3.7 on a portrait phone).
+        const ratio = (W * tanY) / (H * tanX);
+        const stretch = Math.abs(ratio - 1.0) < 1e-6 ? 1.0 : ratio;
         const list = this.plume.drawList;
         for (let n = 0; n < count; n++) {
             const o = n * PLUME_DRAW_STRIDE;
@@ -335,7 +339,7 @@ export class SteamCore {
             const gx = (((dx * rx + dy * ry + dz * rz) / z / tanX) * 0.5 + 0.5) * W - 0.5;
             const gy = (0.5 - ((dx * ux + dy * uy + dz * uz) / z / tanY) * 0.5) * H - 0.5;
             let rad = ((r * 0.94) / z / tanY) * H * 0.5;
-            if (gx + rad < 0.0 || gx - rad > W - 1 || gy + rad < 0.0 || gy - rad > H - 1) continue;
+            if (gx + rad * stretch < 0.0 || gx - rad * stretch > W - 1 || gy + rad < 0.0 || gy - rad > H - 1) continue;
             // A puff smaller than a cell keeps its total cover, spread over that cell.
             let energy = 1.0;
             if (rad < 1.1) {
@@ -343,16 +347,18 @@ export class SteamCore {
                 rad = 1.1;
             }
             rad = Math.min(rad, 36.0);
+            const radX = stretch == 1.0 ? rad : Math.max(rad * stretch, 1.1);
             // Torn steam is mostly holes, so it counts for much less than its card suggests.
             const depth = mass * (1.0 - 0.55 * drawEro) * (1.0 - 0.62 * brk) * 0.8 * energy;
-            const x0: int = Math.max(0.0, Math.ceil(gx - rad)), x1: int = Math.min(W - 1, Math.floor(gx + rad));
+            const x0: int = Math.max(0.0, Math.ceil(gx - radX)), x1: int = Math.min(W - 1, Math.floor(gx + radX));
             const y0: int = Math.max(0.0, Math.ceil(gy - rad)), y1: int = Math.min(H - 1, Math.floor(gy + rad));
             const inv = 1.0 / (rad * rad);
+            const invX = 1.0 / (radX * radX);
             for (let y = y0; y <= y1; y++) {
                 const qy = (y - gy) * (y - gy) * inv;
                 const row = y * W;
                 for (let x = x0; x <= x1; x++) {
-                    const q = (x - gx) * (x - gx) * inv + qy;
+                    const q = (x - gx) * (x - gx) * invX + qy;
                     if (q >= 1.0) continue;
                     const t = depth * (1.0 - q);
                     const k = row + x;
