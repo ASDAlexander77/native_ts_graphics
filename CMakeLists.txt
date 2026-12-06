@@ -1640,8 +1640,15 @@ add_tslang_example_test(basic_triangle_nri)
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
 # examples/golden_line are shared).
 # (Donut's blit, shaders/framework, fills the train's textures' mip chains as Donut's TextureCache does.)
+# (the soundtrack: the Donut example's, examples/golden_line/web_audio.cpp on miniaudio)
 add_tslang_nri_example(golden_line_nri SOURCE examples/golden_line_nri/golden_line_nri.ts SHADERS golden_line_shaders DONUT_SHADERS
-    core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts MEDIA golden_line fonts/OpenSans)
+    core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts examples/golden_line/web_audio.cpp MEDIA golden_line fonts/OpenSans)
+if (ANDROID)
+    # (bionic has the threads built in; Threads::Threads would add -pthread to the TypeScript sources too)
+    target_link_libraries(golden_line_nri_app PRIVATE ${CMAKE_DL_LIBS})
+else()
+    target_link_libraries(golden_line_nri PRIVATE ${WEB_AUDIO_LIBRARIES})
+endif()
 add_tslang_example_test(golden_line_nri)
 # (the lake by the opening, from above: the water and its mirror)
 add_tslang_example_test(golden_line_nri SUFFIX lake ARGS -eye 200 30 1500 -target 260 -5 1800)

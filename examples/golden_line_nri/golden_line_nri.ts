@@ -15,9 +15,11 @@ import { NriBloom } from "./golden_line_nri_bloom";
 import { NriBirds } from "./golden_line_nri_birds";
 import { NriMotes } from "./golden_line_nri_motes";
 import { NriHud } from "./golden_line_nri_hud";
+import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_line_sound";
+import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
 import { RideCore, RideOptions, RIDE_OPTION_NAMES, RIDE_OPTION_VALUES, VIEW_OUTSIDE, VIEW_SEAT, MAX_SPEED } from "../golden_line/golden_line_ride";
-import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB, shTrainLength } from "../golden_line/golden_line_shots";
+import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB, SHOT_NAMES, shTrainLength } from "../golden_line/golden_line_shots";
 import { VEG_CLEAR_NONE, VEG_CLEAR_BRIDGE, VEG_CLEAR_TRACKSIDE, VEG_CLEAR_DRONE } from "../golden_line/golden_line_treecore";
 import { SteamLight } from "../golden_line/golden_line_steamcore";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
@@ -38,7 +40,9 @@ namespace GoldenLineNri {
     // on NRI, one module each. The original's keys: 1-5 the cameras, C into the driver's cab and back
     // out to the drone, D director mode, W/S the throttle while held, H photo mode (Esc, or a click, back out
     // of it), ? the keys; dragging with the left button (a finger on Android) looks about. The HUD
-    // (golden_line_nri_hud.ts) and the settings panel are drawn with NRIFramework's ImGui. The sound follows.
+    // (golden_line_nri_hud.ts) and the settings panel are drawn with NRIFramework's ImGui. The soundtrack is the
+    // Donut example's (golden_line_sound.ts over web_audio.cpp's Web Audio, on miniaudio's default output): M or
+    // the HUD's button mutes it, -nosound goes without (as a -test does).
 
     // Test mode: the frames rendered.
     const TEST_FRAMES = 60;
@@ -63,6 +67,8 @@ namespace GoldenLineNri {
     const GL_PANEL_SHOTS: int[] = [SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB];
     // a click that wanders no further than this many pixels is a click, not a drag (controls.js's CLICK_SLOP)
     const CLICK_SLOP = 6.0;
+    // the longest frame step (frameDt): a hitch or a pause longer than this goes by as this long
+    const MAX_FRAME_DT = 0.25;
 
     // The original's far plane (14 km; the near plane is the shot's, RideCore.near).
     const Z_FAR = 14000.0;
@@ -91,6 +97,8 @@ namespace GoldenLineNri {
         hud = false;
         noHud = false;
         noUi = false;
+        // -nosound: no sound (a -test never has any)
+        noSound = false;
 
         /** Whether ImGui draws (the HUD or the panel). */
         get ui(): boolean {
@@ -111,6 +119,7 @@ namespace GoldenLineNri {
             sample.addExampleOption("-hud");
             sample.addExampleOption("-nohud");
             sample.addExampleOption("-noui");
+            sample.addExampleOption("-nosound");
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -130,6 +139,8 @@ namespace GoldenLineNri {
                     this.noHud = true;
                 } else if (arg == "-noui") {
                     this.noUi = true;
+                } else if (arg == "-nosound") {
+                    this.noSound = true;
                 } else if (arg == "-frames" && i + 1 < argc) {
                     this.testFrames = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
                     i++;
@@ -159,6 +170,7 @@ namespace GoldenLineNri {
 
     let retainedInitializeCallbacks: NriInitializeCallback[] = [];
     let retainedFrameCallbacks: NriFrameCallback[] = [];
+    let retainedActiveCallbacks: NriActiveCallback[] = [];
 
     // -test: sky above, ground below: neither black, and not the same.
     function checkFrame(pixels: int[], width: int, height: int) {
@@ -267,7 +279,10 @@ namespace GoldenLineNri {
         private birds: NriBirds;
         private motes = new NriMotes();
         // the HUD and photo mode (hud.js), and whether ImGui draws (it, and the panel)
-        private hud: NriHud = new NriHud(shTrainLength());
+        private readonly hud: NriHud = new NriHud(shTrainLength());
+        // the soundtrack (audio/index.js), fed after each frame is submitted, from the steam's frame
+        private readonly sound: Sound;
+        private soundFrame = new SoundFrame();
         private ui = false;
         private uiReady = false;
         // (the faces are loaded on the HUD's first frame, not in initialize: after that call -mm=own takes the
@@ -375,6 +390,7 @@ namespace GoldenLineNri {
             this.noShadows = args.noShadows;
             this.testFrames = args.testFrames;
             this.ui = args.ui;
+            this.sound = new Sound(!args.test && !args.noSound);
             this.hud.enabled = args.ui && !args.noHud;
             this.hud.still = args.test && args.hud;
             this.tod = new TimeOfDay(args.ride.time);
@@ -435,11 +451,14 @@ namespace GoldenLineNri {
             this.sample.setInitializeCallback(initialize);
             this.sample.setLatencySleepCallback(latencySleep);
             this.sample.setRenderFrameCallback(renderFrame);
+            const active: NriActiveCallback = this.onActive;
+            retainedActiveCallbacks.push(active);
+            this.sample.setActiveCallback(active);
 
             let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, this.testFrames);
             if (result == 0 && this.test) {
                 console.log(`Ride: cuts ${this.cameraman.cuts}, jumps ${this.cameraman.jumps}, s ${this.s}, origin ${this.originZ}, chunks ${this.chunks.length}`);
-                console.log(`Input: shot ${this.targetShot}, director ${this.director}, speed ${this.trainSpeed}, look ${this.lookX} ${this.lookY}, photo ${this.hud.photo}`);
+                console.log(`Input: shot ${this.targetShot}, director ${this.director}, speed ${this.trainSpeed}, look ${this.lookX} ${this.lookY}, photo ${this.hud.photo}, sound ${this.sound.state}`);
                 console.log(`Trees: ${this.trees.treeCount()}`);
                 console.log(`Reeds: ${this.grass.reedCount()}`);
                 console.log(this.water.describe());
@@ -909,10 +928,11 @@ namespace GoldenLineNri {
             this.depth = null;
         }
 
-        // The frame's step in seconds: the last frame's duration (the Donut example's elapsed time); a 60th in a
-        // -test (the same frames on any machine); none while -clock holds the clock (a still).
+        // The frame's step in seconds: the last frame's duration (the Donut example's elapsed time), at most
+        // MAX_FRAME_DT (the first frame after a pause, onActive, would take the whole pause); a 60th in a -test
+        // (the same frames on any machine); none while -clock holds the clock (a still).
         frameDt(): number {
-            return this.ride.clock >= 0.0 ? 0.0 : this.test ? 1.0 / 60.0 : this.sample.getFrameTime();
+            return this.ride.clock >= 0.0 ? 0.0 : this.test ? 1.0 / 60.0 : Math.min(this.sample.getFrameTime(), MAX_FRAME_DT);
         }
 
         // The engine's steam for this frame (the Donut example's updateSteam): the camera, the hour's light,
@@ -1510,6 +1530,12 @@ namespace GoldenLineNri {
             this.train.drawLights(commandBuffer, slot, copy, copy == COPY_MIRROR);
         }
 
+        // No frames run while the window is not active (or the activity is in the background): the sound holds
+        // still meanwhile rather than play on over a picture that has stopped.
+        onActive(active: int) {
+            this.sound.suspend(active == 0);
+        }
+
         latencySleep(frameIndex: int) {
             this.frames.wait(frameIndex);
         }
@@ -1571,6 +1597,9 @@ namespace GoldenLineNri {
             if (sample.isKeyToggled(NriKey.Slash) != 0) {
                 hud.reveal("Controls", 6.0, true);
             }
+            if (sample.isKeyToggled(NriKey.M) != 0 && this.sound.state != SOUND_NONE) {
+                hud.reveal(this.sound.toggleMute() ? "Sound off" : "Sound on", 2.0, false);
+            }
             const throttle = (sample.isKeyPressed(NriKey.W) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.S) != 0 ? 1.0 : 0.0);
             if (throttle != 0.0) {
                 this.setSpeed(this.trainSpeed + throttle * THROTTLE * dt);
@@ -1583,8 +1612,9 @@ namespace GoldenLineNri {
             if (down && !this.dragging) {
                 // a press on one of the HUD's buttons, or on the panel, is not a drag on the scene
                 this.pressTaken = hud.press(x, y) || (this.uiReady && NriImgui.wantsMouse() != 0);
-                // (the sound button's press: the sound comes in a later stage)
-                hud.takeSoundPress();
+                if (hud.takeSoundPress()) {
+                    this.sound.toggleMute();
+                }
                 this.pressX = x;
                 this.pressY = y;
                 this.pressMoved = 0.0;
@@ -1635,6 +1665,8 @@ namespace GoldenLineNri {
             ride.topSpeed = MAX_SPEED;
             ride.inCab = this.targetShot == SHOT_CAB;
             ride.director = this.director;
+            const sound = this.sound.state;
+            hud.sound = sound == SOUND_NONE ? HUD_SOUND_NONE : sound == SOUND_OFF ? HUD_SOUND_OFF : HUD_SOUND_ON;
             hud.update(world, this.test ? 1.0 / 60.0 : this.sample.getFrameTime());
             if (!this.uiReady) {
                 return;
@@ -1713,12 +1745,16 @@ namespace GoldenLineNri {
             // (everything streamed in at once: the first frame, a test still, or the train sent elsewhere)
             const urgent = frameIndex == 0 || this.test || this.jumped;
             this.urgent = urgent;
+            if (this.jumped) {
+                this.sound.onJump();
+            }
             this.jumped = false;
-            // A new take (main.js's onCut): the train and the water settle at once.
+            // A new take (main.js's onCut): the train and the water settle at once, the sound too.
             if (this.cameraman.cuts != this.renderedCuts) {
                 this.renderedCuts = this.cameraman.cuts;
                 this.train.cut();
                 this.water.cut();
+                this.sound.onCut(SHOT_NAMES[this.cameraman.shot]);
             }
             // The train first: the camera may ride in it (and it lights the bores it stands in)
             const sFront = this.trainFront();
@@ -1977,6 +2013,31 @@ namespace GoldenLineNri {
                 this.sample.imguiEndFrame();
             }
             this.swapChain.present(index);
+            // (the sound after the frame's GPU work is recorded: it reads the steam's frame of this frame)
+            this.updateSound();
+        }
+
+        /** The soundtrack's frame (main.js's frame record), from the camera as the steam's frame has it. */
+        updateSound() {
+            const f = this.steam.frame;
+            const sf = this.soundFrame;
+            sf.dt = this.frameDt();
+            sf.time = this.time;
+            sf.sFront = f.sFront;
+            sf.speed = f.speed;
+            sf.interior = f.interior;
+            sf.tunnelFactor = f.tunnelFactor;
+            sf.t = this.tod.t;
+            sf.x = f.camX;
+            sf.y = f.camY;
+            sf.z = f.camZ;
+            sf.rx = f.rightX;
+            sf.ry = f.rightY;
+            sf.rz = f.rightZ;
+            sf.fx = f.forwardX;
+            sf.fy = f.forwardY;
+            sf.fz = f.forwardZ;
+            this.sound.update(this.world.value, sf);
         }
 
         readBack(): int[] {
@@ -1998,6 +2059,8 @@ namespace GoldenLineNri {
         }
 
         destroy() {
+            // the sound's device and thread first (opened with the example, whether or not the GPU came up)
+            this.sound.destroy();
             const device = this.device;
             if (device) {
                 device.waitIdle();
