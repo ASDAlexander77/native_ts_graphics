@@ -8,19 +8,18 @@
 //   ("six-way lighting"), so a flat card shades like a solid mass. Atlas A: light from +X, +Y, -X, -Y;
 //   atlas B: from the front, from behind, coverage, thickness. Both carry their full mip chains.
 
-import { App, BindingLayoutDesc, BindingSetDesc, CommandList } from "../../core/donut";
 import { Rng } from "./golden_line_world";
 
 export const PF_ATLAS_COLS: int = 4;
 export const PF_VARIANTS: int = 16;
 export const PF_WISPY_FIRST: int = 12;       // variants 12..15 are torn shreds, used for the thinning tail
-const PF_TILE: int = 256;
-const PF_GRID: int = 128;
+export const PF_TILE: int = 256;
+export const PF_GRID: int = 128;
 const PF_SPHERES: int = 40;
-const PF_N: int = 64;                        // the noise volumes' size
+export const PF_N: int = 64;                        // the noise volumes' size
 const PF_PERLIN_PERIOD: int = 16;            // lattice cells across the gradient-noise volume
-const PF_SIZE: int = PF_TILE * PF_ATLAS_COLS;
-const PF_LEVELS: int = 11;                   // 1024 down to 1
+export const PF_SIZE: int = PF_TILE * PF_ATLAS_COLS;
+export const PF_LEVELS: int = 11;                   // 1024 down to 1
 // per variant: the 40 lobes (centre, radius), then (seed xyz, wispy)
 const PF_VARIANT_FLOATS: int = (PF_SPHERES + 1) * 4;
 
@@ -292,84 +291,4 @@ export function puffVariants(): f32[] {
         variants.push(wispy ? <f32>1.0 : <f32>0.0);
     }
     return variants;
-}
-
-// ---------------------------------------------------------------- the textures
-
-/** The steam's textures: the air's noise volume and the baked puff atlas (two textures, mipped). */
-@final
-export class SteamTextures {
-    noise: TextureHandle | null = null;
-    atlasA: TextureHandle | null = null;
-    atlasB: TextureHandle | null = null;
-
-    /** Makes the noise volume and bakes the atlas (seed 51, as the original's bakePuffAtlas). */
-    create(app: App, commandList: CommandList, shaderFile: string): void {
-        const noise = app.createVolumeTexture(PF_N, PF_N, PF_N, Format.RGBA8_UNORM, false, "SteamNoise");
-        const noiseBytes = steamNoiseBytes();
-        commandList.writeVolumeTexture(noise, Ref(noiseBytes[0]), PF_N * 4, PF_N * PF_N * 4);
-        this.noise = noise;
-        const perlin = app.createVolumeTexture(PF_N, PF_N, PF_N, Format.RGBA8_UNORM, false, "PuffPerlin");
-        const perlinData = perlinBytes();
-        commandList.writeVolumeTexture(perlin, Ref(perlinData[0]), PF_N * 4, PF_N * PF_N * 4);
-        const volume = app.createVolumeTexture(PF_GRID, PF_GRID, PF_GRID, Format.RGBA8_UNORM, true, "PuffVolume");
-        const atlasA = app.createMipmappedUAVTexture(PF_SIZE, PF_SIZE, PF_LEVELS, Format.RGBA8_UNORM, "PuffAtlasA");
-        const atlasB = app.createMipmappedUAVTexture(PF_SIZE, PF_SIZE, PF_LEVELS, Format.RGBA8_UNORM, "PuffAtlasB");
-
-        const variants = puffVariants();
-        const variantBuffer = app.createStaticShaderBuffer(commandList, Ref(variants[0]), variants.length * 4, 16, "PuffVariants");
-
-        const linearWrap = app.createSamplerWithDesc(1, 1, 1, SamplerAddressMode.Wrap, 0.0, 0.0, 1000.0, 1.0);
-        const linearClamp = app.createSamplerWithDesc(1, 1, 1, SamplerAddressMode.Clamp, 0.0, 0.0, 1000.0, 1.0);
-        const layoutDesc = BindingLayoutDesc.create();
-        layoutDesc.layoutPushConstants(0, 16);
-        layoutDesc.layoutTextureSRV(0);
-        layoutDesc.layoutTextureSRV(1);
-        layoutDesc.layoutStructuredBufferSRV(2);
-        layoutDesc.layoutTextureUAV(0);
-        layoutDesc.layoutTextureUAV(1);
-        layoutDesc.layoutSampler(0);
-        layoutDesc.layoutSampler(1);
-        const layout = app.createBindingLayout(layoutDesc, ShaderType.Compute);
-        // the density pass writes the volume; the march reads it and writes the atlas
-        const densityDesc = BindingSetDesc.create();
-        densityDesc.bindPushConstants(0, 16);
-        densityDesc.bindTextureSRV(0, perlin);
-        densityDesc.bindTextureSRV(1, perlin);
-        densityDesc.bindStructuredBufferSRV(2, variantBuffer);
-        densityDesc.bindTextureUAV(0, volume);
-        densityDesc.bindTextureUAV(1, atlasA);
-        densityDesc.bindSampler(0, linearWrap);
-        densityDesc.bindSampler(1, linearClamp);
-        const densitySet = app.createBindingSetForLayout(densityDesc, layout);
-        const marchDesc = BindingSetDesc.create();
-        marchDesc.bindPushConstants(0, 16);
-        marchDesc.bindTextureSRV(0, perlin);
-        marchDesc.bindTextureSRV(1, volume);
-        marchDesc.bindStructuredBufferSRV(2, variantBuffer);
-        marchDesc.bindTextureUAV(0, atlasA);
-        marchDesc.bindTextureUAV(1, atlasB);
-        marchDesc.bindSampler(0, linearWrap);
-        marchDesc.bindSampler(1, linearClamp);
-        const marchSet = app.createBindingSetForLayout(marchDesc, layout);
-        const densityCS = app.createShaderWithDefine(shaderFile, "puff_density_cs", ShaderType.Compute, "PUFF_DENSITY", "1");
-        const marchCS = app.createShader(shaderFile, "puff_march_cs", ShaderType.Compute);
-        const densityPipeline = app.createComputePipelineWithLayout(densityCS, layout);
-        const marchPipeline = app.createComputePipelineWithLayout(marchCS, layout);
-        const push: int[] = [0, 0, 0, 0];
-        for (let v = 0; v < PF_VARIANTS; v++) {
-            push[0] = v;
-            commandList.dispatchWithPushConstants(densityPipeline, densitySet, Ref(push[0]), 16, PF_GRID >> 2, PF_GRID >> 2, PF_GRID >> 2);
-            commandList.dispatchWithPushConstants(marchPipeline, marchSet, Ref(push[0]), 16, PF_TILE >> 3, PF_TILE >> 3, 1);
-        }
-        // the mips, as WebGPU makes them: each level the 2 x 2 average of the one above
-        const mipsA = app.createMipMapGenPass(atlasA);
-        const mipsB = app.createMipMapGenPass(atlasB);
-        commandList.dispatchMipMapGen(mipsA);
-        commandList.dispatchMipMapGen(mipsB);
-        this.atlasA = atlasA;
-        this.atlasB = atlasB;
-        app.releaseResources([perlin, volume, variantBuffer, densitySet.handle, marchSet.handle, densityPipeline, marchPipeline,
-            densityCS, marchCS, layout, linearWrap, linearClamp]);
-    }
 }

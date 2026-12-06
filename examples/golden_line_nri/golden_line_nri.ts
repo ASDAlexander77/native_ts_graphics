@@ -10,6 +10,12 @@ import { NriWater } from "./golden_line_nri_water";
 import { NriGrass } from "./golden_line_nri_grass";
 import { NriStructures } from "./golden_line_nri_structures";
 import { NriTrain } from "./golden_line_nri_train";
+import { NriSteam } from "./golden_line_nri_steam";
+import { NriBloom } from "./golden_line_nri_bloom";
+import { NriBirds } from "./golden_line_nri_birds";
+import { NriMotes } from "./golden_line_nri_motes";
+import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
+import { SteamLight } from "../golden_line/golden_line_steamcore";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
 import { World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, deg } from "../golden_line/golden_line_world";
 import {
@@ -211,6 +217,13 @@ namespace GoldenLineNri {
         private grass: NriGrass;
         private structures: NriStructures;
         private train: NriTrain;
+        private steam: NriSteam;
+        private steamLight = new SteamLight();
+        private steamReady = false;
+        private bloom = new NriBloom();
+        private bloomReady = false;
+        private birds: NriBirds;
+        private motes = new NriMotes();
         private mirrorConstants: f32[] = [];
         private tod: TimeOfDay;
         private fov = 40.0;
@@ -264,6 +277,7 @@ namespace GoldenLineNri {
         private hdrAttachment: NriDescriptor | null = null;
         private hdrView: NriDescriptor | null = null;
         private depthAttachment: NriDescriptor | null = null;
+        private depthView: NriDescriptor | null = null;
         // The water's mirror image: half the frame's size (three's reflector, resolutionScale 0.5), its depth.
         private mirror: NriTexture | null = null;
         private mirrorDepth: NriTexture | null = null;
@@ -285,6 +299,8 @@ namespace GoldenLineNri {
             this.grass = new NriGrass(this.world);
             this.structures = new NriStructures(this.world);
             this.train = new NriTrain(this.world);
+            this.steam = new NriSteam(this.world);
+            this.birds = new NriBirds(this.world);
             for (let i = 0; i < G_FLOATS; i++) {
                 this.mirrorConstants.push(<f32>0.0);
             }
@@ -353,7 +369,29 @@ namespace GoldenLineNri {
             if (!this.createQueuedFrames(device, queuedFrameNum)) {
                 return 0;
             }
+            // The glow of what is brighter than daylight: its targets come with the frame's size.
+            if (!this.bloom.init(device, this.shaders)) {
+                return 0;
+            }
+            this.bloomReady = true;
             if (!this.createSizedTargets(device)) {
+                return 0;
+            }
+            // The engine's steam: its own constants, over the finished frame, reading the scene's depth.
+            const constantBuffer = this.constantBuffer;
+            const depthView = this.depthView;
+            if (!constantBuffer || !depthView || !this.steam.init(device, this.queue, this.shaders, constantBuffer, this.constantStride, COPIES,
+                COPY_MAIN, queuedFrameNum, depthView, HDR_FORMAT)) {
+                return 0;
+            }
+            this.steamReady = true;
+            // The flocks in the sky, and the dust in the camera coach's sunbeams
+            if (!this.birds.init(device, this.queue, this.shaders, constantBuffer, this.constantStride, COPIES, COPY_MAIN, queuedFrameNum,
+                HDR_FORMAT, DEPTH_FORMAT)) {
+                return 0;
+            }
+            if (!this.motes.init(device, this.queue, this.shaders, constantBuffer, this.constantStride, COPIES, COPY_MAIN, queuedFrameNum,
+                HDR_FORMAT, DEPTH_FORMAT)) {
                 return 0;
             }
             this.placeCamera();
@@ -668,7 +706,8 @@ namespace GoldenLineNri {
         // The frame-sized targets: the HDR image and the reversed depth; the tone mapping reads the image.
         createSizedTargets(device: NriDevice): boolean {
             const hdr = device.createRenderTargetTexture(this.queue, this.width, this.height, HDR_FORMAT);
-            const depth = device.createDepthTexture(this.queue, this.width, this.height, DEPTH_FORMAT);
+            // (read by the steam, which softens against it: in ShaderResource outside the passes that render into it)
+            const depth = device.createSampledDepthTexture(this.queue, this.width, this.height, DEPTH_FORMAT);
             this.hdr = hdr;
             this.depth = depth;
             if (!hdr || !depth) {
@@ -677,10 +716,23 @@ namespace GoldenLineNri {
             this.hdrAttachment = hdr.createColorAttachmentView(HDR_FORMAT);
             this.hdrView = hdr.createView(HDR_FORMAT);
             this.depthAttachment = depth.createDepthAttachmentView(DEPTH_FORMAT);
+            this.depthView = depth.createView(DEPTH_FORMAT);
+            const depthView = this.depthView;
+            if (this.steamReady && depthView) {
+                this.steam.setDepth(depthView);
+            }
             const view = this.hdrView;
             if (view) {
                 for (const queuedFrame of this.queuedFrames) {
                     queuedFrame.tonemapSet.updateDescriptor(1, 0, view);
+                }
+                if (this.bloomReady) {
+                    if (!this.bloom.createTargets(device, this.queue, view, this.width, this.height)) {
+                        return false;
+                    }
+                    for (const queuedFrame of this.queuedFrames) {
+                        this.bloom.bindGlow(queuedFrame.tonemapSet, 1, 1);
+                    }
                 }
             }
             this.mirrorWidth = Math.max(1, this.width >> 1);
@@ -704,9 +756,11 @@ namespace GoldenLineNri {
         }
 
         destroySizedTargets() {
+            this.bloom.releaseTargets();
             destroyDescriptor(this.hdrAttachment);
             destroyDescriptor(this.hdrView);
             destroyDescriptor(this.depthAttachment);
+            destroyDescriptor(this.depthView);
             destroyTexture(this.hdr);
             destroyTexture(this.depth);
             destroyDescriptor(this.mirrorAttachment);
@@ -722,6 +776,7 @@ namespace GoldenLineNri {
             this.hdrAttachment = null;
             this.hdrView = null;
             this.depthAttachment = null;
+            this.depthView = null;
             this.hdr = null;
             this.depth = null;
         }
@@ -742,6 +797,175 @@ namespace GoldenLineNri {
             // The floating origin follows the ride in 1024 m steps.
             this.rideZ = args.base >= 0.0 ? args.base : this.cameraEye[2];
             this.originZ = Math.floor(this.rideZ / ORIGIN_STEP) * ORIGIN_STEP;
+        }
+
+        // The frame's step in seconds: none while -clock holds the clock (the Donut example's still).
+        frameDt(): number {
+            return this.args.clock >= 0.0 ? 0.0 : 1.0 / 60.0;
+        }
+
+        // The engine's steam for this frame (the Donut example's updateSteam): the camera, the hour's light,
+        // the engine; on the first frame the plume is built as if the engine had been running all along.
+        updateSteam(commandBuffer: NriCommandBuffer, slot: int, cut: boolean) {
+            const steam = this.steam;
+            const f = steam.frame;
+            const eye = this.cameraEye;
+            const target = this.cameraTarget;
+            let fx = target[0] - eye[0];
+            let fy = target[1] - eye[1];
+            let fz = target[2] - eye[2];
+            const fl = Math.sqrt(fx * fx + fy * fy + fz * fz);
+            fx /= fl;
+            fy /= fl;
+            fz /= fl;
+            // (up is +y: the still camera has no roll)
+            let rx = -fz;
+            let ry = 0.0;
+            let rz = fx;
+            const rl = Math.sqrt(rx * rx + ry * ry + rz * rz);
+            rx /= rl;
+            ry /= rl;
+            rz /= rl;
+            f.rightX = rx;
+            f.rightY = ry;
+            f.rightZ = rz;
+            f.upX = ry * fz - rz * fy;
+            f.upY = rz * fx - rx * fz;
+            f.upZ = rx * fy - ry * fx;
+            f.forwardX = fx;
+            f.forwardY = fy;
+            f.forwardZ = fz;
+            f.camX = eye[0];
+            f.camY = eye[1];
+            f.camZ = eye[2];
+            steam.tanY = Math.tan(deg(this.fov) / 2.0);
+            steam.tanX = steam.tanY * this.width / this.height;
+            steam.setDepthRange(Z_NEAR / (Z_FAR - Z_NEAR), Z_NEAR * Z_FAR / (Z_FAR - Z_NEAR));
+            f.time = this.time;
+            f.dt = this.frameDt();
+            f.sFront = this.trainFront();
+            f.speed = TRAIN_SPEED;
+            f.interior = false;
+            // (a still camera: the Donut example's inspect view, or the opening's place)
+            f.aerialShot = true;
+            f.tunnelFactor = this.structures.tunnelFactor(eye[0], eye[1], eye[2]);
+            f.originZ = this.originZ;
+            // the engine: where it is and which way a tunnel mouth ahead of it lies
+            const at = this.train.vehiclePoint(0, 0.0, 0.0, 0.0);
+            const ahead = this.train.vehiclePoint(0, 0.0, 0.0, 1.0);
+            const ax = ahead[0] - at[0];
+            const ay = ahead[1] - at[1];
+            const az = ahead[2] - at[2];
+            const al = Math.sqrt(ax * ax + ay * ay + az * az);
+            steam.ahead = [ax / al, ay / al, az / al];
+            steam.engineZ = at[2];
+            if (cut) {
+                f.cut++;
+                steam.jump();
+            }
+            // the hour's light on the steam (timeofday.js's params)
+            const l = this.steamLight;
+            const p = this.tod.numbers;
+            const col = this.tod.colors;
+            l.t = this.tod.t;
+            l.sunElevation = p[SUN_ELEVATION];
+            l.sunIntensity = p[SUN_INTENSITY];
+            l.glow = p[GLOW];
+            l.lamps = p[LAMPS];
+            for (let k = 0; k < 3; k++) {
+                l.sunColor[k] = col[C_SUN * 3 + k];
+                l.skyZenith[k] = col[C_ZENITH * 3 + k];
+                l.skyMid[k] = col[C_MID * 3 + k];
+                l.skyHorizonSun[k] = col[C_HORIZON_SUN * 3 + k];
+                l.skyHorizonAway[k] = col[C_HORIZON_AWAY * 3 + k];
+                l.skyGlow[k] = col[C_GLOW * 3 + k];
+                l.hemiGround[k] = col[C_HEMI_GROUND * 3 + k];
+                l.fogSun[k] = col[C_FOG_SUN * 3 + k];
+            }
+            const c = this.constants;
+            l.lightX = c[G_LIGHT_DIR];
+            l.lightY = c[G_LIGHT_DIR + 1];
+            l.lightZ = c[G_LIGHT_DIR + 2];
+            l.dazzle = 0.0;
+            steam.update(commandBuffer, slot, l, this.width, this.height);
+        }
+
+        // The flocks for this frame (the Donut example's updateBirds), seen from the steam's camera; scattered into
+        // view after a cut.
+        updateBirds(slot: int, cut: boolean) {
+            const f = this.steam.frame;
+            const v = this.birds.view;
+            v.camX = f.camX;
+            v.camY = f.camY;
+            v.camZ = f.camZ;
+            v.rightX = f.rightX;
+            v.rightY = f.rightY;
+            v.rightZ = f.rightZ;
+            v.upX = f.upX;
+            v.upY = f.upY;
+            v.upZ = f.upZ;
+            v.forwardX = f.forwardX;
+            v.forwardY = f.forwardY;
+            v.forwardZ = f.forwardZ;
+            v.tanY = this.steam.tanY;
+            v.aspect = this.width / this.height;
+            v.height = this.height;
+            v.originZ = this.originZ;
+            v.dt = this.frameDt();
+            v.t = this.tod.t;
+            for (let k = 0; k < 3; k++) {
+                v.skyMid[k] = this.tod.colors[C_MID * 3 + k];
+            }
+            // the train: each vehicle's centre on the rails, which way it faces, its length
+            const train = this.train;
+            const vehicles: number[] = [];
+            for (let k = 0; k < train.vehicleCount(); k++) {
+                const at = train.vehiclePoint(k, 0.0, 0.0, 0.0);
+                const forward = train.vehicleForward(k);
+                vehicles.push(at[0]);
+                vehicles.push(at[1]);
+                vehicles.push(at[2]);
+                vehicles.push(forward[0]);
+                vehicles.push(forward[1]);
+                vehicles.push(forward[2]);
+                vehicles.push(train.vehicleLength(k));
+            }
+            v.vehicles = vehicles;
+            if (cut) {
+                this.birds.scatter();
+            }
+            this.birds.update(slot);
+        }
+
+        // The dust in the camera coach's sunbeams (the Donut example's updateMotes): the coach as the train placed
+        // it this frame.
+        updateMotes(slot: int) {
+            const f = this.steam.frame;
+            const v = this.motes.view;
+            v.interior = f.interior;
+            v.tunnelFactor = f.tunnelFactor;
+            v.originZ = this.originZ;
+            v.camX = f.camX;
+            v.camY = f.camY;
+            v.camZ = f.camZ;
+            v.forwardX = f.forwardX;
+            v.forwardY = f.forwardY;
+            v.forwardZ = f.forwardZ;
+            v.tanY = this.steam.tanY;
+            v.height = this.height;
+            v.coach = this.train.vehicleMatrix(TRN_CAMERA_COACH);
+            const c = this.constants;
+            v.lightX = c[G_LIGHT_DIR];
+            v.lightY = c[G_LIGHT_DIR + 1];
+            v.lightZ = c[G_LIGHT_DIR + 2];
+            const p = this.tod.numbers;
+            v.t = this.tod.t;
+            v.sunElevation = p[SUN_ELEVATION];
+            v.sunIntensity = p[SUN_INTENSITY];
+            for (let k = 0; k < 3; k++) {
+                v.sunColor[k] = this.tod.colors[C_SUN * 3 + k];
+            }
+            this.motes.light(slot);
         }
 
         // Where the train's front buffer stands, as an arc length (the Donut example's trainFront for a still
@@ -1098,6 +1322,7 @@ namespace GoldenLineNri {
             const pool = this.descriptorPool;
             const hdr = this.hdr;
             const hdrAttachment = this.hdrAttachment;
+            const depth = this.depth;
             const depthAttachment = this.depthAttachment;
             const drawLayout = this.drawLayout;
             const envLayout = this.envLayout;
@@ -1108,7 +1333,7 @@ namespace GoldenLineNri {
             const tonemapPipeline = this.tonemapPipeline;
             const shBuffer = this.shBuffer;
             const shadowBuffer = this.shadowBuffer;
-            if (!constantBuffer || !pool || !hdr || !hdrAttachment || !depthAttachment || !drawLayout || !envLayout || !tonemapLayout
+            if (!constantBuffer || !pool || !hdr || !hdrAttachment || !depth || !depthAttachment || !drawLayout || !envLayout || !tonemapLayout
                 || !terrainPipeline || !skyPipeline || !envPipeline || !tonemapPipeline || !shBuffer || !shadowBuffer) {
                 return;
             }
@@ -1116,10 +1341,10 @@ namespace GoldenLineNri {
             this.time = this.args.clock >= 0.0 ? this.args.clock : frameIndex / 60.0;
             // The train first (it lights the bores it stands in): placed on the line, its wheels, rods, lamps and fire
             const sFront = this.trainFront();
-            this.train.place(sFront, this.time, TRAIN_SPEED, 1.0 / 60.0, this.tod.numbers[LAMPS], frameIndex == 0);
+            this.train.place(sFront, this.time, TRAIN_SPEED, this.frameDt(), this.tod.numbers[LAMPS], frameIndex == 0);
             this.updateConstants();
             const slot = frameIndex % this.queuedFrames.length;
-            this.train.update(slot, sFront, this.time, TRAIN_SPEED, 1.0 / 60.0, this.originZ, this.tod.numbers[LAMPS], this.cameraEye[0],
+            this.train.update(slot, sFront, this.time, TRAIN_SPEED, this.frameDt(), this.originZ, this.tod.numbers[LAMPS], this.cameraEye[0],
                 this.cameraEye[1], this.cameraEye[2] - this.originZ, false);
             constantBuffer.write((slot * COPIES + COPY_MAIN) * this.constantStride, Ref(this.constants[0]), GLOBALS_SIZE);
             // The sun's cascades fitted to the view, and the Globals seen from each one's camera
@@ -1179,6 +1404,10 @@ namespace GoldenLineNri {
             this.structures.update(commandBuffer, frameIndex, slot, this.originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
                 this.cameraTarget[2] - this.cameraEye[2], train.vehiclePoint(0, 0.0, 2.45, -4.9), train.vehiclePoint(0, 0.0, 1.95, 6.85),
                 train.vehiclePoint(0, 0.0, 0.0, 0.0)[2], this.tod.numbers[LAMPS], frameIndex == 0);
+            // The engine's steam: moved on, lit and splatted, into this frame's buffers
+            this.updateSteam(commandBuffer, slot, frameIndex == 0);
+            this.updateBirds(slot, frameIndex == 0);
+            this.updateMotes(slot);
             commandBuffer.setDescriptorPool(pool);
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js)
@@ -1211,6 +1440,7 @@ namespace GoldenLineNri {
 
             // The ground, the trees, then the sky where nothing was drawn, into the HDR image; the water over them
             commandBuffer.textureBarrier(hdr, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+            commandBuffer.textureBarrier(depth, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
             commandBuffer.beginRenderingWithDepth(hdrAttachment, depthAttachment);
             commandBuffer.clearColor(0.0, 0.0, 0.0, 0.0);
             // Reversed depth: cleared to 0, the far plane.
@@ -1219,8 +1449,33 @@ namespace GoldenLineNri {
             commandBuffer.setScissor(0, 0, this.width, this.height);
             this.drawWorld(commandBuffer, queuedFrame, slot, COPY_MAIN, true);
             this.water.draw(commandBuffer, slot, this.originZ);
+            // The birds (before the steam, which may pass in front)
+            this.birds.draw(commandBuffer, slot);
             commandBuffer.endRendering();
+            commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
+            // The plume's shadow on the land, then the steam over everything (never in the mirror), against the
+            // depth just rendered
+            if (this.steam.visible) {
+                commandBuffer.beginRendering(hdrAttachment);
+                commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
+                commandBuffer.setScissor(0, 0, this.width, this.height);
+                this.steam.draw(commandBuffer, slot);
+                commandBuffer.endRendering();
+            }
+            // The dust in the sunbeams of the camera coach, against the depth
+            if (this.motes.visible) {
+                commandBuffer.textureBarrier(depth, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
+                commandBuffer.beginRenderingWithDepth(hdrAttachment, depthAttachment);
+                commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
+                commandBuffer.setScissor(0, 0, this.width, this.height);
+                this.motes.draw(commandBuffer, slot);
+                commandBuffer.endRendering();
+                commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
+            }
             commandBuffer.textureBarrier(hdr, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+            // The glow of whatever is brighter than daylight (the eye's opening in a bore comes with the eye)
+            this.bloom.setGlare(0.0, 0.0);
+            this.bloom.draw(commandBuffer);
 
             // The tone mapping into the back buffer (its sRGB view)
             commandBuffer.textureBarrier(texture, NriTextureState.Undefined, NriTextureState.ColorAttachment);
@@ -1317,6 +1572,10 @@ namespace GoldenLineNri {
                 this.grass.destroy();
                 this.structures.destroy();
                 this.train.destroy();
+                this.steam.destroy();
+                this.birds.destroy();
+                this.motes.destroy();
+                this.bloom.destroy();
                 for (const view of this.shadowMapViews) {
                     view.destroy();
                 }

@@ -448,6 +448,26 @@ export class NriTrain {
         return this.core.vehiclePoint(k, x, y, z);
     }
 
+    /** How many vehicles the train has. */
+    vehicleCount(): int {
+        return this.core.vehicleCount();
+    }
+
+    /** A vehicle's length (metres). */
+    vehicleLength(k: int): number {
+        return this.core.vehicleLength(k);
+    }
+
+    /** A vehicle's forward (along the line, before its roll). */
+    vehicleForward(k: int): number[] {
+        return this.core.vehicleForward(k);
+    }
+
+    /** A vehicle's pose, true world: 3 x 4, by rows. */
+    vehicleMatrix(k: int): number[] {
+        return this.core.vehicleMatrix(k);
+    }
+
     /** The engine's headlight (TrainCore.headlight). */
     headlight(sFront: number): number[] {
         return this.core.headlight(sFront);
