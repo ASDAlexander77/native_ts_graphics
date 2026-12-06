@@ -7,6 +7,7 @@ import {
 } from "../../core/nri";
 import { NriTrees } from "./golden_line_nri_trees";
 import { NriWater } from "./golden_line_nri_water";
+import { NriGrass } from "./golden_line_nri_grass";
 import { World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, deg } from "../golden_line/golden_line_world";
 import {
     TimeOfDay, VERTEX_FLOATS, G_FLOATS, G_CAMERA_POS, G_CAMERA_RIGHT, G_CAMERA_UP, G_CAMERA_FORWARD, G_SUN_DIR, G_LIGHT_DIR, G_SUN_COLOR,
@@ -173,6 +174,7 @@ namespace GoldenLineNri {
         private world: Shared<World> = new Shared(new World(SEED));
         private trees: NriTrees;
         private water: NriWater;
+        private grass: NriGrass;
         private mirrorConstants: f32[] = [];
         private tod: TimeOfDay;
         private fov = 40.0;
@@ -239,6 +241,7 @@ namespace GoldenLineNri {
             }
             this.trees = new NriTrees(this.world);
             this.water = new NriWater(this.world);
+            this.grass = new NriGrass(this.world);
             for (let i = 0; i < G_FLOATS; i++) {
                 this.mirrorConstants.push(<f32>0.0);
             }
@@ -261,6 +264,7 @@ namespace GoldenLineNri {
             let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, TEST_FRAMES);
             if (result == 0 && this.test) {
                 console.log(`Trees: ${this.trees.treeCount()}`);
+                console.log(`Reeds: ${this.grass.reedCount()}`);
                 console.log(this.water.describe());
                 const failure = checkFrame(this.readBack(), this.width, this.height);
                 console.log(failure == "" ? "Test PASSED" : `Test FAILED: ${failure}`);
@@ -310,8 +314,15 @@ namespace GoldenLineNri {
                 return 0;
             }
             this.placeCamera();
-            this.streamChunks(device);
+            this.streamChunks();
             this.water.stream(0, this.cameraEye[2], NaN, false, true);
+            // The reeds grow along the shallows of the water bodies streamed in.
+            for (const src of this.water.takeFresh()) {
+                this.grass.addWater(src);
+            }
+            for (const index of this.water.takeDropped()) {
+                this.grass.dropWater(index);
+            }
             return 1;
         }
 
@@ -555,6 +566,11 @@ namespace GoldenLineNri {
                 HDR_FORMAT, DEPTH_FORMAT)) {
                 return false;
             }
+            // The grass, wheat, flowers and reeds: the same as the trees.
+            if (!this.grass.init(device, this.queue, this.shaders, constantBuffer, this.constantStride, COPIES, q, noiseView, normalView,
+                shView, shadowView, this.noShadowViews, shadowSampler, HDR_FORMAT, DEPTH_FORMAT)) {
+                return false;
+            }
             // (the shared views owned by this.descriptors, once the sets are written)
             this.descriptors.push(noiseView, normalView, glowView, shView, shStorageView);
             return true;
@@ -640,16 +656,22 @@ namespace GoldenLineNri {
         }
 
         // All the chunks about the camera, at once (streaming follows the moving camera, a later stage).
-        streamChunks(device: NriDevice) {
+        streamChunks() {
             const first: int = Math.floor((this.cameraEye[2] - BEHIND) / CHUNK_LEN);
             const last: int = Math.floor((this.cameraEye[2] + AHEAD) / CHUNK_LEN);
             for (let index = first; index <= last; index++) {
-                this.buildChunk(device, index);
+                this.buildChunk(index);
             }
         }
 
-        buildChunk(device: NriDevice, index: int) {
-            const mesh = this.world.value.buildChunk(index);
+        buildChunk(index: int) {
+            const device = this.device;
+            if (!device) {
+                return;
+            }
+            // (shared with the grass, which builds its ground strip from it)
+            const shared = new Shared(this.world.value.buildChunk(index));
+            const mesh = shared.value;
             const vertices: f32[] = [];
             for (let v = 0; v < mesh.vertexCount; v++) {
                 for (let k = 0; k < 3; k++) {
@@ -683,6 +705,7 @@ namespace GoldenLineNri {
                 this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length));
             }
             this.trees.addChunk(index, mesh);
+            this.grass.addChunk(index, shared);
         }
 
         private set4(offset: int, x: number, y: number, z: number, w: number) {
@@ -846,6 +869,10 @@ namespace GoldenLineNri {
                 commandBuffer.drawIndexed(chunk.indexCount, 1, 0, 0, 0);
             }
             this.trees.draw(commandBuffer, slot, copy, near);
+            // (never in the water's mirror)
+            if (copy == COPY_MAIN) {
+                this.grass.draw(commandBuffer, slot);
+            }
             commandBuffer.setDescriptorPool(pool);
             commandBuffer.setPipelineLayout(drawLayout);
             commandBuffer.setDescriptorSet(0, drawSet);
@@ -944,6 +971,9 @@ namespace GoldenLineNri {
             // The trees in view, sorted into their draw lists
             this.trees.cull(commandBuffer, slot, this.originZ, this.constants, this.cameraEye[0], this.cameraEye[1],
                 this.cameraEye[2] - this.originZ, deg(this.fov), this.time);
+            // The grass, wheat and flowers in view, placed into their draw lists; the reeds near the camera
+            this.grass.place(commandBuffer, slot, this.originZ, this.constants, this.cameraEye[0], this.cameraEye[1],
+                this.cameraEye[2] - this.originZ, this.time, frameIndex == 0);
             commandBuffer.setDescriptorPool(pool);
 
             // The water's mirror image: the ground, the middle and far trees and the sky, reflected (cleared
@@ -1069,6 +1099,7 @@ namespace GoldenLineNri {
                 }
                 this.trees.destroy();
                 this.water.destroy();
+                this.grass.destroy();
                 for (const view of this.noShadowViews) {
                     view.destroy();
                 }
