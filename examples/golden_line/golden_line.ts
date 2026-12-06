@@ -195,9 +195,7 @@ namespace GoldenLine {
     @final
     class GroundAndSkyPass extends RideCore {
         private app: App;
-        // -test, -noshadows (the rest of the options: the ride's, RideCore.ride)
-        private test = false;
-        private noShadows = false;
+        private args: GoldenLineArgs;
         tod: TimeOfDay;
         private time = 0.0;
         private cloudShiftX = 0.0;
@@ -283,11 +281,9 @@ namespace GoldenLine {
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
 
         constructor(app: App, args: GoldenLineArgs) {
-            super();
+            super(args.ride);
             this.app = app;
-            this.test = args.test;
-            this.noShadows = args.noShadows;
-            this.setRide(args.ride);
+            this.args = args;
             if (args.ride.clock >= 0.0) {
                 this.time = args.ride.clock;
             }
@@ -1125,7 +1121,7 @@ namespace GoldenLine {
             // camera itself is out in the sun, so the daylight ahead burns out; then it closes over a second or
             // two. From a carriage seat the lamp-lit saloon is what the eye settles on, so it opens far less.
             const eyeTarget = this.view == VIEW_SEAT ? (1.0 + inside * 2.2) * 1.06 : 1.0 + this.structures.eyeDark * (EYE_OPEN - 1.0);
-            if (this.snapExposure || this.test) {
+            if (this.snapExposure || this.args.test) {
                 this.exposureAdapt = eyeTarget;
                 this.snapExposure = false;
             } else {
@@ -1164,7 +1160,7 @@ namespace GoldenLine {
             const up: number[] = [c[G_CAMERA_UP] / tanY, c[G_CAMERA_UP + 1] / tanY, c[G_CAMERA_UP + 2] / tanY];
             const light: number[] = [c[G_LIGHT_DIR], c[G_LIGHT_DIR + 1], c[G_LIGHT_DIR + 2]];
             this.shadows.update(commandList, eye, forward, right, up, this.fov, width / height, this.near, Z_FAR, light,
-                !this.noShadows);
+                !this.args.noShadows);
         }
 
         // The globals for drawing into cascade i: the frame's, seen by the cascade's camera.
@@ -1258,7 +1254,7 @@ namespace GoldenLine {
 
             const firstFrame = !this.hdr;
             // (everything streamed in at once: the first frame, a test still, or the train sent elsewhere)
-            const urgent = firstFrame || this.test || this.jumped;
+            const urgent = firstFrame || this.args.test || this.jumped;
             if (this.jumped) {
                 this.sound.onJump();
             }
