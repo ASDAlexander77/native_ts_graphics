@@ -76,6 +76,7 @@ namespace
 
     using InitializeFn = int (*)(void* thisVal, int graphicsAPI);
     using FrameFn = void (*)(void* thisVal, int frameIndex);
+    using ActiveFn = void (*)(void* thisVal, int active);
 
     // The interfaces of the device Nri_CreateDevice made last. MeshShaderInterface's functions are
     // null on a device without mesh shaders, RayTracingInterface's on one without ray tracing.
@@ -237,6 +238,9 @@ namespace
     // its activity is the current one, NULL between two (one destroyed to be made again).
     struct android_app* g_AndroidApp = nullptr;
 
+    // The sample whose active state the activity's start and stop change (Nri_SetActiveCallback).
+    void SetSampleBackground(bool background);
+
     // GLFW's handler of the activity's commands, which OnAppCommand runs first.
     void (*g_GlfwAppCommand)(struct android_app* app, int32_t cmd) = nullptr;
 
@@ -248,9 +252,15 @@ namespace
         if (g_GlfwAppCommand)
             g_GlfwAppCommand(app, cmd);
         if (cmd == APP_CMD_STOP)
+        {
             NriAudio_SetBackground(true);
+            SetSampleBackground(true);
+        }
         else if (cmd == APP_CMD_START)
+        {
             NriAudio_SetBackground(false);
+            SetSampleBackground(false);
+        }
     }
 
     int OnGravityEvents(int, int, void*)
@@ -890,12 +900,24 @@ extern "C" int stbi_write_png(char const* filename, int w, int h, int comp, cons
 // stb_image's, compiled into NRIFramework.
 extern "C" int stbi_info_from_memory(unsigned char const* buffer, int len, int* x, int* y, int* comp);
 
+class TsSample;
+// The sample running (its Initialize sets it), for the activity's commands.
+static TsSample* g_ActiveSample = nullptr;
+
 class TsSample : public SampleBase
 {
 public:
     Callback<InitializeFn> m_Initialize;
     Callback<FrameFn> m_LatencySleep;
     Callback<FrameFn> m_RenderFrame;
+    // Nri_SetActiveCallback's: told when the frames stop or go on again (the window loses or regains
+    // focus, is minimized or restored; on Android the activity goes to the background or comes back), as NRIFramework
+    // runs no frames while the window isn't active (unless -test or --alwaysActive)
+    Callback<ActiveFn> m_Active;
+    int m_LastActive = 1;
+    bool m_Focused = true;
+    bool m_Iconified = false;
+    bool m_Background = false;
     bool m_Test = false;
     // The window's size unless the command line says otherwise (Nri_SetWindowSize).
     int m_WindowWidth = 1280;
@@ -915,8 +937,60 @@ public:
     int m_WindowSerial = 0;
     void* m_AndroidWindow = nullptr;
 
+    // Whether NRIFramework runs frames now (its loop's isActive), and the example told when that changed.
+    void UpdateActive()
+    {
+        const bool active = (m_AlwaysActive || (m_Focused && !m_Iconified)) && !m_Background;
+        if ((active ? 1 : 0) != m_LastActive)
+        {
+            m_LastActive = active ? 1 : 0;
+            if (m_Active)
+                m_Active.method(m_Active.thisVal, m_LastActive);
+        }
+    }
+
+    static TsSample* SampleOf(GLFWwindow* window)
+    {
+        return static_cast<TsSample*>(static_cast<SampleBase*>(glfwGetWindowUserPointer(window)));
+    }
+
+    static void OnWindowFocus(GLFWwindow* window, int focused)
+    {
+        // (on Android the activity's start and stop say it, as for NriAudio: a lost focus, the notification
+        // shade pulled down, still shows the frames)
+#if !defined(__ANDROID__)
+        if (TsSample* sample = SampleOf(window))
+        {
+            sample->m_Focused = focused != 0;
+            sample->UpdateActive();
+        }
+#endif
+    }
+
+    static void OnWindowIconify(GLFWwindow* window, int iconified)
+    {
+        if (TsSample* sample = SampleOf(window))
+        {
+            sample->m_Iconified = iconified != 0;
+            sample->UpdateActive();
+        }
+    }
+
+    ~TsSample()
+    {
+        if (g_ActiveSample == this)
+            g_ActiveSample = nullptr;
+    }
+
     bool Initialize(nri::GraphicsAPI graphicsAPI, bool) override
     {
+        // (NRIFramework sets the window's user pointer to the sample right after this, before any event)
+        g_ActiveSample = this;
+        if (m_Window)
+        {
+            glfwSetWindowFocusCallback(m_Window, OnWindowFocus);
+            glfwSetWindowIconifyCallback(m_Window, OnWindowIconify);
+        }
 #if defined(__ANDROID__)
         // (GLFW, initialized by now, set its own handler)
         if (g_AndroidApp && g_AndroidApp->onAppCmd != OnAppCommand)
@@ -1006,6 +1080,20 @@ public:
     float FrameTime() const { return m_Timer.GetFrameTime(); }
 };
 
+#if defined(__ANDROID__)
+namespace
+{
+    void SetSampleBackground(bool background)
+    {
+        if (g_ActiveSample)
+        {
+            g_ActiveSample->m_Background = background;
+            g_ActiveSample->UpdateActive();
+        }
+    }
+}
+#endif
+
 extern "C"
 {
     // --- The application ------------------------------------------------------------------------
@@ -1049,6 +1137,12 @@ extern "C"
     }
 
     // Called at the start of each frame, before the input is read: waits for the frame's resources.
+    // Told when the frames stop or go on again (TsSample::UpdateActive): active 0 or 1.
+    NRI_INTEROP_API void Nri_SetActiveCallback(TsSample* sample, ActiveFn method, void* thisVal)
+    {
+        sample->m_Active = { method, thisVal };
+    }
+
     NRI_INTEROP_API void Nri_SetLatencySleepCallback(TsSample* sample, FrameFn method, void* thisVal)
     {
         sample->m_LatencySleep = { method, thisVal };

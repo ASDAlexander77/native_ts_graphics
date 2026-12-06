@@ -520,6 +520,8 @@ enum NriRangeFlags {
 
 type NriInitializeCallback = (graphicsAPI: NriGraphicsAPI) => int;
 type NriFrameCallback = (frameIndex: int) => void;
+// Nri_SetActiveCallback's: active 0 when the frames stop, 1 when they go on again.
+type NriActiveCallback = (active: int) => void;
 
 // The application
 @nodrops declare function Nri_CreateSample(): NriSampleHandle;
@@ -529,6 +531,9 @@ type NriFrameCallback = (frameIndex: int) => void;
 // returns 0 on failure (then Nri_RunSample returns 1 without rendering).
 @nodrops declare function Nri_SetInitializeCallback(sample: NriSampleHandle, handler: NriInitializeCallback): void;
 // Called at the start of each frame, before the input is read: waits for the frame's resources.
+// Called when NRIFramework stops running frames (the window loses focus or is minimized, the
+// activity goes to the background; never under -test) and when they go on again.
+@nodrops declare function Nri_SetActiveCallback(sample: NriSampleHandle, handler: NriActiveCallback): void;
 @nodrops declare function Nri_SetLatencySleepCallback(sample: NriSampleHandle, handler: NriFrameCallback): void;
 @nodrops declare function Nri_SetRenderFrameCallback(sample: NriSampleHandle, handler: NriFrameCallback): void;
 // Parses the command line, makes the window (calling the initialize callback) and renders until

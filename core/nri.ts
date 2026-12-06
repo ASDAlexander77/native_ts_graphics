@@ -247,8 +247,8 @@ export class NriImgui {
         return Nri_ImguiCombo(label, current, items);
     }
 
-    // A TrueType font (path relative to the executable's folder) at size pixels, as Donut's
-    // ImGuiPass.createFont loads it (after Nri_InitImgui); null if it can't be read.
+    // A TrueType font (path relative to the executable's folder, or absolute: a system font's) at size
+    // pixels, as Donut's ImGuiPass.createFont loads it (after Nri_InitImgui); null if it can't be read.
     // (Nri_ImguiCreateFont)
     static createFont(path: string, size: number): NriImguiFont | null {
         const result = Nri_ImguiCreateFont(path, size);
@@ -3392,6 +3392,14 @@ export class NriSample {
         return Nri_RunSample(this.handle, argc, argv, title, testFrames);
     }
 
+    // Called at the start of each frame, before the input is read: waits for the frame's resources.
+    // Called when NRIFramework stops running frames (the window loses focus or is minimized, the
+    // activity goes to the background; never under -test) and when they go on again.
+    // (Nri_SetActiveCallback)
+    setActiveCallback(handler: NriActiveCallback) {
+        Nri_SetActiveCallback(this.handle, handler);
+    }
+
     // 1: the cursor is hidden and captured (relative mouse movement); 0: normal.
     // (Nri_SetCursorDisabled)
     setCursorDisabled(disabled: int) {
@@ -3411,7 +3419,6 @@ export class NriSample {
         Nri_SetInitializeCallback(this.handle, handler);
     }
 
-    // Called at the start of each frame, before the input is read: waits for the frame's resources.
     // (Nri_SetLatencySleepCallback)
     setLatencySleepCallback(handler: NriFrameCallback) {
         Nri_SetLatencySleepCallback(this.handle, handler);

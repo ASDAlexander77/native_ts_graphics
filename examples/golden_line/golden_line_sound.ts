@@ -6,7 +6,7 @@
 // (a node's number is its place in that order); every frame turns the ride's state into parameter
 // automation and sources scheduled a little ahead on the audio clock.
 import { World, Biome, Rng, hashFloat, smoothstep, SEG_TOWN, SEG_TUNNEL, SEG_VIADUCT, LINE_TUNNEL, LINE_BRIDGE } from "./golden_line_world";
-import { trackFrameAt, TrackFrame } from "./golden_line_train";
+import { trackFrameAt, TrackFrame } from "./golden_line_traincore";
 import { SoundBank, SoundBankBuilder, SB_TRAIN_SR, SB_NATURE_SR, SB_IMPULSE_RATE } from "./golden_line_soundbank";
 import { WebAudio } from "./web_audio";
 
@@ -2449,6 +2449,14 @@ export class Sound {
             engine.setLevel(this.level(), this.muted ? 0.035 : 0.12);
         }
         return this.muted;
+    }
+
+    /** Holds the sound (silence, its clock standing still) while no frames run, and lets it go on after. */
+    suspend(suspended: boolean) {
+        const audio = this.desk.value.audio;
+        if (audio != null) {
+            audio.suspend(suspended ? 1 : 0);
+        }
     }
 
     onJump() {
