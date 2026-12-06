@@ -2,7 +2,7 @@
 // (shaders/golden_line_trees.hlsl) and the same shared core (examples/golden_line/golden_line_treecore.ts:
 // the prototypes, planting and the culling's inputs). The impostors are photographed at start-up, the
 // trees culled on the GPU into indirect draws each frame, then drawn: bark and leaves near, merged
-// cards in the middle distance, impostors beyond. The sun's shadow casters follow with the shadows.
+// cards in the middle distance, impostors beyond; and their shadow casters drawn into the sun's cascades.
 //
 // Imported with `import { NriTrees } from "./golden_line_nri_trees";` (from examples/golden_line_nri/).
 
@@ -16,7 +16,7 @@ import { PROTO_COUNT } from "../golden_line/golden_line_treegen";
 import { MipLevel, barkChain, foliageChain } from "../golden_line/golden_line_textures";
 import {
     TreeCore, VEG_SLOTS, VEG_SLOT_CAP, VEG_BUCKETS, VEG_DRAWS, VEG_VERTEX_FLOATS, VEG_GLOBAL_FLOATS, VEG_VIEWS,
-    VEG_CAPTURE_W, VEG_CAPTURE_H, MODE_BARK, MODE_NEAR, MODE_MID,
+    VEG_CAPTURE_W, VEG_CAPTURE_H, VEG_D_SHADOW, MODE_BARK, MODE_NEAR, MODE_MID,
 } from "../golden_line/golden_line_treecore";
 
 const TREE_GLOBALS_STRIDE = 256;
@@ -62,10 +62,13 @@ export class NriTrees {
     private barkPipeline: NriPipeline | null = null;
     private leafPipeline: NriPipeline | null = null;
     private impostorPipeline: NriPipeline | null = null;
+    // the casters drawn into the sun's cascades: wind-swayed crowns, and the far cascade's flat silhouettes
+    private shadowPipeline: NriPipeline | null = null;
+    private farShadowPipeline: NriPipeline | null = null;
 
     private frames: TreeFrame[] = [];
-    // the sun's shadow set (set 1 of the draws), from this pool
-    private shadowSet: NriDescriptorSet | null = null;
+    // the sun's shadow sets (set 1 of the draws), one to a queued frame, from this pool
+    private shadowSets: NriDescriptorSet[] = [];
     // views the sets read, owned here once the sets are written
     private views: NriDescriptor[] = [];
     // TreeDraw (uint4) as root constants
@@ -84,13 +87,14 @@ export class NriTrees {
 
     // Everything: shaders (shaders/golden_line/<folder>/golden_line_), the scene's Globals (a copy every
     // globalsStride bytes, `copies` of them to a queued frame: the trees can be drawn with any of a frame's
-    // copies, say the water's mirror's), the noise, slopes and sky harmonics views, and the
-    // views of the sun's shadow constants, its four maps and its comparison sampler (set 1 of the draws,
-    // made from this module's pool), and the formats of the HDR target and depth the trees are drawn
-    // into. False (after printing why) on failure.
+    // copies, say the water's mirror's or a shadow cascade's), the noise, slopes and sky harmonics views, and
+    // the views of the sun's shadow constants (one to a queued frame), its four maps and its comparison
+    // sampler (set 1 of the draws, made from this module's pool), the formats of the HDR target and depth the
+    // trees are drawn into and of the shadow maps. False (after printing why) on failure.
     init(device: NriDevice, queue: NriQueue, shaders: string, globals: NriBuffer, globalsStride: int, copies: int, queuedFrameNum: int,
-        noiseView: NriDescriptor, slopesView: NriDescriptor, shView: NriDescriptor, shadowConstants: NriDescriptor,
-        shadowMaps: NriDescriptor[], shadowSampler: NriDescriptor, colorFormat: NriFormat, depthFormat: NriFormat): boolean {
+        noiseView: NriDescriptor, slopesView: NriDescriptor, shView: NriDescriptor, shadowConstants: NriDescriptor[],
+        shadowMaps: NriDescriptor[], shadowSampler: NriDescriptor, colorFormat: NriFormat, depthFormat: NriFormat,
+        shadowFormat: NriFormat): boolean {
         // (wrappers of their own of the caller's handles: the caller keeps theirs)
         this.device = new NriDevice(device.handle);
         this.queue = new NriQueue(queue.handle);
@@ -191,14 +195,17 @@ export class NriTrees {
         this.barkPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "bark_ps", false, colorFormat, depthFormat);
         this.leafPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "leaf_ps", false, colorFormat, depthFormat);
         this.impostorPipeline = this.treePipeline(device, drawLayout, shaders, "impostor_vs", "impostor_ps", true, colorFormat, depthFormat);
-        if (!this.cullPipeline || !this.finalizePipeline || !this.barkPipeline || !this.leafPipeline || !this.impostorPipeline) {
+        this.shadowPipeline = NriTrees.casterPipeline(device, drawLayout, shaders, "tree_shadow_vs", true, shadowFormat);
+        this.farShadowPipeline = NriTrees.casterPipeline(device, drawLayout, shaders, "tree_far_shadow_vs", false, shadowFormat);
+        if (!this.cullPipeline || !this.finalizePipeline || !this.barkPipeline || !this.leafPipeline || !this.impostorPipeline
+            || !this.shadowPipeline || !this.farShadowPipeline) {
             console.log("Cannot create the trees' pipelines");
             return false;
         }
 
         const q = queuedFrameNum;
         const c = copies;
-        const pool = device.createDescriptorPoolWithBuffers((1 + c) * q + 1, 2 * c * q + 1, (1 + 2 * c) * q + 1, 6 * c * q + 4, 0,
+        const pool = device.createDescriptorPoolWithBuffers((2 + c) * q, (2 * c + 1) * q, (2 + 2 * c) * q, (6 * c + 4) * q, 0,
             (3 + 5 * c) * q, 3 * q, 0);
         this.pool = pool;
         const treeView = treeBuffer.createStructuredView(0);
@@ -211,17 +218,17 @@ export class NriTrees {
         if (!pool || !treeView || !visibleView || !visibleStorage || !counterStorage || !argsStorage) {
             return false;
         }
-        const shadowSet = pool.allocateDescriptorSet(drawLayout, 1, 0);
-        this.shadowSet = shadowSet;
-        if (!shadowSet) {
-            return false;
-        }
-        shadowSet.updateDescriptor(0, 0, shadowConstants);
-        for (let i = 0; i < 4; i++) {
-            shadowSet.updateDescriptor(1, i, shadowMaps[i]);
-        }
-        shadowSet.updateDescriptor(2, 0, shadowSampler);
         for (let i = 0; i < q; i++) {
+            const shadowSet = pool.allocateDescriptorSet(drawLayout, 1, 0);
+            if (!shadowSet) {
+                return false;
+            }
+            shadowSet.updateDescriptor(0, 0, shadowConstants[i]);
+            for (let k = 0; k < 4; k++) {
+                shadowSet.updateDescriptor(1, k, shadowMaps[k]);
+            }
+            shadowSet.updateDescriptor(2, 0, shadowSampler);
+            this.shadowSets.push(shadowSet);
             const slotBuffer = device.createHostBufferWithStride(SLOT_TABLE_SIZE, NriBufferUsage.StructuredBuffer, 16);
             if (!slotBuffer) {
                 return false;
@@ -245,25 +252,25 @@ export class NriTrees {
                 const drawSet = pool.allocateDescriptorSet(drawLayout, 0, 0);
                 if (!sceneGlobals || !drawSet) {
                     return false;
-            }
-            drawSet.updateDescriptor(0, 0, sceneGlobals);
-            drawSet.updateDescriptor(1, 0, treeGlobals);
-            drawSet.updateDescriptor(2, 0, noiseView);
-            drawSet.updateDescriptor(2, 1, slopesView);
-            drawSet.updateDescriptor(3, 0, shView);
-            drawSet.updateDescriptor(3, 1, treeView);
-            drawSet.updateDescriptor(3, 2, slotView);
-            drawSet.updateDescriptor(3, 3, visibleView);
-            drawSet.updateDescriptor(4, 0, foliageView);
-            drawSet.updateDescriptor(4, 1, barkView);
-            drawSet.updateDescriptor(4, 2, albedoView);
-            drawSet.updateDescriptor(4, 3, normalView);
-            drawSet.updateDescriptor(5, 0, protoView);
-            drawSet.updateDescriptor(6, 0, wrap);
-            drawSet.updateDescriptor(6, 1, clamp);
-            // (the scene's Globals view is the frame's own: owned with the shared ones)
-            this.views.push(sceneGlobals);
-            frame.drawSets.push(drawSet);
+                }
+                drawSet.updateDescriptor(0, 0, sceneGlobals);
+                drawSet.updateDescriptor(1, 0, treeGlobals);
+                drawSet.updateDescriptor(2, 0, noiseView);
+                drawSet.updateDescriptor(2, 1, slopesView);
+                drawSet.updateDescriptor(3, 0, shView);
+                drawSet.updateDescriptor(3, 1, treeView);
+                drawSet.updateDescriptor(3, 2, slotView);
+                drawSet.updateDescriptor(3, 3, visibleView);
+                drawSet.updateDescriptor(4, 0, foliageView);
+                drawSet.updateDescriptor(4, 1, barkView);
+                drawSet.updateDescriptor(4, 2, albedoView);
+                drawSet.updateDescriptor(4, 3, normalView);
+                drawSet.updateDescriptor(5, 0, protoView);
+                drawSet.updateDescriptor(6, 0, wrap);
+                drawSet.updateDescriptor(6, 1, clamp);
+                // (the scene's Globals view is the frame's own: owned with the shared ones)
+                this.views.push(sceneGlobals);
+                frame.drawSets.push(drawSet);
             }
             this.frames.push(frame);
         }
@@ -297,6 +304,24 @@ export class NriTrees {
         }
         desc.setColor(colorFormat, NriColorWrite.RGBA);
         desc.setDepth(depthFormat, NriCompareOp.Greater, 1, 0);
+        desc.setCullMode(NriCullMode.None);
+        const pipeline = loaded ? device.createPipelineFromDesc(layout, desc) : null;
+        desc.destroy();
+        return pipeline;
+    }
+
+    // A depth-only pipeline drawing casters into a shadow map (forward depth, cleared to 1; double sided, not
+    // clipped at the near and far planes, as Donut's): with the wind data (`swaying`) or positions only.
+    private static casterPipeline(device: NriDevice, layout: NriPipelineLayout, shaders: string, vs: string, swaying: boolean,
+        shadowFormat: NriFormat): NriPipeline | null {
+        const desc = NriPipelineDesc.create();
+        const loaded = desc.addShader(NriShaderStage.Vertex, `${shaders}trees_${vs}.bin`, vs) != 0;
+        desc.addVertexAttribute("POSITION", NriFormat.RGB32_SFLOAT, 0);
+        if (swaying) {
+            desc.addVertexAttribute("DATA", NriFormat.RGBA32_SFLOAT, 32);
+        }
+        desc.setDepth(shadowFormat, NriCompareOp.Less, 1, 0);
+        desc.setDepthClip(0);
         desc.setCullMode(NriCullMode.None);
         const pipeline = loaded ? device.createPipelineFromDesc(layout, desc) : null;
         desc.destroy();
@@ -549,14 +574,13 @@ export class NriTrees {
         const impostor = this.impostorPipeline;
         const vertexBuffer = this.vertexBuffer;
         const indexBuffer = this.indexBuffer;
-        const shadowSet = this.shadowSet;
-        if (!pool || !layout || !bark || !leaf || !impostor || !vertexBuffer || !indexBuffer || !shadowSet) {
+        if (!pool || !layout || !bark || !leaf || !impostor || !vertexBuffer || !indexBuffer) {
             return;
         }
         commandBuffer.setDescriptorPool(pool);
         commandBuffer.setPipelineLayout(layout);
         commandBuffer.setDescriptorSet(0, this.frames[frameSlot].drawSets[copy]);
-        commandBuffer.setDescriptorSet(1, shadowSet);
+        commandBuffer.setDescriptorSet(1, this.shadowSets[frameSlot]);
         commandBuffer.setVertexBuffer(0, vertexBuffer, 0, VEG_VERTEX_FLOATS * 4);
         commandBuffer.setIndexBuffer(indexBuffer, 0, NriIndexType.UInt32);
         if (near) {
@@ -578,6 +602,30 @@ export class NriTrees {
         commandBuffer.setPipeline(impostor);
         for (let band = 0; band < 3; band++) {
             this.drawOne(commandBuffer, 4 * PROTO_COUNT + band, MODE_MID);
+        }
+    }
+
+    // The trees that cast into cascade `cascade` (cull's caster lists; inside the cascade's depth-only pass),
+    // with the frame's copy `copy` of the scene's Globals (the cascade's camera). The pass's descriptor pool
+    // and layout are left set to this module's.
+    drawShadows(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, cascade: int) {
+        const pool = this.pool;
+        const layout = this.drawLayout;
+        const pipeline = cascade == 3 ? this.farShadowPipeline : this.shadowPipeline;
+        const vertexBuffer = this.vertexBuffer;
+        const indexBuffer = this.indexBuffer;
+        if (!pool || !layout || !pipeline || !vertexBuffer || !indexBuffer) {
+            return;
+        }
+        commandBuffer.setDescriptorPool(pool);
+        commandBuffer.setPipelineLayout(layout);
+        // (not set 1: the casters read no shadows, and the cascade drawn is a depth target now)
+        commandBuffer.setDescriptorSet(0, this.frames[frameSlot].drawSets[copy]);
+        commandBuffer.setVertexBuffer(0, vertexBuffer, 0, VEG_VERTEX_FLOATS * 4);
+        commandBuffer.setIndexBuffer(indexBuffer, 0, NriIndexType.UInt32);
+        commandBuffer.setPipeline(pipeline);
+        for (let p = 0; p < PROTO_COUNT; p++) {
+            this.drawOne(commandBuffer, VEG_D_SHADOW + cascade * PROTO_COUNT + p, MODE_NEAR);
         }
     }
 
@@ -603,7 +651,8 @@ export class NriTrees {
         for (const view of this.views) {
             view.destroy();
         }
-        for (const pipeline of [this.cullPipeline, this.finalizePipeline, this.barkPipeline, this.leafPipeline, this.impostorPipeline]) {
+        for (const pipeline of [this.cullPipeline, this.finalizePipeline, this.barkPipeline, this.leafPipeline, this.impostorPipeline,
+            this.shadowPipeline, this.farShadowPipeline]) {
             if (pipeline) {
                 pipeline.destroy();
             }

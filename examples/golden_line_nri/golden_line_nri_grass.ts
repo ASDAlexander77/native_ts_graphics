@@ -63,8 +63,8 @@ export class NriGrass {
     private reedPipeline: NriPipeline | null = null;
 
     private frames: GrassFrame[] = [];
-    // the sun's shadow set (set 1 of the draws), from this pool
-    private shadowSet: NriDescriptorSet | null = null;
+    // the sun's shadow sets (set 1 of the draws), one to a queued frame, from this pool
+    private shadowSets: NriDescriptorSet[] = [];
     // views the sets read, owned here once the sets are written
     private views: NriDescriptor[] = [];
     // GrassDraw (uint4) as root constants
@@ -78,11 +78,11 @@ export class NriGrass {
 
     // Everything: shaders (shaders/golden_line/<folder>/golden_line_), the scene's Globals (a copy every
     // globalsStride bytes, `copies` of them to a queued frame, the grass drawn with the first), the noise,
-    // slopes and sky harmonics views, and the views of the sun's shadow constants, its four maps and its
-    // comparison sampler (set 1 of the draws, made from this module's pool), and the formats of the HDR
+    // slopes and sky harmonics views, and the views of the sun's shadow constants (one to a queued frame), its
+    // four maps and its comparison sampler (set 1 of the draws, made from this module's pool), and the formats of the HDR
     // target and depth the grass is drawn into. False (after printing why) on failure.
     init(device: NriDevice, queue: NriQueue, shaders: string, globals: NriBuffer, globalsStride: int, copies: int, queuedFrameNum: int,
-        noiseView: NriDescriptor, slopesView: NriDescriptor, shView: NriDescriptor, shadowConstants: NriDescriptor,
+        noiseView: NriDescriptor, slopesView: NriDescriptor, shView: NriDescriptor, shadowConstants: NriDescriptor[],
         shadowMaps: NriDescriptor[], shadowSampler: NriDescriptor, colorFormat: NriFormat, depthFormat: NriFormat): boolean {
         const meshes = this.core.buildMeshes();
         const vertices = meshes.vertices;
@@ -164,10 +164,9 @@ export class NriGrass {
         }
 
         const q = queuedFrameNum;
-        // sets: a placement and a draw set per frame, the shadow set; samplers: 3 per frame, 1;
-        // constant buffers: 1 + 2 per frame, 1; textures: 4 per frame, 4; structured: 7 per frame;
-        // storage: 3 per frame
-        const pool = device.createDescriptorPoolWithBuffers(2 * q + 1, 3 * q + 1, 3 * q + 1, 4 * q + 4, 0, 7 * q, 3 * q, 0);
+        // per frame: sets, a placement, a draw and a shadow set; samplers 3 + 1; constant buffers 3 + 1;
+        // textures 4 + 4; structured 7; storage 3
+        const pool = device.createDescriptorPoolWithBuffers(3 * q, 4 * q, 4 * q, 8 * q, 0, 7 * q, 3 * q, 0);
         this.pool = pool;
         const atlasView = atlas.createView(NriFormat.RGBA8_UNORM);
         const groundAView = groundA.createStructuredView(0);
@@ -180,17 +179,17 @@ export class NriGrass {
         if (!pool || !groundAView || !groundBView || !rowView || !recordStorage || !recordView || !counterStorage || !argsStorage) {
             return false;
         }
-        const shadowSet = pool.allocateDescriptorSet(drawLayout, 1, 0);
-        this.shadowSet = shadowSet;
-        if (!shadowSet) {
-            return false;
-        }
-        shadowSet.updateDescriptor(0, 0, shadowConstants);
-        for (let i = 0; i < 4; i++) {
-            shadowSet.updateDescriptor(1, i, shadowMaps[i]);
-        }
-        shadowSet.updateDescriptor(2, 0, shadowSampler);
         for (let i = 0; i < q; i++) {
+            const shadowSet = pool.allocateDescriptorSet(drawLayout, 1, 0);
+            if (!shadowSet) {
+                return false;
+            }
+            shadowSet.updateDescriptor(0, 0, shadowConstants[i]);
+            for (let k = 0; k < 4; k++) {
+                shadowSet.updateDescriptor(1, k, shadowMaps[k]);
+            }
+            shadowSet.updateDescriptor(2, 0, shadowSampler);
+            this.shadowSets.push(shadowSet);
             const slotBuffer = device.createHostBufferWithStride(SLOT_TABLE_SIZE, NriBufferUsage.StructuredBuffer, 16);
             const reedBuffer = device.createHostBufferWithStride(REED_CAPACITY * 32, NriBufferUsage.StructuredBuffer, 16);
             const staging = device.createHostBufferWithStride(STAGING_SIZE, NriBufferUsage.StructuredBuffer, 16);
@@ -376,14 +375,13 @@ export class NriGrass {
         const reed = this.reedPipeline;
         const vertexBuffer = this.vertexBuffer;
         const indexBuffer = this.indexBuffer;
-        const shadowSet = this.shadowSet;
-        if (!pool || !layout || !stem || !alpha || !reed || !vertexBuffer || !indexBuffer || !shadowSet) {
+        if (!pool || !layout || !stem || !alpha || !reed || !vertexBuffer || !indexBuffer) {
             return;
         }
         commandBuffer.setDescriptorPool(pool);
         commandBuffer.setPipelineLayout(layout);
         commandBuffer.setDescriptorSet(0, this.frames[frameSlot].drawSet);
-        commandBuffer.setDescriptorSet(1, shadowSet);
+        commandBuffer.setDescriptorSet(1, this.shadowSets[frameSlot]);
         commandBuffer.setVertexBuffer(0, vertexBuffer, 0, GRASS_VERTEX_FLOATS * 4);
         commandBuffer.setIndexBuffer(indexBuffer, 0, NriIndexType.UInt32);
         commandBuffer.setPipeline(stem);
