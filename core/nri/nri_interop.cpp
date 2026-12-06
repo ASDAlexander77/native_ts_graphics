@@ -5642,8 +5642,19 @@ extern "C"
     // descent), as Donut_ImGuiCreateFont loads it (after Nri_InitImgui); null if the file can't be read.
     NRI_INTEROP_API ImFont* Nri_ImguiCreateFont(const char* path, double size)
     {
+        // (an absolute path, a system font's, as it is: one that isn't there is no error, the caller falls back)
+        const bool absolute = path[0] == '/' || path[0] == '\\' || (path[0] != 0 && path[1] == ':');
         std::vector<uint8_t> data;
-        if (!ImGui::GetCurrentContext() || !ReadFile(LibraryDirectory() + path, data) || data.empty())
+        if (!ImGui::GetCurrentContext())
+            return nullptr;
+        if (absolute)
+        {
+            FILE* file = fopen(path, "rb");
+            if (!file)
+                return nullptr;
+            fclose(file);
+        }
+        if (!ReadFile(absolute ? std::string(path) : LibraryDirectory() + path, data) || data.empty())
             return nullptr;
         // The atlas owns (and frees) its copy.
         void* copy = IM_ALLOC(data.size());
