@@ -553,20 +553,9 @@ export class Layout {
     }
 }
 
-// Slot tables: a cache's key (any int) -> its slot in an owned array, or -1. (Plain arrays rather
-// than a Map: under -mm=own a Map.set is taken to free anything, which ends the borrows of what
-// the caches hand out.)
-function wlSlotGet(slots: int[], key: int): int {
-    const k = key >= 0 ? key * 2 : -key * 2 - 1;
-    return k < slots.length ? slots[k] : -1;
-}
-
-function wlSlotSet(slots: int[], key: int, slot: int) {
-    const k = key >= 0 ? key * 2 : -key * 2 - 1;
-    while (slots.length <= k) {
-        slots.push(-1);
-    }
-    slots[k] = slot;
+// A cache's slot for a key (its index in an owned array), or -1.
+function wlSlotGet(slots: Map<int, int>, key: int): int {
+    return slots.has(key) ? slots.get(key)! : -1;
 }
 
 // --- The railway's centre line (src/world/track.js) ----------------------------------------------
@@ -585,9 +574,9 @@ export class Track {
     layout: Layout;
     noise: Noise;
     // Cached lists of segment indices and anchors, by slot.
-    private binSlots: int[] = [];
+    private binSlots = new Map<int, int>();
     private binLists: int[][] = [];
-    private anchorSlots: int[] = [];
+    private anchorSlots = new Map<int, int>();
     private anchorList: TrackAnchor[] = [];
     private xs: number[] = [];
     // arc[i]: the distance along the line at z = LAYOUT_BEGIN_Z + i (metres)
@@ -628,7 +617,7 @@ export class Track {
                 list.push(i);
             }
         }
-        wlSlotSet(this.binSlots, bin, this.binLists.length);
+        this.binSlots.set(bin, this.binLists.length);
         this.binLists.push(list);
         return this.binLists[this.binLists.length - 1];
     }
@@ -640,7 +629,7 @@ export class Track {
             return this.anchorList[slot];
         }
         const zc = seg.featureZ;
-        wlSlotSet(this.anchorSlots, seg.index, this.anchorList.length);
+        this.anchorSlots.set(seg.index, this.anchorList.length);
         this.anchorList.push(new TrackAnchor(zc, (this.rawX(zc + 5.0) - this.rawX(zc - 5.0)) / 10.0, this.rawY(zc)));
         return this.anchorList[this.anchorList.length - 1];
     }
@@ -1020,9 +1009,9 @@ const FIELD_SIN = Math.sin(0.23);
 export class Terrain {
     track: Track;
     // Cached features and lists of segment indices, by slot.
-    private featureSlots: int[] = [];
+    private featureSlots = new Map<int, int>();
     private featureList: Feature[] = [];
-    private nearSlots: int[] = [];
+    private nearSlots = new Map<int, int>();
     private nearLists: int[][] = [];
     private field = new Field();
     private col: number[] = [];
@@ -1084,7 +1073,7 @@ export class Terrain {
             }
             list[at] = i;
         }
-        wlSlotSet(this.nearSlots, bin, this.nearLists.length);
+        this.nearSlots.set(bin, this.nearLists.length);
         this.nearLists.push(list);
         return this.nearLists[this.nearLists.length - 1];
     }
@@ -1138,7 +1127,7 @@ export class Terrain {
             f.y = track.Y(seg.featureZ);
             f.plan = new TownPlan(seg);
         }
-        wlSlotSet(this.featureSlots, seg.index, this.featureList.length);
+        this.featureSlots.set(seg.index, this.featureList.length);
         this.featureList.push(f);
         return this.featureList[this.featureList.length - 1];
     }

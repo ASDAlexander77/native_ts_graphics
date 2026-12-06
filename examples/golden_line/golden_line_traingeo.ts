@@ -654,19 +654,13 @@ export function stripFull(loopA: number[][], loopB: number[][], hint: PFn, close
         orient(part, hint);
         return part;
     }
-    // The loops are read before the first hint call, which -mm=own takes as able to free them.
-    const fa: number[] = [], fb: number[] = [];
-    for (let k = 0; k < n; k++) {
-        fa.push(loopA[k][0]); fa.push(loopA[k][1]); fa.push(loopA[k][2]);
-        fb.push(loopB[k][0]); fb.push(loopB[k][1]); fb.push(loopB[k][2]);
-    }
     for (let k = 0; k < last; k++) {
         const m = (k + 1) % n;
         const q = new Part();
-        q.vert(fa[k * 3], fa[k * 3 + 1], fa[k * 3 + 2], 0.0, 1.0, 0.0, k / n, 0.0);
-        q.vert(fa[m * 3], fa[m * 3 + 1], fa[m * 3 + 2], 0.0, 1.0, 0.0, (k + 1) / n, 0.0);
-        q.vert(fb[m * 3], fb[m * 3 + 1], fb[m * 3 + 2], 0.0, 1.0, 0.0, (k + 1) / n, 1.0);
-        q.vert(fb[k * 3], fb[k * 3 + 1], fb[k * 3 + 2], 0.0, 1.0, 0.0, k / n, 1.0);
+        q.vert(loopA[k][0], loopA[k][1], loopA[k][2], 0.0, 1.0, 0.0, k / n, 0.0);
+        q.vert(loopA[m][0], loopA[m][1], loopA[m][2], 0.0, 1.0, 0.0, (k + 1) / n, 0.0);
+        q.vert(loopB[m][0], loopB[m][1], loopB[m][2], 0.0, 1.0, 0.0, (k + 1) / n, 1.0);
+        q.vert(loopB[k][0], loopB[k][1], loopB[k][2], 0.0, 1.0, 0.0, k / n, 1.0);
         q.quad(0, 1, 2, 3);
         q.computeNormals();
         orient(q, hint);

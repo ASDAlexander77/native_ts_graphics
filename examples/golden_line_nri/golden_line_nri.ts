@@ -23,7 +23,7 @@ import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SH
 import { VEG_CLEAR_NONE, VEG_CLEAR_BRIDGE, VEG_CLEAR_TRACKSIDE, VEG_CLEAR_DRONE } from "../golden_line/golden_line_treecore";
 import { SteamLight } from "../golden_line/golden_line_steamcore";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
-import { World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, deg } from "../golden_line/golden_line_world";
+import { NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, deg } from "../golden_line/golden_line_world";
 import {
     TimeOfDay, VERTEX_FLOATS, G_FLOATS, G_CAMERA_POS, G_CAMERA_RIGHT, G_CAMERA_UP, G_CAMERA_FORWARD, G_SUN_DIR, G_LIGHT_DIR, G_SUN_COLOR,
     G_ZENITH, G_MID, G_HORIZON_SUN, G_HORIZON_AWAY, G_GLOW, G_FOG_SUN, G_FOG_AWAY, G_VALLEY, G_CLOUD_LIT, G_CLOUD_SHADE, G_CLOUD_SHIFT,
@@ -384,9 +384,8 @@ namespace GoldenLineNri {
         private sample: NriSample;
 
         constructor(sample: NriSample, args: GoldenLineNriArgs) {
-            super();
+            super(args.ride);
             this.sample = new NriSample(sample.handle);
-            this.setRide(args.ride);
             this.noShadows = args.noShadows;
             this.testFrames = args.testFrames;
             this.ui = args.ui;
@@ -401,15 +400,13 @@ namespace GoldenLineNri {
             for (let i = 0; i < G_FLOATS; i++) {
                 this.constants.push(<f32>0.0);
             }
-            // (one more reference to the world, for the modules: the ride's own may not be borrowed across them)
-            const world: Shared<World> = this.world;
-            this.trees = new NriTrees(world);
-            this.water = new NriWater(world);
-            this.grass = new NriGrass(world);
-            this.structures = new NriStructures(world);
-            this.train = new NriTrain(world);
-            this.steam = new NriSteam(world);
-            this.birds = new NriBirds(world);
+            this.trees = new NriTrees(this.world);
+            this.water = new NriWater(this.world);
+            this.grass = new NriGrass(this.world);
+            this.structures = new NriStructures(this.world);
+            this.train = new NriTrain(this.world);
+            this.steam = new NriSteam(this.world);
+            this.birds = new NriBirds(this.world);
             for (let i = 0; i < G_FLOATS; i++) {
                 this.mirrorConstants.push(<f32>0.0);
             }

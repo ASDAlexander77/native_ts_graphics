@@ -231,17 +231,8 @@ function shNextSegment(terrain: Terrain, type: int, z: number, exitEnd: boolean,
     for (let i = 0; i < 6; i++) {
         const index = layout.nextOfType(type, from);
         const seg = layout.segments[index];
-        let z0 = 0.0, z1 = 0.0;
-        if (type == SEG_TUNNEL) {
-            const f = terrain.tunnelSpan(seg);
-            z0 = f.spanA;
-            z1 = f.spanB;
-        } else {
-            const f = terrain.bridgeSpan(seg);
-            z0 = f.spanA;
-            z1 = f.spanB;
-        }
-        const s = track.sOfZ(exitEnd ? z1 : z0) + lead;
+        const f = type == SEG_TUNNEL ? terrain.tunnelSpan(seg) : terrain.bridgeSpan(seg);
+        const s = track.sOfZ(exitEnd ? f.spanB : f.spanA) + lead;
         if (s > beyond) {
             return index;
         }
@@ -458,9 +449,9 @@ function shTracksideSpot(terrain: Terrain, f: ShFrame, s: number): TrackSpot[] {
         }
         // Not inside a station platform, and not standing on the level crossing.
         if (terrain.townInfluence(x, zz)) {
-            const d = x - track.X(zz);
             const plan = terrain.townPlan;
             if (plan) {
+                const d = x - track.X(zz);
                 const sign = d > 0.0 ? 1 : d < 0.0 ? -1 : 0;
                 if (sign == plan.side && Math.abs(zz - plan.zc) < 92.0 / 2.0 + 8.0) {
                     continue;

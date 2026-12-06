@@ -305,7 +305,7 @@ export class RideOptions {
 export class RideCore {
     /** The world the ride runs through (the original's seed). */
     readonly world: Shared<World> = new Shared(new World(SEED));
-    /** The ride's options, as given (setRide). */
+    /** The ride's options (a copy of the constructor's). */
     ride = new RideOptions();
     // The ride: distance along the line, and whether it moves.
     s: number;
@@ -331,13 +331,9 @@ export class RideCore {
     fov = 40.0;
     near = RIDE_NEAR;
 
-    constructor() {
-        this.cameraman = new Cameraman(this.world);
-        this.s = this.world.value.track.sOfZ(START_Z);
-    }
-
     /** The ride's options (copied): where it starts, whether a still camera, the speed. */
-    setRide(options: RideOptions) {
+    constructor(options: RideOptions) {
+        this.cameraman = new Cameraman(this.world);
         this.ride = options.copy();
         this.setSpeed(options.speed);
         this.s = this.world.value.track.sOfZ(options.base >= 0.0 && options.eye.length != 3 ? options.base : START_Z);
