@@ -16,7 +16,7 @@ import { NriBirds } from "./golden_line_nri_birds";
 import { NriMotes } from "./golden_line_nri_motes";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
 import { RideCore, RideOptions, RIDE_OPTION_NAMES, RIDE_OPTION_VALUES, VIEW_OUTSIDE, VIEW_SEAT } from "../golden_line/golden_line_ride";
-import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE } from "../golden_line/golden_line_shots";
+import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB } from "../golden_line/golden_line_shots";
 import { VEG_CLEAR_NONE, VEG_CLEAR_BRIDGE, VEG_CLEAR_TRACKSIDE, VEG_CLEAR_DRONE } from "../golden_line/golden_line_treecore";
 import { SteamLight } from "../golden_line/golden_line_steamcore";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
@@ -31,13 +31,12 @@ import {
 } from "../golden_line/golden_line_sky";
 
 namespace GoldenLineNri {
-    // golden_line rendered with NRI (no Donut or NVRHI), stage 2: the ground and the sky. Its
-    // generators that need nothing of Donut (golden_line_world.ts, golden_line_sky.ts) are shared
-    // with the Donut example; its renderer modules (they take Donut's App and CommandList) are
-    // rewritten here on NRI, stage by stage: now the streamed ground chunks, the sky dome, the
-    // sky's light (env_cs) and the tone mapping, from a fixed camera at the opening's place, in
-    // the HDR target and the reversed depth of the original. The sun's shadows (set 1) are bound
-    // but not cast yet; the water, trees, grass, train and structures follow.
+    // golden_line rendered with NRI (no Donut or NVRHI): the Donut example's ride on D3D12, Vulkan and
+    // Android. Its generators and cores that need nothing of Donut (golden_line_world.ts, the *core.ts
+    // files, golden_line_ride.ts) are shared with the Donut example; its renderers are rewritten here
+    // on NRI, one module each. The original's keys: 1-5 the cameras, C into the driver's cab and back
+    // out to the drone, D director mode, W/S the throttle while held; dragging with the left button (a
+    // finger on Android) looks about. The HUD and the sound follow.
 
     // Test mode: the frames rendered.
     const TEST_FRAMES = 60;
@@ -50,6 +49,11 @@ namespace GoldenLineNri {
     const KEEP_MARGIN = 220.0;
     // seconds between the pieces built of the place the train is about to be sent to
     const ELSEWHERE_INTERVAL = 0.25;
+    // W and S (controls.js's throttle) speed the train up or slow it down by 7.5 m/s every second they're held.
+    const THROTTLE = 7.5;
+    // the camera keys 1-5 and their cameras (the Donut example's GL_SHOT_ORDER)
+    const GL_SHOT_KEYS: NriKey[] = [NriKey.Digit1, NriKey.Digit2, NriKey.Digit3, NriKey.Digit4, NriKey.Digit5];
+    const GL_SHOT_ORDER: int[] = [SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL];
 
     // The original's far plane (14 km; the near plane is the shot's, RideCore.near).
     const Z_FAR = 14000.0;
@@ -239,6 +243,14 @@ namespace GoldenLineNri {
         private urgent = false;
         private sFront = 0.0;
         private time: number = 0.0;
+        // the left button held: a drag looking about, from where the cursor was last frame (pollInput)
+        private dragging = false;
+        private dragStarted = false;
+        private dragX = 0.0;
+        private dragY = 0.0;
+        // the look the drags gave (radians, for the test's log)
+        private lookX = 0.0;
+        private lookY = 0.0;
         private constants: f32[] = [];
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
         // whether the mirror image was ever drawn (else cleared once: the water reads it)
@@ -363,6 +375,7 @@ namespace GoldenLineNri {
             let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, this.testFrames);
             if (result == 0 && this.test) {
                 console.log(`Ride: cuts ${this.cameraman.cuts}, jumps ${this.cameraman.jumps}, s ${this.s}, origin ${this.originZ}, chunks ${this.chunks.length}`);
+                console.log(`Input: shot ${this.targetShot}, director ${this.director}, speed ${this.trainSpeed}, look ${this.lookX} ${this.lookY}`);
                 console.log(`Trees: ${this.trees.treeCount()}`);
                 console.log(`Reeds: ${this.grass.reedCount()}`);
                 console.log(this.water.describe());
@@ -1438,10 +1451,54 @@ namespace GoldenLineNri {
             this.frames.signal(frameIndex);
         }
 
+        // The original's keys (controls.js, the Donut example's onKey): 1-5 the cameras, C into the driver's cab
+        // and back out to the drone, D director mode, W/S the throttle while held (7.5 m/s every second); and
+        // dragging with the left button (or a finger) looks about (onMouseButton/onMousePos: 0.0023 and
+        // 0.0021 radians a pixel, from the cursor's first move after the press).
+        pollInput(dt: number) {
+            const sample = this.sample;
+            for (let k = 0; k < GL_SHOT_KEYS.length; k++) {
+                if (sample.isKeyToggled(GL_SHOT_KEYS[k]) != 0) {
+                    this.setShot(GL_SHOT_ORDER[k]);
+                }
+            }
+            if (sample.isKeyToggled(NriKey.C) != 0) {
+                this.setShot(this.targetShot != SHOT_CAB ? SHOT_CAB : SHOT_DRONE);
+            }
+            if (sample.isKeyToggled(NriKey.D) != 0) {
+                this.setDirector(!this.director);
+            }
+            const throttle = (sample.isKeyPressed(NriKey.W) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.S) != 0 ? 1.0 : 0.0);
+            if (throttle != 0.0) {
+                this.setSpeed(this.trainSpeed + throttle * THROTTLE * dt);
+            }
+            const x = sample.getMouseX();
+            const y = sample.getMouseY();
+            if (sample.isButtonPressed(0) != 0) {
+                if (this.dragging && (x != this.dragX || y != this.dragY)) {
+                    if (this.dragStarted && !this.inspect) {
+                        this.cameraman.addLook((x - this.dragX) * 0.0023, (y - this.dragY) * 0.0021);
+                        this.lookX += (x - this.dragX) * 0.0023;
+                        this.lookY += (y - this.dragY) * 0.0021;
+                    }
+                    this.dragStarted = true;
+                }
+                if (!this.dragging) {
+                    this.dragging = true;
+                    this.dragStarted = false;
+                }
+            } else {
+                this.dragging = false;
+            }
+            this.dragX = x;
+            this.dragY = y;
+        }
+
         // The frame's ride (the Donut example's onAnimate and the start of its render): the clock, the shot
         // stepped, the train placed, the camera, the floating origin, the ground and the water streamed.
         advanceRide(frameIndex: int) {
             const dt = this.frameDt();
+            this.pollInput(dt);
             this.time += dt;
             this.tod.update(dt);
             this.cloudShiftX += dt * 0.00042;

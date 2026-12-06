@@ -438,7 +438,20 @@ enum NriAddressMode {
 enum NriKey {
     Space = 32,
     Minus = 45,
+    Slash = 47,
+    Digit1 = 49,
+    Digit2 = 50,
+    Digit3 = 51,
+    Digit4 = 52,
+    Digit5 = 53,
     Equal = 61,
+    C = 67,
+    D = 68,
+    H = 72,
+    M = 77,
+    S = 83,
+    W = 87,
+    Escape = 256,
     KpSubtract = 333,
     KpAdd = 334
 }
