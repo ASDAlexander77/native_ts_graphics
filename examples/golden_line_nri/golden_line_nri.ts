@@ -8,6 +8,7 @@ import {
 import { NriTrees } from "./golden_line_nri_trees";
 import { NriWater } from "./golden_line_nri_water";
 import { NriGrass } from "./golden_line_nri_grass";
+import { NriStructures } from "./golden_line_nri_structures";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
 import { World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, deg } from "../golden_line/golden_line_world";
 import {
@@ -193,6 +194,7 @@ namespace GoldenLineNri {
         private trees: NriTrees;
         private water: NriWater;
         private grass: NriGrass;
+        private structures: NriStructures;
         private mirrorConstants: f32[] = [];
         private tod: TimeOfDay;
         private fov = 40.0;
@@ -265,6 +267,7 @@ namespace GoldenLineNri {
             this.trees = new NriTrees(this.world);
             this.water = new NriWater(this.world);
             this.grass = new NriGrass(this.world);
+            this.structures = new NriStructures(this.world);
             for (let i = 0; i < G_FLOATS; i++) {
                 this.mirrorConstants.push(<f32>0.0);
             }
@@ -629,6 +632,12 @@ namespace GoldenLineNri {
                 shView, shadowViews, this.shadowMapViews, shadowSampler, HDR_FORMAT, DEPTH_FORMAT)) {
                 return false;
             }
+            // The track, the lineside, the bridges, the tunnels and the towns: the same again.
+            if (!this.structures.init(device, this.queue, this.shaders, constantBuffer, this.constantStride, COPIES, q, noiseView,
+                normalView, shView, shadowViews, this.shadowMapViews, shadowSampler, HDR_FORMAT, DEPTH_FORMAT, SHADOW_FORMAT,
+                "media/golden_line/")) {
+                return false;
+            }
             // (the shared views owned by this.descriptors, once the sets are written)
             this.descriptors.push(noiseView, normalView, glowView, shView, shStorageView);
             return true;
@@ -767,6 +776,7 @@ namespace GoldenLineNri {
             }
             this.trees.addChunk(index, mesh);
             this.grass.addChunk(index, shared);
+            this.structures.addChunk(index, shared, this.trees.farmSite());
         }
 
         private set4(offset: int, x: number, y: number, z: number, w: number) {
@@ -794,7 +804,7 @@ namespace GoldenLineNri {
             const ex = eye[0];
             const ey = eye[1];
             const ez = eye[2] - this.originZ;
-            const inside = 0.0;
+            const inside = this.structures.tunnelFactor(eye[0], eye[1], eye[2]);
 
             // A right-handed look-at, y up, the camera looking down -z in view space (three's).
             let fx = target[0] - eye[0];
@@ -965,6 +975,7 @@ namespace GoldenLineNri {
                 commandBuffer.setIndexBuffer(chunk.indexBuffer, 0, NriIndexType.UInt32);
                 commandBuffer.drawIndexed(chunk.castCount, 1, chunk.castStart, 0, 0);
             }
+            this.structures.drawShadows(commandBuffer, slot, COPY_SHADOW + i, this.originZ);
             this.trees.drawShadows(commandBuffer, slot, COPY_SHADOW + i, i);
             commandBuffer.endRendering();
             commandBuffer.textureBarrier(texture, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
@@ -995,6 +1006,8 @@ namespace GoldenLineNri {
                 commandBuffer.setIndexBuffer(chunk.indexBuffer, 0, NriIndexType.UInt32);
                 commandBuffer.drawIndexed(chunk.indexCount, 1, 0, 0, 0);
             }
+            // the track, sleepers and everything beside the line
+            this.structures.draw(commandBuffer, slot, copy, copy == COPY_MIRROR, this.originZ);
             this.trees.draw(commandBuffer, slot, copy, near);
             // (never in the water's mirror)
             if (copy == COPY_MAIN) {
@@ -1008,6 +1021,12 @@ namespace GoldenLineNri {
             pc[2] = <f32>0.0;
             commandBuffer.setRootConstants(0, Ref(pc[0]), 16);
             commandBuffer.draw(3, 1, 0, 0);
+            // The telegraph wires, blended by their coverage over the sky.
+            this.structures.drawWires(commandBuffer, slot, copy, this.originZ);
+            // The pools of lamp light in the towns after dark (additive; never in the mirror).
+            if (copy == COPY_MAIN) {
+                this.structures.drawGlow(commandBuffer, slot, copy, this.originZ);
+            }
         }
 
         latencySleep(frameIndex: int) {
@@ -1110,6 +1129,10 @@ namespace GoldenLineNri {
             // The grass, wheat and flowers in view, placed into their draw lists; the reeds near the camera
             this.grass.place(commandBuffer, slot, this.originZ, this.constants, this.cameraEye[0], this.cameraEye[1],
                 this.cameraEye[2] - this.originZ, this.time, frameIndex == 0);
+            // The permanent way and everything beside the line: the tunnel state, the stone window and the
+            // lineside pools re-packed about the camera
+            this.structures.update(commandBuffer, frameIndex, slot, this.originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
+                this.cameraTarget[2] - this.cameraEye[2], this.tod.numbers[LAMPS], frameIndex == 0);
             commandBuffer.setDescriptorPool(pool);
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js)
@@ -1246,6 +1269,7 @@ namespace GoldenLineNri {
                 this.trees.destroy();
                 this.water.destroy();
                 this.grass.destroy();
+                this.structures.destroy();
                 for (const view of this.shadowMapViews) {
                     view.destroy();
                 }

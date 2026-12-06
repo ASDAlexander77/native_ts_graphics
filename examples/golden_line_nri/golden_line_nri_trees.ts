@@ -13,6 +13,7 @@ import {
 } from "../../core/nri";
 import { World, TerrainMesh } from "../golden_line/golden_line_world";
 import { PROTO_COUNT } from "../golden_line/golden_line_treegen";
+import { LsFarmSite } from "../golden_line/golden_line_lineside";
 import { MipLevel, barkChain, foliageChain } from "../golden_line/golden_line_textures";
 import {
     TreeCore, VEG_SLOTS, VEG_SLOT_CAP, VEG_BUCKETS, VEG_DRAWS, VEG_VERTEX_FLOATS, VEG_GLOBAL_FLOATS, VEG_VIEWS,
@@ -497,6 +498,11 @@ export class NriTrees {
             bytes.push(<u8>((p >> 24) & 0xFF));
         }
         return bytes;
+    }
+
+    /** The farm the lineside plans its fields round (TreeCore.farmSite). */
+    farmSite(): LsFarmSite {
+        return this.core.farmSite();
     }
 
     // Plants chunk `index`'s trees (TreeCore.plant) into its slot of the trees buffer.

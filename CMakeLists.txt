@@ -1625,10 +1625,13 @@ add_tslang_example_test(basic_triangle_nri)
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
 # examples/golden_line are shared).
 add_tslang_nri_example(golden_line_nri SOURCE examples/golden_line_nri/golden_line_nri.ts SHADERS golden_line_shaders
-    core/nri_frame_ring.ts core/nri_swap_chain.ts)
+    core/nri_frame_ring.ts core/nri_swap_chain.ts MEDIA golden_line)
 add_tslang_example_test(golden_line_nri)
 # (the lake by the opening, from above: the water and its mirror)
 add_tslang_example_test(golden_line_nri SUFFIX lake ARGS -eye 200 30 1500 -target 260 -5 1800)
+# (a tunnel portal in its cutting, the track into it; a town at dusk, its lamps lit)
+add_tslang_example_test(golden_line_nri SUFFIX tunnel ARGS -eye -42 2.5 2850 -target -45.3 1 2901)
+add_tslang_example_test(golden_line_nri SUFFIX town ARGS -time 0.8 -eye -12 8 5050 -target -72 2 5160)
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(
@@ -3762,7 +3765,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_structures.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_hud.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
-add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_sky.ts examples/golden_line/golden_line_treecore.ts examples/golden_line/golden_line_watercore.ts examples/golden_line/golden_line_grasscore.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
+add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_sky.ts examples/golden_line/golden_line_treecore.ts examples/golden_line/golden_line_watercore.ts examples/golden_line/golden_line_grasscore.ts examples/golden_line/golden_line_structurecore.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
     examples/golden_line/golden_line_textures.ts examples/golden_line/golden_line_vegetation.ts examples/golden_line/golden_line_water.ts examples/golden_line/golden_line_grass.ts
     examples/golden_line/golden_line_train.ts examples/golden_line/golden_line_traingeo.ts examples/golden_line/golden_line_extrude.ts examples/golden_line/golden_line_wheels.ts
     examples/golden_line/golden_line_loco.ts examples/golden_line/golden_line_tender.ts examples/golden_line/golden_line_coach.ts examples/golden_line/golden_line_cab.ts examples/golden_line/golden_line_saloon.ts examples/golden_line/golden_line_bake.ts
