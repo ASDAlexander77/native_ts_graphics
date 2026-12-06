@@ -448,6 +448,16 @@ export class NriTrain {
         return this.core.vehiclePoint(k, x, y, z);
     }
 
+    /** Vehicle k's up (TrainCore.vehicleUp). */
+    vehicleUp(k: int): number[] {
+        return this.core.vehicleUp(k);
+    }
+
+    /** A new take: the train settles at once (TrainCore.cut). */
+    cut() {
+        this.core.cut();
+    }
+
     /** How many vehicles the train has. */
     vehicleCount(): int {
         return this.core.vehicleCount();

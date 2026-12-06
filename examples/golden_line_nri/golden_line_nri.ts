@@ -15,6 +15,9 @@ import { NriBloom } from "./golden_line_nri_bloom";
 import { NriBirds } from "./golden_line_nri_birds";
 import { NriMotes } from "./golden_line_nri_motes";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
+import { RideCore, RideOptions, RIDE_OPTION_NAMES, RIDE_OPTION_VALUES, VIEW_OUTSIDE, VIEW_SEAT } from "../golden_line/golden_line_ride";
+import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE } from "../golden_line/golden_line_shots";
+import { VEG_CLEAR_NONE, VEG_CLEAR_BRIDGE, VEG_CLEAR_TRACKSIDE, VEG_CLEAR_DRONE } from "../golden_line/golden_line_treecore";
 import { SteamLight } from "../golden_line/golden_line_steamcore";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
 import { World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, deg } from "../golden_line/golden_line_world";
@@ -44,72 +47,60 @@ namespace GoldenLineNri {
     // The streamed ground: metres behind and ahead of the camera.
     const BEHIND = 1100.0;
     const AHEAD = 2500.0;
+    const KEEP_MARGIN = 220.0;
+    // seconds between the pieces built of the place the train is about to be sent to
+    const ELSEWHERE_INTERVAL = 0.25;
 
-    // The original's camera: 0.5 m to 14 km.
-    const Z_NEAR = 0.5;
+    // The original's far plane (14 km; the near plane is the shot's, RideCore.near).
     const Z_FAR = 14000.0;
 
     // The train's speed (the Donut example's CRUISE, m/s): it rocks and rolls on the move.
-    const TRAIN_SPEED = 18.0;
+    // the exposure multiplier of an eye used to the dark (main.js)
+    const EYE_OPEN = 3.8;
     // The hour the ride starts at (-time's default in the Donut example).
     const START_TIME = 0.1;
 
-    // The Donut example's options this stage takes: -time <0..1> the hour; -eye <x> <y> <z> -target <x> <y> <z>
-    // a still camera in world metres; -fov <degrees>; -base <z> the z the floating origin and the valley
-    // mist follow (the eye's by default); -trainz <z> where the train stands; -clock <seconds> the clock held.
+    // The Donut example's options (golden_line_ride.ts's RideOptions): -time <0..1> the hour; -eye <x> <y> <z>
+    // -target <x> <y> <z> a still camera in world metres (-vehicle <k>: in vehicle k's frame, -near <m>); -fov
+    // <degrees>; -base <z>; -trainz <z> where the train stands; -shot <name>, -preset <name>, -at <seconds|pass>,
+    // -seed, -variant, -side, -bay, -director: the camera; -speed <m/s>; -clock <seconds> the clock held; and
+    // -noshadows.
     @final
     class GoldenLineNriArgs {
-        time = START_TIME;
-        eye: number[] = [];
-        target: number[] = [];
-        fov = 40.0;
-        base = -1.0;
+        ride = new RideOptions();
         // -noshadows: no sun shadow cascades (the baked hill shadows stay)
         noShadows = false;
-        // -trainz <z>: the z of the train's front buffer (by default -base's, else the start's)
-        trainZ = -1.0;
-        // -clock <seconds>: the clock held there (wind, water, the train's rocking), as the Donut example's
-        clock = -1.0;
+        // -frames <n>: how many frames a -test renders (TEST_FRAMES by default)
+        testFrames: int = TEST_FRAMES;
 
         // Registers the options with the sample (NRIFramework would reject them), then reads them.
         parse(sample: NriSample, argc: int, argv: Ref<string>) {
-            sample.addExampleOptionWithValues("-time", 1);
-            sample.addExampleOptionWithValues("-eye", 3);
-            sample.addExampleOptionWithValues("-target", 3);
-            sample.addExampleOptionWithValues("-fov", 1);
-            sample.addExampleOptionWithValues("-base", 1);
+            for (let k = 0; k < RIDE_OPTION_NAMES.length; k++) {
+                if (RIDE_OPTION_VALUES[k] > 0) {
+                    sample.addExampleOptionWithValues(RIDE_OPTION_NAMES[k], RIDE_OPTION_VALUES[k]);
+                } else {
+                    sample.addExampleOption(RIDE_OPTION_NAMES[k]);
+                }
+            }
             sample.addExampleOption("-noshadows");
-            sample.addExampleOptionWithValues("-trainz", 1);
-            sample.addExampleOptionWithValues("-clock", 1);
+            sample.addExampleOptionWithValues("-frames", 1);
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
-                if (arg == "-time" && i + 1 < argc) {
-                    this.time = parseFloat(Nri.getArg(argc, argv, i + 1));
-                    i++;
-                } else if (arg == "-eye" && i + 3 < argc) {
-                    this.eye = [parseFloat(Nri.getArg(argc, argv, i + 1)), parseFloat(Nri.getArg(argc, argv, i + 2)),
-                        parseFloat(Nri.getArg(argc, argv, i + 3))];
-                    i += 3;
-                } else if (arg == "-target" && i + 3 < argc) {
-                    this.target = [parseFloat(Nri.getArg(argc, argv, i + 1)), parseFloat(Nri.getArg(argc, argv, i + 2)),
-                        parseFloat(Nri.getArg(argc, argv, i + 3))];
-                    i += 3;
-                } else if (arg == "-fov" && i + 1 < argc) {
-                    this.fov = parseFloat(Nri.getArg(argc, argv, i + 1));
-                    i++;
-                } else if (arg == "-base" && i + 1 < argc) {
-                    this.base = parseFloat(Nri.getArg(argc, argv, i + 1));
-                    i++;
+                const values: string[] = [];
+                for (let k = 1; k <= 3 && i + k < argc; k++) {
+                    values.push(Nri.getArg(argc, argv, i + k));
+                }
+                const used = this.ride.rideOption(arg, values);
+                if (used >= 0) {
+                    i += used;
                 } else if (arg == "-noshadows") {
                     this.noShadows = true;
-                } else if (arg == "-trainz" && i + 1 < argc) {
-                    this.trainZ = parseFloat(Nri.getArg(argc, argv, i + 1));
-                    i++;
-                } else if (arg == "-clock" && i + 1 < argc) {
-                    this.clock = parseFloat(Nri.getArg(argc, argv, i + 1));
+                } else if (arg == "-frames" && i + 1 < argc) {
+                    this.testFrames = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
                     i++;
                 }
             }
+            this.ride.finish();
         }
     }
 
@@ -195,7 +186,7 @@ namespace GoldenLineNri {
         }
     }
 
-    class GoldenLine {
+    class GoldenLine extends RideCore {
         private device: NriDevice | null = null;
         private queue: NriQueue;
         private frames: NriFrameRing = new NriFrameRing();
@@ -210,8 +201,7 @@ namespace GoldenLineNri {
         private rowPitch: int = 0;
         private readbackFormat: NriFormat = 0;
 
-        // The world, the hour, the camera.
-        private world: Shared<World> = new Shared(new World(SEED));
+        // The hour, the camera (the ride: RideCore).
         private trees: NriTrees;
         private water: NriWater;
         private grass: NriGrass;
@@ -226,12 +216,28 @@ namespace GoldenLineNri {
         private motes = new NriMotes();
         private mirrorConstants: f32[] = [];
         private tod: TimeOfDay;
-        private fov = 40.0;
-        // the z the valley mist follows
-        private rideZ = START_Z;
-        private cameraEye: number[] = [0.0, 0.0, 0.0];
-        private cameraTarget: number[] = [0.0, 0.0, 0.0];
         private originZ: number = 0.0;
+        // the clouds' drift (main.js)
+        private cloudShiftX = 0.0;
+        private cloudShiftY = 0.0;
+        // the eye's adaptation to the dark of a bore (main.js's exposureAdapt), snapped on a cut
+        private exposureAdapt = 1.0;
+        // the shot's own extra exposure and glare (main.js's dazzle and rig.glare)
+        private dazzle = 0.0;
+        private shotGlare = 0.0;
+        // the cameraman's cut count as of the last frame drawn
+        private renderedCuts: int = -1;
+        // when a piece of the place the director is about to send the train to was last built
+        private elsewhereBuiltAt = -1e9;
+        // the chunks dropped, kept until the frames that drew them are done (their frame index)
+        private droppedChunks: ChunkMesh[] = [];
+        private droppedAt: int[] = [];
+        private queuedFrameNum: int = 1;
+        private noShadows = false;
+        private testFrames: int = TEST_FRAMES;
+        // this frame's: everything streamed in at once, the train's front buffer (advanceRide)
+        private urgent = false;
+        private sFront = 0.0;
         private time: number = 0.0;
         private constants: f32[] = [];
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
@@ -287,26 +293,60 @@ namespace GoldenLineNri {
         private mirrorWidth: int = 1;
         private mirrorHeight: int = 1;
 
-        constructor(private sample: NriSample, private args: GoldenLineNriArgs) {
-            this.tod = new TimeOfDay(args.time);
-            this.fov = args.fov;
+        private sample: NriSample;
+
+        constructor(sample: NriSample, args: GoldenLineNriArgs) {
+            super();
+            this.sample = new NriSample(sample.handle);
+            this.setRide(args.ride);
+            this.noShadows = args.noShadows;
+            this.testFrames = args.testFrames;
+            this.tod = new TimeOfDay(args.ride.time);
             this.shadowsOn = !args.noShadows;
+            if (args.ride.clock >= 0.0) {
+                this.time = args.ride.clock;
+            }
             for (let i = 0; i < G_FLOATS; i++) {
                 this.constants.push(<f32>0.0);
             }
-            this.trees = new NriTrees(this.world);
-            this.water = new NriWater(this.world);
-            this.grass = new NriGrass(this.world);
-            this.structures = new NriStructures(this.world);
-            this.train = new NriTrain(this.world);
-            this.steam = new NriSteam(this.world);
-            this.birds = new NriBirds(this.world);
+            // (one more reference to the world, for the modules: the ride's own may not be borrowed across them)
+            const world: Shared<World> = this.world;
+            this.trees = new NriTrees(world);
+            this.water = new NriWater(world);
+            this.grass = new NriGrass(world);
+            this.structures = new NriStructures(world);
+            this.train = new NriTrain(world);
+            this.steam = new NriSteam(world);
+            this.birds = new NriBirds(world);
             for (let i = 0; i < G_FLOATS; i++) {
                 this.mirrorConstants.push(<f32>0.0);
             }
             for (let i = 0; i < G_FLOATS; i++) {
                 this.castConstants.push(<f32>0.0);
             }
+            this.beginRide();
+        }
+
+        // A point of vehicle k, and its up: the ride's camera may ride in the train.
+        rideVehiclePoint(k: int, x: number, y: number, z: number): number[] {
+            return this.train.vehiclePoint(k, x, y, z);
+        }
+
+        rideVehicleUp(k: int): number[] {
+            return this.train.vehicleUp(k);
+        }
+
+        // Whether every chunk within [z - behind, z + ahead] and the water bodies there are on the GPU
+        // (streamer.js's isReady).
+        streamedAround(z: number, behind: number, ahead: number): boolean {
+            const first: int = Math.floor((z - behind) / CHUNK_LEN);
+            const last: int = Math.floor((z + ahead) / CHUNK_LEN);
+            for (let index = first; index <= last; index++) {
+                if (!this.hasChunk(index)) {
+                    return false;
+                }
+            }
+            return this.water.streamedAround(z, behind, ahead);
         }
 
         run(argc: int, argv: Ref<string>): int {
@@ -320,8 +360,9 @@ namespace GoldenLineNri {
             this.sample.setLatencySleepCallback(latencySleep);
             this.sample.setRenderFrameCallback(renderFrame);
 
-            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, TEST_FRAMES);
+            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, this.testFrames);
             if (result == 0 && this.test) {
+                console.log(`Ride: cuts ${this.cameraman.cuts}, jumps ${this.cameraman.jumps}, s ${this.s}, origin ${this.originZ}, chunks ${this.chunks.length}`);
                 console.log(`Trees: ${this.trees.treeCount()}`);
                 console.log(`Reeds: ${this.grass.reedCount()}`);
                 console.log(this.water.describe());
@@ -394,16 +435,7 @@ namespace GoldenLineNri {
                 HDR_FORMAT, DEPTH_FORMAT)) {
                 return 0;
             }
-            this.placeCamera();
-            this.streamChunks();
-            this.water.stream(0, this.cameraEye[2], NaN, false, true);
-            // The reeds grow along the shallows of the water bodies streamed in.
-            for (const src of this.water.takeFresh()) {
-                this.grass.addWater(src);
-            }
-            for (const index of this.water.takeDropped()) {
-                this.grass.dropWater(index);
-            }
+            this.queuedFrameNum = queuedFrameNum;
             return 1;
         }
 
@@ -781,27 +813,10 @@ namespace GoldenLineNri {
             this.depth = null;
         }
 
-        // A fixed camera at the opening's place, the engine's side of the line (the Donut example's
-        // opening take is the cameraman's, a later stage).
-        placeCamera() {
-            const track = this.world.value.track;
-            const z = START_Z;
-            const args = this.args;
-            if (args.eye.length == 3 && args.target.length == 3) {
-                this.cameraEye = [args.eye[0], args.eye[1], args.eye[2]];
-                this.cameraTarget = [args.target[0], args.target[1], args.target[2]];
-            } else {
-                this.cameraEye = [track.X(z) + 17.2, track.Y(z) + 3.15, z - 18.0];
-                this.cameraTarget = [track.X(z + 40.0), track.Y(z + 40.0) + 2.0, z + 40.0];
-            }
-            // The floating origin follows the ride in 1024 m steps.
-            this.rideZ = args.base >= 0.0 ? args.base : this.cameraEye[2];
-            this.originZ = Math.floor(this.rideZ / ORIGIN_STEP) * ORIGIN_STEP;
-        }
-
-        // The frame's step in seconds: none while -clock holds the clock (the Donut example's still).
+        // The frame's step in seconds: the last frame's duration (the Donut example's elapsed time); a 60th in a
+        // -test (the same frames on any machine); none while -clock holds the clock (a still).
         frameDt(): number {
-            return this.args.clock >= 0.0 ? 0.0 : 1.0 / 60.0;
+            return this.ride.clock >= 0.0 ? 0.0 : this.test ? 1.0 / 60.0 : this.sample.getFrameTime();
         }
 
         // The engine's steam for this frame (the Donut example's updateSteam): the camera, the hour's light,
@@ -818,10 +833,10 @@ namespace GoldenLineNri {
             fx /= fl;
             fy /= fl;
             fz /= fl;
-            // (up is +y: the still camera has no roll)
-            let rx = -fz;
-            let ry = 0.0;
-            let rz = fx;
+            const up = this.cameraUp;
+            let rx = fy * up[2] - fz * up[1];
+            let ry = fz * up[0] - fx * up[2];
+            let rz = fx * up[1] - fy * up[0];
             const rl = Math.sqrt(rx * rx + ry * ry + rz * rz);
             rx /= rl;
             ry /= rl;
@@ -840,14 +855,13 @@ namespace GoldenLineNri {
             f.camZ = eye[2];
             steam.tanY = Math.tan(deg(this.fov) / 2.0);
             steam.tanX = steam.tanY * this.width / this.height;
-            steam.setDepthRange(Z_NEAR / (Z_FAR - Z_NEAR), Z_NEAR * Z_FAR / (Z_FAR - Z_NEAR));
+            steam.setDepthRange(this.near / (Z_FAR - this.near), this.near * Z_FAR / (Z_FAR - this.near));
             f.time = this.time;
             f.dt = this.frameDt();
-            f.sFront = this.trainFront();
-            f.speed = TRAIN_SPEED;
-            f.interior = false;
-            // (a still camera: the Donut example's inspect view, or the opening's place)
-            f.aerialShot = true;
+            f.sFront = this.sFront;
+            f.speed = this.trainSpeed;
+            f.interior = this.view == VIEW_SEAT;
+            f.aerialShot = this.inspect || this.cameraman.shot == SHOT_DRONE;
             f.tunnelFactor = this.structures.tunnelFactor(eye[0], eye[1], eye[2]);
             f.originZ = this.originZ;
             // the engine: where it is and which way a tunnel mouth ahead of it lies
@@ -886,7 +900,7 @@ namespace GoldenLineNri {
             l.lightX = c[G_LIGHT_DIR];
             l.lightY = c[G_LIGHT_DIR + 1];
             l.lightZ = c[G_LIGHT_DIR + 2];
-            l.dazzle = 0.0;
+            l.dazzle = this.dazzle;
             steam.update(commandBuffer, slot, l, this.width, this.height);
         }
 
@@ -968,24 +982,105 @@ namespace GoldenLineNri {
             this.motes.light(slot);
         }
 
-        // Where the train's front buffer stands, as an arc length (the Donut example's trainFront for a still
-        // camera: -trainZ, else -base, else the start).
-        trainFront(): number {
-            const track = this.world.value.track;
-            const args = this.args;
-            if (args.trainZ >= 0.0) {
-                return track.sOfZ(args.trainZ);
+        // Keeps the chunks about the camera on the GPU, and about elsewhereZ (NaN: none; the place the director
+        // is about to send the train to, streamer.js's second focus): all of them about the camera at once at the
+        // start, then at most one new chunk a frame, those about the camera first; one about elsewhereZ only
+        // when `elsewhereNow`. Says whether it built one there. (The Donut example's streamChunks; the chunks
+        // dropped are destroyed once the frames that drew them are done.)
+        streamChunks(frameIndex: int, cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, all: boolean): boolean {
+            this.destroyDroppedChunks(frameIndex);
+            const two = elsewhereZ == elsewhereZ;
+            // Drop the chunks well out of reach of both.
+            // (compacted in place: kept chunks are swapped down, the rest popped off the end into the dropped)
+            let kept = 0;
+            for (let k = 0; k < this.chunks.length; k++) {
+                const index = this.chunks[k].index;
+                const z = (index + 0.5) * CHUNK_LEN;
+                const nearCamera = z > cameraZ - BEHIND - KEEP_MARGIN && z < cameraZ + AHEAD + KEEP_MARGIN;
+                const nearElsewhere = two && z > elsewhereZ - BEHIND - KEEP_MARGIN && z < elsewhereZ + AHEAD + KEEP_MARGIN;
+                if (!nearCamera && !nearElsewhere) {
+                    this.trees.removeChunk(index);
+                    this.grass.removeChunk(index);
+                    this.train.removeChunk(index);
+                    this.structures.removeChunk(index);
+                } else {
+                    if (kept != k) {
+                        [this.chunks[kept], this.chunks[k]] = [this.chunks[k], this.chunks[kept]];
+                    }
+                    kept++;
+                }
             }
-            return track.sOfZ(args.base >= 0.0 ? args.base : START_Z);
+            while (this.chunks.length > kept) {
+                const chunk = this.chunks.pop();
+                if (chunk) {
+                    this.droppedChunks.push(chunk);
+                    this.droppedAt.push(frameIndex);
+                }
+            }
+            // Build the missing ones, nearest first: about the camera (all at once when `all`), then about
+            // elsewhereZ.
+            let built = 0;
+            for (let f = 0; f < (two && !all && elsewhereNow ? 2 : 1); f++) {
+                const focus = f == 0 ? cameraZ : elsewhereZ;
+                const first: int = Math.floor((focus - BEHIND) / CHUNK_LEN);
+                const last: int = Math.floor((focus + AHEAD) / CHUNK_LEN);
+                for (;;) {
+                    let best = -1;
+                    let bestDistance = 1e30;
+                    for (let index = first; index <= last; index++) {
+                        if (this.hasChunk(index)) {
+                            continue;
+                        }
+                        const distance = Math.abs((index + 0.5) * CHUNK_LEN - focus);
+                        if (distance < bestDistance) {
+                            bestDistance = distance;
+                            best = index;
+                        }
+                    }
+                    if (best < 0 || (!all && built >= 1)) {
+                        break;
+                    }
+                    this.buildChunk(best);
+                    built++;
+                    if (f == 1) {
+                        return true;
+                    }
+                }
+                if (!all && built >= 1) {
+                    return false;
+                }
+            }
+            return false;
         }
 
-        // All the chunks about the camera, at once (streaming follows the moving camera, a later stage).
-        streamChunks() {
-            const first: int = Math.floor((this.cameraEye[2] - BEHIND) / CHUNK_LEN);
-            const last: int = Math.floor((this.cameraEye[2] + AHEAD) / CHUNK_LEN);
-            for (let index = first; index <= last; index++) {
-                this.buildChunk(index);
+        // The dropped chunks no frame in flight still draws.
+        destroyDroppedChunks(frameIndex: int) {
+            let kept = 0;
+            for (let k = 0; k < this.droppedChunks.length; k++) {
+                if (frameIndex - this.droppedAt[k] >= this.queuedFrameNum) {
+                    this.droppedChunks[k].vertexBuffer.destroy();
+                    this.droppedChunks[k].indexBuffer.destroy();
+                } else {
+                    if (kept != k) {
+                        [this.droppedChunks[kept], this.droppedChunks[k]] = [this.droppedChunks[k], this.droppedChunks[kept]];
+                        [this.droppedAt[kept], this.droppedAt[k]] = [this.droppedAt[k], this.droppedAt[kept]];
+                    }
+                    kept++;
+                }
             }
+            while (this.droppedChunks.length > kept) {
+                this.droppedChunks.pop();
+                this.droppedAt.pop();
+            }
+        }
+
+        hasChunk(index: int): boolean {
+            for (const chunk of this.chunks) {
+                if (chunk.index == index) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         buildChunk(index: int) {
@@ -1072,7 +1167,7 @@ namespace GoldenLineNri {
             fx /= fl;
             fy /= fl;
             fz /= fl;
-            const up = [0.0, 1.0, 0.0];
+            const up = this.cameraUp;
             let rx = fy * up[2] - fz * up[1];
             let ry = fz * up[0] - fx * up[2];
             let rz = fx * up[1] - fy * up[0];
@@ -1086,8 +1181,8 @@ namespace GoldenLineNri {
             const tanY = Math.tan(deg(this.fov) / 2.0);
             const tanX = tanY * width / height;
             // Reversed depth: 1 at the near plane, 0 at the far.
-            const a = Z_NEAR / (Z_FAR - Z_NEAR);
-            const b = Z_NEAR * Z_FAR / (Z_FAR - Z_NEAR);
+            const a = this.near / (Z_FAR - this.near);
+            const b = this.near * Z_FAR / (Z_FAR - this.near);
             const view: number[] = [
                 rx, ry, rz, -(rx * ex + ry * ey + rz * ez),
                 ux, uy, uz, -(ux * ex + uy * ey + uz * ez),
@@ -1119,10 +1214,12 @@ namespace GoldenLineNri {
             this.setColor(G_FOG_SUN, C_FOG_SUN, 1.0, p[FOG_DENSITY]);
             this.setColor(G_FOG_AWAY, C_FOG_AWAY, 1.0, p[VALLEY_DENSITY]);
             // The valley mist lies about 33 m below the line at the ride's position.
-            this.set4(G_VALLEY, this.world.value.track.Y(this.rideZ) - 33.0, 1.0 / 19.0, 1.0 - inside * 0.9, p[CLOUD_AMOUNT]);
+            // The valley mist lies about 33 m below the line at the ride's position.
+            const rideZ = this.view != VIEW_OUTSIDE ? eye[2] : !this.inspect ? this.world.value.track.zOfS(this.s) : (this.ride.base >= 0.0 ? this.ride.base : eye[2]);
+            this.set4(G_VALLEY, this.world.value.track.Y(rideZ) - 33.0, 1.0 / 19.0, 1.0 - inside * 0.9, p[CLOUD_AMOUNT]);
             this.setColor(G_CLOUD_LIT, C_CLOUD_LIT, 1.0, p[STARS]);
             this.setColor(G_CLOUD_SHADE, C_CLOUD_SHADE, 1.0, p[GROUND_FILL]);
-            this.set4(G_CLOUD_SHIFT, 0.0, 0.0, 0.0, 0.0);
+            this.set4(G_CLOUD_SHIFT, this.cloudShiftX, this.cloudShiftY, 0.0, 0.0);
             this.setColor(G_GROUND_BOUNCE, C_HEMI_GROUND, 0.8, 0.0);
             const bounce = p[SUN_INTENSITY] * 0.036 * sunVisible;
             this.setColor(G_BOUNCE, C_SUN, bounce, 0.55 * (1.0 - 0.7 * inside));
@@ -1135,11 +1232,36 @@ namespace GoldenLineNri {
                 c[G_RIDGE_SHIFT + i * 2] = <f32>(x - Math.floor(x));
                 c[G_RIDGE_SHIFT + i * 2 + 1] = <f32>(z - Math.floor(z));
             }
-            this.set4(G_TONE, p[EXPOSURE], width, height, 0.0);
+            // The eye (main.js). Out of doors it opens wide in the dark of a bore and stays open until the
+            // camera itself is out in the sun, so the daylight ahead burns out; then it closes over a second or
+            // two. From a carriage seat the lamp-lit saloon is what the eye settles on, so it opens far less.
+            const eyeTarget = this.view == VIEW_SEAT ? (1.0 + inside * 2.2) * 1.06 : 1.0 + this.structures.eyeDark * (EYE_OPEN - 1.0);
+            if (this.snapExposure || this.test) {
+                this.exposureAdapt = eyeTarget;
+                this.snapExposure = false;
+            } else {
+                const tau = eyeTarget > this.exposureAdapt ? 1.3 : 0.62;
+                this.exposureAdapt += (eyeTarget - this.exposureAdapt) * (1.0 - Math.exp(-this.frameDt() / tau));
+            }
+            // A shot may also work the eye itself (the tunnel exit: dazzled as the engine breaks out into the
+            // sun, with more glare off bright things). After dusk there is nothing to be dazzled by.
+            const daylight = 1.0 - 0.8 * p[LAMPS];
+            this.dazzle = this.inspect ? 0.0 : (this.cameraman.exposure - 1.0) * daylight;
+            this.shotGlare = this.inspect ? 0.0 : this.cameraman.glare * daylight;
+            this.set4(G_TONE, p[EXPOSURE] * this.exposureAdapt * (1.0 + this.dazzle), width, height, 0.0);
             this.set4(G_MIRROR, 0.0, 0.0, p[LAMPS], 0.0);
-            // (no headlight yet: intensity 0, the beam's axis any unit vector)
-            this.set4(G_HEAD_POS, 0.0, 0.0, 0.0, 0.0);
-            this.set4(G_HEAD_DIR, 0.0, 0.0, 1.0, 0.0);
+            // the engine's headlight (train/index.js's SpotLight): the lamp (origin-relative) and its intensity,
+            // and the beam's axis
+            const head = this.train.headlight(this.sFront);
+            let hx = head[3] - head[0];
+            let hy = head[4] - head[1];
+            let hz = head[5] - head[2];
+            const hl = Math.sqrt(hx * hx + hy * hy + hz * hz);
+            hx /= hl;
+            hy /= hl;
+            hz /= hl;
+            this.set4(G_HEAD_POS, head[0], head[1], head[2] - this.originZ, head[6]);
+            this.set4(G_HEAD_DIR, hx, hy, hz, 0.0);
             this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
         }
 
@@ -1184,7 +1306,7 @@ namespace GoldenLineNri {
             const up: number[] = [c[G_CAMERA_UP] / tanY, c[G_CAMERA_UP + 1] / tanY, c[G_CAMERA_UP + 2] / tanY];
             const light: number[] = [c[G_LIGHT_DIR], c[G_LIGHT_DIR + 1], c[G_LIGHT_DIR + 2]];
             const fit = this.shadowFit;
-            fit.fit(eye, forward, right, up, this.fov, this.width / this.height, Z_NEAR, Z_FAR, light);
+            fit.fit(eye, forward, right, up, this.fov, this.width / this.height, this.near, Z_FAR, light);
             fit.constants[88] = <f32>(this.shadowsOn ? 1.0 : 0.0);
         }
 
@@ -1316,7 +1438,60 @@ namespace GoldenLineNri {
             this.frames.signal(frameIndex);
         }
 
+        // The frame's ride (the Donut example's onAnimate and the start of its render): the clock, the shot
+        // stepped, the train placed, the camera, the floating origin, the ground and the water streamed.
+        advanceRide(frameIndex: int) {
+            const dt = this.frameDt();
+            this.time += dt;
+            this.tod.update(dt);
+            this.cloudShiftX += dt * 0.00042;
+            this.cloudShiftY += dt * 0.00017;
+            // (the ride's step before the train moves on, as main.js's; a train held still by -trainz holds its
+            // shot too)
+            if (this.riding && this.ride.trainZ < 0.0) {
+                this.stepShot(dt);
+            }
+            // (everything streamed in at once: the first frame, a test still, or the train sent elsewhere)
+            const urgent = frameIndex == 0 || this.test || this.jumped;
+            this.urgent = urgent;
+            this.jumped = false;
+            // A new take (main.js's onCut): the train and the water settle at once.
+            if (this.cameraman.cuts != this.renderedCuts) {
+                this.renderedCuts = this.cameraman.cuts;
+                this.train.cut();
+                this.water.cut();
+            }
+            // The train first: the camera may ride in it (and it lights the bores it stands in)
+            const sFront = this.trainFront();
+            this.sFront = sFront;
+            this.train.place(sFront, this.time, this.trainSpeed, dt, this.tod.numbers[LAMPS], urgent);
+            this.placeCamera();
+            // The floating origin follows the ride in 1024 m steps.
+            this.originZ = Math.floor(this.focusZ() / ORIGIN_STEP) * ORIGIN_STEP;
+            // (the place the director is about to send the train to: a piece built every quarter second, as
+            // each costs its frame some time, or every frame once the cut waits for it)
+            const elsewhere = this.inspect ? NaN : this.cameraman.elsewhere;
+            const elsewhereZ = elsewhere == elsewhere ? this.world.value.track.zOfS(elsewhere) : NaN;
+            let elsewhereNow = this.cameraman.travelling || this.time - this.elsewhereBuiltAt >= ELSEWHERE_INTERVAL;
+            if (this.streamChunks(frameIndex, this.cameraEye[2], elsewhereZ, elsewhereNow, urgent)) {
+                this.elsewhereBuiltAt = this.time;
+                elsewhereNow = this.cameraman.travelling;
+            }
+            if (this.water.stream(frameIndex, this.cameraEye[2], elsewhereZ, elsewhereNow, urgent)) {
+                this.elsewhereBuiltAt = this.time;
+            }
+            // The reeds grow along the shallows of the water bodies streamed in.
+            for (const src of this.water.takeFresh()) {
+                this.grass.addWater(src);
+            }
+            for (const index of this.water.takeDropped()) {
+                this.grass.dropWater(index);
+            }
+        }
+
         record(frameIndex: int, index: int) {
+            // (the ride first: the GPU's members are borrowed after it)
+            this.advanceRide(frameIndex);
             const queuedFrame = this.queuedFrames[frameIndex % this.queuedFrames.length];
             const constantBuffer = this.constantBuffer;
             const pool = this.descriptorPool;
@@ -1338,14 +1513,13 @@ namespace GoldenLineNri {
                 return;
             }
 
-            this.time = this.args.clock >= 0.0 ? this.args.clock : frameIndex / 60.0;
-            // The train first (it lights the bores it stands in): placed on the line, its wheels, rods, lamps and fire
-            const sFront = this.trainFront();
-            this.train.place(sFront, this.time, TRAIN_SPEED, this.frameDt(), this.tod.numbers[LAMPS], frameIndex == 0);
+            const dt = this.frameDt();
+            const urgent = this.urgent;
+            const sFront = this.sFront;
             this.updateConstants();
             const slot = frameIndex % this.queuedFrames.length;
-            this.train.update(slot, sFront, this.time, TRAIN_SPEED, this.frameDt(), this.originZ, this.tod.numbers[LAMPS], this.cameraEye[0],
-                this.cameraEye[1], this.cameraEye[2] - this.originZ, false);
+            this.train.update(slot, sFront, this.time, this.trainSpeed, dt, this.originZ, this.tod.numbers[LAMPS], this.cameraEye[0],
+                this.cameraEye[1], this.cameraEye[2] - this.originZ, this.view == VIEW_SEAT);
             constantBuffer.write((slot * COPIES + COPY_MAIN) * this.constantStride, Ref(this.constants[0]), GLOBALS_SIZE);
             // The sun's cascades fitted to the view, and the Globals seen from each one's camera
             this.updateShadows();
@@ -1358,7 +1532,7 @@ namespace GoldenLineNri {
             }
             // The water's mirror: which body owns it this frame, and the world reflected in it
             this.water.choose(this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - this.originZ, this.originZ,
-                1.0 / 60.0);
+                dt);
             const mirrorOn = this.water.mirrorOn;
             if (mirrorOn) {
                 this.updateMirrorConstants(this.water.mirrorLevel, this.water.mirrorMistDrop(this.cameraEye[1]));
@@ -1392,21 +1566,38 @@ namespace GoldenLineNri {
             commandBuffer.dispatch(1, 1, 1);
             commandBuffer.bufferBarrier(shBuffer, NriBufferState.Storage, NriBufferState.PixelShaderResource);
 
-            // The trees in view, sorted into their draw lists
+            // The trees in view, sorted into their draw lists; kept out of the shot's viewpoint
+            const shot = this.cameraman.shot;
+            const rule = this.inspect ? VEG_CLEAR_NONE : shot == SHOT_BRIDGE ? VEG_CLEAR_BRIDGE : shot == SHOT_TRACKSIDE ? VEG_CLEAR_TRACKSIDE
+                : shot == SHOT_DRONE ? VEG_CLEAR_DRONE : VEG_CLEAR_NONE;
+            const fl = Math.sqrt((this.cameraTarget[0] - this.cameraEye[0]) * (this.cameraTarget[0] - this.cameraEye[0])
+                + (this.cameraTarget[1] - this.cameraEye[1]) * (this.cameraTarget[1] - this.cameraEye[1])
+                + (this.cameraTarget[2] - this.cameraEye[2]) * (this.cameraTarget[2] - this.cameraEye[2]));
+            this.trees.keepViewOpen(rule, this.cameraman.cuts, this.treesJumped, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
+                (this.cameraTarget[1] - this.cameraEye[1]) / fl, this.fov, this.originZ, this.cameraEye[0], this.cameraEye[2] - this.originZ);
+            this.treesJumped = false;
             this.trees.cull(commandBuffer, slot, this.originZ, this.constants, this.cameraEye[0], this.cameraEye[1],
                 this.cameraEye[2] - this.originZ, deg(this.fov), this.time);
             // The grass, wheat and flowers in view, placed into their draw lists; the reeds near the camera
             this.grass.place(commandBuffer, slot, this.originZ, this.constants, this.cameraEye[0], this.cameraEye[1],
-                this.cameraEye[2] - this.originZ, this.time, frameIndex == 0);
+                this.cameraEye[2] - this.originZ, this.time, urgent);
             // The permanent way and everything beside the line: the tunnel state, the stone window and the
             // lineside pools re-packed about the camera
             const train = this.train;
+            this.structures.dazzle = this.dazzle;
+            this.structures.setClearPoles(this.inspect ? [] : this.cameraman.clearPoles());
             this.structures.update(commandBuffer, frameIndex, slot, this.originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
                 this.cameraTarget[2] - this.cameraEye[2], train.vehiclePoint(0, 0.0, 2.45, -4.9), train.vehiclePoint(0, 0.0, 1.95, 6.85),
-                train.vehiclePoint(0, 0.0, 0.0, 0.0)[2], this.tod.numbers[LAMPS], frameIndex == 0);
+                train.vehiclePoint(0, 0.0, 0.0, 0.0)[2], this.tod.numbers[LAMPS], this.view != VIEW_OUTSIDE, urgent);
             // The engine's steam: moved on, lit and splatted, into this frame's buffers
-            this.updateSteam(commandBuffer, slot, frameIndex == 0);
-            this.updateBirds(slot, frameIndex == 0);
+            // (the flocks begin again with the plume, as the Donut example's updateSteam has them)
+            if (this.steamCut) {
+                this.birdsCut = true;
+            }
+            this.updateSteam(commandBuffer, slot, this.steamCut);
+            this.steamCut = false;
+            this.updateBirds(slot, this.birdsCut);
+            this.birdsCut = false;
             this.updateMotes(slot);
             commandBuffer.setDescriptorPool(pool);
 
@@ -1473,8 +1664,10 @@ namespace GoldenLineNri {
                 commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
             }
             commandBuffer.textureBarrier(hdr, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
-            // The glow of whatever is brighter than daylight (the eye's opening in a bore comes with the eye)
-            this.bloom.setGlare(0.0, 0.0);
+            // The glow of whatever is brighter than daylight, wider while the eye is open in a bore (main.js's
+            // setGlare, with the shot's own glare)
+            const open = this.view == VIEW_SEAT ? 0.0 : Math.min(1.0, Math.max(0.0, (this.exposureAdapt - 1.0) / (EYE_OPEN - 1.0)));
+            this.bloom.setGlare(open, this.shotGlare);
             this.bloom.draw(commandBuffer);
 
             // The tone mapping into the back buffer (its sRGB view)
@@ -1491,7 +1684,7 @@ namespace GoldenLineNri {
 
             let presentFrom = NriTextureState.ColorAttachment;
             const readbackBuffer = this.readbackBuffer;
-            if (readbackBuffer && frameIndex == TEST_FRAMES - 1) {
+            if (readbackBuffer && frameIndex == this.testFrames - 1) {
                 commandBuffer.textureBarrier(texture, NriTextureState.ColorAttachment, NriTextureState.CopySource);
                 commandBuffer.readbackTextureToBuffer(readbackBuffer, this.rowPitch, texture, this.width, this.height);
                 presentFrom = NriTextureState.CopySource;
@@ -1526,6 +1719,10 @@ namespace GoldenLineNri {
                 device.waitIdle();
                 this.destroySizedTargets();
                 for (const chunk of this.chunks) {
+                    chunk.vertexBuffer.destroy();
+                    chunk.indexBuffer.destroy();
+                }
+                for (const chunk of this.droppedChunks) {
                     chunk.vertexBuffer.destroy();
                     chunk.indexBuffer.destroy();
                 }
