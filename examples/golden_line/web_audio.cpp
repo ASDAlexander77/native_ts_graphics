@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdint>
@@ -36,8 +37,14 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
+#if defined(__ANDROID__) || defined(__linux__)
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 
 #include "../../core/donut_api.h"
 
@@ -139,6 +146,9 @@ namespace webaudio
         double sampleRate = 48000.0;
         std::vector<int> inputs;
         float values[QUANTUM];
+        // the a-rate target's step for the last tau seen (an exp a frame otherwise)
+        double stepTau = -1.0;
+        double stepK = 0.0;
 
         void insert(Event e, double sampleRate)
         {
@@ -351,7 +361,12 @@ namespace webaudio
                     converged = quantumTime > targetStart + 10.0 * e.tau
                         || (target == 0.0 ? std::fabs(last) < 1e-20 : std::fabs(target - last) < 1.5e-6 * std::fabs(last));
                 }
-                double k = float(1.0 - std::exp(-1.0 / (sampleRate * e.tau)));
+                if (e.tau != stepTau)
+                {
+                    stepTau = e.tau;
+                    stepK = float(1.0 - std::exp(-1.0 / (sampleRate * e.tau)));
+                }
+                double k = stepK;
                 v = converged ? target : begins || f != lastFrame + 1.0 ? last : last + (target - last) * k;
             }
             return v;
@@ -359,6 +374,13 @@ namespace webaudio
     };
 
     struct Context;
+
+    // a * b, written out: what std::complex's operator* gives for finite values, without the call into the
+    // runtime (__mulsc3, for the NaN and infinity cases) clang makes of it unless fast math is on
+    inline std::complex<float> mul(std::complex<float> a, std::complex<float> b)
+    {
+        return { a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real() };
+    }
 
     // The convolver's engine: uniformly partitioned convolution in two stages, the head in quantum-sized
     // blocks (no latency) and the tail in larger ones, each block's spectrum multiplied by the response's.
@@ -412,7 +434,7 @@ namespace webaudio
                             w = std::conj(w);
                         }
                         std::complex<float> u = x[i + j];
-                        std::complex<float> v = x[i + j + len / 2] * w;
+                        std::complex<float> v = mul(x[i + j + len / 2], w);
                         x[i + j] = u + v;
                         x[i + j + len / 2] = u - v;
                     }
@@ -443,6 +465,9 @@ namespace webaudio
         int filled = 0;                                // samples of the current block taken in
         std::vector<float> output;                     // the result for the block being played
         std::vector<std::complex<float>> scratch;
+        // the tail: the older blocks' part of the next result, summed a share at a time while a block fills
+        std::vector<std::complex<float>> older;
+        int olderDone = 1;                             // partitions summed into `older` so far (from 1)
 
         void init(const float* taps, int length, int blockSize, int from, int to)
         {
@@ -472,6 +497,24 @@ namespace webaudio
             input.assign(2 * block, 0.0f);
             filled = 0;
             output.assign(block, 0.0f);
+            older.assign(bins, {});
+            olderDone = 1;
+        }
+
+        // partitions [olderDone, upTo) of the older blocks into `older` (partition p meets the block p back from
+        // the one being filled: history[(head + p - 1) % partitions], head the newest finished block)
+        void sumOlder(int upTo)
+        {
+            int bins = block + 1;
+            for (; olderDone < upTo; olderDone++)
+            {
+                const std::complex<float>* h = response.data() + size_t(olderDone) * bins;
+                const std::complex<float>* x = history.data() + size_t((head + olderDone - 1) % partitions) * bins;
+                for (int k = 0; k < bins; k++)
+                {
+                    older[k] += mul(h[k], x[k]);
+                }
+            }
         }
 
         void runBlock()
@@ -482,16 +525,34 @@ namespace webaudio
                 scratch[i] = input[i];
             }
             fft->transform(scratch.data(), false);
-            head = (head + partitions - 1) % partitions;
-            std::copy(scratch.begin(), scratch.begin() + bins, history.begin() + size_t(head) * bins);
-            std::fill(scratch.begin(), scratch.end(), std::complex<float>());
-            for (int p = 0; p < partitions; p++)
+            if (offset != 0)
             {
-                const std::complex<float>* h = response.data() + size_t(p) * bins;
-                const std::complex<float>* x = history.data() + size_t((head + p) % partitions) * bins;
+                // the tail: the older blocks' share is summed already (what is left of it, now); this block's last
+                sumOlder(partitions);
+                head = (head + partitions - 1) % partitions;
+                std::copy(scratch.begin(), scratch.begin() + bins, history.begin() + size_t(head) * bins);
+                const std::complex<float>* h = response.data();
                 for (int k = 0; k < bins; k++)
                 {
-                    scratch[k] += h[k] * x[k];
+                    scratch[k] = older[k] + mul(h[k], scratch[k]);
+                }
+                std::fill(scratch.begin() + bins, scratch.end(), std::complex<float>());
+                std::fill(older.begin(), older.end(), std::complex<float>());
+                olderDone = 1;
+            }
+            else
+            {
+                head = (head + partitions - 1) % partitions;
+                std::copy(scratch.begin(), scratch.begin() + bins, history.begin() + size_t(head) * bins);
+                std::fill(scratch.begin(), scratch.end(), std::complex<float>());
+                for (int p = 0; p < partitions; p++)
+                {
+                    const std::complex<float>* h = response.data() + size_t(p) * bins;
+                    const std::complex<float>* x = history.data() + size_t((head + p) % partitions) * bins;
+                    for (int k = 0; k < bins; k++)
+                    {
+                        scratch[k] += mul(h[k], x[k]);
+                    }
                 }
             }
             for (int k = 1; k < block; k++)
@@ -527,6 +588,9 @@ namespace webaudio
             }
             std::memcpy(input.data() + block + filled, in, sizeof(float) * count);
             filled += count;
+            // a share of the older blocks' sum each call, so that the block's end has only its own to do
+            int calls = block / count;
+            sumOlder(1 + int((long long)(partitions - 1) * (filled / count) / calls));
             if (filled == block)
             {
                 runBlock();
@@ -538,12 +602,19 @@ namespace webaudio
 
     struct ConvolverChannel
     {
+        static constexpr int HEAD = 2048;
+        static constexpr int TAIL_BLOCK = 2048;
         std::vector<ConvolverStage> stages;
+        // Silent input for longer than the response (and the blocks in flight): every buffer and spectrum is
+        // zero, so is the output, and only the tail's place in its block is kept (as Chrome stops rendering a
+        // convolver whose input has been silent for its tail time).
+        long long silentFor = 0;
+        long long silentEnough = 0;
 
         void init(const float* taps, int length)
         {
-            constexpr int HEAD = 2048;
-            constexpr int TAIL_BLOCK = 2048;
+            silentFor = 0;
+            silentEnough = (long long)length + 4LL * TAIL_BLOCK + 4LL * QUANTUM;
             stages.clear();
             stages.emplace_back();
             stages.back().init(taps, length, QUANTUM, 0, std::min(length, HEAD));
@@ -557,6 +628,28 @@ namespace webaudio
         void process(const float* in, float* out)
         {
             std::memset(out, 0, sizeof(float) * QUANTUM);
+            bool silent = true;
+            for (int i = 0; i < QUANTUM && silent; i++)
+            {
+                silent = in[i] == 0.0f;
+            }
+            silentFor = silent ? silentFor + QUANTUM : 0;
+            if (silentFor > silentEnough)
+            {
+                for (ConvolverStage& s : stages)
+                {
+                    if (s.offset != 0)
+                    {
+                        s.filled += QUANTUM;
+                        if (s.filled == s.block)
+                        {
+                            s.filled = 0;
+                            s.olderDone = 1;
+                        }
+                    }
+                }
+                return;
+            }
             for (ConvolverStage& s : stages)
             {
                 s.process(in, out, QUANTUM);
@@ -647,6 +740,8 @@ namespace webaudio
         double a = 0.0, b = 0.0, c = 0.0;
         std::shared_ptr<const Buffer> buffer;
         std::shared_ptr<std::vector<float>> data;
+        // a convolver's response, partitioned and transformed on the caller's thread (the renderer swaps it in)
+        std::shared_ptr<std::vector<ConvolverChannel>> channels;
     };
 
     double linearToDb(double x)
@@ -672,6 +767,7 @@ namespace webaudio
         std::vector<Command> taking;
         int nextNode = 1;
         int nextBuffer = 1;
+        std::unordered_set<int> callerConvolvers;                    // the caller's: the convolver nodes
         std::unordered_map<int, std::shared_ptr<Buffer>> buffers;     // the caller's
 
         // realtime
@@ -679,8 +775,17 @@ namespace webaudio
         ma_device device;
         bool deviceOpen = false;
         std::atomic<bool> suspended{ false };
+        // Rendered ahead on a thread of its own into a ring the device's callback copies from (as Chrome renders
+        // ahead of the output): the callback's thread may be a slow core's, and a quantum that takes long is
+        // covered by what is queued. (RING_AHEAD frames: about 43 ms at 48 kHz.)
+        static constexpr int RING_FRAMES = 8192;
+        static constexpr int RING_AHEAD = 2048;
+        std::vector<float> ring;
+        std::atomic<uint64_t> ringWritten{ 0 };
+        std::atomic<uint64_t> ringRead{ 0 };
+        std::thread renderer;
+        std::atomic<bool> stopping{ false };
         Bus played;
-        int playedAt = QUANTUM;
 
         // offline: what reached the destination
         std::vector<float> recording;
@@ -904,9 +1009,16 @@ namespace webaudio
                         n->impulse = c.buffer;
                         for (int ch = 0; ch < 2; ch++)
                         {
-                            const Buffer& b = *c.buffer;
-                            const std::vector<float>& taps = b.data[std::min(ch, b.channels - 1)];
-                            n->conv[ch].init(taps.data(), b.length);
+                            if (c.channels)
+                            {
+                                std::swap(n->conv[ch], (*c.channels)[ch]);
+                            }
+                            else
+                            {
+                                const Buffer& b = *c.buffer;
+                                const std::vector<float>& taps = b.data[std::min(ch, b.channels - 1)];
+                                n->conv[ch].init(taps.data(), b.length);
+                            }
                         }
                     }
                     else
@@ -1244,28 +1356,39 @@ namespace webaudio
                 a1 = d1 * scale;
                 a2 = d2 * scale;
             };
+            // Per frame while a parameter varies: worked out once for every channel, and again only where the
+            // frequency, Q or detune differ from the frame before (the same inputs give the same coefficients).
+            static thread_local double cb0[QUANTUM], cb1[QUANTUM], cb2[QUANTUM], ca1[QUANTUM], ca2[QUANTUM];
             coefficients(0);
+            cb0[0] = b0; cb1[0] = b1; cb2[0] = b2; ca1[0] = a1; ca2[0] = a2;
+            if (varying)
+            {
+                const float* f = n.params[0].values;
+                const float* q = n.params[1].values;
+                const float* d = n.params[2].values;
+                for (int i = 1; i < QUANTUM; i++)
+                {
+                    if (f[i] != f[i - 1] || q[i] != q[i - 1] || d[i] != d[i - 1])
+                    {
+                        coefficients(i);
+                    }
+                    cb0[i] = b0; cb1[i] = b1; cb2[i] = b2; ca1[i] = a1; ca2[i] = a2;
+                }
+            }
             n.out.channels = n.in.channels;
             for (int c = 0; c < n.in.channels; c++)
             {
                 double x1 = n.x1[c], x2 = n.x2[c], y1 = n.y1[c], y2 = n.y2[c];
                 for (int i = 0; i < QUANTUM; i++)
                 {
-                    if (varying && i > 0)
-                    {
-                        coefficients(i);
-                    }
+                    int j = varying ? i : 0;
                     float x = n.in.data[c][i];
-                    float y = float(b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2);
+                    float y = float(cb0[j] * x + cb1[j] * x1 + cb2[j] * x2 - ca1[j] * y1 - ca2[j] * y2);
                     n.out.data[c][i] = y;
                     x2 = x1;
                     x1 = x;
                     y2 = y1;
                     y1 = y;
-                }
-                if (varying && c + 1 < n.in.channels)
-                {
-                    coefficients(0);
                 }
                 n.x1[c] = x1;
                 n.x2[c] = x2;
@@ -1843,22 +1966,47 @@ namespace webaudio
     {
         Context* ctx = static_cast<Context*>(device->pUserData);
         float* out = static_cast<float*>(output);
-        for (ma_uint32 i = 0; i < frameCount; i++)
+        ma_uint32 taken = 0;
+        if (!ctx->suspended.load())
         {
-            if (ctx->suspended.load())
+            uint64_t read = ctx->ringRead.load(std::memory_order_relaxed);
+            uint64_t written = ctx->ringWritten.load(std::memory_order_acquire);
+            taken = ma_uint32(std::min<uint64_t>(written - read, frameCount));
+            for (ma_uint32 i = 0; i < taken; i++)
             {
-                out[i * 2] = 0.0f;
-                out[i * 2 + 1] = 0.0f;
+                size_t at = size_t((read + i) % Context::RING_FRAMES) * 2;
+                out[i * 2] = ctx->ring[at];
+                out[i * 2 + 1] = ctx->ring[at + 1];
+            }
+            ctx->ringRead.store(read + taken, std::memory_order_release);
+        }
+        // suspended (time stands still), or the renderer behind: silence
+        std::memset(out + size_t(taken) * 2, 0, sizeof(float) * 2 * (frameCount - taken));
+    }
+
+    // The renderer's thread: keeps RING_AHEAD frames queued, a quantum at a time, while not suspended.
+    void renderAhead(Context* ctx)
+    {
+#if defined(__ANDROID__) || defined(__linux__)
+        setpriority(PRIO_PROCESS, 0, -16);  // Android's THREAD_PRIORITY_AUDIO (ignored where not allowed)
+#endif
+        while (!ctx->stopping.load())
+        {
+            uint64_t written = ctx->ringWritten.load(std::memory_order_relaxed);
+            uint64_t read = ctx->ringRead.load(std::memory_order_acquire);
+            if (ctx->suspended.load() || written - read + QUANTUM > uint64_t(Context::RING_AHEAD))
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 continue;
             }
-            if (ctx->playedAt == QUANTUM)
+            ctx->renderQuantum(ctx->played);
+            for (int i = 0; i < QUANTUM; i++)
             {
-                ctx->renderQuantum(ctx->played);
-                ctx->playedAt = 0;
+                size_t at = size_t((written + i) % Context::RING_FRAMES) * 2;
+                ctx->ring[at] = ctx->played.data[0][i];
+                ctx->ring[at + 1] = ctx->played.data[1][i];
             }
-            out[i * 2] = ctx->played.data[0][ctx->playedAt];
-            out[i * 2 + 1] = ctx->played.data[1][ctx->playedAt];
-            ctx->playedAt++;
+            ctx->ringWritten.store(written + QUANTUM, std::memory_order_release);
         }
     }
 }
@@ -1885,15 +2033,30 @@ extern "C"
             config.sampleRate = ma_uint32(sampleRate);
             config.dataCallback = dataCallback;
             config.pUserData = ctx.get();
-            config.performanceProfile = ma_performance_profile_low_latency;
-            if (ma_device_init(nullptr, &config, &ctx->device) != MA_SUCCESS)
+            ctx->ring.assign(size_t(Context::RING_FRAMES) * 2, 0.0f);
+            ctx->renderer = std::thread(renderAhead, ctx.get());
+            // Low latency first; if that device won't open or start, a conservative one. (On Android low
+            // latency asks AAudio for an MMAP stream, whose start can fail as "disconnected" when the
+            // endpoint is taken, as on a Galaxy S23; the conservative profile goes through the mixer.)
+            const ma_performance_profile profiles[] = { ma_performance_profile_low_latency, ma_performance_profile_conservative };
+            for (ma_performance_profile profile : profiles)
             {
-                return nullptr;
-            }
-            ctx->deviceOpen = true;
-            if (ma_device_start(&ctx->device) != MA_SUCCESS)
-            {
+                config.performanceProfile = profile;
+                if (ma_device_init(nullptr, &config, &ctx->device) != MA_SUCCESS)
+                {
+                    continue;
+                }
+                if (ma_device_start(&ctx->device) == MA_SUCCESS)
+                {
+                    ctx->deviceOpen = true;
+                    break;
+                }
                 ma_device_uninit(&ctx->device);
+            }
+            if (!ctx->deviceOpen)
+            {
+                ctx->stopping.store(true);
+                ctx->renderer.join();
                 return nullptr;
             }
         }
@@ -1910,6 +2073,11 @@ extern "C"
         if (ctx->deviceOpen)
         {
             ma_device_uninit(&ctx->device);
+        }
+        if (ctx->renderer.joinable())
+        {
+            ctx->stopping.store(true);
+            ctx->renderer.join();
         }
         delete ctx;
     }
@@ -1941,6 +2109,10 @@ extern "C"
         c.op = kind;
         c.a = a;
         int id = c.node;
+        if (kind == KIND_CONVOLVER)
+        {
+            ctx->callerConvolvers.insert(id);
+        }
         ctx->queue(std::move(c));
         return id;
     }
@@ -1968,6 +2140,7 @@ extern "C"
     // Disconnects the node from everything and lets it go.
     DONUT_API void Donut_FreeWebAudioNode(WebAudio* webAudio, int node)
     {
+        webAudio->callerConvolvers.erase(node);
         Command c{ Command::FREE };
         c.node = node;
         webAudio->queue(std::move(c));
@@ -2038,6 +2211,16 @@ extern "C"
         Command c{ Command::SET_BUFFER };
         c.node = node;
         c.buffer = it->second;
+        if (ctx->callerConvolvers.count(node) != 0)
+        {
+            // (the partitioning and the transforms of a long response would hold up a quantum)
+            const Buffer& b = *c.buffer;
+            c.channels = std::make_shared<std::vector<ConvolverChannel>>(2);
+            for (int ch = 0; ch < 2; ch++)
+            {
+                (*c.channels)[ch].init(b.data[std::min(ch, b.channels - 1)].data(), b.length);
+            }
+        }
         ctx->queue(std::move(c));
     }
 
