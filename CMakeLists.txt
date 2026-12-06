@@ -1641,7 +1641,7 @@ add_tslang_example_test(basic_triangle_nri)
 # examples/golden_line are shared).
 # (Donut's blit, shaders/framework, fills the train's textures' mip chains as Donut's TextureCache does.)
 add_tslang_nri_example(golden_line_nri SOURCE examples/golden_line_nri/golden_line_nri.ts SHADERS golden_line_shaders DONUT_SHADERS
-    core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts MEDIA golden_line)
+    core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts MEDIA golden_line fonts/OpenSans)
 add_tslang_example_test(golden_line_nri)
 # (the lake by the opening, from above: the water and its mirror)
 add_tslang_example_test(golden_line_nri SUFFIX lake ARGS -eye 200 30 1500 -target 260 -5 1800)
@@ -1653,6 +1653,8 @@ add_tslang_example_test(golden_line_nri SUFFIX train ARGS -clock 0 -trainz 1120 
 add_tslang_example_test(golden_line_nri SUFFIX train_dusk ARGS -clock 0 -time 0.8 -trainz 1120 -eye 25 3 990 -target 18 1 1030)
 add_tslang_example_test(golden_line_nri SUFFIX seat ARGS -clock 0 -shot seat)
 add_tslang_example_test(golden_line_nri SUFFIX cab ARGS -clock 0 -shot cab)
+# (the HUD and the settings panel, ImGui: every part of the HUD shown at once)
+add_tslang_example_test(golden_line_nri SUFFIX hud ARGS -clock 0 -hud)
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(
@@ -3796,7 +3798,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
-    examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
+    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)

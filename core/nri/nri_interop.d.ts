@@ -1533,8 +1533,8 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_ImguiEndFrame(sample: NriSampleHandle): void;
 // 1 if ImGui uses the mouse (it's over a window, or dragging a widget): the example shouldn't.
 @nodrops declare function Nri_ImguiWantsMouse(): int;
-// A TrueType font (path relative to the executable's folder) at size pixels, as Donut's
-// ImGuiPass.createFont loads it (after Nri_InitImgui); null if it can't be read.
+// A TrueType font (path relative to the executable's folder, or absolute: a system font's) at size
+// pixels, as Donut's ImGuiPass.createFont loads it (after Nri_InitImgui); null if it can't be read.
 @nodrops declare function Nri_ImguiCreateFont(path: string, size: number): NriImguiFontHandle | null;
 // Draws with the font until Nri_ImguiPopFont.
 @nodrops declare function Nri_ImguiPushFont(font: NriImguiFontHandle): void;

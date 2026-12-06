@@ -3,7 +3,7 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import {
     Nri, NriBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout,
-    NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTextureLevels,
+    NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTextureLevels, NriImgui,
 } from "../../core/nri";
 import { NriTrees } from "./golden_line_nri_trees";
 import { NriWater } from "./golden_line_nri_water";
@@ -14,9 +14,10 @@ import { NriSteam } from "./golden_line_nri_steam";
 import { NriBloom } from "./golden_line_nri_bloom";
 import { NriBirds } from "./golden_line_nri_birds";
 import { NriMotes } from "./golden_line_nri_motes";
+import { NriHud } from "./golden_line_nri_hud";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
-import { RideCore, RideOptions, RIDE_OPTION_NAMES, RIDE_OPTION_VALUES, VIEW_OUTSIDE, VIEW_SEAT } from "../golden_line/golden_line_ride";
-import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB } from "../golden_line/golden_line_shots";
+import { RideCore, RideOptions, RIDE_OPTION_NAMES, RIDE_OPTION_VALUES, VIEW_OUTSIDE, VIEW_SEAT, MAX_SPEED } from "../golden_line/golden_line_ride";
+import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB, shTrainLength } from "../golden_line/golden_line_shots";
 import { VEG_CLEAR_NONE, VEG_CLEAR_BRIDGE, VEG_CLEAR_TRACKSIDE, VEG_CLEAR_DRONE } from "../golden_line/golden_line_treecore";
 import { SteamLight } from "../golden_line/golden_line_steamcore";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
@@ -35,8 +36,9 @@ namespace GoldenLineNri {
     // Android. Its generators and cores that need nothing of Donut (golden_line_world.ts, the *core.ts
     // files, golden_line_ride.ts) are shared with the Donut example; its renderers are rewritten here
     // on NRI, one module each. The original's keys: 1-5 the cameras, C into the driver's cab and back
-    // out to the drone, D director mode, W/S the throttle while held; dragging with the left button (a
-    // finger on Android) looks about. The HUD and the sound follow.
+    // out to the drone, D director mode, W/S the throttle while held, H photo mode (Esc, or a click, back out
+    // of it), ? the keys; dragging with the left button (a finger on Android) looks about. The HUD
+    // (golden_line_nri_hud.ts) and the settings panel are drawn with NRIFramework's ImGui. The sound follows.
 
     // Test mode: the frames rendered.
     const TEST_FRAMES = 60;
@@ -54,6 +56,13 @@ namespace GoldenLineNri {
     // the camera keys 1-5 and their cameras (the Donut example's GL_SHOT_ORDER)
     const GL_SHOT_KEYS: NriKey[] = [NriKey.Digit1, NriKey.Digit2, NriKey.Digit3, NriKey.Digit4, NriKey.Digit5];
     const GL_SHOT_ORDER: int[] = [SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL];
+    // the HUD's label for each camera key (controls.js's SHOT_NAMES), in GL_SHOT_ORDER
+    const GL_SHOT_KEY_NAMES: string[] = ["1 Drone", "2 Trackside", "3 Viaduct", "4 Window seat", "5 Tunnel exit"];
+    // the panel's camera buttons, in the original's key order (1-5, C)
+    const GL_SHOT_LABELS: string[] = ["Drone chase", "Beside the rails", "Viaduct", "Window seat", "Out of the tunnel", "Driver's cab"];
+    const GL_PANEL_SHOTS: int[] = [SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB];
+    // a click that wanders no further than this many pixels is a click, not a drag (controls.js's CLICK_SLOP)
+    const CLICK_SLOP = 6.0;
 
     // The original's far plane (14 km; the near plane is the shot's, RideCore.near).
     const Z_FAR = 14000.0;
@@ -76,6 +85,17 @@ namespace GoldenLineNri {
         noShadows = false;
         // -frames <n>: how many frames a -test renders (TEST_FRAMES by default)
         testFrames: int = TEST_FRAMES;
+        // the HUD and the panel (ImGui): -noui neither, -nohud the panel alone; under -test only with -hud
+        // (everything shown at once, in full, the keys too)
+        test = false;
+        hud = false;
+        noHud = false;
+        noUi = false;
+
+        /** Whether ImGui draws (the HUD or the panel). */
+        get ui(): boolean {
+            return !this.noUi && (!this.test || this.hud);
+        }
 
         // Registers the options with the sample (NRIFramework would reject them), then reads them.
         parse(sample: NriSample, argc: int, argv: Ref<string>) {
@@ -88,6 +108,9 @@ namespace GoldenLineNri {
             }
             sample.addExampleOption("-noshadows");
             sample.addExampleOptionWithValues("-frames", 1);
+            sample.addExampleOption("-hud");
+            sample.addExampleOption("-nohud");
+            sample.addExampleOption("-noui");
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -99,6 +122,14 @@ namespace GoldenLineNri {
                     i += used;
                 } else if (arg == "-noshadows") {
                     this.noShadows = true;
+                } else if (arg == "-test") {
+                    this.test = true;
+                } else if (arg == "-hud") {
+                    this.hud = true;
+                } else if (arg == "-nohud") {
+                    this.noHud = true;
+                } else if (arg == "-noui") {
+                    this.noUi = true;
                 } else if (arg == "-frames" && i + 1 < argc) {
                     this.testFrames = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
                     i++;
@@ -147,6 +178,23 @@ namespace GoldenLineNri {
             return "the sky and the ground are the same";
         }
         return "";
+    }
+
+    // -test -hud: the hour in the top left corner, in the HUD's ink (#f6ecda, within 10 a channel): the stills
+    // give some 360 such pixels there, a frame without the HUD none.
+    function checkHud(pixels: int[], width: int, height: int) {
+        const e: int = Math.floor(Math.min(34.0, Math.max(16.0, width * 0.024)));
+        let ink = 0;
+        for (let y = e; y < e + 45 && y < height; y++) {
+            for (let x = e; x < e + 90 && x < width; x++) {
+                const p = pixels[y * width + x];
+                if (Math.abs((p & 0xFF) - 0xf6) <= 10 && Math.abs(((p >> 8) & 0xFF) - 0xec) <= 10 && Math.abs(((p >> 16) & 0xFF) - 0xda) <= 10) {
+                    ink++;
+                }
+            }
+        }
+        console.log(`HUD: ${ink} ink pixels at the hour`);
+        return ink < 150 ? "the HUD's hour is not there" : "";
     }
 
     function destroyDescriptor(descriptor: NriDescriptor | null) {
@@ -218,6 +266,13 @@ namespace GoldenLineNri {
         private bloomReady = false;
         private birds: NriBirds;
         private motes = new NriMotes();
+        // the HUD and photo mode (hud.js), and whether ImGui draws (it, and the panel)
+        private hud: NriHud = new NriHud(shTrainLength());
+        private ui = false;
+        private uiReady = false;
+        // (the faces are loaded on the HUD's first frame, not in initialize: after that call -mm=own takes the
+        // borrow of this.device there as ended, TSLANG_ISSUES 259)
+        private facesLoaded = false;
         private mirrorConstants: f32[] = [];
         private tod: TimeOfDay;
         private originZ: number = 0.0;
@@ -248,6 +303,12 @@ namespace GoldenLineNri {
         private dragStarted = false;
         private dragX = 0.0;
         private dragY = 0.0;
+        // where the press was, how far it has wandered since (a click or a drag), and whether it began on the
+        // HUD's buttons or the panel (no drag then)
+        private pressX = 0.0;
+        private pressY = 0.0;
+        private pressMoved = 0.0;
+        private pressTaken = false;
         // the look the drags gave (radians, for the test's log)
         private lookX = 0.0;
         private lookY = 0.0;
@@ -313,6 +374,9 @@ namespace GoldenLineNri {
             this.setRide(args.ride);
             this.noShadows = args.noShadows;
             this.testFrames = args.testFrames;
+            this.ui = args.ui;
+            this.hud.enabled = args.ui && !args.noHud;
+            this.hud.still = args.test && args.hud;
             this.tod = new TimeOfDay(args.ride.time);
             this.shadowsOn = !args.noShadows;
             if (args.ride.clock >= 0.0) {
@@ -375,11 +439,15 @@ namespace GoldenLineNri {
             let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, this.testFrames);
             if (result == 0 && this.test) {
                 console.log(`Ride: cuts ${this.cameraman.cuts}, jumps ${this.cameraman.jumps}, s ${this.s}, origin ${this.originZ}, chunks ${this.chunks.length}`);
-                console.log(`Input: shot ${this.targetShot}, director ${this.director}, speed ${this.trainSpeed}, look ${this.lookX} ${this.lookY}`);
+                console.log(`Input: shot ${this.targetShot}, director ${this.director}, speed ${this.trainSpeed}, look ${this.lookX} ${this.lookY}, photo ${this.hud.photo}`);
                 console.log(`Trees: ${this.trees.treeCount()}`);
                 console.log(`Reeds: ${this.grass.reedCount()}`);
                 console.log(this.water.describe());
-                const failure = checkFrame(this.readBack(), this.width, this.height);
+                const pixels = this.readBack();
+                let failure = checkFrame(pixels, this.width, this.height);
+                if (failure == "" && this.hud.still && !this.hud.photo && !this.director) {
+                    failure = checkHud(pixels, this.width, this.height);
+                }
                 console.log(failure == "" ? "Test PASSED" : `Test FAILED: ${failure}`);
                 result = failure == "" ? 0 : 1;
             }
@@ -422,6 +490,17 @@ namespace GoldenLineNri {
             }
             if (!this.createQueuedFrames(device, queuedFrameNum)) {
                 return 0;
+            }
+            // The HUD's words and the panel (ImGui), and its shapes' pass: its target comes with the frame's size.
+            if (this.ui) {
+                if (this.sample.initImgui(device) == 0) {
+                    console.log("Cannot initialize ImGui");
+                    return 0;
+                }
+                this.uiReady = true;
+                if (!this.hud.init(device, this.shaders, this.viewFormat, queuedFrameNum)) {
+                    return 0;
+                }
             }
             // The glow of what is brighter than daylight: its targets come with the frame's size.
             if (!this.bloom.init(device, this.shaders)) {
@@ -797,11 +876,15 @@ namespace GoldenLineNri {
                 this.water.setMirror(mirrorView);
             }
             this.mirrorCleared = false;
+            if (this.uiReady && !this.hud.createTarget(device, this.queue, this.width, this.height)) {
+                return false;
+            }
             return true;
         }
 
         destroySizedTargets() {
             this.bloom.releaseTargets();
+            this.hud.releaseTarget();
             destroyDescriptor(this.hdrAttachment);
             destroyDescriptor(this.hdrView);
             destroyDescriptor(this.depthAttachment);
@@ -1457,16 +1540,36 @@ namespace GoldenLineNri {
         // 0.0021 radians a pixel, from the cursor's first move after the press).
         pollInput(dt: number) {
             const sample = this.sample;
+            const hud = this.hud;
             for (let k = 0; k < GL_SHOT_KEYS.length; k++) {
                 if (sample.isKeyToggled(GL_SHOT_KEYS[k]) != 0) {
                     this.setShot(GL_SHOT_ORDER[k]);
+                    hud.reveal(GL_SHOT_KEY_NAMES[k], 3.0, false);
                 }
             }
             if (sample.isKeyToggled(NriKey.C) != 0) {
-                this.setShot(this.targetShot != SHOT_CAB ? SHOT_CAB : SHOT_DRONE);
+                hud.setPhoto(false);
+                const into = this.targetShot != SHOT_CAB;
+                this.setShot(into ? SHOT_CAB : SHOT_DRONE);
+                hud.reveal(into ? "Driver's cab" : GL_SHOT_KEY_NAMES[0], 3.0, false);
             }
             if (sample.isKeyToggled(NriKey.D) != 0) {
+                hud.setPhoto(false);
                 this.setDirector(!this.director);
+                if (this.director) {
+                    hud.hideLabel();
+                } else {
+                    hud.reveal("Manual", 3.0, false);
+                }
+            }
+            if (sample.isKeyToggled(NriKey.H) != 0 && !this.director) {
+                hud.togglePhoto();
+            }
+            if (sample.isKeyToggled(NriKey.Escape) != 0) {
+                hud.setPhoto(false);
+            }
+            if (sample.isKeyToggled(NriKey.Slash) != 0) {
+                hud.reveal("Controls", 6.0, true);
             }
             const throttle = (sample.isKeyPressed(NriKey.W) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.S) != 0 ? 1.0 : 0.0);
             if (throttle != 0.0) {
@@ -1474,9 +1577,30 @@ namespace GoldenLineNri {
             }
             const x = sample.getMouseX();
             const y = sample.getMouseY();
-            if (sample.isButtonPressed(0) != 0) {
+            hud.mouseX = x;
+            hud.mouseY = y;
+            const down = sample.isButtonPressed(0) != 0;
+            if (down && !this.dragging) {
+                // a press on one of the HUD's buttons, or on the panel, is not a drag on the scene
+                this.pressTaken = hud.press(x, y) || (this.uiReady && NriImgui.wantsMouse() != 0);
+                // (the sound button's press: the sound comes in a later stage)
+                hud.takeSoundPress();
+                this.pressX = x;
+                this.pressY = y;
+                this.pressMoved = 0.0;
+            } else if (!down && this.dragging && !this.pressTaken && this.pressMoved < CLICK_SLOP && !this.director) {
+                // in photo mode a click is the way back
+                hud.setPhoto(false);
+            }
+            // (ImGui learns where the press is only in this frame's UI, after this: a press that came with its
+            // move onto the panel shows as the panel's from the next frame on, before the drag's first look)
+            if (down && this.uiReady && NriImgui.wantsMouse() != 0) {
+                this.pressTaken = true;
+            }
+            if (down) {
+                this.pressMoved = Math.max(this.pressMoved, Math.sqrt((x - this.pressX) * (x - this.pressX) + (y - this.pressY) * (y - this.pressY)));
                 if (this.dragging && (x != this.dragX || y != this.dragY)) {
-                    if (this.dragStarted && !this.inspect) {
+                    if (this.dragStarted && !this.inspect && !this.pressTaken) {
                         this.cameraman.addLook((x - this.dragX) * 0.0023, (y - this.dragY) * 0.0021);
                         this.lookX += (x - this.dragX) * 0.0023;
                         this.lookY += (y - this.dragY) * 0.0021;
@@ -1492,6 +1616,84 @@ namespace GoldenLineNri {
             }
             this.dragX = x;
             this.dragY = y;
+        }
+
+        // The HUD's frame (the Donut example's onAnimate and its ImGui pass): what it reads from the ride, its
+        // clock (the frame's time, held still by nothing but a -test), its words and shapes, and the panel.
+        updateHud() {
+            if (!this.ui) {
+                return;
+            }
+            const hud = this.hud;
+            const ride = hud.ride;
+            const world = this.world.value;
+            ride.t = this.tod.t;
+            ride.stars = this.tod.numbers[STARS];
+            ride.sFront = this.sFront;
+            ride.valley = world.terrain.biomeAt(world.track.zOfS(ride.sFront)).viaduct;
+            ride.speed = this.trainSpeed;
+            ride.topSpeed = MAX_SPEED;
+            ride.inCab = this.targetShot == SHOT_CAB;
+            ride.director = this.director;
+            hud.update(world, this.test ? 1.0 / 60.0 : this.sample.getFrameTime());
+            if (!this.uiReady) {
+                return;
+            }
+            if (!this.facesLoaded) {
+                this.facesLoaded = true;
+                hud.loadFaces();
+            }
+            hud.width = this.width;
+            hud.height = this.height;
+            this.sample.imguiNewFrame();
+            hud.build();
+            // photo mode clears the screen, the panel too
+            if (!hud.photo) {
+                this.buildPanel();
+            }
+            this.sample.imguiRender();
+        }
+
+        // The settings window (the Donut example's UserInterface): the hour, the clock's and the train's speeds,
+        // whether the ride runs, director mode and the cameras.
+        buildPanel() {
+            const hud = this.hud;
+            const tod = this.tod;
+            // (under the HUD's hour while the HUD is up)
+            if (hud.enabled && !this.director) {
+                NriImgui.setNextWindowPos(Math.min(34.0, Math.max(16.0, this.width * 0.024)), 96.0);
+            } else {
+                NriImgui.setNextWindowPos(10.0, 10.0);
+            }
+            NriImgui.begin("The Golden Line", 1);
+            const t = NriImgui.sliderFloat("Hour", tod.t, 0.0, 1.0);
+            if (t != tod.t) {
+                tod.set(t);
+            }
+            tod.speed = NriImgui.sliderFloat("Day speed", tod.speed, 0.0, 20.0);
+            // the train's speed (hud.js's gauge, in km/h), set only when dragged; W/S too
+            const kmh: int = Math.round(this.trainSpeed * 3.6);
+            const setKmh = NriImgui.sliderInt("Speed (km/h)", kmh, 0, 130);
+            if (setKmh != kmh) {
+                this.setSpeed(setKmh / 3.6);
+            }
+            this.riding = NriImgui.checkbox("Ride", this.riding ? 1 : 0) != 0;
+            NriImgui.sameLine();
+            const director = NriImgui.checkbox("Director", this.director ? 1 : 0) != 0;
+            if (director != this.director) {
+                this.setDirector(director);
+            }
+            // the original's camera keys (shots.js's labels); the one asked for, while the train travels to it
+            const shot = this.targetShot;
+            for (let k = 0; k < GL_SHOT_LABELS.length; k++) {
+                if (k > 0 && k != 3) {
+                    NriImgui.sameLine();
+                }
+                if (NriImgui.radioButton(GL_SHOT_LABELS[k], shot == GL_PANEL_SHOTS[k] ? 1 : 0) != 0) {
+                    this.setShot(GL_PANEL_SHOTS[k]);
+                }
+            }
+            NriImgui.end();
         }
 
         // The frame's ride (the Donut example's onAnimate and the start of its render): the clock, the shot
@@ -1544,6 +1746,7 @@ namespace GoldenLineNri {
             for (const index of this.water.takeDropped()) {
                 this.grass.dropWater(index);
             }
+            this.updateHud();
         }
 
         record(frameIndex: int, index: int) {
@@ -1599,6 +1802,9 @@ namespace GoldenLineNri {
             const texture = this.swapChain.texture(index);
             const commandBuffer = this.frames.commandBuffer(frameIndex);
             commandBuffer.begin();
+            if (this.uiReady) {
+                this.sample.copyImguiData(commandBuffer);
+            }
             commandBuffer.setDescriptorPool(pool);
 
             // Without the cascades: the shadow maps cleared to the far plane once (D3D12 wants depth textures
@@ -1727,9 +1933,15 @@ namespace GoldenLineNri {
             this.bloom.setGlare(open, this.shotGlare);
             this.bloom.draw(commandBuffer);
 
-            // The tone mapping into the back buffer (its sRGB view)
+            // The tone mapping into the back buffer (its sRGB view), or, when the HUD has shapes to lay over the
+            // frame, into its target of the same format, which the HUD's pass then draws into the back buffer
+            const shapes = this.hud.drawsShapes;
             commandBuffer.textureBarrier(texture, NriTextureState.Undefined, NriTextureState.ColorAttachment);
-            commandBuffer.beginRendering(this.swapChain.colorAttachment(index));
+            if (shapes) {
+                this.hud.beginFrameTarget(commandBuffer);
+            } else {
+                commandBuffer.beginRendering(this.swapChain.colorAttachment(index));
+            }
             commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
             commandBuffer.setScissor(0, 0, this.width, this.height);
             commandBuffer.setDescriptorPool(pool);
@@ -1737,6 +1949,18 @@ namespace GoldenLineNri {
             commandBuffer.setDescriptorSet(0, queuedFrame.tonemapSet);
             commandBuffer.setPipeline(tonemapPipeline);
             commandBuffer.draw(3, 1, 0, 0);
+            if (shapes) {
+                commandBuffer.endRendering();
+                this.hud.endFrameTarget(commandBuffer, slot);
+                commandBuffer.beginRendering(this.swapChain.colorAttachment(index));
+                commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
+                commandBuffer.setScissor(0, 0, this.width, this.height);
+                this.hud.draw(commandBuffer, slot);
+            }
+            // The HUD's words and the panel (their colours stored as they are: the HUD's are linear already)
+            if (this.uiReady) {
+                this.sample.drawImguiUnconverted(commandBuffer, this.viewFormat);
+            }
             commandBuffer.endRendering();
 
             let presentFrom = NriTextureState.ColorAttachment;
@@ -1749,6 +1973,9 @@ namespace GoldenLineNri {
             commandBuffer.textureBarrier(texture, presentFrom, NriTextureState.Present);
             commandBuffer.end();
             this.swapChain.submit(commandBuffer, index);
+            if (this.uiReady) {
+                this.sample.imguiEndFrame();
+            }
             this.swapChain.present(index);
         }
 
@@ -1830,6 +2057,10 @@ namespace GoldenLineNri {
                 this.birds.destroy();
                 this.motes.destroy();
                 this.bloom.destroy();
+                this.hud.destroy();
+                if (this.uiReady) {
+                    this.sample.destroyImgui();
+                }
                 for (const view of this.shadowMapViews) {
                     view.destroy();
                 }
@@ -1850,6 +2081,9 @@ namespace GoldenLineNri {
         sample.useResizableWindow();
         const args = new GoldenLineNriArgs();
         args.parse(sample, argc, argv);
+        if (args.ui) {
+            sample.useImgui();
+        }
         return new GoldenLine(sample, args).run(argc, argv);
     }
 }
