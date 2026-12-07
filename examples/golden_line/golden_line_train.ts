@@ -747,28 +747,56 @@ export class TrainRenderer {
         return ranges;
     }
 
-    /** A mesh's (TM_*) vertices: rtxStride(mesh) floats each, the position first. */
-    rtxVertices(mesh: int): f32[] {
+    /** A mesh's (TM_*) vertex floats (rtxStride(mesh) a vertex, the position first). */
+    rtxVertexFloats(mesh: int): int {
         const core = this.core;
         switch (mesh) {
-            case TM_PAINT: return core.paintGeo.vertices;
-            case TM_LAMP: return core.lampGeo.vertices;
-            case TM_GLASS: return core.glassGeo.vertices;
-            case TM_CAB: return core.cabGeo.vertices;
+            case TM_PAINT: return core.paintGeo.vertices.length;
+            case TM_LAMP: return core.lampGeo.vertices.length;
+            case TM_GLASS: return core.glassGeo.vertices.length;
+            case TM_CAB: return core.cabGeo.vertices.length;
         }
-        return core.saloonVertices;
+        return core.saloonVertices.length;
     }
 
     /** A mesh's (TM_*) indices. */
-    rtxIndices(mesh: int): int[] {
+    rtxIndexCount(mesh: int): int {
         const core = this.core;
         switch (mesh) {
-            case TM_PAINT: return core.paintGeo.indices;
-            case TM_LAMP: return core.lampGeo.indices;
-            case TM_GLASS: return core.glassGeo.indices;
-            case TM_CAB: return core.cabGeo.indices;
+            case TM_PAINT: return core.paintGeo.indices.length;
+            case TM_LAMP: return core.lampGeo.indices.length;
+            case TM_GLASS: return core.glassGeo.indices.length;
+            case TM_CAB: return core.cabGeo.indices.length;
         }
-        return core.saloonIndices;
+        return core.saloonIndices.length;
+    }
+
+    /**
+     * Writes a mesh's (TM_*) vertices and indices into acceleration structure input buffers of rtxVertexFloats(mesh)
+     * floats and rtxIndexCount(mesh) indices, recorded into commandList.
+     */
+    rtxWrite(commandList: CommandList, mesh: int, vertexBuffer: BufferHandle, indexBuffer: BufferHandle) {
+        const core = this.core;
+        switch (mesh) {
+            case TM_PAINT:
+                commandList.writeBuffer(vertexBuffer, Ref(core.paintGeo.vertices[0]), core.paintGeo.vertices.length * 4);
+                commandList.writeBuffer(indexBuffer, Ref(core.paintGeo.indices[0]), core.paintGeo.indices.length * 4);
+                return;
+            case TM_LAMP:
+                commandList.writeBuffer(vertexBuffer, Ref(core.lampGeo.vertices[0]), core.lampGeo.vertices.length * 4);
+                commandList.writeBuffer(indexBuffer, Ref(core.lampGeo.indices[0]), core.lampGeo.indices.length * 4);
+                return;
+            case TM_GLASS:
+                commandList.writeBuffer(vertexBuffer, Ref(core.glassGeo.vertices[0]), core.glassGeo.vertices.length * 4);
+                commandList.writeBuffer(indexBuffer, Ref(core.glassGeo.indices[0]), core.glassGeo.indices.length * 4);
+                return;
+            case TM_CAB:
+                commandList.writeBuffer(vertexBuffer, Ref(core.cabGeo.vertices[0]), core.cabGeo.vertices.length * 4);
+                commandList.writeBuffer(indexBuffer, Ref(core.cabGeo.indices[0]), core.cabGeo.indices.length * 4);
+                return;
+        }
+        commandList.writeBuffer(vertexBuffer, Ref(core.saloonVertices[0]), core.saloonVertices.length * 4);
+        commandList.writeBuffer(indexBuffer, Ref(core.saloonIndices[0]), core.saloonIndices.length * 4);
     }
 
     /** A mesh's (TM_*) floats per vertex. */

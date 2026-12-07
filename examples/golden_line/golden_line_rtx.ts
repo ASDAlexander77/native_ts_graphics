@@ -24,7 +24,8 @@ const RELEASE_DELAY: int = 8;
 /** One terrain chunk's BLAS and the input buffers it was built from. */
 @final
 class RtxChunk {
-    // the build it was streamed out at (dropped ones)
+    // streamed out (no longer in the TLAS), and the build it was at then
+    dropped = false;
     droppedAt: int = 0;
 
     constructor(public index: int, public z0: number, public blas: TriangleBlas, public vertexBuffer: BufferHandle,
@@ -38,8 +39,8 @@ export class RtxScene {
     private app: App;
     private tlas: SceneAccelStructs = new SceneAccelStructs(null);
     private chunks: RtxChunk[] = [];
-    // chunks streamed out: freed RELEASE_DELAY builds later, once no frame in flight traces a TLAS built over them
-    private dropped: RtxChunk[] = [];
+    // (chunks streamed out stay in chunks, dropped, until freed RELEASE_DELAY builds later, once no frame in flight
+    // traces a TLAS built over them)
     private builds: int = 0;
     // the streamed-out chunks freed so far (-rtx's long-ride test)
     releasedChunks: int = 0;
@@ -105,12 +106,9 @@ export class RtxScene {
             // the mesh's input buffers, once
             let m = this.trainMeshes.indexOf(mesh);
             if (m < 0) {
-                const vertices = train.rtxVertices(mesh);
-                const indices = train.rtxIndices(mesh);
-                const vertexBuffer = app.createAccelStructInputBuffer(vertices.length * 4, "RtxTrainVertices");
-                const indexBuffer = app.createAccelStructInputBuffer(indices.length * 4, "RtxTrainIndices");
-                commandList.writeBuffer(vertexBuffer, Ref(vertices[0]), vertices.length * 4);
-                commandList.writeBuffer(indexBuffer, Ref(indices[0]), indices.length * 4);
+                const vertexBuffer = app.createAccelStructInputBuffer(train.rtxVertexFloats(mesh) * 4, "RtxTrainVertices");
+                const indexBuffer = app.createAccelStructInputBuffer(train.rtxIndexCount(mesh) * 4, "RtxTrainIndices");
+                train.rtxWrite(commandList, mesh, vertexBuffer, indexBuffer);
                 m = this.trainMeshes.length;
                 this.trainMeshes.push(mesh);
                 this.trainVertexBuffers.push(vertexBuffer);
@@ -126,7 +124,7 @@ export class RtxScene {
             }
             if (b < 0) {
                 const stride = train.rtxStride(mesh);
-                const vertexCount = train.rtxVertices(mesh).length / stride;
+                const vertexCount = train.rtxVertexFloats(mesh) / stride;
                 const blas = app.createEmptyTriangleBlas("RtxTrain");
                 blas.addGeometry(this.trainIndexBuffers[m], first * 4, count, this.trainVertexBuffers[m], 0, vertexCount, stride * 4, null);
                 if (blas.build(app, commandList, AccelStructBuildFlags.PreferFastTrace) == 0) {
@@ -147,11 +145,9 @@ export class RtxScene {
     /** A chunk streamed out: its BLAS leaves the next TLAS and is freed RELEASE_DELAY builds later. */
     removeChunk(index: int) {
         for (let k = 0; k < this.chunks.length; k++) {
-            if (this.chunks[k].index == index) {
+            if (this.chunks[k].index == index && !this.chunks[k].dropped) {
+                this.chunks[k].dropped = true;
                 this.chunks[k].droppedAt = this.builds;
-                this.dropped.push(this.chunks[k]);
-                this.chunks[k] = this.chunks[this.chunks.length - 1];
-                this.chunks.pop();
                 return;
             }
         }
@@ -163,27 +159,33 @@ export class RtxScene {
      */
     build(frame: Frame, originZ: number, train: TrainRenderer) {
         const app = this.app;
-        // (compacted in place: those still too recent kept)
+        // the chunks dropped long enough ago freed (compacted in place: kept chunks are swapped down, the rest popped
+        // off the end)
         let kept = 0;
-        for (let k = 0; k < this.dropped.length; k++) {
-            const chunk = this.dropped[k];
-            if (this.builds - chunk.droppedAt >= RELEASE_DELAY) {
+        for (let k = 0; k < this.chunks.length; k++) {
+            const chunk = this.chunks[k];
+            if (chunk.dropped && this.builds - chunk.droppedAt >= RELEASE_DELAY) {
                 app.releaseObject(chunk.blas.handle);
                 app.releaseResource(chunk.vertexBuffer);
                 app.releaseResource(chunk.indexBuffer);
                 this.releasedChunks++;
             } else {
-                this.dropped[kept] = chunk;
+                if (kept != k) {
+                    [this.chunks[kept], this.chunks[k]] = [this.chunks[k], this.chunks[kept]];
+                }
                 kept++;
             }
         }
-        while (this.dropped.length > kept) {
-            this.dropped.pop();
+        while (this.chunks.length > kept) {
+            this.chunks.pop();
         }
         this.builds++;
         const t = this.transform;
         this.instances = 0;
         for (const chunk of this.chunks) {
+            if (chunk.dropped) {
+                continue;
+            }
             for (let i = 0; i < 12; i++) {
                 t[i] = <f32>0.0;
             }
