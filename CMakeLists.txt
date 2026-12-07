@@ -3821,7 +3821,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
-    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
+    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
@@ -3829,6 +3829,18 @@ add_tslang_example_test(golden_line SUFFIX seat ARGS -shot seat)
 # DLSS 5 over the opening take, in builds with DLSS-NR (it fails where the GPU or driver can't run it).
 if (DLSS_NR_INCLUDE_DIRS)
     add_tslang_example_test(golden_line SUFFIX dlss5 ARGS -dlss5)
+endif()
+# The RTX showcase (-rtx: ray-traced shadows from a TLAS of the terrain and the train), in builds with DLSS and
+# the D3D12 cluster API (the release-rtx preset), and its error on D3D11, which has no ray tracing.
+if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
+    add_tslang_example_test(golden_line SUFFIX rtx ARGS -rtx)
+    add_test(NAME golden_line.rtx_dx11
+        COMMAND golden_line -dx11 -rtx -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtx_dx11 PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtx: ray tracing isn't available"
+        LABELS dx11
+        TIMEOUT 300)
 endif()
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,

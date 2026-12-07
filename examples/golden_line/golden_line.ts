@@ -24,6 +24,7 @@ import { Birds } from "./golden_line_birds";
 import { Hud, HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "./golden_line_hud";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "./golden_line_sound";
 import { Dlss5 } from "./golden_line_dlss5";
+import { RtxScene } from "./golden_line_rtx";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -169,6 +170,11 @@ namespace GoldenLine {
         // -dlss5: DLSS 5 (DLSS 3D-Guided Neural Rendering) over the tone-mapped image (golden_line_dlss5.ts; not the
         // original's). Throws where the build or the GPU can't run it.
         dlss5 = false;
+        // -rtx: the RTX showcase (golden_line_rtx.ts; not the original's): the sun's shadows ray traced from a TLAS of
+        // the terrain and the train. Throws where ray tracing can't run. -rtxShadows <0|1>: the ray-traced shadows
+        // (on by default; off: the cascades, as without -rtx).
+        rtx = false;
+        rtxShadows = true;
 
         protected parseOptions() {
             for (let i = 1; i < this.argc; i++) {
@@ -196,6 +202,11 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-dlss5") {
                     this.dlss5 = true;
+                } else if (arg == "-rtx") {
+                    this.rtx = true;
+                } else if (arg == "-rtxShadows" && i + 1 < this.argc) {
+                    this.rtxShadows = parseInt(this[i + 1]) != 0;
+                    i++;
                 }
             }
             this.ride.finish();
@@ -306,6 +317,8 @@ namespace GoldenLine {
         private constants: f32[] = [];
         // -dlss5: DLSS 5 over the tone-mapped image (null without it, or where it isn't to be had)
         dlss5: Dlss5 | null = null;
+        // -rtx: the ray-tracing scene (null without it)
+        rtx: RtxScene | null = null;
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
 
         constructor(app: App, args: GoldenLineArgs) {
@@ -435,6 +448,12 @@ namespace GoldenLine {
             this.grass.multisampled = samples > 1;
             this.structures.multisampled = samples > 1;
             this.steam.multisampled = samples > 1;
+            // (-rtx throws where ray tracing can't run)
+            if (this.args.rtx) {
+                const rtx = new RtxScene(app);
+                rtx.init();
+                this.rtx = rtx;
+            }
             // (-dlss5 throws where DLSS 5 can't run)
             if (this.args.dlss5) {
                 const dlss5 = new Dlss5(app);
@@ -828,6 +847,10 @@ namespace GoldenLine {
                     this.app.releaseResource(this.chunks[k].vertexBuffer);
                     this.app.releaseResource(this.chunks[k].indexBuffer);
                     this.trees.removeChunk(index);
+                    const rtx = this.rtx;
+                    if (rtx) {
+                        rtx.removeChunk(index);
+                    }
                     this.grass.removeChunk(index);
                     this.train.removeChunk(index);
                     this.structures.removeChunk(index);
@@ -877,6 +900,11 @@ namespace GoldenLine {
             return false;
         }
 
+        /** The terrain chunks streamed in (-rtx's -test check). */
+        chunkCount(): int {
+            return this.chunks.length;
+        }
+
         hasChunk(index: int): boolean {
             for (const chunk of this.chunks) {
                 if (chunk.index == index) {
@@ -922,6 +950,10 @@ namespace GoldenLine {
             const vertexBuffer = this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "GroundVertices");
             const indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(indices[0]), indices.length * 4, "GroundIndices");
             this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length, castStart, castCount));
+            const rtx = this.rtx;
+            if (rtx) {
+                rtx.addChunk(commandList, index, mesh.z0, mesh.position, indices);
+            }
             this.trees.addChunk(commandList, index, mesh);
             this.grass.addChunk(index, shared);
             // (its farm, if it has one, sited by the tree planting on the trees before any were cleared)
@@ -1469,6 +1501,12 @@ namespace GoldenLine {
             this.structures.update(commandList, originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
                 this.cameraTarget[2] - this.cameraEye[2], this.view != VIEW_OUTSIDE, urgent);
 
+            // -rtx: this frame's ray-tracing scene, in render space, before any lit pass casts into it
+            const rtx = this.rtx;
+            if (rtx) {
+                rtx.build(frame, originZ);
+            }
+
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
             if (this.shadows.on) {
                 for (let i = 0; i < SH_CASCADES; i++) {
@@ -1656,7 +1694,15 @@ namespace GoldenLine {
         args.parseArgs();
 
         // (-dlss5: the Vulkan extensions DLSS needs, if built with it)
-        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, args.dlss5 ? args.options | AppOptions.Dlss : args.options);
+        // (-rtx: ray tracing)
+        let options = args.options;
+        if (args.dlss5) {
+            options = options | AppOptions.Dlss;
+        }
+        if (args.rtx) {
+            options = options | AppOptions.RayTracing;
+        }
+        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, options);
         if (app.isNull()) {
             console.log("Cannot initialize a graphics device with the requested parameters");
             return 1;
@@ -1670,6 +1716,7 @@ namespace GoldenLine {
         const hud = args.hud;
         const view = args.ride.view;
         const dlss5 = args.dlss5;
+        const rtxOn = args.rtx;
         // (the opening take at its hour, or the cab or seat shot then: no preset, still camera or other outside shot)
         const opening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1
             && (args.ride.shot < 0 || view != VIEW_OUTSIDE);
@@ -1698,6 +1745,11 @@ namespace GoldenLine {
             const nr = pass.dlss5;
             if (dlss5 && failure == "" && (!nr || nr.evaluations != TEST_FRAMES)) {
                 failure = `DLSS 5 ran ${nr ? nr.evaluations : 0} of ${TEST_FRAMES} frames`;
+            }
+            // -rtx: every chunk streamed in is in the TLAS
+            const rtx = pass.rtx;
+            if (rtxOn && failure == "" && (!rtx || rtx.instanceCount() < pass.chunkCount())) {
+                failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances for ${pass.chunkCount()} chunks`;
             }
             result = app.finishTest(failure);
         }
