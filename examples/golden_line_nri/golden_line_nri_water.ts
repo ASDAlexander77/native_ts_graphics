@@ -24,6 +24,9 @@ class Retired {
 
 @final
 export class NriWater {
+    /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
+    sampleCount: int = 1;
+
     private core: WaterCore;
     private device: NriDevice | null = null;
     private queue: NriQueue | null = null;
@@ -122,6 +125,7 @@ export class NriWater {
         pipeDesc.addVertexAttribute("WATER", NriFormat.RGBA32_SFLOAT, 12);
         pipeDesc.addVertexAttribute("FADE", NriFormat.R32_SFLOAT, 28);
         pipeDesc.setColor(colorFormat, NriColorWrite.RGBA);
+        pipeDesc.setSampleCount(this.sampleCount);
         pipeDesc.setBlend(NriBlendFactor.One, NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add, NriBlendFactor.One,
             NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add);
         pipeDesc.setDepth(depthFormat, NriCompareOp.Greater, 1, 0);

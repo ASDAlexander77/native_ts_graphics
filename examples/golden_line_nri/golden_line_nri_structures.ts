@@ -56,6 +56,9 @@ class StructureFrame {
 
 @final
 export class NriStructures {
+    /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
+    sampleCount: int = 1;
+
     private core: StructureCore;
     private device: NriDevice | null = null;
     private queue: NriQueue | null = null;
@@ -471,8 +474,13 @@ export class NriStructures {
                 cull = NriCullMode.None;
             }
             const desc = NriPipelineDesc.create();
+            const samples = this.sampleCount;
             let loaded = desc.addShader(NriShaderStage.Vertex, `${s}${vs}.bin`, vs) != 0;
-            if (ps != "") {
+            if (kind == SP_WIRE) {
+                // (multisampled: opaque, its coverage the share of the samples)
+                loaded = loaded && desc.addShaderPermutation(NriShaderStage.Pixel, `${s}${ps}.bin`, ps,
+                    samples > 1 ? "WIRE_COVERAGE=1" : "WIRE_COVERAGE=0") != 0;
+            } else if (ps != "") {
                 loaded = loaded && desc.addShader(NriShaderStage.Pixel, `${s}${ps}.bin`, ps) != 0;
             }
             NriStructures.addAttributes(desc, vf);
@@ -480,6 +488,12 @@ export class NriStructures {
                 desc.setDepth(shadowFormat, NriCompareOp.Less, 1, 0);
             } else {
                 desc.setColor(colorFormat, NriColorWrite.RGBA);
+                desc.setSampleCount(samples);
+                if (samples > 1 && (kind == SP_WIRE || kind == SP_IVY)) {
+                    // (the ivy and the wires by alpha to coverage: three's)
+                    desc.setAlphaToCoverage(1);
+                    blend = 0;
+                }
                 if (blend == 1) {
                     desc.setBlend(NriBlendFactor.One, NriBlendFactor.One, NriBlendOp.Add, NriBlendFactor.Zero, NriBlendFactor.One, NriBlendOp.Add);
                 } else if (blend == 2) {

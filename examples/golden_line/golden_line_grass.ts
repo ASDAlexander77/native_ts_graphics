@@ -31,6 +31,9 @@ export class GrassRenderer {
         this.shadowSet = new BindingSet(set);
     }
 
+    /** The scene is multisampled (before createPipelines): the cut-out grass and the reeds by alpha to coverage. */
+    multisampled = false;
+
     private app: App;
     private core: GrassCore;
 
@@ -217,6 +220,7 @@ export class GrassRenderer {
         alphaDesc.addBindingLayout(this.shadowLayout);
         alphaDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         alphaDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
+        alphaDesc.setAlphaToCoverage(this.multisampled);
         this.alphaPipeline = app.createGraphicsPipelineFromDesc(alphaDesc, framebuffer);
         const reedDesc = GraphicsPipelineDesc.create(this.reedVS, this.reedPS);
         reedDesc.setInputLayout(this.reedLayout);
@@ -224,6 +228,7 @@ export class GrassRenderer {
         reedDesc.addBindingLayout(this.shadowLayout);
         reedDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         reedDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
+        reedDesc.setAlphaToCoverage(this.multisampled);
         this.reedPipeline = app.createGraphicsPipelineFromDesc(reedDesc, framebuffer);
     }
 

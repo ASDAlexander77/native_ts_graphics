@@ -220,6 +220,9 @@ enum ShaderType {
 // slope, clamped to depthBiasClamp in magnitude (0: no clamp).
 @nodrops declare function Donut_GraphicsPipelineSetDepthBias(graphicsPipelineDesc: GraphicsPipelineDescHandle, depthBias: int, depthBiasClamp: number,
     slopeScaledDepthBias: number): void;
+// Alpha to coverage: in a multisampled framebuffer, the pixel shader's alpha (of the first color
+// target) becomes the share of the pixel's samples written. Off by default.
+@nodrops declare function Donut_GraphicsPipelineSetAlphaToCoverage(graphicsPipelineDesc: GraphicsPipelineDescHandle, enable: boolean): void;
 // Blending of every color target.
 @nodrops declare function Donut_GraphicsPipelineSetBlendMode(graphicsPipelineDesc: GraphicsPipelineDescHandle, blendMode: BlendMode): void;
 // Blending of every color target, on or off, by the blend factors and operations of the color and

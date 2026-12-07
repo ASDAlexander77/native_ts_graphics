@@ -46,6 +46,9 @@ class TrainFrame {
 
 @final
 export class NriTrain {
+    /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
+    sampleCount: int = 1;
+
     private core: TrainCore;
     private vertexBuffers: NriBuffer[] = [];
     private indexBuffers: NriBuffer[] = [];
@@ -375,6 +378,7 @@ export class NriTrain {
                 desc.setDepth(shadowFormat, NriCompareOp.Less, 1, 0);
             } else {
                 desc.setColor(colorFormat, NriColorWrite.RGBA);
+                desc.setSampleCount(this.sampleCount);
                 if (blend == 1) {
                     desc.setBlend(NriBlendFactor.SrcAlpha, NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add, NriBlendFactor.One,
                         NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add);

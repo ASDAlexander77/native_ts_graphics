@@ -36,6 +36,9 @@ class TreeFrame {
 
 @final
 export class NriTrees {
+    /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
+    sampleCount: int = 1;
+
     private core: TreeCore;
     private device: NriDevice | null = null;
     private queue: NriQueue | null = null;
@@ -306,6 +309,9 @@ export class NriTrees {
         desc.setColor(colorFormat, NriColorWrite.RGBA);
         desc.setDepth(depthFormat, NriCompareOp.Greater, 1, 0);
         desc.setCullMode(NriCullMode.None);
+        desc.setSampleCount(this.sampleCount);
+        // (the leaves and the photographs by alpha to coverage, multisampled: three's)
+        desc.setAlphaToCoverage(this.sampleCount > 1 && ps != "bark_ps" ? 1 : 0);
         const pipeline = loaded ? device.createPipelineFromDesc(layout, desc) : null;
         desc.destroy();
         return pipeline;

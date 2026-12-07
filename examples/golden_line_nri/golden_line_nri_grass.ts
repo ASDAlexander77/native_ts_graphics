@@ -38,6 +38,9 @@ class GrassFrame {
 
 @final
 export class NriGrass {
+    /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
+    sampleCount: int = 1;
+
     private core: GrassCore;
 
     private vertexBuffer: NriBuffer | null = null;
@@ -155,9 +158,13 @@ export class NriGrass {
 
         this.placePipeline = device.createComputePipeline(placeLayout, `${shaders}grass_place_cs.bin`, "place_cs");
         this.finalizePipeline = device.createComputePipeline(placeLayout, `${shaders}grass_finalize_cs.bin`, "finalize_cs");
-        this.stemPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "grass_vs", "grass_ps", colorFormat, depthFormat);
-        this.alphaPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "grass_vs", "grass_alpha_ps", colorFormat, depthFormat);
-        this.reedPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "reed_vs", "reed_ps", colorFormat, depthFormat);
+        const samples = this.sampleCount;
+        this.stemPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "grass_vs", "grass_ps", colorFormat, depthFormat, samples, 0);
+        // (the cut-out grass and the reeds by alpha to coverage, multisampled: three's)
+        const coverage = samples > 1 ? 1 : 0;
+        this.alphaPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "grass_vs", "grass_alpha_ps", colorFormat, depthFormat, samples,
+            coverage);
+        this.reedPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "reed_vs", "reed_ps", colorFormat, depthFormat, samples, coverage);
         if (!this.placePipeline || !this.finalizePipeline || !this.stemPipeline || !this.alphaPipeline || !this.reedPipeline) {
             console.log("Cannot create the grass's pipelines");
             return false;
@@ -233,7 +240,7 @@ export class NriGrass {
     }
 
     private static drawPipeline(device: NriDevice, layout: NriPipelineLayout, shaders: string, vs: string, ps: string,
-        colorFormat: NriFormat, depthFormat: NriFormat): NriPipeline | null {
+        colorFormat: NriFormat, depthFormat: NriFormat, samples: int, coverage: int): NriPipeline | null {
         const desc = NriPipelineDesc.create();
         let loaded = desc.addShader(NriShaderStage.Vertex, `${shaders}grass_${vs}.bin`, vs) != 0;
         loaded = loaded && desc.addShader(NriShaderStage.Pixel, `${shaders}grass_${ps}.bin`, ps) != 0;
@@ -246,6 +253,8 @@ export class NriGrass {
         desc.setColor(colorFormat, NriColorWrite.RGBA);
         desc.setDepth(depthFormat, NriCompareOp.Greater, 1, 0);
         desc.setCullMode(NriCullMode.None);
+        desc.setSampleCount(samples);
+        desc.setAlphaToCoverage(coverage);
         const pipeline = loaded ? device.createPipelineFromDesc(layout, desc) : null;
         desc.destroy();
         return pipeline;

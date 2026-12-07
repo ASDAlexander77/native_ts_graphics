@@ -179,6 +179,8 @@ namespace
         int depthClip = -1;
         // Nri_PipelineDescSetSampleCount: the attachments' samples (1: not multisampled).
         uint8_t sampleNum = 1;
+        // Nri_PipelineDescSetAlphaToCoverage: the pixel shader's alpha as the share of the samples written.
+        bool alphaToCoverage = false;
         // Nri_PipelineDescSetLogicOp: the color attachment's logic operation (NONE: blending).
         nri::LogicOp logicOp = nri::LogicOp::NONE;
         // Nri_PipelineDescSetShadingRate: the draws' shading rate from Nri_CmdSetShadingRate (and the
@@ -4158,6 +4160,13 @@ extern "C"
         desc->sampleNum = (uint8_t)sampleNum;
     }
 
+    // Alpha to coverage (with more than one sample): the pixel shader's alpha (of the first color
+    // attachment) becomes the share of the pixel's samples written. Off by default.
+    NRI_INTEROP_API void Nri_PipelineDescSetAlphaToCoverage(PipelineDesc* desc, int enable)
+    {
+        desc->alphaToCoverage = enable != 0;
+    }
+
     // The color attachment's logic operation instead of blending (NriFeature.LogicOp; a UNORM or UINT
     // attachment, UINT on D3D12), in Vulkan's VkLogicOp order (0 CLEAR, 3 COPY, 5 NO_OP, 6 XOR ... 15
     // SET), as Vulkan-Samples' logic_op_dynamic_state picks it. NRI has no NO_OP: the attachment's
@@ -4250,10 +4259,11 @@ extern "C"
         pipelineDesc.outputMerger.logicOp = desc->logicOp;
         pipelineDesc.rasterization.shadingRate = desc->shadingRate;
         pipelineDesc.rasterization.depthBias = desc->depthBias;
-        // Multisampled attachments: every sample written, no alpha to coverage.
+        // Multisampled attachments: every sample written, alpha to coverage if asked for.
         nri::MultisampleDesc multisample = {};
         multisample.sampleMask = nri::ALL;
         multisample.sampleNum = desc->sampleNum;
+        multisample.alphaToCoverage = desc->alphaToCoverage;
         if (desc->sampleNum > 1)
             pipelineDesc.multisample = &multisample;
         pipelineDesc.shaders = shaders.data();

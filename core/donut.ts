@@ -3151,6 +3151,12 @@ export class GraphicsPipelineDesc {
         Donut_GraphicsPipelineSetDepthBias(this.handle, depthBias, depthBiasClamp, slopeScaledDepthBias);
     }
 
+    // Alpha to coverage: in a multisampled framebuffer, the pixel shader's alpha (of the first color
+    // target) becomes the share of the pixel's samples written. Off by default.
+    setAlphaToCoverage(enable: boolean): void {
+        Donut_GraphicsPipelineSetAlphaToCoverage(this.handle, enable);
+    }
+
     // Blending of every color target.
     setBlendMode(blendMode: BlendMode): void {
         Donut_GraphicsPipelineSetBlendMode(this.handle, blendMode);

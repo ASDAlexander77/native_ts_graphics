@@ -38,6 +38,9 @@ class SteamFrame {
 /** The engine's plume, drawn with NRI. */
 @final
 export class NriSteam extends SteamCore {
+    /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
+    sampleCount: int = 1;
+
     private noise: NriTexture | null = null;
     private atlasA: NriTexture | null = null;
     private atlasB: NriTexture | null = null;
@@ -117,8 +120,11 @@ export class NriSteam extends SteamCore {
             const name = k == 0 ? "steam" : "shadow";
             const pipelineDesc = NriPipelineDesc.create();
             let loaded = pipelineDesc.addShader(NriShaderStage.Vertex, `${shaders}steam_${name}_vs.bin`, `${name}_vs`) != 0;
-            loaded = loaded && pipelineDesc.addShader(NriShaderStage.Pixel, `${shaders}steam_${name}_ps.bin`, `${name}_ps`) != 0;
+            // (multisampled: the depth read per sample, the cards covering the samples they pass)
+            loaded = loaded && pipelineDesc.addShaderPermutation(NriShaderStage.Pixel, `${shaders}steam_${name}_ps.bin`, `${name}_ps`,
+                this.sampleCount > 1 ? "MSAA=1" : "MSAA=0") != 0;
             pipelineDesc.setColor(colorFormat, NriColorWrite.RGBA);
+            pipelineDesc.setSampleCount(this.sampleCount);
             if (k == 0) {
                 pipelineDesc.setBlend(NriBlendFactor.SrcAlpha, NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add, NriBlendFactor.One,
                     NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add);

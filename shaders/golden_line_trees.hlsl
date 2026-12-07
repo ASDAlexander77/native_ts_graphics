@@ -6,7 +6,7 @@
 // per-prototype, per-level lists drawn indirectly: full detail near, merged cards in the middle distance,
 // photographs (impostors, captured at start-up by capture_*) to the horizon, plus a caster list for each
 // of the sun's shadow cascades, so trees outside the view that throw long shadows into it still cast. Not
-// ported: the rules that keep a camera rig's view open, alpha to coverage.
+// ported: the rules that keep a camera rig's view open.
 
 #include "golden_line_common.hlsli"
 
@@ -542,8 +542,8 @@ float sharpAlpha(float a, float cut)
 float4 leaf_ps(TreeVaryings i) : SV_Target
 {
     float4 t = t_foliage.Sample(s_clamp, i.uv);
-    float alpha = sharpAlpha(t.a, 0.45);
-    if (alpha < 0.5)
+    float alpha = coverageAlpha(sharpAlpha(t.a, 0.45), 0.5);
+    if (alpha <= 0)
     {
         discard;
     }
@@ -564,7 +564,7 @@ float4 leaf_ps(TreeVaryings i) : SV_Target
     s.thin = true;
     s.shadow = sunShadow(shadowReceiver(i.world, i.normal, 0.5), i.position.xy);
     s.emissive = rimGlow(albedo, i.data.z * (1 - i.data.w) * 0.85, i.world, i.horizon) + skyFill(albedo, i.data.x);
-    return float4(shade(s, i.world, i.horizon), 1);
+    return float4(shade(s, i.world, i.horizon), alpha);
 }
 
 float4 bark_ps(TreeVaryings i) : SV_Target
@@ -681,7 +681,8 @@ float4 impostor_ps(ImpostorVaryings i) : SV_Target
     {
         alpha = lerp(alpha, outline(i.crown, t.a), i.crown.w);
     }
-    if (alpha < 0.5)
+    alpha = coverageAlpha(alpha, 0.5);
+    if (alpha <= 0)
     {
         discard;
     }
@@ -703,7 +704,7 @@ float4 impostor_ps(ImpostorVaryings i) : SV_Target
     // (read 14 m toward the sun: a far crown is shaded by what stands between it and the sun, not itself)
     s.shadow = sunShadow(i.world + g.lightDir.xyz * 14, i.position.xy);
     s.emissive = rimGlow(albedo, 0.34, i.world, i.aux.x) + skyFill(albedo, saturate(t.r));
-    return float4(shade(s, i.world, i.aux.x), 1);
+    return float4(shade(s, i.world, i.aux.x), alpha);
 }
 
 // ---------------------------------------------------------------------------------------------

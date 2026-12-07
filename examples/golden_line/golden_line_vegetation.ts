@@ -30,6 +30,9 @@ export class TreeRenderer {
         this.shadowSet = new BindingSet(set);
     }
 
+    /** The scene is multisampled (before createPipelines): the leaves and the photographs by alpha to coverage. */
+    multisampled = false;
+
     private app: App;
     private core: TreeCore;
 
@@ -322,6 +325,7 @@ export class TreeRenderer {
         leafDesc.addBindingLayout(this.shadowLayout);
         leafDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         leafDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
+        leafDesc.setAlphaToCoverage(this.multisampled);
         this.leafPipeline = app.createGraphicsPipelineFromDesc(leafDesc, framebuffer);
         const impostorDesc = GraphicsPipelineDesc.create(this.impostorVS, this.impostorPS);
         impostorDesc.setInputLayout(this.impostorLayout);
@@ -329,6 +333,7 @@ export class TreeRenderer {
         impostorDesc.addBindingLayout(this.shadowLayout);
         impostorDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         impostorDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
+        impostorDesc.setAlphaToCoverage(this.multisampled);
         this.impostorPipeline = app.createGraphicsPipelineFromDesc(impostorDesc, framebuffer);
     }
 
