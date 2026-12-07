@@ -159,7 +159,9 @@ const HP_RADIAL = 4.0;      // a radial gradient of the shade (stops by set)
 const HP_RAMP = 5.0;        // a box whose alpha follows a linear gradient (stops by set)
 const HP_DIAMOND = 6.0;     // a square turned 45°
 export const HUD_MAX_SHAPES: int = 96;
-export const HP_FLOATS: int = 16;
+// per shape: geometry; kind and parameters; colour; clip box; and the box outside which it covers nothing
+// (the pass skips the shape there: a run of joined strokes shares the union of its strokes')
+export const HP_FLOATS: int = 20;
 
 // the gradients' stops (the shader holds them by these numbers)
 const HG_CORNER = 0.0;      // the sky's and the speed's corner shades
@@ -306,6 +308,8 @@ export class HudCore {
     // the shapes for the HUD pass: a header (x: the count, set by the pass) and HP_FLOATS each
     shapes: f32[] = [];
     shapeCount: int = 0;
+    // the first shape of the run of joined strokes being listed (-1: none)
+    private runStart: int = -1;
 
     constructor(trainLength: number) {
         this.stations = new HudStationFinder(trainLength);
@@ -489,6 +493,7 @@ export class HudCore {
     /** Lays the HUD out, draws its words through ImGui and lists its shapes for the HUD pass. */
     build() {
         this.shapeCount = 0;
+        this.runStart = -1;
         if (!this.enabled || this.ride.director) {
             return;
         }
@@ -774,6 +779,43 @@ export class HudCore {
         s[o + 4] = <f32>kind; s[o + 5] = <f32>p1; s[o + 6] = <f32>p2; s[o + 7] = <f32>p3;
         s[o + 8] = <f32>colour[0]; s[o + 9] = <f32>colour[1]; s[o + 10] = <f32>colour[2]; s[o + 11] = <f32>alpha;
         s[o + 12] = <f32>cx0; s[o + 13] = <f32>cy0; s[o + 14] = <f32>cx1; s[o + 15] = <f32>cy1;
+        // Its bounds: past them its coverage is 0 (a soft edge reaches half its softness out), with a pixel to spare.
+        let bx0 = 0.0, by0 = 0.0, bx1 = 0.0, by1 = 0.0;
+        if (kind == HP_SEGMENT) {
+            const m = p1 + p2 * 0.5 + 2.0;
+            bx0 = Math.min(v0x, v0z) - m; by0 = Math.min(v0y, v0w) - m; bx1 = Math.max(v0x, v0z) + m; by1 = Math.max(v0y, v0w) + m;
+        } else if (kind == HP_RING) {
+            const m = v0z + p1 + p2 * 0.5 + 2.0;
+            bx0 = v0x - m; by0 = v0y - m; bx1 = v0x + m; by1 = v0y + m;
+        } else if (kind == HP_RADIAL) {
+            bx0 = Math.max(v0x - v0z, cx0) - 2.0; by0 = Math.max(v0y - v0w, cy0) - 2.0;
+            bx1 = Math.min(v0x + v0z, cx1) + 2.0; by1 = Math.min(v0y + v0w, cy1) + 2.0;
+        } else if (kind == HP_DIAMOND) {
+            const m = v0z + p2 + 2.0;
+            bx0 = v0x - m; by0 = v0y - m; bx1 = v0x + m; by1 = v0y + m;
+        } else {
+            // a box, or a box along a gradient (softness p2 for both)
+            const m = p2 * 0.5 + 2.0;
+            bx0 = v0x - m; by0 = v0y - m; bx1 = v0z + m; by1 = v0w + m;
+        }
+        const stroke = kind == HP_SEGMENT || kind == HP_RING;
+        if (stroke && this.runStart >= 0) {
+            // joined to the strokes before it: the run's bounds grow, and every stroke of it has them
+            const r = 4 + this.runStart * HP_FLOATS + 16;
+            bx0 = Math.min(bx0, s[r]); by0 = Math.min(by0, s[r + 1]); bx1 = Math.max(bx1, s[r + 2]); by1 = Math.max(by1, s[r + 3]);
+            for (let k = this.runStart; k < this.shapeCount; k++) {
+                const q = 4 + k * HP_FLOATS + 16;
+                s[q] = <f32>bx0; s[q + 1] = <f32>by0; s[q + 2] = <f32>bx1; s[q + 3] = <f32>by1;
+            }
+        }
+        s[o + 16] = <f32>bx0; s[o + 17] = <f32>by0; s[o + 18] = <f32>bx1; s[o + 19] = <f32>by1;
+        if (stroke && p3 > 0.5) {
+            if (this.runStart < 0) {
+                this.runStart = this.shapeCount;
+            }
+        } else {
+            this.runStart = -1;
+        }
         this.shapeCount++;
     }
 

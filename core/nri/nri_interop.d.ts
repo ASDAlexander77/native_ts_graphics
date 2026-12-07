@@ -557,6 +557,8 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_AddExampleOptionWithValues(sample: NriSampleHandle, option: string, valueNum: int): void;
 // The command line's argument index (main's argc and argv), "" past its end.
 @nodrops declare function Nri_GetArg(argc: int, argv: Ref<string>, index: int): string;
+// 1 on a phone or tablet (an Android build), else 0: for an example's lighter defaults there.
+@nodrops declare function Nri_IsMobile(): int;
 // -test was given: Nri_RunSample rendered the test's frames.
 @nodrops declare function Nri_IsTest(sample: NriSampleHandle): int;
 // The output's size: the window's (its framebuffer's this frame, with Nri_UseResizableWindow).

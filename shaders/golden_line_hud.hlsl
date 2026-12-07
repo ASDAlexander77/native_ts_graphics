@@ -12,7 +12,7 @@
 cbuffer HudShapes : register(b0)
 {
     float4 header;                          // x: the number of shapes
-    float4 shapes[HUD_MAX_SHAPES * 4];      // per shape: geometry; kind and parameters; colour; clip box
+    float4 shapes[HUD_MAX_SHAPES * 5];      // per shape: geometry; kind and parameters; colour; clip box; bounds
 };
 
 Texture2D<float4> t_frame : register(t0);   // the finished frame (LDR, SRGBA8: read as linear)
@@ -95,10 +95,17 @@ float4 hud_ps(float4 position : SV_Position) : SV_Target
     int count = min(int(header.x), HUD_MAX_SHAPES);
     for (int i = 0; i < count; i++)
     {
-        float4 g = shapes[i * 4];
-        float4 k = shapes[i * 4 + 1];
-        float4 colour = shapes[i * 4 + 2];
-        float4 clip = shapes[i * 4 + 3];
+        // Outside its bounds a shape covers nothing, and laying nothing over the sum leaves it as it is: skipped
+        // (a run of joined strokes shares one box, so the run is skipped whole, `joined` untouched)
+        float4 bounds = shapes[i * 5 + 4];
+        if (any(p < bounds.xy) || any(p > bounds.zw))
+        {
+            continue;
+        }
+        float4 g = shapes[i * 5];
+        float4 k = shapes[i * 5 + 1];
+        float4 colour = shapes[i * 5 + 2];
+        float4 clip = shapes[i * 5 + 3];
         int kind = int(k.x);
         float cover = 0;
         if (kind == 2 || kind == 3)

@@ -27,6 +27,8 @@ export class ShadowFit {
     position: number[] = [];
     // per cascade: half its square's side (m)
     halves: number[] = [0.0, 0.0, 0.0, 0.0];
+    // the maps' side in texels (SH_SIZE; smaller on a phone): the cascades are pinned to its texels
+    size: int = SH_SIZE;
 
     constructor() {
         for (let k = 0; k < SH_FLOATS; k++) {
@@ -115,7 +117,7 @@ export class ShadowFit {
                 maxY = Math.max(maxY, py);
                 maxZ = Math.max(maxZ, pz);
             }
-            const texel = width / SH_SIZE;
+            const texel = width / this.size;
             const ox = Math.floor((minX + maxX) / 2.0 / texel) * texel;
             const oy = Math.floor((minY + maxY) / 2.0 / texel) * texel;
             const oz = maxZ + SH_MARGIN;
@@ -148,7 +150,7 @@ export class ShadowFit {
         c[86] = <f32>forward[2];
         c[87] = <f32>shadowFar;
         c[88] = 1.0;
-        c[89] = <f32>SH_SIZE;
+        c[89] = <f32>this.size;
         c[90] = 0.0;
         c[91] = 0.0;
     }
