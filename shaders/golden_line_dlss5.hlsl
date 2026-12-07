@@ -1,10 +1,12 @@
 // The Golden Line's guides for DLSS 5 (DLSS 3D-Guided Neural Rendering, examples/golden_line/golden_line_dlss5.ts):
 // the scene's depth single sampled (its first sample when multisampled, as the steam reads it) and the camera's
 // motion vectors, from that depth and the previous frame's worldToClip. In pixels, previous minus current, as
-// DLSS takes them. Only the camera moves here: the train's own motion isn't in them.
+// DLSS takes them. Then (TRAIN_MOTION) the train drawn over them where it is what the depth holds, each vertex
+// from its object's previous transform as well as its current one: the train's own motion.
 
 #include "golden_line_common.hlsli"
 
+#if !TRAIN_MOTION
 struct GuidesPush
 {
     float4 previous[4];      // the previous frame's worldToClip, by rows (its render space)
@@ -62,3 +64,47 @@ void guides_ps(float4 position : SV_Position, out float depth : SV_Target0, out 
     float2 previousPixel = float2((previousNdc.x * 0.5 + 0.5) * size.x, (0.5 - previousNdc.y * 0.5) * size.y);
     motion = previousPixel - position.xy;
 }
+#else
+
+struct MotionPush
+{
+    float4 previous[4];      // the previous frame's worldToClip, by rows (its render space)
+    float4 object;           // x: the train object drawn (golden_line_train.hlsli's t_objects), as a float
+};
+
+DECLARE_PUSH_CONSTANTS(MotionPush, pc, 1, 0);
+
+Texture2D<float> t_depth : register(t3);                  // the guides' single-sampled depth
+StructuredBuffer<float4> t_objects : register(t4);        // this frame's objects (golden_line_train.hlsli's OBJ_STRIDE rows)
+StructuredBuffer<float4> t_previousObjects : register(t5); // the previous frame's, in its render space
+
+static const uint OBJ_STRIDE = 6;
+
+float3 objectPoint(StructuredBuffer<float4> objects, float3 p)
+{
+    uint b = uint(pc.object.x) * OBJ_STRIDE;
+    float4 q = float4(p, 1);
+    return float3(dot(objects[b], q), dot(objects[b + 1], q), dot(objects[b + 2], q));
+}
+
+void motion_vs(float3 p : POSITION, out float4 position : SV_Position, out float4 previousClip : PREVIOUS)
+{
+    position = mul(g.worldToClip, float4(objectPoint(t_objects, p), 1));
+    float4 q = float4(objectPoint(t_previousObjects, p), 1);
+    previousClip = float4(dot(pc.previous[0], q), dot(pc.previous[1], q), dot(pc.previous[2], q), dot(pc.previous[3], q));
+}
+
+float2 motion_ps(float4 position : SV_Position, float4 previousClip : PREVIOUS) : SV_Target
+{
+    // only where the train is what the depth holds (its first sample under MSAA: a little off the pixel's centre)
+    float d = t_depth.Load(int3(int2(position.xy), 0));
+    if (abs(position.z - d) > d * 0.02 || previousClip.w <= 0)
+    {
+        discard;
+    }
+    float2 size = g.tone.yz;
+    float2 previousNdc = previousClip.xy / previousClip.w;
+    float2 previousPixel = float2((previousNdc.x * 0.5 + 0.5) * size.x, (0.5 - previousNdc.y * 0.5) * size.y);
+    return previousPixel - position.xy;
+}
+#endif

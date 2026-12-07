@@ -980,6 +980,13 @@ if (WIN32 AND NOT TSLANG_MEMORY_MODEL STREQUAL "gc" AND NOT TSLANG_PROCESS_HEAP)
     list(INSERT TSLANG_LINK_LIBS 1 "TypeScriptMimalloc")
 endif()
 
+# tslang's report of an uncaught exception (its message and stack, then exit code 1), which tslang's own
+# --emit=exe link forces in (-include:__tslang_report_uncaught; Windows' TypeScriptAsyncRuntime only). Linked
+# as here without it, an uncaught exception ends the process silently (0xC0000409).
+if (WIN32)
+    list(APPEND TSLANG_LINK_LIBS "-INCLUDE:__tslang_report_uncaught")
+endif()
+
 if(ANDROID)
     # Bionic's libc holds pthread and rt; the C++ runtime is the toolchain's ANDROID_STL.
     list(APPEND TSLANG_LINK_LIBS "m" "dl")
@@ -3812,7 +3819,7 @@ target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
 add_tslang_example_test(golden_line SUFFIX seat ARGS -shot seat)
-# DLSS 5 over the opening take, in builds with DLSS-NR (the test skips where the GPU or driver can't run it).
+# DLSS 5 over the opening take, in builds with DLSS-NR (it fails where the GPU or driver can't run it).
 if (DLSS_NR_INCLUDE_DIRS)
     add_tslang_example_test(golden_line SUFFIX dlss5 ARGS -dlss5)
 endif()
