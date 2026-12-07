@@ -291,7 +291,9 @@ float3 shade(Surface s, float3 world)
     float3 irradiance = dotNL * lightColor;
     float3 F = F_Schlick(specularColor, 1.0, saturate(dot(V, normalize(L + V))));
     float3 directDiffuse = irradiance * diffuseColor / PI * (1 - F);
-    float3 directSpecular = irradiance * BRDF_GGX(L, V, n, specularBlended, r) * msComp * s.specular;
+    // (the share squared for the sun: SunlitGroundModel scales the specular summed so far after each light, the
+    // sun's again after the headlight's, which three runs after it, by day too at intensity 0)
+    float3 directSpecular = irradiance * BRDF_GGX(L, V, n, specularBlended, r) * msComp * s.specular * s.specular;
     // SunlitGroundModel: stones and blades that stand up catch the sun on their sides
     directDiffuse += lightColor * diffuseColor * max(s.lift - dotNL, 0) / PI;
     directDiffuse += lightColor * s.glow;
