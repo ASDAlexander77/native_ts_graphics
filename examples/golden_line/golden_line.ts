@@ -163,8 +163,8 @@ namespace GoldenLine {
         // -msaa <1|2|4|8>: the scene's samples per pixel (4, the original's pass, by default; fewer where the
         // device can't): the cut-out leaves, grass and reeds, the ivy and the wires by alpha to coverage.
         msaa: int = 4;
-        // -dlss5: DLSS 5 (DLSS 3D-Guided Neural Rendering) over the tone-mapped image, where the build and the GPU
-        // have it (golden_line_dlss5.ts; not the original's).
+        // -dlss5: DLSS 5 (DLSS 3D-Guided Neural Rendering) over the tone-mapped image (golden_line_dlss5.ts; not the
+        // original's). Throws where the build or the GPU can't run it.
         dlss5 = false;
 
         protected parseOptions() {
@@ -431,11 +431,11 @@ namespace GoldenLine {
             this.grass.multisampled = samples > 1;
             this.structures.multisampled = samples > 1;
             this.steam.multisampled = samples > 1;
+            // (-dlss5 throws where DLSS 5 can't run)
             if (this.args.dlss5) {
                 const dlss5 = new Dlss5(app);
-                if (dlss5.init("golden_line_dlss5.hlsl", samples > 1)) {
-                    this.dlss5 = dlss5;
-                }
+                dlss5.init("golden_line_dlss5.hlsl", samples > 1);
+                this.dlss5 = dlss5;
             }
 
             if (!this.trees.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
@@ -449,6 +449,10 @@ namespace GoldenLine {
             }
             if (!this.train.init(this.constantBuffer, this.noiseTexture, this.shBuffer, "media/golden_line/")) {
                 return false;
+            }
+            // (-dlss5: the train's own motion in its guides)
+            if (this.dlss5) {
+                this.train.initMotion("golden_line_dlss5.hlsl");
             }
             if (!this.structures.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer, "media/golden_line/")) {
                 return false;
@@ -654,6 +658,7 @@ namespace GoldenLine {
             const dlss5 = this.dlss5;
             if (dlss5) {
                 dlss5.releaseTargets();
+                this.train.releaseMotionPipelines();
             }
             this.terrainPipeline = null;
             this.terrainShadowPipeline = null;
@@ -697,6 +702,11 @@ namespace GoldenLine {
             const dlss5 = this.dlss5;
             if (dlss5) {
                 dlss5.createTargets(this.constantBuffer, depth, width, height);
+                const motionFramebuffer = dlss5.motionFramebuffer;
+                const guideDepth = dlss5.guideDepth();
+                if (motionFramebuffer && guideDepth) {
+                    this.train.createMotionPipelines(motionFramebuffer, this.constantBuffer, guideDepth);
+                }
             }
 
             // The water's mirror: half the frame's size (three's reflector, resolutionScale 0.5), single sampled.
@@ -1480,7 +1490,7 @@ namespace GoldenLine {
             if (dlss5) {
                 const near = this.near;
                 dlss5.draw(commandList, frame, ldr, this.constants, near / (Z_FAR - near), near * Z_FAR / (Z_FAR - near), originZ,
-                    width, height, cut || firstFrame);
+                    width, height, cut || firstFrame, this.train);
             }
 
             // the frame into the back buffer: with the HUD's shapes over it, else as it is (the HUD's words come
@@ -1651,17 +1661,10 @@ namespace GoldenLine {
         if (test) {
             // (a still with the HUD isn't checked: its shades darken the corners the checks look at)
             let failure = hud ? "" : checkFrame(app, view, opening);
-            // -dlss5: it ran every frame where it's to be had (skipped where it isn't: no RTX GPU, no DLSS build)
+            // -dlss5: it ran every frame
             const nr = pass.dlss5;
-            if (dlss5 && failure == "") {
-                if (!nr || !nr.available) {
-                    console.log("DLSS 5 not available: test skipped");
-                    app.destroy();
-                    return 77;
-                }
-                if (nr.evaluations != TEST_FRAMES) {
-                    failure = `DLSS 5 ran ${nr.evaluations} of ${TEST_FRAMES} frames`;
-                }
+            if (dlss5 && failure == "" && (!nr || nr.evaluations != TEST_FRAMES)) {
+                failure = `DLSS 5 ran ${nr ? nr.evaluations : 0} of ${TEST_FRAMES} frames`;
             }
             result = app.finishTest(failure);
         }

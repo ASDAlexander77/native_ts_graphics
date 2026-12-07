@@ -11,8 +11,12 @@ import {
     TrainCore, TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS, TRN_CONTACT_TEXELS,
     TRN_OBJ_FLOATS, TM_PAINT, TM_LAMP, TM_GLASS, TM_CAB, TM_SALOON, TP_CAB, TP_CAB_MIRROR, TP_PAINT, TP_PAINT_MIRROR, TP_SALOON,
     TP_SALOON_TWO, TP_GLASS, TP_LENS, TP_CONTACT, TP_CLEAR, TP_CRYSTAL, TP_HALO, TP_SPILL, TP_CAB_SHADOW, TP_PAINT_SHADOW,
-    TP_PROXY_SHADOW,
+    TP_PROXY_SHADOW, TM_COUNT,
 } from "./golden_line_traincore";
+
+// DLSS 5's train motion pass (shaders/golden_line_dlss5.hlsl's MotionPush): the previous frame's worldToClip (16),
+// the object drawn (as a float) and padding.
+const MOTION_PUSH_FLOATS = 20;
 
 export { TrackFrame, trackFrameAt, TRN_CAMERA_COACH } from "./golden_line_traincore";
 
@@ -97,6 +101,16 @@ export class TrainRenderer {
     private carpetTexture: TextureHandle;
     private artTexture: TextureHandle;
     private push: int[] = [0, 0, 0, 0];
+    // DLSS 5's guides (golden_line_dlss5.ts, -dlss5 only): the objects as the previous frame placed them, and the
+    // pass that draws the train's own motion, one pipeline per mesh's vertex stride (TM_*)
+    private previousObjectBuffer: BufferHandle | null = null;
+    private motionVS: ShaderHandle | null = null;
+    private motionPS: ShaderHandle | null = null;
+    private motionLayout: BindingLayoutHandle | null = null;
+    private motionInputLayouts: InputLayoutHandle[] = [];
+    private motionPipelines: (GraphicsPipelineHandle | null)[] = [];
+    private motionSet: BindingSet = new BindingSet(null);
+    private motionPush: f32[] = [];
 
     constructor(app: App, world: Shared<World>) {
         this.app = app;
@@ -590,6 +604,118 @@ export class TrainRenderer {
         const core = this.core;
         core.update(sFront, time, speed, dt, originZ, baseLamps, eyeX, eyeY, eyeZ, interior);
         commandList.writeBuffer(this.rowBuffer, Ref(core.rowData[0]), core.rowData.length * 4);
+        // (DLSS 5's train motion: the objects as they were placed last time)
+        const previousObjectBuffer = this.previousObjectBuffer;
+        if (previousObjectBuffer) {
+            commandList.copyBuffer(previousObjectBuffer, 0, this.objectBuffer, 0, core.objects.length * 4);
+        }
         commandList.writeBuffer(this.objectBuffer, Ref(core.objects[0]), core.objects.length * 4);
+    }
+
+    // ---------------------------------------------------------------- DLSS 5's train motion
+
+    /** The train motion pass's shaders and layouts, and the previous objects' buffer (-dlss5). */
+    initMotion(shaderFile: string) {
+        const app = this.app;
+        this.previousObjectBuffer = app.createStructuredBuffer(16, this.core.objectCount * (TRN_OBJ_FLOATS / 4),
+            "TrainPreviousObjects");
+        const motionVS = app.createShaderWithDefine(shaderFile, "motion_vs", ShaderType.Vertex, "TRAIN_MOTION", "1");
+        this.motionVS = motionVS;
+        this.motionPS = app.createShaderWithDefine(shaderFile, "motion_ps", ShaderType.Pixel, "TRAIN_MOTION", "1");
+        // the vertex strides by TM_*: only the position, first in each
+        const strides: int[] = [TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS];
+        for (let m = 0; m < TM_COUNT; m++) {
+            const desc = InputLayoutDesc.create();
+            desc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, strides[m] * 4);
+            this.motionInputLayouts.push(app.createInputLayout(desc, motionVS));
+        }
+        const layoutDesc = BindingLayoutDesc.create();
+        layoutDesc.layoutVolatileConstantBuffer(0);
+        layoutDesc.layoutPushConstants(1, MOTION_PUSH_FLOATS * 4);
+        layoutDesc.layoutTextureSRV(3);
+        layoutDesc.layoutStructuredBufferSRV(4);
+        layoutDesc.layoutStructuredBufferSRV(5);
+        this.motionLayout = app.createBindingLayout(layoutDesc, ShaderType.All);
+        for (let i = 0; i < MOTION_PUSH_FLOATS; i++) {
+            this.motionPush.push(<f32>0.0);
+        }
+    }
+
+    /** The train motion pass's pipelines into DLSS 5's motion vectors (framebuffer), against its depth. */
+    createMotionPipelines(framebuffer: FramebufferHandle, sceneGlobals: BufferHandle, depth: TextureHandle) {
+        const app = this.app;
+        if (!this.motionLayout) {
+            return;
+        }
+        const setDesc = BindingSetDesc.create();
+        setDesc.bindEntireConstantBuffer(0, sceneGlobals);
+        setDesc.bindPushConstants(1, MOTION_PUSH_FLOATS * 4);
+        setDesc.bindTextureSRV(3, depth);
+        setDesc.bindStructuredBufferSRV(4, this.objectBuffer);
+        setDesc.bindStructuredBufferSRV(5, this.previousObjectBuffer);
+        this.motionSet = app.createBindingSetForLayout(setDesc, this.motionLayout);
+        for (let m = 0; m < TM_COUNT; m++) {
+            const desc = GraphicsPipelineDesc.create(this.motionVS, this.motionPS);
+            desc.setInputLayout(this.motionInputLayouts[m]);
+            desc.addBindingLayout(this.motionLayout);
+            desc.setDepthState(0, 0, ComparisonFunc.Always);
+            desc.setRasterState(CullMode.None, FillMode.Solid, 0);
+            this.motionPipelines.push(app.createGraphicsPipelineFromDesc(desc, framebuffer));
+        }
+    }
+
+    releaseMotionPipelines() {
+        // (one at a time: TSLANG_ISSUES 261)
+        for (const pipeline of this.motionPipelines) {
+            if (pipeline) {
+                this.app.releaseResource(pipeline);
+            }
+        }
+        this.motionPipelines = [];
+        this.motionSet = new BindingSet(null);
+    }
+
+    /**
+     * The train's own motion into DLSS 5's motion vectors (framebuffer, after its camera pass): its solid parts, glass
+     * and lenses as drawn, each point from its object's previous transform through previous (the previous frame's
+     * worldToClip, by rows) to where it is now, where the train is what the depth holds.
+     */
+    drawMotion(frame: Frame, framebuffer: FramebufferHandle, previous: f32[]) {
+        if (this.motionPipelines.length == 0) {
+            return;
+        }
+        this.core.drawMain(false);
+        const list = this.core.list;
+        const p = this.motionPush;
+        for (let i = 0; i < 16; i++) {
+            p[i] = previous[i];
+        }
+        let mesh = -2;
+        let skip = false;
+        for (let d = 0; d < list.length; d++) {
+            const kind = list.pipelines[d];
+            // (the contact shadow and the lights have no mesh; the shadows' kinds aren't in this list)
+            if (list.meshes[d] < 0 || kind == TP_CONTACT || kind >= TP_CAB_SHADOW) {
+                continue;
+            }
+            if (list.meshes[d] != mesh) {
+                mesh = list.meshes[d];
+                const pipeline = this.motionPipelines[mesh];
+                skip = !pipeline;
+                if (pipeline) {
+                    frame.beginDrawToFramebuffer(pipeline, framebuffer);
+                    frame.drawAddBindingSet(this.motionSet);
+                    const vb = this.vertexBufferOf(mesh);
+                    const ib = this.indexBufferOf(mesh);
+                    if (vb) frame.drawAddVertexBuffer(vb as BufferHandle, 0, 0);
+                    if (ib) frame.drawSetIndexBuffer(ib as BufferHandle);
+                }
+            }
+            if (skip) {
+                continue;
+            }
+            p[16] = <f32>list.objects[d];
+            frame.drawIndexedRangeWithPushConstants(list.counts[d], list.firsts[d], 0, Ref(p[0]), MOTION_PUSH_FLOATS * 4);
+        }
     }
 }
