@@ -1,6 +1,7 @@
 // The Golden Line's RTX showcase (-rtx, examples/golden_line/golden_line_rtxframe.ts): DLSS Ray Reconstruction's
-// albedo guides from the scene's own (golden_line_guides.hlsli: albedo and metalness, normal and roughness), and a
-// guide shown in the frame's place (-rtxView). Not part of the original page.
+// albedo guides from the scene's own (golden_line_guides.hlsli: albedo and metalness, normal and roughness), the
+// scene's depth at the output's size (for the steam, birds and motes drawn over DLSS-RR's output), and a guide shown
+// in the frame's place (-rtxView). Not part of the original page.
 
 #include "golden_line_common.hlsli"
 
@@ -10,7 +11,7 @@
 #define VK_IMAGE_FORMAT(format)
 #endif
 
-#if !RTX_VIEW
+#if !RTX_VIEW && !RTX_DEPTH
 Texture2D<float4> t_albedoMetal : register(t0);
 Texture2D<float4> t_normalRoughness : register(t1);
 VK_IMAGE_FORMAT("rgba16f") RWTexture2D<float4> u_diffuseAlbedo : register(u0);
@@ -45,6 +46,28 @@ void albedo_cs(uint2 pixel : SV_DispatchThreadID)
     float3 specularColor = lerp(0.04, albedoMetal.rgb, albedoMetal.a);
     u_diffuseAlbedo[pixel] = float4(albedoMetal.rgb * (1 - albedoMetal.a), 1);
     u_specularAlbedo[pixel] = float4(envBRDFApprox(specularColor, normalRoughness.w, nDotV), 1);
+}
+#elif RTX_DEPTH
+
+struct DepthPush
+{
+    float4 scale;            // xy: the scene's size over the output's
+};
+
+DECLARE_PUSH_CONSTANTS(DepthPush, dp, 1, 0);
+
+Texture2D<float> t_renderDepth : register(t0);   // the scene's depth, single sampled (golden_line_guides.ts)
+
+void depth_vs(uint id : SV_VertexID, out float4 position : SV_Position)
+{
+    float2 uv = float2((id << 1) & 2, id & 2);
+    position = float4(uv.x * 2 - 1, 1 - uv.y * 2, 0, 1);
+}
+
+// The nearest scene pixel's depth (reversed) at each output pixel.
+float depth_ps(float4 position : SV_Position) : SV_Depth
+{
+    return t_renderDepth.Load(int3(int2(position.xy * dp.scale.xy), 0));
 }
 #else
 

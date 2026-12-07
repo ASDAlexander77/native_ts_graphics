@@ -3849,6 +3849,8 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     add_tslang_example_test(golden_line SUFFIX rtx_guides ARGS -rtx -rtxView 2)
     # DLSS-RR's output as sharp as the scene it was given (a wrong jitter or motion blurs it)
     add_tslang_example_test(golden_line SUFFIX rtx_sharp ARGS -rtx -rtxSharpCheck)
+    # DLSS-RR's quality changed while running (its targets and feature made again)
+    add_tslang_example_test(golden_line SUFFIX rtx_quality_switch ARGS -rtx -rtxQualityAt 10 0)
     # a minute of the director's ride (a window never shown): chunks stream out while frames in flight still trace
     # TLASes built over them
     foreach(api dx12 vk)
@@ -3857,8 +3859,9 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtx_director.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
-            # (chunks must have streamed out and been freed: else the ride proved nothing)
-            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk BLASes released"
+            # (chunks must have streamed out and been freed, and DLSS-RR's history reset at the cuts: else the ride
+            # proved nothing)
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk BLASes released[\r\n]+RTX: DLSS-RR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets"
             LABELS ${api}
             TIMEOUT 300)
     endforeach()

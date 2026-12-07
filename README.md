@@ -113,13 +113,20 @@ run_jit_dlss_nr.bat            # the same under the JIT
 
 ### The Golden Line's RTX showcase (`golden_line -rtx`)
 
-`golden_line -rtx` is the first stage of an RTX showcase for the Golden Line (not part of the original page; the
+`golden_line -rtx` is the start of an RTX showcase for the Golden Line (not part of the original page; the
 design is in [docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md](docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md)).
 The streamed terrain chunks and the train's solid parts are in a top-level acceleration structure rebuilt every frame
 (examples/golden_line/golden_line_rtx.ts), and the lit shaders trace the sun's shadows from them with inline ray
 queries (`GL_RTX` in shaders/golden_line_shadow.hlsli), one ray per pixel over the sun's disc; the trees, structures
-and grass still cast into the shadow cascades. It needs ray queries (an RTX GPU on D3D12 or Vulkan) and throws
-elsewhere, D3D11 included. Reflections, lighting, DLSS Ray Reconstruction and RTX Mega Geometry come in later stages.
+and grass still cast into the shadow cascades. The frame is DLSS Ray Reconstruction's
+(examples/golden_line/golden_line_rtxframe.ts): no MSAA, the scene drawn at DLSS-RR's render size with a jittered
+projection into the HDR target and two guides (albedo and metalness, normal and roughness, written by the lit
+materials, shaders/golden_line_guides.hlsli), with the depth and motion guides DLSS 5 uses
+(examples/golden_line/golden_line_guides.ts); DLSS-RR denoises, anti-aliases and upscales it to the window's size,
+and the steam, the birds and the dust motes are drawn over its output against the scene's depth brought up to that
+size, then the bloom, the tone mapping and the HUD as before. It needs ray queries and DLSS-RR (an RTX GPU on D3D12
+or Vulkan, `nvngx_dlssd.dll` beside the executable) and throws elsewhere, D3D11 included. Reflections, lighting and
+RTX Mega Geometry come in later stages.
 
 ```
 cmake --preset release-rtx
@@ -130,9 +137,17 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
 - `release-rtx` (and the debug `default-rtx`) builds with DLSS, DLSS-NR and the D3D12 cluster API (the preview
   Agility SDK); the later stages' cluster operations on D3D12 will also need Windows Developer Mode.
 - `-rtxShadows 0` starts with the ray-traced shadows off (the cascades for every caster, as without `-rtx`);
-  "Ray-traced shadows" in the settings window toggles them. `-dlss5` works on top as before.
-- The `golden_line.rtx.*` tests check that every chunk and the train are in the TLAS and that the train's shadow
-  falls on the ballast in the opening take; `golden_line.rtx_dx11` checks the error on D3D11.
+  "Ray-traced shadows" in the settings window toggles them.
+- `-rtxQuality <0..5>` picks DLSS-RR's quality, NGX's order: 0 Performance, 1 Balanced, 2 Quality (the default),
+  3 Ultra Performance, 4 Ultra Quality, 5 DLAA (the scene at the window's size). The "DLSS-RR" list in the settings
+  window changes it while running. `-rtxView 1` or `2` shows the albedo or the normal guide instead of the frame.
+- `-dlss5` doesn't combine with `-rtx` yet (it throws): DLSS 5 over the RTX frame comes in a later stage.
+- The `golden_line.rtx*` tests check that every chunk and the train are in the TLAS, that the train's shadow
+  falls on the ballast in the opening take, that DLSS-RR ran every frame at a render size below the window's,
+  that the lake's mirror and the guides draw cleanly (`rtx_lake`, `rtx_guides`), that DLSS-RR's output keeps the
+  scene's edges (`rtx_sharp`, which catches a wrong jitter), that a quality change while running works
+  (`rtx_quality_switch`), and that a minute of the director's ride frees streamed-out chunks and resets DLSS-RR's
+  history at the cuts (`rtx_director`); `golden_line.rtx_dx11` checks the error on D3D11.
 
 ### DLSS 5 off and on
 

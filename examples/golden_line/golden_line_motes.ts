@@ -9,7 +9,6 @@
 // Imported with `import { Motes, MoteView } from "./golden_line_motes";` (from examples/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc } from "../../core/donut";
-import { maskGuides } from "./golden_line_rtxshader";
 import { MotesCore, MoteView, MT_COUNT, MT_FLOATS, moteHomes } from "./golden_line_motescore";
 
 export { MoteView };
@@ -18,8 +17,6 @@ export { MoteView };
 @final
 export class Motes extends MotesCore {
     private app: App;
-    /** -rtx (before createPipelines): the scene's framebuffer has DLSS-RR's guide targets, left as they are. */
-    rtx = false;
     private moteBuffer: BufferHandle | null = null;
     private indexBuffer: BufferHandle | null = null;
     private constantBuffer: BufferHandle | null = null;
@@ -63,7 +60,6 @@ export class Motes extends MotesCore {
         desc.setDepthState(1, 0, ComparisonFunc.Greater);
         desc.setRasterState(CullMode.None, FillMode.Solid, 0);
         desc.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.One, BlendOp.Add, BlendFactor.SrcAlpha, BlendFactor.One, BlendOp.Add);
-        maskGuides(desc, this.rtx);
         this.pipeline = this.app.createGraphicsPipelineFromDesc(desc, framebuffer);
     }
 

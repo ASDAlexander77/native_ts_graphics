@@ -2,11 +2,13 @@
 // scene. The scene's two guide targets (albedo and metalness; normal and roughness, written by the lit shaders'
 // GL_RTX entries, shaders/golden_line_guides.hlsli), the albedo pass that splits them into DLSS-RR's diffuse and
 // specular albedo (shaders/golden_line_rtxframe.hlsl), the projection's jitter, and DLSS-RR's evaluation into a
-// display-size output the bloom and the tone map read. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
+// display-size output the bloom and the tone map read, and the scene's depth at that size, which the steam, the birds
+// and the motes drawn over the output test against. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
 //
 // Imported with `import { RtxFrame } from "./golden_line_rtxframe";` (from examples/golden_line/).
 
-import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Dlss, DlssRayReconstruction } from "../../core/donut";
+import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Dlss, DlssRayReconstruction, Frame, GraphicsPipelineDesc }
+    from "../../core/donut";
 
 // the jitter's sequence: Halton (2, 3), this many phases
 const JITTER_PHASES: int = 32;
@@ -55,6 +57,15 @@ export class RtxFrame {
     private diffuseAlbedo: TextureHandle | null = null;
     private specularAlbedo: TextureHandle | null = null;
     private outputTexture: TextureHandle | null = null;
+    // the output's depth (reversed, cleared by the upsampling) and the framebuffer of the two
+    private displayDepthTexture: TextureHandle | null = null;
+    private display: FramebufferHandle | null = null;
+    private depthVS: ShaderHandle | null = null;
+    private depthPS: ShaderHandle | null = null;
+    private depthLayout: BindingLayoutHandle | null = null;
+    private depthSet: BindingSet = new BindingSet(null);
+    private depthPipeline: GraphicsPipelineHandle | null = null;
+    private depthPush: f32[] = [<f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0];
     // this frame's jitter (jitter()), in render pixels
     jitterX = 0.0;
     jitterY = 0.0;
@@ -82,6 +93,12 @@ export class RtxFrame {
         desc.layoutTextureUAV(1);
         this.albedoLayout = app.createBindingLayout(desc, ShaderType.Compute);
         this.albedoPipeline = app.createComputePipelineWithLayout(this.albedoCS as ShaderHandle, this.albedoLayout as BindingLayoutHandle);
+        this.depthVS = app.createShaderWithDefine("golden_line_rtxframe.hlsl", "depth_vs", ShaderType.Vertex, "RTX_DEPTH", "1");
+        this.depthPS = app.createShaderWithDefine("golden_line_rtxframe.hlsl", "depth_ps", ShaderType.Pixel, "RTX_DEPTH", "1");
+        const depthDesc = BindingLayoutDesc.create();
+        depthDesc.layoutPushConstants(1, 16);
+        depthDesc.layoutTextureSRV(0);
+        this.depthLayout = app.createBindingLayout(depthDesc, ShaderType.All);
     }
 
     /**
@@ -109,7 +126,18 @@ export class RtxFrame {
         this.normalRoughness = normalRoughness;
         this.diffuseAlbedo = diffuseAlbedo;
         this.specularAlbedo = specularAlbedo;
-        this.outputTexture = app.createRenderTargetUAVTexture(width, height, Format.RGBA16_FLOAT, "RtxOutput");
+        const output = app.createRenderTargetUAVTexture(width, height, Format.RGBA16_FLOAT, "RtxOutput");
+        this.outputTexture = output;
+        const displayDepth = app.createDepthTexture(width, height, Format.D32, 0.0, "RtxDisplayDepth");
+        this.displayDepthTexture = displayDepth;
+        const display = app.createFramebuffer(output, displayDepth);
+        this.display = display;
+        const depthDesc = GraphicsPipelineDesc.create(this.depthVS, this.depthPS);
+        depthDesc.addBindingLayout(this.depthLayout);
+        depthDesc.setDepthState(1, 1, ComparisonFunc.Always);
+        depthDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
+        depthDesc.setColorWriteMask(ColorMask.None);
+        this.depthPipeline = app.createGraphicsPipelineFromDesc(depthDesc, display);
         const setDesc = BindingSetDesc.create();
         setDesc.bindEntireConstantBuffer(0, sceneGlobals);
         setDesc.bindTextureSRV(0, albedoMetal);
@@ -131,8 +159,13 @@ export class RtxFrame {
     }
 
     releaseTargets() {
-        this.app.releaseResources([this.albedoMetal, this.normalRoughness, this.diffuseAlbedo, this.specularAlbedo, this.outputTexture]);
+        this.app.releaseResources([this.depthPipeline, this.display, this.displayDepthTexture, this.albedoMetal, this.normalRoughness,
+            this.diffuseAlbedo, this.specularAlbedo, this.outputTexture]);
         this.albedoSet = new BindingSet(null);
+        this.depthSet = new BindingSet(null);
+        this.depthPipeline = null;
+        this.display = null;
+        this.displayDepthTexture = null;
         this.albedoMetal = null;
         this.normalRoughness = null;
         this.diffuseAlbedo = null;
@@ -155,6 +188,39 @@ export class RtxFrame {
     /** DLSS-RR's output, the output's size (valid after createTargets). */
     output(): TextureHandle {
         return this.outputTexture as TextureHandle;
+    }
+
+    /** DLSS-RR's output with the output's depth: what the steam, the birds and the motes draw into (valid after createTargets). */
+    displayFramebuffer(): FramebufferHandle {
+        return this.display as FramebufferHandle;
+    }
+
+    /** The output's depth (reversed; valid after createTargets). */
+    displayDepth(): TextureHandle {
+        return this.displayDepthTexture as TextureHandle;
+    }
+
+    /**
+     * The scene's depth (renderDepth: single sampled, the render size; the same texture every frame until the
+     * targets are made again) at the output's size: the nearest scene pixel's, into displayDepth().
+     */
+    upsampleDepth(frame: Frame, renderDepth: TextureHandle) {
+        const pipeline = this.depthPipeline;
+        const display = this.display;
+        if (!pipeline || !display) {
+            return;
+        }
+        if (this.depthSet.isNull()) {
+            const setDesc = BindingSetDesc.create();
+            setDesc.bindPushConstants(1, 16);
+            setDesc.bindTextureSRV(0, renderDepth);
+            this.depthSet = this.app.createBindingSetForLayout(setDesc, this.depthLayout);
+        }
+        this.depthPush[0] = <f32>(this.renderWidth / this.outputWidth);
+        this.depthPush[1] = <f32>(this.renderHeight / this.outputHeight);
+        frame.beginDrawToFramebuffer(pipeline, display);
+        frame.drawAddBindingSet(this.depthSet);
+        frame.drawVerticesWithPushConstants(3, Ref(this.depthPush[0]), 16);
     }
 
     /** Clears the guide targets to what the sky leaves: albedo (1, 1, 1), not metal; the normal up, rough. */

@@ -12,7 +12,6 @@
 // Imported with `import { Birds } from "./golden_line_birds";` (from examples/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc } from "../../core/donut";
-import { maskGuides } from "./golden_line_rtxshader";
 import { World } from "./golden_line_world";
 import { BirdsCore, BD_MAX, BD_FLOATS, BD_CONSTANTS, birdSilhouette } from "./golden_line_birdscore";
 
@@ -20,8 +19,6 @@ import { BirdsCore, BD_MAX, BD_FLOATS, BD_CONSTANTS, birdSilhouette } from "./go
 @final
 export class Birds extends BirdsCore {
     private app: App;
-    /** -rtx (before createPipelines): the scene's framebuffer has DLSS-RR's guide targets, left as they are. */
-    rtx = false;
     private shapeBuffer: BufferHandle | null = null;
     private indexBuffer: BufferHandle | null = null;
     private birdBuffer: BufferHandle | null = null;
@@ -74,7 +71,6 @@ export class Birds extends BirdsCore {
         desc.setDepthState(1, 0, ComparisonFunc.Greater);
         desc.setRasterState(CullMode.None, FillMode.Solid, 0);
         desc.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
-        maskGuides(desc, this.rtx);
         this.pipeline = this.app.createGraphicsPipelineFromDesc(desc, framebuffer);
     }
 
