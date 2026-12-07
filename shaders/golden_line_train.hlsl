@@ -233,6 +233,7 @@ float4 paint_ps(PaintVaryings i) : SV_Target
     float r = min(max(roughness, 0.0525) + geometryRoughness, 1.0);
     float ccR = min(max(coatRough, 0.0525) + geometryRoughness, 1.0);
     float3 n = Nw;
+    GL_SET_GUIDES(albedo, metal, n, r);
     float dotNV = saturate(dot(n, V));
     float3 specularColor = min(0.04, 1.0) * specIntensity;
     float3 specularBlended = lerp(specularColor, albedo, metal);
@@ -750,3 +751,8 @@ float4 spill_ps(SpillVaryings i) : SV_Target
     float amount = saloon * (band * 0.62 + 0.26) * reach * grain * o.halo;
     return float4(float3(1.0, 0.6, 0.27) * amount * 0.046, 1);
 }
+
+// -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
+#if GL_RTX
+GL_RTX_ENTRIES(paint, PaintVaryings)
+#endif

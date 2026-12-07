@@ -58,6 +58,7 @@ StructuredBuffer<float4> t_sh : register(t2);
 SamplerState s_wrap : register(s0);
 
 #include "golden_line_shadow.hlsli"
+#include "golden_line_guides.hlsli"
 
 // In the water's mirror image only what stands above the water is drawn (three's Reflector clips
 // at the plane): the clip distance of a world point.

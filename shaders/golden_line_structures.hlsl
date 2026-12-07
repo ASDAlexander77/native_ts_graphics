@@ -268,6 +268,7 @@ float3 shade(Surface s, float3 world)
     float3 n = s.n;
     float metal = s.metalness;
     float3 albedo = s.albedo;
+    GL_SET_GUIDES(albedo, metal, n, r);
     float dotNV = saturate(dot(n, V));
     float3 specularColor = 0.04;
     float3 specularBlended = lerp(specularColor, albedo, metal);
@@ -1285,3 +1286,14 @@ float4 glow_ps(PlainVaryings i) : SV_Target
     float4 air = aerialAt(i.world);
     return float4(float3(1.0, 0.55, 0.2) * (fall * g.mirror.z * 0.2) * air.a, 0);
 }
+
+// -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
+#if GL_RTX
+GL_RTX_ENTRIES_FACE(built, BuiltVaryings)
+GL_RTX_ENTRIES(track, TrackVaryings)
+GL_RTX_ENTRIES(masonry, BuiltVaryings)
+GL_RTX_ENTRIES_FACE(ivy, LeafVaryings)
+GL_RTX_ENTRIES(turf, LeafVaryings)
+GL_RTX_ENTRIES(strawbank, LeafVaryings)
+GL_RTX_ENTRIES_FACE(sign, PlainVaryings)
+#endif

@@ -317,6 +317,7 @@ float4 terrain_ps(TerrainVaryings i) : SV_Target
     // MeshStandardNodeMaterial's roughness, with three's geometry roughness.
     float3 dxy = max(abs(ddx(i.normal)), abs(ddy(i.normal)));
     float roughness = min(max(1 - extra.y * 0.42, 0.045) + max(dxy.x, max(dxy.y, dxy.z)), 1.0);
+    GL_SET_GUIDES(albedo, 0, n, roughness);
     float3 f0 = 0.04;
     float3 V = normalize(toCamera);
     float dotNV = saturate(dot(n, V));
@@ -446,4 +447,9 @@ float4 tonemap_scaled_ps(float4 position : SV_Position, float2 screen : SCREEN) 
 }
 
 
+#endif
+
+// -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
+#if GL_RTX
+GL_RTX_ENTRIES(terrain, TerrainVaryings)
 #endif

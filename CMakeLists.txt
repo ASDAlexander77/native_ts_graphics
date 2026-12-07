@@ -3808,7 +3808,8 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_grass.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsli ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_interior.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_structures.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_hud.hlsl
-        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_dlss5.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_dlss5.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_rtxframe.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_guides.hlsli
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
 add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_sky.ts examples/golden_line/golden_line_treecore.ts examples/golden_line/golden_line_watercore.ts examples/golden_line/golden_line_grasscore.ts examples/golden_line/golden_line_structurecore.ts examples/golden_line/golden_line_traincore.ts examples/golden_line/golden_line_steamcore.ts examples/golden_line/golden_line_bloomcore.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
@@ -3821,7 +3822,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
-    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
+    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
@@ -3843,6 +3844,9 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     add_tslang_example_test(golden_line SUFFIX rtx_seat ARGS -rtx -shot seat)
     add_tslang_example_test(golden_line SUFFIX rtx_tunnel ARGS -rtx -shot tunnel)
     add_tslang_example_test(golden_line SUFFIX rtx_off ARGS -rtx -rtxShadows 0)
+    # the lake's mirror (one target) beside the scene's three; the normal guide shown in the frame's place
+    add_tslang_example_test(golden_line SUFFIX rtx_lake ARGS -rtx -preset lake)
+    add_tslang_example_test(golden_line SUFFIX rtx_guides ARGS -rtx -rtxView 2)
     # a minute of the director's ride (a window never shown): chunks stream out while frames in flight still trace
     # TLASes built over them
     foreach(api dx12 vk)
