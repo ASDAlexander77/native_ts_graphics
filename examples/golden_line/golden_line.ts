@@ -73,6 +73,9 @@ namespace GoldenLine {
     const EYE_OPEN = 3.8;
     // Test mode: the frames rendered.
     const TEST_FRAMES = 30;
+    // The screen a composed take's lead-in steps its steam for (composeStep: only its field and sun use it).
+    const COMPOSE_WIDTH = 1280;
+    const COMPOSE_HEIGHT = 720;
 
     // -test: checks the last frame of the opening take: the low morning sky bright over the land, clear of the
     // steam at the right, the ground warm below. From the
@@ -329,11 +332,12 @@ namespace GoldenLine {
             this.birds = new Birds(app, this.world);
             this.structures = new StructuresRenderer(app, this.world);
             this.shadows = new SunShadows(app);
-            this.beginRide();
+            // (before the ride begins: a composed take's lead-in fills the constants, composeStep)
             for (let i = 0; i < G_FLOATS; i++) {
                 this.constants.push(<f32>0.0);
                 this.mirrorConstants.push(<f32>0.0);
             }
+            this.beginRide();
         }
 
         init() {
@@ -925,8 +929,6 @@ namespace GoldenLine {
             this.train.addChunk(index, shared);
         }
 
-        // The engine's steam for this frame (effects/index.js's update): the camera, the hour's light, the
-        // engine; after a cut the plume is rebuilt as if the engine had been running all along.
         /** The soundtrack's frame (main.js's frame record), from the camera as the steam's frame has it. */
         updateSound() {
             const f = this.steam.frame;
@@ -955,7 +957,29 @@ namespace GoldenLine {
             this.sound.destroy();
         }
 
+        // The engine's steam for this frame (effects/index.js's update): the camera, the hour's light, the
+        // engine; after a cut the plume is rebuilt as if the engine had been running all along.
         updateSteam(commandList: CommandList, width: int, height: int, originZ: number) {
+            this.fillSteamFrame(width, height, originZ, this.time, this.lastDt);
+            this.steam.update(commandList, this.steamLight, width, height);
+        }
+
+        // A step of a composed take's lead-in (main.js's composeNow steps the effects too): the train, the
+        // camera and the plume moved on, on the CPU, as a frame would (the take's first frame uploads them).
+        composeStep(dt: number, ago: number) {
+            const time = this.time - ago;
+            this.train.place(this.trainFront(), time, this.trainSpeed, dt, this.tod.numbers[LAMPS], dt == 0.0);
+            this.placeCamera();
+            const originZ = Math.floor(this.focusZ() / ORIGIN_STEP) * ORIGIN_STEP;
+            // (the size only places the plume's field and the sun on the screen, both drawn again on the take's
+            // first frame)
+            this.updateConstants(COMPOSE_WIDTH, COMPOSE_HEIGHT, originZ);
+            this.fillSteamFrame(COMPOSE_WIDTH, COMPOSE_HEIGHT, originZ, time, dt);
+            this.steam.prepare(this.steamLight, COMPOSE_WIDTH, COMPOSE_HEIGHT);
+        }
+
+        // The steam's frame and light (updateSteam's, at the given time and step).
+        fillSteamFrame(width: int, height: int, originZ: number, time: number, dt: number) {
             const steam = this.steam;
             const f = steam.frame;
             const eye = this.cameraEye;
@@ -990,8 +1014,8 @@ namespace GoldenLine {
             steam.tanY = Math.tan(deg(this.fov) / 2.0);
             steam.tanX = steam.tanY * width / height;
             steam.setDepthRange(this.near / (Z_FAR - this.near), this.near * Z_FAR / (Z_FAR - this.near));
-            f.time = this.time;
-            f.dt = this.lastDt;
+            f.time = time;
+            f.dt = dt;
             f.sFront = this.trainFront();
             f.speed = this.trainSpeed;
             f.interior = this.view == VIEW_SEAT;
@@ -1013,7 +1037,6 @@ namespace GoldenLine {
             }
             this.fillSteamLight();
             this.steamLight.dazzle = this.dazzle;
-            steam.update(commandList, this.steamLight, width, height);
         }
 
         // The flocks for this frame (birds.js's update), seen from the steam's camera; scattered into view after a cut.

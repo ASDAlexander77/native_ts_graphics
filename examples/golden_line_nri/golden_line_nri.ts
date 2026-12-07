@@ -48,6 +48,9 @@ namespace GoldenLineNri {
 
     // Test mode: the frames rendered (the Donut example's 30: the same clock at the capture, so the two compare).
     const TEST_FRAMES = 30;
+    // The screen a composed take's lead-in steps its steam for (composeStep: only its field and sun use it).
+    const COMPOSE_WIDTH = 1280;
+    const COMPOSE_HEIGHT = 720;
 
     const WINDOW_TITLE = "NRI Example: The Golden Line";
 
@@ -1132,6 +1135,33 @@ namespace GoldenLineNri {
         // The engine's steam for this frame (the Donut example's updateSteam): the camera, the hour's light,
         // the engine; on the first frame the plume is built as if the engine had been running all along.
         updateSteam(commandBuffer: NriCommandBuffer, slot: int, cut: boolean) {
+            this.fillSteamFrame(this.time, this.frameDt(), cut, this.sceneWidth, this.sceneHeight);
+            this.steam.update(commandBuffer, slot, this.steamLight, this.sceneWidth, this.sceneHeight);
+        }
+
+        // A step of a composed take's lead-in (main.js's composeNow steps the effects too; the Donut example's
+        // composeStep): the train, the camera and the plume moved on, on the CPU, as a frame would (the take's
+        // first frame uploads them).
+        composeStep(dt: number, ago: number) {
+            const time = this.time - ago;
+            const sFront = this.trainFront();
+            this.sFront = sFront;
+            this.train.place(sFront, time, this.trainSpeed, dt, this.tod.numbers[LAMPS], dt == 0.0);
+            this.placeCamera();
+            this.originZ = Math.floor(this.focusZ() / ORIGIN_STEP) * ORIGIN_STEP;
+            this.updateConstants();
+            if (this.steamCut) {
+                this.birdsCut = true;
+            }
+            // (the size only places the plume's field and the sun on the screen, both drawn again on the take's
+            // first frame)
+            this.fillSteamFrame(time, dt, this.steamCut, COMPOSE_WIDTH, COMPOSE_HEIGHT);
+            this.steamCut = false;
+            this.steam.prepare(this.steamLight, COMPOSE_WIDTH, COMPOSE_HEIGHT);
+        }
+
+        // The steam's frame and light (updateSteam's, at the given time and step, for a screen of the given size).
+        fillSteamFrame(time: number, dt: number, cut: boolean, width: int, height: int) {
             const steam = this.steam;
             const f = steam.frame;
             const eye = this.cameraEye;
@@ -1164,10 +1194,10 @@ namespace GoldenLineNri {
             f.camY = eye[1];
             f.camZ = eye[2];
             steam.tanY = Math.tan(deg(this.fov) / 2.0);
-            steam.tanX = steam.tanY * this.sceneWidth / this.sceneHeight;
+            steam.tanX = steam.tanY * width / height;
             steam.setDepthRange(this.near / (Z_FAR - this.near), this.near * Z_FAR / (Z_FAR - this.near));
-            f.time = this.time;
-            f.dt = this.frameDt();
+            f.time = time;
+            f.dt = dt;
             f.sFront = this.sFront;
             f.speed = this.trainSpeed;
             f.interior = this.view == VIEW_SEAT;
@@ -1211,7 +1241,6 @@ namespace GoldenLineNri {
             l.lightY = c[G_LIGHT_DIR + 1];
             l.lightZ = c[G_LIGHT_DIR + 2];
             l.dazzle = this.dazzle;
-            steam.update(commandBuffer, slot, l, this.sceneWidth, this.sceneHeight);
         }
 
         // The flocks for this frame (the Donut example's updateBirds), seen from the steam's camera; scattered into
