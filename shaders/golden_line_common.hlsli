@@ -35,7 +35,7 @@ struct Globals
     float4 valley;           // valleyBase, valleyFalloff, hazeScale, cloudAmount
     float4 cloudLit;         // w: stars
     float4 cloudShade;       // w: groundFill
-    float4 cloudShift;       // xy
+    float4 cloudShift;       // xy; zw: the projection's jitter in ndc (-rtx; 0 without), which the sky's rays take
     float4 groundBounce;
     float4 bounce;           // w: the environment's intensity
     float4 hemiSky;          // color * intensity

@@ -79,6 +79,7 @@ export class SceneGuides {
     }
 
     releaseTargets() {
+        this.app.releaseBindingSets([this.set]);
         this.app.releaseResources([this.pipeline, this.framebuffer, this.motionFramebuffer, this.depthTexture, this.motionTexture]);
         this.motionFramebuffer = null;
         this.set = new BindingSet(null);

@@ -217,8 +217,10 @@ namespace GoldenLine {
 
     const WINDOW_TITLE = "Donut Example: The Golden Line";
 
-    // -rtx's settings panel: DLSS-RR's qualities, in NGX's order (RtxFrame.quality; ImGui.combo's |-separated items)
-    const RTX_QUALITY_NAMES = "Performance|Balanced|Quality|Ultra Performance|Ultra Quality|DLAA";
+    // -rtx's settings panel: DLSS-RR's qualities (ImGui.combo's |-separated items), each NGX's value in
+    // RTX_QUALITY_VALUES (RtxFrame.quality; DLSS-RR has no ultra quality)
+    const RTX_QUALITY_NAMES = "Performance|Balanced|Quality|Ultra Performance|DLAA";
+    const RTX_QUALITY_VALUES: int[] = [0, 1, 2, 3, 5];
 
     // The ride: the original's cruising speed (main.js), 18 m/s, and its top speed; W/S (controls.js's
     // throttle) speed it up or slow it down by 7.5 m/s every second they're held.
@@ -447,6 +449,9 @@ namespace GoldenLine {
         private rtxWorldToView: f32[] = [];
         private rtxViewToClip: f32[] = [];
         private rtxJitterFrame: int = 0;
+        // this frame's jitter in ndc (the sky's rays, G_CLOUD_SHIFT's zw)
+        private rtxJitterNdcX = 0.0;
+        private rtxJitterNdcY = 0.0;
         // (the constants the steam, the birds and the motes see over DLSS-RR's output: unjittered, its size)
         private rtxDisplayConstants: f32[] = [];
         // -rtxSharpCheck: the frames drawn split (DLSS-RR's output over the scene it was given)
@@ -878,6 +883,7 @@ namespace GoldenLine {
                 rr.releaseTargets();
                 rtxGuides.releaseTargets();
                 this.train.releaseMotionPipelines();
+                this.app.releaseBindingSets([this.rtxViewSet]);
                 this.app.releaseResources([this.rtxViewPipeline]);
                 this.rtxViewPipeline = null;
                 this.rtxViewSet = new BindingSet(null);
@@ -1509,6 +1515,8 @@ namespace GoldenLine {
                 rr.jitter(this.rtxJitterFrame);
                 const jx = 2.0 * rr.jitterX / width;
                 const jy = -2.0 * rr.jitterY / height;
+                this.rtxJitterNdcX = jx;
+                this.rtxJitterNdcY = jy;
                 for (let k = 0; k < 4; k++) {
                     c[k] = <f32>(c[k] + c[12 + k] * jx);
                     c[4 + k] = <f32>(c[4 + k] + c[12 + k] * jy);
@@ -1555,7 +1563,7 @@ namespace GoldenLine {
             this.set4(G_VALLEY, this.world.value.track.Y(rideZ) - 33.0, 1.0 / 19.0, 1.0 - inside * 0.9, p[CLOUD_AMOUNT]);
             this.setColor(G_CLOUD_LIT, C_CLOUD_LIT, 1.0, p[STARS]);
             this.setColor(G_CLOUD_SHADE, C_CLOUD_SHADE, 1.0, p[GROUND_FILL]);
-            this.set4(G_CLOUD_SHIFT, this.cloudShiftX, this.cloudShiftY, 0.0, 0.0);
+            this.set4(G_CLOUD_SHIFT, this.cloudShiftX, this.cloudShiftY, this.rtxJitterNdcX, this.rtxJitterNdcY);
             this.setColor(G_GROUND_BOUNCE, C_HEMI_GROUND, 0.8, 0.0);
             const bounce = p[SUN_INTENSITY] * 0.036 * sunVisible;
             // scene.environmentIntensity
@@ -1728,6 +1736,7 @@ namespace GoldenLine {
             if (rr && rr.qualityChanged && this.hdrFramebuffer) {
                 this.app.waitForIdle();
                 this.releaseTargets();
+                this.app.clearBindingCache();
             }
             if (!this.hdrFramebuffer) {
                 this.createTargets(width, height);
@@ -1906,6 +1915,8 @@ namespace GoldenLine {
                     for (let i = 0; i < 16; i++) {
                         d[i] = this.rtxUnjittered[i];
                     }
+                    d[G_CLOUD_SHIFT + 2] = <f32>0.0;
+                    d[G_CLOUD_SHIFT + 3] = <f32>0.0;
                     d[G_TONE + 1] = <f32>width;
                     d[G_TONE + 2] = <f32>height;
                     d[G_CAMERA_FORWARD + 3] = <f32>(c[G_CAMERA_FORWARD + 3] * sceneHeight / height);
@@ -2059,7 +2070,8 @@ namespace GoldenLine {
             // -rtx: DLSS-RR's quality (its render size; the targets made again before the next frame)
             const rr = this.pass.rtxRR;
             if (rr) {
-                rr.setQuality(ImGui.combo("DLSS-RR", rr.quality, RTX_QUALITY_NAMES));
+                const shown = RTX_QUALITY_VALUES.indexOf(rr.quality);
+                rr.setQuality(RTX_QUALITY_VALUES[ImGui.combo("DLSS-RR", shown, RTX_QUALITY_NAMES)]);
             }
             this.pass.riding = ImGui.checkbox("Ride", this.pass.riding);
             ImGui.sameLine();

@@ -74,9 +74,12 @@ export class RtxFrame {
         this.app = app;
     }
 
-    /** The NGX objects and the albedo pass. Throws where DLSS-RR can't run (-rtx needs it). */
+    /** The NGX objects and the albedo pass. Throws where DLSS-RR can't run (-rtx needs it), or has no such quality. */
     init() {
         const app = this.app;
+        if (!RtxFrame.hasQuality(this.quality)) {
+            throw new Error(`-rtxQuality: DLSS Ray Reconstruction has no quality ${this.quality} (0 performance, 1 balanced, 2 quality, 3 ultra performance, 5 DLAA)`);
+        }
         this.dlss = app.createDlss();
         if (!this.dlss.isNull()) {
             this.rayReconstruction = app.createDlssRayReconstruction(this.dlss);
@@ -150,15 +153,22 @@ export class RtxFrame {
         }
     }
 
+    /** Whether DLSS-RR has a quality (NGX's values): all but ultra quality (4), which NGX gives no render size for. */
+    static hasQuality(quality: int): boolean {
+        return quality >= 0 && quality <= 5 && quality != 4;
+    }
+
     /** A new quality (as above): the targets are made again for it before the next frame (qualityChanged). */
     setQuality(quality: int) {
-        if (quality != this.quality) {
+        if (RtxFrame.hasQuality(quality) && quality != this.quality) {
             this.quality = quality;
             this.qualityChanged = true;
         }
     }
 
     releaseTargets() {
+        // (the binding sets too: each holds its textures)
+        this.app.releaseBindingSets([this.albedoSet, this.depthSet]);
         this.app.releaseResources([this.depthPipeline, this.display, this.displayDepthTexture, this.albedoMetal, this.normalRoughness,
             this.diffuseAlbedo, this.specularAlbedo, this.outputTexture]);
         this.albedoSet = new BindingSet(null);
@@ -218,6 +228,8 @@ export class RtxFrame {
         }
         this.depthPush[0] = <f32>(this.renderWidth / this.outputWidth);
         this.depthPush[1] = <f32>(this.renderHeight / this.outputHeight);
+        this.depthPush[2] = <f32>this.jitterX;
+        this.depthPush[3] = <f32>this.jitterY;
         frame.beginDrawToFramebuffer(pipeline, display);
         frame.drawAddBindingSet(this.depthSet);
         frame.drawVerticesWithPushConstants(3, Ref(this.depthPush[0]), 16);
@@ -252,11 +264,13 @@ export class RtxFrame {
         // (the specular motion: the surfaces' own, as DLSS-RR's default without reflection motion)
         commandList.evaluateDlssRayReconstruction(this.rayReconstruction, color, output, depth, motion, diffuseAlbedo, specularAlbedo,
             normalRoughness, motion, Ref(worldToView[0]), Ref(viewToClip[0]), jitterX, jitterY, reset ? 1 : 0);
-        if (this.rayReconstruction.isInitialized()) {
-            this.evaluations++;
-            if (reset) {
-                this.resets++;
-            }
+        // (-rtx asked for it: a failed evaluation is an error, not a stale frame)
+        if (!this.rayReconstruction.isInitialized()) {
+            throw new Error("-rtx: DLSS Ray Reconstruction's evaluation failed (see the log's NGX warning)");
+        }
+        this.evaluations++;
+        if (reset) {
+            this.resets++;
         }
     }
 }

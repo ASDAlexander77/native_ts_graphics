@@ -3851,6 +3851,9 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     add_tslang_example_test(golden_line SUFFIX rtx_sharp ARGS -rtx -rtxSharpCheck)
     # DLSS-RR's quality changed while running (its targets and feature made again)
     add_tslang_example_test(golden_line SUFFIX rtx_quality_switch ARGS -rtx -rtxQualityAt 10 0)
+    # the other qualities DLSS-RR has (2 by default, 0 above, 5 in rtx_sharp), and the one it hasn't
+    add_tslang_example_test(golden_line SUFFIX rtx_balanced ARGS -rtx -rtxQuality 1)
+    add_tslang_example_test(golden_line SUFFIX rtx_ultra_performance ARGS -rtx -rtxQuality 3)
     # a minute of the director's ride (a window never shown): chunks stream out while frames in flight still trace
     # TLASes built over them
     foreach(api dx12 vk)
@@ -3871,6 +3874,13 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     set_tests_properties(golden_line.rtx_dx11 PROPERTIES
         PASS_REGULAR_EXPRESSION "-rtx: ray tracing isn't available"
         LABELS dx11
+        TIMEOUT 300)
+    add_test(NAME golden_line.rtx_ultra_quality
+        COMMAND golden_line -dx12 -rtx -rtxQuality 4 -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtx_ultra_quality PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtxQuality: DLSS Ray Reconstruction has no quality 4"
+        LABELS dx12
         TIMEOUT 300)
 endif()
 

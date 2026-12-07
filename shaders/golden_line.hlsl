@@ -99,6 +99,8 @@ void sky_vs(uint id : SV_VertexID, out SkyVaryings o)
     o.ndc = float2(uv.x * 2 - 1, 1 - uv.y * 2);
     // Reversed depth: the far plane is 0.
     o.position = float4(o.ndc, 0, 1);
+    // (-rtx: each pixel's ray through the unjittered projection, as the jittered one drew the rest)
+    o.ndc -= g.cloudShift.zw;
 }
 
 float4 sky_ps(SkyVaryings i) : SV_Target

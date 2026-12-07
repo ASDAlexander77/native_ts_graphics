@@ -51,7 +51,7 @@ void albedo_cs(uint2 pixel : SV_DispatchThreadID)
 
 struct DepthPush
 {
-    float4 scale;            // xy: the scene's size over the output's
+    float4 scale;            // xy: the scene's size over the output's; zw: the jitter the scene was drawn with (its pixels)
 };
 
 DECLARE_PUSH_CONSTANTS(DepthPush, dp, 1, 0);
@@ -64,10 +64,11 @@ void depth_vs(uint id : SV_VertexID, out float4 position : SV_Position)
     position = float4(uv.x * 2 - 1, 1 - uv.y * 2, 0, 1);
 }
 
-// The nearest scene pixel's depth (reversed) at each output pixel.
+// The nearest scene pixel's depth (reversed) at each output pixel: the scene pixel whose jittered centre lies
+// there (the output is unjittered).
 float depth_ps(float4 position : SV_Position) : SV_Depth
 {
-    return t_renderDepth.Load(int3(int2(position.xy * dp.scale.xy), 0));
+    return t_renderDepth.Load(int3(int2(position.xy * dp.scale.xy + dp.scale.zw), 0));
 }
 #else
 
