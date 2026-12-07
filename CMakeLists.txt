@@ -491,7 +491,7 @@ endif()
 # sets NVRHI_D3D12_DXRCLUSTER_INCLUDE_DIR from the fetched SDK: fetch it before NVRHI is configured.
 # Its runtime loads only with Windows' Developer Mode on.
 if (NVRHI_D3D12_WITH_DXRCLUSTER)
-    set(D3D12_AGILITY_SDK_URL "https://www.nuget.org/api/v2/package/Microsoft.Direct3D.D3D12/1.722.0-preview")
+    set(D3D12_AGILITY_SDK_URL "https://www.nuget.org/api/v2/package/Microsoft.Direct3D.D3D12/1.722.1-preview")
 else()
     set(D3D12_AGILITY_SDK_URL "https://www.nuget.org/api/v2/package/Microsoft.Direct3D.D3D12/1.619.6")
 endif()
@@ -503,6 +503,11 @@ endif()
 
 set(CMAKE_PROJECT_zstd_INCLUDE_BEFORE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/zstd_policies.cmake")
 set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
+# The DXC ShaderMake downloads for every example's shaders: DXC v1.10.2611 (shader model 6.10), newer than
+# external/Donut/ShaderMake's default (forced, so that build folders configured before move too).
+set(SHADERMAKE_DXC_VERSION "v1.10.2611" CACHE STRING "DXC to download from 'GitHub/DirectXShaderCompiler' releases" FORCE)
+set(SHADERMAKE_DXC_DATE "2026_11_26" CACHE STRING "DXC Windows release archive date" FORCE)
+set(SHADERMAKE_DXC_LINUX_DATE "2026_11_25" CACHE STRING "DXC Linux release archive date" FORCE)
 add_subdirectory(external/Donut)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 unset(CMAKE_PROJECT_zstd_INCLUDE_BEFORE)
@@ -595,7 +600,7 @@ endif()
 # at configure time into the build folder. The runtime loads only with Windows' Developer Mode on.
 option(WITH_D3D12_PREVIEW_SDK "Fetch the preview Agility SDK for ptlas's D3D12 path" ON)
 if (WITH_D3D12_PREVIEW_SDK AND WIN32 AND NVRHI_WITH_DX12)
-    set(D3D12_PREVIEW_SDK_VERSION_STRING "1.722.0-preview")
+    set(D3D12_PREVIEW_SDK_VERSION_STRING "1.722.1-preview")
     set(D3D12_PREVIEW_SDK_DIR "${CMAKE_BINARY_DIR}/_deps/d3d12_preview_sdk-${D3D12_PREVIEW_SDK_VERSION_STRING}")
     if (NOT EXISTS "${D3D12_PREVIEW_SDK_DIR}/build/native/include/d3d12.h")
         set(package "${CMAKE_BINARY_DIR}/_deps/d3d12_preview_sdk.nupkg")
@@ -636,8 +641,10 @@ if (WITH_D3D12_PREVIEW_SDK AND WIN32 AND NVRHI_WITH_DX12)
     endif()
 
     # The preview DXC, whose shader model 6.10 has the cluster hit intrinsics (ClusterID(),
-    # TriangleObjectPositions()) the pinned DXC lacks: for clustered_geometry's ray tracing library.
-    # Fetched from NuGet at configure time into the build folder, like the preview SDK.
+    # TriangleObjectPositions()) as the preview runtime takes them: for clustered_geometry's ray tracing library
+    # and rtxmg_demo's _dxr variant. (DXC 1.10.2611's production shader model 6.10 compiles them too, but the
+    # 1.722.1 preview runtime then fails to create the DXR pipeline.) Fetched from NuGet at configure time into the
+    # build folder, like the preview SDK.
     set(DXC_PREVIEW_VERSION_STRING "1.10.2605.37-preview")
     set(DXC_PREVIEW_DIR "${CMAKE_BINARY_DIR}/_deps/dxc_preview-${DXC_PREVIEW_VERSION_STRING}")
     if (NOT EXISTS "${DXC_PREVIEW_DIR}/build/native/bin/x64/dxc.exe")
