@@ -70,6 +70,8 @@ export class TreeRenderer {
     private barkPipeline: GraphicsPipelineHandle | null = null;
     private leafPipeline: GraphicsPipelineHandle | null = null;
     private impostorPipeline: GraphicsPipelineHandle | null = null;
+    private leafMirrorPipeline: GraphicsPipelineHandle | null = null;
+    private impostorMirrorPipeline: GraphicsPipelineHandle | null = null;
     private shadowPipeline: GraphicsPipelineHandle | null = null;
     private farShadowPipeline: GraphicsPipelineHandle | null = null;
 
@@ -309,8 +311,20 @@ export class TreeRenderer {
         app.waitForIdle();
     }
 
-    // The pipelines that draw into the scene's framebuffer (made again when it is).
-    createPipelines(framebuffer: FramebufferHandle) {
+    // The pipelines that draw into the scene's framebuffer (made again when it is), and the cards and photographs
+    // into the water's mirror image: single sampled (three's reflector), their own pair when the scene isn't.
+    createPipelines(framebuffer: FramebufferHandle, mirrorFramebuffer: FramebufferHandle) {
+        if (this.multisampled) {
+            this.buildPipelines(mirrorFramebuffer, false);
+            this.leafMirrorPipeline = this.leafPipeline;
+            this.impostorMirrorPipeline = this.impostorPipeline;
+            this.app.releaseResources([this.barkPipeline]);
+        }
+        this.buildPipelines(framebuffer, this.multisampled);
+    }
+
+    // ms: the framebuffer is multisampled (the leaves and the photographs by alpha to coverage)
+    private buildPipelines(framebuffer: FramebufferHandle, ms: boolean) {
         const app = this.app;
         const barkDesc = GraphicsPipelineDesc.create(this.treeVS, this.barkPS);
         barkDesc.setInputLayout(this.inputLayout);
@@ -325,7 +339,7 @@ export class TreeRenderer {
         leafDesc.addBindingLayout(this.shadowLayout);
         leafDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         leafDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
-        leafDesc.setAlphaToCoverage(this.multisampled);
+        leafDesc.setAlphaToCoverage(ms);
         this.leafPipeline = app.createGraphicsPipelineFromDesc(leafDesc, framebuffer);
         const impostorDesc = GraphicsPipelineDesc.create(this.impostorVS, this.impostorPS);
         impostorDesc.setInputLayout(this.impostorLayout);
@@ -333,7 +347,7 @@ export class TreeRenderer {
         impostorDesc.addBindingLayout(this.shadowLayout);
         impostorDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         impostorDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
-        impostorDesc.setAlphaToCoverage(this.multisampled);
+        impostorDesc.setAlphaToCoverage(ms);
         this.impostorPipeline = app.createGraphicsPipelineFromDesc(impostorDesc, framebuffer);
     }
 
@@ -374,7 +388,10 @@ export class TreeRenderer {
         this.app.releaseResources([this.shadowPipeline, this.farShadowPipeline]);
         this.shadowPipeline = null;
         this.farShadowPipeline = null;
-        this.app.releaseResources([this.barkPipeline, this.leafPipeline, this.impostorPipeline]);
+        this.app.releaseResources([this.barkPipeline, this.leafPipeline, this.impostorPipeline, this.leafMirrorPipeline,
+            this.impostorMirrorPipeline]);
+        this.leafMirrorPipeline = null;
+        this.impostorMirrorPipeline = null;
         this.barkPipeline = null;
         this.leafPipeline = null;
         this.impostorPipeline = null;
@@ -423,8 +440,9 @@ export class TreeRenderer {
     // out), merged cards in the middle distance, impostors beyond.
     draw(frame: Frame, framebuffer: FramebufferHandle, near: boolean) {
         const bark = this.barkPipeline;
-        const leaf = this.leafPipeline;
-        const impostor = this.impostorPipeline;
+        // (the mirror's own pair when the scene is multisampled)
+        const leaf = !near && this.leafMirrorPipeline ? this.leafMirrorPipeline : this.leafPipeline;
+        const impostor = !near && this.impostorMirrorPipeline ? this.impostorMirrorPipeline : this.impostorPipeline;
         if (!bark || !leaf || !impostor) {
             return;
         }

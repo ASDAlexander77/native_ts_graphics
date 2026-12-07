@@ -244,6 +244,9 @@ namespace GoldenLine {
         // the globals while drawing into a cascade: its camera's
         private shadowConstants: f32[] = [];
         private skyPipeline: GraphicsPipelineHandle | null = null;
+        // (the ground and the sky into the single-sampled mirror when the scene is multisampled)
+        private terrainMirrorPipeline: GraphicsPipelineHandle | null = null;
+        private skyMirrorPipeline: GraphicsPipelineHandle | null = null;
         private tonemapPipeline: GraphicsPipelineHandle | null = null;
 
         private chunks: ChunkMesh[] = [];
@@ -267,10 +270,9 @@ namespace GoldenLine {
         private birds: Birds;
         private structures: StructuresRenderer;
         private shadows: SunShadows;
-        // The water's mirror image (half the frame's size) and the globals it is drawn with.
+        // The water's mirror image (half the frame's size, single sampled as three's reflector) and the globals it
+        // is drawn with.
         private mirror: TextureHandle | null = null;
-        // (multisampled as the scene, so that one set of pipelines draws both; resolved into mirror)
-        private mirrorMS: TextureHandle | null = null;
         private mirrorDepth: TextureHandle | null = null;
         private mirrorFramebuffer: FramebufferHandle | null = null;
         private mirrorConstants: f32[] = [];
@@ -618,11 +620,13 @@ namespace GoldenLine {
         releaseTargets() {
             this.water.releasePipelines();
             this.app.releaseResources([this.terrainPipeline, this.terrainShadowPipeline, this.skyPipeline, this.tonemapPipeline,
+                this.terrainMirrorPipeline, this.skyMirrorPipeline,
                 this.hdrFramebuffer, this.ldrFramebuffer, this.hdr, this.hdrMS, this.depth, this.ldr, this.mirrorFramebuffer,
-                this.mirror, this.mirrorMS, this.mirrorDepth]);
+                this.mirror, this.mirrorDepth]);
+            this.terrainMirrorPipeline = null;
+            this.skyMirrorPipeline = null;
             this.mirrorFramebuffer = null;
             this.mirror = null;
-            this.mirrorMS = null;
             this.mirrorDepth = null;
             this.trees.releasePipelines();
             this.grass.releasePipelines();
@@ -673,43 +677,33 @@ namespace GoldenLine {
             this.hdrFramebuffer = hdrFramebuffer;
             this.ldrFramebuffer = ldrFramebuffer;
 
-            const terrainDesc = GraphicsPipelineDesc.create(this.terrainVS, this.terrainPS);
-            terrainDesc.setInputLayout(this.inputLayout);
-            terrainDesc.addBindingLayout(this.drawLayout);
-            terrainDesc.addBindingLayout(this.shadows.layout);
-            terrainDesc.setDepthState(1, 1, ComparisonFunc.Greater);
-            terrainDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
-            this.terrainPipeline = app.createGraphicsPipelineFromDesc(terrainDesc, hdrFramebuffer);
+            // The water's mirror: half the frame's size (three's reflector, resolutionScale 0.5), single sampled.
+            const mirrorWidth: int = Math.max(1, width >> 1);
+            const mirrorHeight: int = Math.max(1, height >> 1);
+            const mirror = app.createRenderTargetTexture(mirrorWidth, mirrorHeight, Format.RGBA16_FLOAT, "WaterMirror");
+            const mirrorDepth = app.createDepthTexture(mirrorWidth, mirrorHeight, Format.D32, 0.0, "WaterMirrorDepth");
+            this.mirror = mirror;
+            this.mirrorDepth = mirrorDepth;
+            const mirrorFramebuffer = app.createFramebuffer(mirror, mirrorDepth);
+            this.mirrorFramebuffer = mirrorFramebuffer;
+
+            this.terrainPipeline = this.createTerrainPipeline(hdrFramebuffer);
+            if (samples > 1) {
+                this.terrainMirrorPipeline = this.createTerrainPipeline(mirrorFramebuffer);
+            }
             const terrainShadowDesc = GraphicsPipelineDesc.create(this.terrainVS, null);
             terrainShadowDesc.setInputLayout(this.inputLayout);
             terrainShadowDesc.addBindingLayout(this.drawLayout);
             terrainShadowDesc.setDepthState(1, 1, ComparisonFunc.Less);
             terrainShadowDesc.setRasterState(CullMode.Front, FillMode.Solid, 1);
             this.terrainShadowPipeline = app.createGraphicsPipelineFromDesc(terrainShadowDesc, this.shadows.framebuffers[0]);
-            this.trees.createPipelines(hdrFramebuffer);
+            this.trees.createPipelines(hdrFramebuffer, mirrorFramebuffer);
             this.grass.createPipelines(hdrFramebuffer);
-            this.train.createPipelines(hdrFramebuffer);
-            this.structures.createPipelines(hdrFramebuffer);
+            this.train.createPipelines(hdrFramebuffer, mirrorFramebuffer, samples > 1);
+            this.structures.createPipelines(hdrFramebuffer, mirrorFramebuffer);
             this.structures.createShadowPipelines(this.shadows.framebuffers[0]);
             this.trees.createShadowPipelines(this.shadows.framebuffers[0]);
             this.train.createShadowPipelines(this.shadows.framebuffers[0]);
-            // The water's mirror: half the frame's size (three's reflector, resolutionScale 0.5).
-            const mirrorWidth: int = Math.max(1, width >> 1);
-            const mirrorHeight: int = Math.max(1, height >> 1);
-            const mirror = app.createRenderTargetTexture(mirrorWidth, mirrorHeight, Format.RGBA16_FLOAT, "WaterMirror");
-            const mirrorDepth = samples > 1
-                ? app.createMultisampledTexture(mirrorWidth, mirrorHeight, Format.D32, samples, 0.0, "WaterMirrorDepth")
-                : app.createDepthTexture(mirrorWidth, mirrorHeight, Format.D32, 0.0, "WaterMirrorDepth");
-            this.mirror = mirror;
-            this.mirrorDepth = mirrorDepth;
-            let mirrorScene = mirror;
-            if (samples > 1) {
-                const mirrorMS = app.createMultisampledTexture(mirrorWidth, mirrorHeight, Format.RGBA16_FLOAT, samples, 0.0,
-                    "WaterMirrorScene");
-                this.mirrorMS = mirrorMS;
-                mirrorScene = mirrorMS;
-            }
-            this.mirrorFramebuffer = app.createFramebuffer(mirrorScene, mirrorDepth);
             this.water.createPipelines(hdrFramebuffer, mirror);
             this.steam.createPipelines(scene, depth);
             this.birds.createPipelines(hdrFramebuffer);
@@ -718,12 +712,10 @@ namespace GoldenLine {
             this.hud.createPipelines(ldr);
 
             // The sky after the ground, only where nothing was drawn.
-            const skyDesc = GraphicsPipelineDesc.create(this.skyVS, this.skyPS);
-            skyDesc.addBindingLayout(this.drawLayout);
-            skyDesc.addBindingLayout(this.shadows.layout);
-            skyDesc.setDepthState(1, 0, ComparisonFunc.GreaterOrEqual);
-            skyDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
-            this.skyPipeline = app.createGraphicsPipelineFromDesc(skyDesc, hdrFramebuffer);
+            this.skyPipeline = this.createSkyPipeline(hdrFramebuffer);
+            if (samples > 1) {
+                this.skyMirrorPipeline = this.createSkyPipeline(mirrorFramebuffer);
+            }
 
             const tonemapDesc = GraphicsPipelineDesc.create(this.tonemapVS, this.tonemapPS);
             tonemapDesc.addBindingLayout(this.tonemapLayout);
@@ -737,6 +729,27 @@ namespace GoldenLine {
             setDesc.bindTextureSRV(1, this.bloom.glow());
             setDesc.bindSampler(1, this.glowSampler);
             this.tonemapSet = app.createBindingSetForLayout(setDesc, this.tonemapLayout);
+        }
+
+        // The ground's pipeline for a framebuffer (a description is used up by the pipeline made from it).
+        private createTerrainPipeline(framebuffer: FramebufferHandle): GraphicsPipelineHandle | null {
+            const desc = GraphicsPipelineDesc.create(this.terrainVS, this.terrainPS);
+            desc.setInputLayout(this.inputLayout);
+            desc.addBindingLayout(this.drawLayout);
+            desc.addBindingLayout(this.shadows.layout);
+            desc.setDepthState(1, 1, ComparisonFunc.Greater);
+            desc.setRasterState(CullMode.None, FillMode.Solid, 0);
+            return this.app.createGraphicsPipelineFromDesc(desc, framebuffer);
+        }
+
+        // The sky after the ground, only where nothing was drawn.
+        private createSkyPipeline(framebuffer: FramebufferHandle): GraphicsPipelineHandle | null {
+            const desc = GraphicsPipelineDesc.create(this.skyVS, this.skyPS);
+            desc.addBindingLayout(this.drawLayout);
+            desc.addBindingLayout(this.shadows.layout);
+            desc.setDepthState(1, 0, ComparisonFunc.GreaterOrEqual);
+            desc.setRasterState(CullMode.None, FillMode.Solid, 0);
+            return this.app.createGraphicsPipelineFromDesc(desc, framebuffer);
         }
 
         // A point of vehicle k, and its up: the ride's camera may ride in the train.
@@ -1411,11 +1424,6 @@ namespace GoldenLine {
                 commandList.writeBuffer(this.constantBuffer, Ref(this.mirrorConstants[0]), G_FLOATS * 4);
                 commandList.clearDepth(mirrorDepth, 0.0);
                 this.drawWorld(frame, mirrorFramebuffer, originZ, false);
-                const mirror = this.mirror;
-                const mirrorMS = this.mirrorMS;
-                if (mirror && mirrorMS) {
-                    commandList.resolveTexture(mirror, mirrorMS);
-                }
                 commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
             }
 
@@ -1456,8 +1464,9 @@ namespace GoldenLine {
 
         // The ground, the trees and the sky into a framebuffer of the HDR target's formats.
         drawWorld(frame: Frame, framebuffer: FramebufferHandle, originZ: number, nearTrees: boolean) {
-            const terrainPipeline = this.terrainPipeline;
-            const skyPipeline = this.skyPipeline;
+            // (into the mirror, !nearTrees: its own pair when the scene is multisampled)
+            const terrainPipeline = !nearTrees && this.terrainMirrorPipeline ? this.terrainMirrorPipeline : this.terrainPipeline;
+            const skyPipeline = !nearTrees && this.skyMirrorPipeline ? this.skyMirrorPipeline : this.skyPipeline;
             if (!terrainPipeline || !skyPipeline) {
                 return;
             }
@@ -1485,7 +1494,7 @@ namespace GoldenLine {
             frame.drawAddBindingSet(this.shadows.set);
             frame.drawVerticesWithPushConstants(3, Ref(this.pushConstants[0]), 16);
             // The telegraph wires, blended by their coverage over the sky.
-            this.structures.drawWires(frame, framebuffer, originZ);
+            this.structures.drawWires(frame, framebuffer, originZ, !nearTrees);
             // The pools of lamp light in the towns after dark (additive; never in the mirror).
             if (nearTrees) {
                 this.structures.drawGlow(frame, framebuffer, originZ);
