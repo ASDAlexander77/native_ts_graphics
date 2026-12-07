@@ -1122,9 +1122,11 @@ namespace GoldenLineNri {
 
         // The frame's step in seconds: the last frame's duration (the Donut example's elapsed time), at most
         // MAX_FRAME_DT (the first frame after a pause, onActive, would take the whole pause); a 60th in a -test
-        // (the same frames on any machine); none while -clock holds the clock (a still).
+        // (the same frames on any machine), rounded to a float as Donut's Animate(float) hands it to the Donut
+        // example: the plume's substeps are ceil(dt / PLM_SUBSTEP), 5 for the float's 60th but 4 for the double's;
+        // none while -clock holds the clock (a still).
         frameDt(): number {
-            return this.ride.clock >= 0.0 ? 0.0 : this.test ? 1.0 / 60.0 : Math.min(this.sample.getFrameTime(), MAX_FRAME_DT);
+            return this.ride.clock >= 0.0 ? 0.0 : this.test ? Math.fround(1.0 / 60.0) : Math.min(this.sample.getFrameTime(), MAX_FRAME_DT);
         }
 
         // The engine's steam for this frame (the Donut example's updateSteam): the camera, the hour's light,
