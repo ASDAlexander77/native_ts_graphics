@@ -3821,7 +3821,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
-    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
+    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)

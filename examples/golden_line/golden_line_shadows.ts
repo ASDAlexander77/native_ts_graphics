@@ -9,6 +9,12 @@ import { ShadowFit, SH_CASCADES, SH_SIZE, SH_FLOATS } from "./golden_line_shadow
 
 export { ShadowFit, SH_CASCADES, SH_SIZE } from "./golden_line_shadowfit";
 
+// -rtx: golden_line_shadow.hlsli's RtxShadowConstants (two float4), the sun's angular radius (radians: its disc,
+// jittered over for soft edges) and the shadow rays' tMin (metres: off the receiver's own surface)
+const RTX_SH_FLOATS: int = 8;
+const RTX_SUN_RADIUS = 0.0047;
+const RTX_T_MIN = 0.02;
+
 /** The four cascades' depth maps, their constants, and the binding set (space 1) that reads them. */
 @final
 export class SunShadows {
@@ -22,12 +28,17 @@ export class SunShadows {
     view = new ShadowFit();
     // whether the cascades hold anything this frame
     on = false;
+    // -rtx: the ray-traced shadows' constants (golden_line_shadow.hlsli's RtxShadowConstants, b1) and the TLAS (t4),
+    // in the set too (null without -rtx)
+    private rtxBuffer: BufferHandle | null = null;
+    private rtxConstants: f32[] = [];
 
     constructor(app: App) {
         this.app = app;
     }
 
-    init(): void {
+    /** The maps, constants, layout and set; with -rtx, the TLAS the GL_RTX shaders trace (rtxScene) too. */
+    init(rtxScene: AccelStructHandle | null): void {
         const app = this.app;
         for (let i = 0; i < SH_CASCADES; i++) {
             const t = app.createDepthTexture(SH_SIZE, SH_SIZE, Format.D32, 1.0, `SunShadow${i}`);
@@ -44,6 +55,14 @@ export class SunShadows {
             desc.layoutTextureSRV(i);
         }
         desc.layoutSampler(0);
+        if (rtxScene) {
+            this.rtxBuffer = app.createVolatileConstantBuffer(RTX_SH_FLOATS * 4, "RtxShadowConstants");
+            for (let i = 0; i < RTX_SH_FLOATS; i++) {
+                this.rtxConstants.push(<f32>0.0);
+            }
+            desc.layoutVolatileConstantBuffer(1);
+            desc.layoutAccelStruct(4);
+        }
         this.layout = app.createBindingLayout(desc, ShaderType.All);
         const setDesc = BindingSetDesc.create();
         setDesc.bindEntireConstantBuffer(0, this.buffer);
@@ -51,6 +70,10 @@ export class SunShadows {
             setDesc.bindTextureSRV(i, this.textures[i]);
         }
         setDesc.bindSampler(0, this.sampler);
+        if (rtxScene) {
+            setDesc.bindEntireConstantBuffer(1, this.rtxBuffer as BufferHandle);
+            setDesc.bindAccelStruct(4, rtxScene as AccelStructHandle);
+        }
         this.set = app.createBindingSetForLayout(setDesc, this.layout);
     }
 
@@ -66,5 +89,25 @@ export class SunShadows {
         const c = this.view.constants;
         c[88] = on ? 1.0 : 0.0;
         commandList.writeBuffer(this.buffer, Ref(c[0]), SH_FLOATS * 4);
+    }
+
+    /**
+     * -rtx: this frame's ray-traced shadow constants: on (the terrain and the train cast by rays), light (the unit
+     * direction toward the sun), frame (the sun disc's jitter seed). Every frame, before the lit passes.
+     */
+    updateRtx(commandList: CommandList, on: boolean, light: number[], frame: int): void {
+        if (!this.rtxBuffer) {
+            return;
+        }
+        const c = this.rtxConstants;
+        c[0] = <f32>(on ? 1.0 : 0.0);
+        c[1] = <f32>RTX_SUN_RADIUS;
+        c[2] = <f32>RTX_T_MIN;
+        c[3] = <f32>0.0;
+        for (let k = 0; k < 3; k++) {
+            c[4 + k] = <f32>light[k];
+        }
+        c[7] = <f32>(frame % 65536);
+        commandList.writeBuffer(this.rtxBuffer as BufferHandle, Ref(c[0]), RTX_SH_FLOATS * 4);
     }
 }

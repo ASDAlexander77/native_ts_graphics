@@ -8,6 +8,7 @@
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
 import { TN_STRIDE } from "./golden_line_tunnel";
+import { litPixelShader } from "./golden_line_rtxshader";
 import { SG_ATLAS_W, SG_ATLAS_H, SG_ATLAS_LEVELS } from "./golden_line_signs";
 import { surfaceLayer, surfaceChain, SURF_SIZE, SURF_LAYERS } from "./golden_line_surfaces";
 import { MipLevel } from "./golden_line_textures";
@@ -36,6 +37,8 @@ export class StructuresRenderer {
 
     /** The scene is multisampled (before init): the ivy and the wires by alpha to coverage, as three's. */
     multisampled = false;
+    /** -rtx (before init): the lit pixel shaders that cast the sun's shadow rays (golden_line_rtxshader.ts). */
+    rtx = false;
 
     private app: App;
     private core: StructureCore;
@@ -138,27 +141,27 @@ export class StructuresRenderer {
         this.liningPS = app.createShader(file, "lining_ps", ShaderType.Pixel);
         this.leafVS = app.createShader(file, "leaf_vs", ShaderType.Vertex);
         this.bankVS = app.createShader(file, "bank_vs", ShaderType.Vertex);
-        this.ivyPS = app.createShader(file, "ivy_ps", ShaderType.Pixel);
-        this.turfPS = app.createShader(file, "turf_ps", ShaderType.Pixel);
-        this.strawPS = app.createShader(file, "strawbank_ps", ShaderType.Pixel);
+        this.ivyPS = litPixelShader(app, file, "ivy_ps", this.rtx);
+        this.turfPS = litPixelShader(app, file, "turf_ps", this.rtx);
+        this.strawPS = litPixelShader(app, file, "strawbank_ps", this.rtx);
         if (!this.liningVS || !this.liningPS || !this.leafVS || !this.bankVS || !this.ivyPS || !this.turfPS || !this.strawPS) {
             return false;
         }
         this.plainVS = app.createShader(file, "plain_vs", ShaderType.Vertex);
-        this.signPS = app.createShader(file, "sign_ps", ShaderType.Pixel);
+        this.signPS = litPixelShader(app, file, "sign_ps", this.rtx);
         this.glowPS = app.createShader(file, "glow_ps", ShaderType.Pixel);
         if (!this.plainVS || !this.signPS || !this.glowPS) {
             return false;
         }
         this.builtVS = app.createShader(file, "built_vs", ShaderType.Vertex);
-        this.builtPS = app.createShader(file, "built_ps", ShaderType.Pixel);
+        this.builtPS = litPixelShader(app, file, "built_ps", this.rtx);
         this.trackVS = app.createShader(file, "track_vs", ShaderType.Vertex);
-        this.trackPS = app.createShader(file, "track_ps", ShaderType.Pixel);
+        this.trackPS = litPixelShader(app, file, "track_ps", this.rtx);
         this.wireVS = app.createShader(file, "wire_vs", ShaderType.Vertex);
         this.wirePS = app.createShaderWithDefine(file, "wire_ps", ShaderType.Pixel, "WIRE_COVERAGE", this.multisampled ? "1" : "0");
         this.wirePlainPS = this.multisampled ? app.createShaderWithDefine(file, "wire_ps", ShaderType.Pixel, "WIRE_COVERAGE", "0") : this.wirePS;
         this.mergedVS = app.createShader(file, "merged_vs", ShaderType.Vertex);
-        this.masonryPS = app.createShader(file, "masonry_ps", ShaderType.Pixel);
+        this.masonryPS = litPixelShader(app, file, "masonry_ps", this.rtx);
         if (!this.builtVS || !this.builtPS || !this.trackVS || !this.trackPS || !this.wireVS || !this.wirePS
             || !this.mergedVS || !this.masonryPS) {
             return false;

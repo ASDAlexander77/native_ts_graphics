@@ -7,6 +7,7 @@
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
+import { litPixelShader } from "./golden_line_rtxshader";
 import {
     TrainCore, TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS, TRN_CONTACT_TEXELS,
     TRN_OBJ_FLOATS, TM_PAINT, TM_LAMP, TM_GLASS, TM_CAB, TM_SALOON, TP_CAB, TP_CAB_MIRROR, TP_PAINT, TP_PAINT_MIRROR, TP_SALOON,
@@ -25,6 +26,8 @@ export class TrainRenderer {
     // the sun's shadow cascades (golden_line_shadows.ts), read in register space 1 by every pipeline here
     private shadowLayout: BindingLayoutHandle | null = null;
     private shadowSet: BindingSet = new BindingSet(null);
+    /** -rtx (before init): the lit pixel shaders that cast the sun's shadow rays (golden_line_rtxshader.ts). */
+    rtx = false;
 
     /** The shadow cascades' binding layout and set; before createPipelines. */
     setShadows(layout: BindingLayoutHandle, set: BindingSetHandle): void {
@@ -127,7 +130,7 @@ export class TrainRenderer {
         const app = this.app;
         const file = "golden_line_train.hlsl";
         this.paintVS = app.createShader(file, "paint_vs", ShaderType.Vertex);
-        this.paintPS = app.createShader(file, "paint_ps", ShaderType.Pixel);
+        this.paintPS = litPixelShader(app, file, "paint_ps", this.rtx);
         this.glassVS = app.createShader(file, "glass_vs", ShaderType.Vertex);
         this.glassPS = app.createShader(file, "glass_ps", ShaderType.Pixel);
         this.lensVS = app.createShader(file, "lens_vs", ShaderType.Vertex);
