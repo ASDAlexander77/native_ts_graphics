@@ -1,5 +1,5 @@
 // Partitioned top level acceleration structures (PTLAS): Vulkan's VK_NV_partitioned_acceleration_structure
-// and D3D12's preview PTLAS (Agility SDK 1.722.0-preview, ID3D12DeviceRaytracing2 /
+// and D3D12's preview PTLAS (Agility SDK 1.722.1-preview, ID3D12DeviceRaytracing2 /
 // ID3D12CommandListRaytracing2; devblogs.microsoft.com/directx/clas-ptlas-preview). A PTLAS holds a
 // fixed number of instance slots in partitions plus a global partition; a build applies operations
 // read from GPU memory - writes of whole instances, updates of their BLAS and hit group, and

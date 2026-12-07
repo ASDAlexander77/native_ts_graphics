@@ -1,7 +1,7 @@
 // Clustered geometry: cluster level acceleration structures (CLASes) built from small clusters of
 // triangles, cluster templates instantiated from new vertex positions, and cluster BLASes built
 // from the CLASes - all as batches of GPU-driven operations reading their arguments from buffers
-// (D3D12's preview "indirect RTAS operations", Agility SDK 1.722.0-preview, ID3D12DeviceRaytracing2 /
+// (D3D12's preview "indirect RTAS operations", Agility SDK 1.722.1-preview, ID3D12DeviceRaytracing2 /
 // ID3D12CommandListRaytracing2; devblogs.microsoft.com/directx/clas-ptlas-preview). Shaders trace a
 // TLAS of cluster BLASes as any TLAS (in a pipeline that allows clustered geometry:
 // patches/nvrhi-d3d12-clustered-geometry-pipeline.patch) and read ClusterID() at their hits.
