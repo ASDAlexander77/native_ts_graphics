@@ -16,7 +16,7 @@
 @nodrops declare function Donut_EvaluateDlssTextures(commandList: CommandListHandle, dlss: DlssHandle, depth: TextureHandle, motionVectors: TextureHandle, inputColor: TextureHandle, outputColor: TextureHandle,
     width: int, height: int, jitterX: number, jitterY: number, reset: int): void;
 // DLSS 5, DLSS 3D-Guided Neural Rendering (loads nvngx_dlssnr.dll), over dlss's NGX instance; null
-// unless built with DONUT_WITH_DLSS_NR, on Vulkan, where DLSS-NR is available.
+// unless built with DONUT_WITH_DLSS_NR, on Vulkan or D3D12, where DLSS-NR is available.
 @nodrops declare function Donut_CreateDlssNeuralRendering(app: AppHandle, dlss: DlssHandle): DlssNeuralRenderingHandle;
 // For width x height images; non-zero if ready.
 @nodrops declare function Donut_InitDlssNeuralRendering(dlssNeuralRendering: DlssNeuralRenderingHandle, width: int, height: int): int;
