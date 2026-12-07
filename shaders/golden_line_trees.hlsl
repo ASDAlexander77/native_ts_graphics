@@ -41,9 +41,9 @@ uint bucketCap(uint b)
     if (b >= B_SHADOW)
     {
         uint c = (b - B_SHADOW) / PROTOS;
-        return c == 0 ? 220 : c == 1 ? 520 : c == 2 ? 1200 : 3600;
+        return c == 0 ? 220 : c == 1 ? 520 : c == 2 ? 2000 : 8000;
     }
-    return b < B_MID ? 420 : b < 2 * PROTOS ? 900 : b < B_FAR ? 1400 : b == B_FAR ? 14000 : b == B_FAR + 1 ? 22000 : 30000;
+    return b < B_MID ? 420 : b < 2 * PROTOS ? 900 : b < B_FAR ? 1400 : b == B_FAR ? 14000 : b == B_FAR + 1 ? 22000 : 48000;
 }
 
 uint bucketOffset(uint b)
