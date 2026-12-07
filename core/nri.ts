@@ -2840,6 +2840,13 @@ export class NriPipelineDesc {
         Nri_PipelineDescSetAdditiveBlend(this.handle);
     }
 
+    // Alpha to coverage (with more than one sample): the pixel shader's alpha (of the first color
+    // attachment) becomes the share of the pixel's samples written. Off by default.
+    // (Nri_PipelineDescSetAlphaToCoverage)
+    setAlphaToCoverage(enable: int) {
+        Nri_PipelineDescSetAlphaToCoverage(this.handle, enable);
+    }
+
     // Blending into the first color attachment: color srcColor * source colorOp dstColor * destination,
     // alpha likewise.
     // (Nri_PipelineDescSetBlend)

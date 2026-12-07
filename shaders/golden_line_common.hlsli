@@ -65,6 +65,15 @@ float sstep(float e0, float e1, float x)
     return t * t * (3.0 - 2.0 * t);
 }
 
+// three's alpha test under alpha to coverage (NodeMaterial's setupDiffuseColor): the alpha eased up from
+// the test over its own change across the pixel. At 0 the pixel is dropped; in a multisampled target whose
+// pipeline turns alpha to coverage on, the rest is the share of the pixel's samples written; else opaque.
+float coverageAlpha(float a, float test)
+{
+    float w = fwidth(a);
+    return w > 0 ? sstep(test, test + w, a) : (a > test ? 1.0 : 0.0);
+}
+
 float4 N(float2 uv) { return t_noise.Sample(s_wrap, uv); }
 
 static const float SUN_AZIMUTH = 38.0 * PI / 180.0;

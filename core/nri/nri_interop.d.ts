@@ -1103,6 +1103,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // The color and depth attachments' samples (Nri_GetSupportedSampleCounts'; 1 by default): a pipeline
 // per sample count (NRI has no dynamic one).
 @nodrops declare function Nri_PipelineDescSetSampleCount(desc: NriPipelineDescHandle, sampleNum: int): void;
+// Alpha to coverage (with more than one sample): the pixel shader's alpha (of the first color
+// attachment) becomes the share of the pixel's samples written. Off by default.
+@nodrops declare function Nri_PipelineDescSetAlphaToCoverage(desc: NriPipelineDescHandle, enable: int): void;
 // The color attachment's logic operation instead of blending (NriFeature.LogicOp; a UNORM or UINT
 // attachment, UINT on D3D12), in Vulkan's VkLogicOp order (0 CLEAR, 3 COPY, 5 NO_OP ... 15 SET).
 // NRI has no NO_OP: the attachment's color writes are turned off instead (the same result).

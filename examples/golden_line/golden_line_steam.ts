@@ -118,6 +118,10 @@ export class Steam extends SteamCore {
     private framebuffer: FramebufferHandle | null = null;
     private steamPipeline: GraphicsPipelineHandle | null = null;
     private shadowPipeline: GraphicsPipelineHandle | null = null;
+    /** The scene is multisampled (before init): the depth is read per sample, the cards cover only the samples
+     * they pass (three's depth test in its 4x pass). */
+    multisampled = false;
+
     constructor(app: App, world: Shared<World>) {
         super(world);
         this.app = app;
@@ -144,9 +148,10 @@ export class Steam extends SteamCore {
         this.airSampler = app.createSamplerWithDesc(1, 1, 0, SamplerAddressMode.Wrap, 0.0, 0.0, 0.0, 1.0);
         this.clampSampler = app.createSamplerWithDesc(1, 1, 1, SamplerAddressMode.Clamp, 0.0, 0.0, 1000.0, 1.0);
         this.steamVS = app.createShader(shaderFile, "steam_vs", ShaderType.Vertex);
-        this.steamPS = app.createShader(shaderFile, "steam_ps", ShaderType.Pixel);
+        const msaa = this.multisampled ? "1" : "0";
+        this.steamPS = app.createShaderWithDefine(shaderFile, "steam_ps", ShaderType.Pixel, "MSAA", msaa);
         this.shadowVS = app.createShader(shaderFile, "shadow_vs", ShaderType.Vertex);
-        this.shadowPS = app.createShader(shaderFile, "shadow_ps", ShaderType.Pixel);
+        this.shadowPS = app.createShaderWithDefine(shaderFile, "shadow_ps", ShaderType.Pixel, "MSAA", msaa);
         const layoutDesc = BindingLayoutDesc.create();
         layoutDesc.layoutVolatileConstantBuffer(0);
         layoutDesc.layoutVolatileConstantBuffer(1);
@@ -162,7 +167,8 @@ export class Steam extends SteamCore {
 
     private sceneGlobals: BufferHandle | null = null;
 
-    /** The pipelines and the binding set for this size of frame: colour only, the depth is read. */
+    /** The pipelines and the binding set for this size of frame: colour only, the depth is read (both of the scene's
+     * samples, if multisampled). */
     createPipelines(hdr: TextureHandle, depth: TextureHandle) {
         const app = this.app;
         const framebuffer = app.createFramebuffer(hdr, null);

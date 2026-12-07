@@ -117,8 +117,12 @@ namespace GoldenLineNri {
         // HUD and the panel stay sharp (by default 1, or 0.5 with -mobile)
         scale = -1.0;
         // -mobile, -desktop: the lighter settings of a phone (the default on Android) or the full ones: -scale 0.5,
-        // 1024-texel shadow maps whose two far cascades are drawn in turn, and the water's mirror at a quarter
+        // 1024-texel shadow maps whose two far cascades are drawn in turn, the water's mirror at a quarter, -msaa 1
         mobile = Nri.isMobile() != 0;
+        // -msaa <1|2|4|8>: the scene's samples per pixel (4, the original's pass, by default, or 1 with -mobile;
+        // fewer where the device can't): the cut-out leaves, grass and reeds, the ivy and the wires by alpha to
+        // coverage
+        msaa: int = -1;
 
         /** Whether ImGui draws (the HUD or the panel). */
         get ui(): boolean {
@@ -144,6 +148,7 @@ namespace GoldenLineNri {
             sample.addExampleOptionWithValues("-scale", 1);
             sample.addExampleOption("-mobile");
             sample.addExampleOption("-desktop");
+            sample.addExampleOptionWithValues("-msaa", 1);
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -174,6 +179,9 @@ namespace GoldenLineNri {
                 } else if (arg == "-scale" && i + 1 < argc) {
                     this.scale = Math.min(1.0, Math.max(0.25, parseFloat(Nri.getArg(argc, argv, i + 1))));
                     i++;
+                } else if (arg == "-msaa" && i + 1 < argc) {
+                    this.msaa = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
+                    i++;
                 } else if (arg == "-frames" && i + 1 < argc) {
                     this.testFrames = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
                     i++;
@@ -182,6 +190,9 @@ namespace GoldenLineNri {
             this.ride.finish();
             if (this.scale < 0.0) {
                 this.scale = this.mobile ? 0.5 : 1.0;
+            }
+            if (this.msaa < 0) {
+                this.msaa = this.mobile ? 1 : 4;
             }
         }
     }
@@ -424,6 +435,21 @@ namespace GoldenLineNri {
         private hdrView: NriDescriptor | null = null;
         private depthAttachment: NriDescriptor | null = null;
         private depthView: NriDescriptor | null = null;
+        // -msaa: the scene's samples. Multisampled, the scene is drawn into hdrMS (the mirror into mirrorMS), each
+        // resolved by shaders/golden_line_resolve.hlsl into the image read after it (hdr, mirror); the multisampled
+        // targets rest as color attachments, the depth (read by the steam) as a shader resource.
+        private msaa: int = 4;
+        private samples: int = 1;
+        private hdrMS: NriTexture | null = null;
+        private hdrMSAttachment: NriDescriptor | null = null;
+        private hdrMSView: NriDescriptor | null = null;
+        private mirrorMS: NriTexture | null = null;
+        private mirrorMSAttachment: NriDescriptor | null = null;
+        private mirrorMSView: NriDescriptor | null = null;
+        private resolveLayout: NriPipelineLayout | null = null;
+        private resolvePipeline: NriPipeline | null = null;
+        private resolveSet: NriDescriptorSet | null = null;
+        private mirrorResolveSet: NriDescriptorSet | null = null;
         // The water's mirror image: half the frame's size (three's reflector, resolutionScale 0.5), its depth.
         private mirror: NriTexture | null = null;
         private mirrorDepth: NriTexture | null = null;
@@ -449,6 +475,7 @@ namespace GoldenLineNri {
             this.testFrames = args.testFrames;
             this.profiling = args.profile;
             this.renderScale = args.scale;
+            this.msaa = args.msaa;
             if (args.mobile) {
                 this.shadowSize = 1024;
                 this.mirrorShift = 2;
@@ -565,6 +592,22 @@ namespace GoldenLineNri {
                 this.readbackBuffer = device.createReadbackBuffer(this.rowPitch * this.height);
                 this.readbackFormat = this.swapChain.format();
             }
+
+            // The scene's samples: the most the device can draw both formats with, up to -msaa.
+            const supported = device.getSupportedSampleCounts(HDR_FORMAT, DEPTH_FORMAT);
+            let samples: int = 1;
+            while (samples * 2 <= this.msaa && (supported & (samples * 2)) != 0) {
+                samples = samples * 2;
+            }
+            this.samples = samples;
+            this.trees.sampleCount = samples;
+            this.water.sampleCount = samples;
+            this.grass.sampleCount = samples;
+            this.structures.sampleCount = samples;
+            this.train.sampleCount = samples;
+            this.steam.sampleCount = samples;
+            this.birds.sampleCount = samples;
+            this.motes.sampleCount = samples;
 
             const folder = graphicsAPI == NriGraphicsAPI.D3D11 ? "dxbc" : graphicsAPI == NriGraphicsAPI.D3D12 ? "dxil" : "spirv";
             if (!this.createResources(device, queuedFrameNum)) {
@@ -740,6 +783,7 @@ namespace GoldenLineNri {
             terrain.setColor(HDR_FORMAT, NriColorWrite.RGBA);
             terrain.setDepth(DEPTH_FORMAT, NriCompareOp.Greater, 1, 0);
             terrain.setCullMode(NriCullMode.None);
+            terrain.setSampleCount(this.samples);
             this.terrainPipeline = loaded ? device.createPipelineFromDesc(drawLayout, terrain) : null;
             terrain.destroy();
 
@@ -766,6 +810,7 @@ namespace GoldenLineNri {
             loaded = loaded && sky.addShader(NriShaderStage.Pixel, `${shaders}sky_ps.bin`, "sky_ps") != 0;
             sky.setColor(HDR_FORMAT, NriColorWrite.RGBA);
             sky.setDepth(DEPTH_FORMAT, NriCompareOp.GreaterEqual, 0, 0);
+            sky.setSampleCount(this.samples);
             sky.setCullMode(NriCullMode.None);
             this.skyPipeline = loaded ? device.createPipelineFromDesc(drawLayout, sky) : null;
             sky.destroy();
@@ -790,6 +835,29 @@ namespace GoldenLineNri {
                 if (!this.tonemapScaledPipeline) {
                     console.log("Cannot create the scaled tone mapping: -scale off");
                     this.renderScale = 1.0;
+                }
+            }
+
+            // The resolve of a multisampled target (t0) into its single-sampled image.
+            if (this.samples > 1) {
+                const resolveDesc = NriPipelineLayoutDesc.create();
+                resolveDesc.addRange(0, 0, 1, NriDescriptorType.Texture, NriStage.Pixel, NriRangeFlags.None);
+                const resolveLayout = device.createPipelineLayoutFromDesc(resolveDesc);
+                resolveDesc.destroy();
+                this.resolveLayout = resolveLayout;
+                if (!resolveLayout) {
+                    return false;
+                }
+                const resolve = NriPipelineDesc.create();
+                loaded = resolve.addShader(NriShaderStage.Vertex, `${shaders}resolve_resolve_vs.bin`, "resolve_vs") != 0;
+                loaded = loaded && resolve.addShader(NriShaderStage.Pixel, `${shaders}resolve_resolve_ps.bin`, "resolve_ps") != 0;
+                resolve.setColor(HDR_FORMAT, NriColorWrite.RGBA);
+                resolve.setCullMode(NriCullMode.None);
+                this.resolvePipeline = loaded ? device.createPipelineFromDesc(resolveLayout, resolve) : null;
+                resolve.destroy();
+                if (!this.resolvePipeline) {
+                    console.log("Cannot create the resolve's pipeline");
+                    return false;
                 }
             }
 
@@ -820,10 +888,19 @@ namespace GoldenLineNri {
             }
             const q = queuedFrameNum;
             // per frame: the draw, mirror, env, tonemap, shadow and four cascade sets
-            const pool = device.createDescriptorPoolWithBuffers(9 * q, 9 * q, 9 * q, 19 * q, 0, 6 * q, q, 0);
+            // (and the two resolves')
+            const pool = device.createDescriptorPoolWithBuffers(9 * q + 2, 9 * q, 9 * q, 19 * q + 2, 0, 6 * q, q, 0);
             this.descriptorPool = pool;
             if (!pool) {
                 return false;
+            }
+            const resolveLayout = this.resolveLayout;
+            if (resolveLayout) {
+                this.resolveSet = pool.allocateDescriptorSet(resolveLayout, 0, 0);
+                this.mirrorResolveSet = pool.allocateDescriptorSet(resolveLayout, 0, 0);
+                if (!this.resolveSet || !this.mirrorResolveSet) {
+                    return false;
+                }
             }
 
             const noiseView = noise.createView(NriFormat.RGBA8_UNORM);
@@ -930,13 +1007,31 @@ namespace GoldenLineNri {
         createSizedTargets(device: NriDevice): boolean {
             this.sceneWidth = Math.max(1, Math.round(this.width * this.renderScale));
             this.sceneHeight = Math.max(1, Math.round(this.height * this.renderScale));
+            const samples = this.samples;
             const hdr = device.createRenderTargetTexture(this.queue, this.sceneWidth, this.sceneHeight, HDR_FORMAT);
             // (read by the steam, which softens against it: in ShaderResource outside the passes that render into it)
-            const depth = device.createSampledDepthTexture(this.queue, this.sceneWidth, this.sceneHeight, DEPTH_FORMAT);
+            const depth = samples > 1
+                ? device.createSampledMultisampledDepthTexture(this.queue, this.sceneWidth, this.sceneHeight, DEPTH_FORMAT, samples)
+                : device.createSampledDepthTexture(this.queue, this.sceneWidth, this.sceneHeight, DEPTH_FORMAT);
             this.hdr = hdr;
             this.depth = depth;
             if (!hdr || !depth) {
                 return false;
+            }
+            if (samples > 1) {
+                const hdrMS = device.createMultisampledRenderTarget(this.queue, this.sceneWidth, this.sceneHeight, HDR_FORMAT, samples);
+                if (!hdrMS) {
+                    return false;
+                }
+                this.hdrMSAttachment = hdrMS.createColorAttachmentView(HDR_FORMAT);
+                const hdrMSView = hdrMS.createView(HDR_FORMAT);
+                const resolveSet = this.resolveSet;
+                if (!hdrMSView || !resolveSet) {
+                    return false;
+                }
+                resolveSet.updateDescriptor(0, 0, hdrMSView);
+                this.hdrMSView = hdrMSView;
+                this.hdrMS = hdrMS;
             }
             this.hdrAttachment = hdr.createColorAttachmentView(HDR_FORMAT);
             this.hdrView = hdr.createView(HDR_FORMAT);
@@ -963,11 +1058,29 @@ namespace GoldenLineNri {
             this.mirrorWidth = Math.max(1, this.sceneWidth >> this.mirrorShift);
             this.mirrorHeight = Math.max(1, this.sceneHeight >> this.mirrorShift);
             const mirror = device.createRenderTargetTexture(this.queue, this.mirrorWidth, this.mirrorHeight, HDR_FORMAT);
-            const mirrorDepth = device.createDepthTexture(this.queue, this.mirrorWidth, this.mirrorHeight, DEPTH_FORMAT);
+            // (multisampled as the scene, so that one set of pipelines draws both)
+            const mirrorDepth = samples > 1
+                ? device.createMultisampledDepthTexture(this.queue, this.mirrorWidth, this.mirrorHeight, DEPTH_FORMAT, samples)
+                : device.createDepthTexture(this.queue, this.mirrorWidth, this.mirrorHeight, DEPTH_FORMAT);
             this.mirror = mirror;
             this.mirrorDepth = mirrorDepth;
             if (!mirror || !mirrorDepth) {
                 return false;
+            }
+            if (samples > 1) {
+                const mirrorMS = device.createMultisampledRenderTarget(this.queue, this.mirrorWidth, this.mirrorHeight, HDR_FORMAT, samples);
+                if (!mirrorMS) {
+                    return false;
+                }
+                this.mirrorMSAttachment = mirrorMS.createColorAttachmentView(HDR_FORMAT);
+                const mirrorMSView = mirrorMS.createView(HDR_FORMAT);
+                const mirrorResolveSet = this.mirrorResolveSet;
+                if (!mirrorMSView || !mirrorResolveSet) {
+                    return false;
+                }
+                mirrorResolveSet.updateDescriptor(0, 0, mirrorMSView);
+                this.mirrorMSView = mirrorMSView;
+                this.mirrorMS = mirrorMS;
             }
             this.mirrorAttachment = mirror.createColorAttachmentView(HDR_FORMAT);
             this.mirrorView = mirror.createView(HDR_FORMAT);
@@ -997,6 +1110,18 @@ namespace GoldenLineNri {
             destroyDescriptor(this.mirrorDepthAttachment);
             destroyTexture(this.mirror);
             destroyTexture(this.mirrorDepth);
+            destroyDescriptor(this.hdrMSAttachment);
+            destroyDescriptor(this.hdrMSView);
+            destroyTexture(this.hdrMS);
+            destroyDescriptor(this.mirrorMSAttachment);
+            destroyDescriptor(this.mirrorMSView);
+            destroyTexture(this.mirrorMS);
+            this.hdrMSAttachment = null;
+            this.hdrMSView = null;
+            this.hdrMS = null;
+            this.mirrorMSAttachment = null;
+            this.mirrorMSView = null;
+            this.mirrorMS = null;
             this.mirrorAttachment = null;
             this.mirrorView = null;
             this.mirrorDepthAttachment = null;
@@ -1575,6 +1700,36 @@ namespace GoldenLineNri {
             commandBuffer.textureBarrier(texture, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
         }
 
+        // The multisampled scene (mirror: the water's mirror) averaged into its image (left a shader resource); the
+        // multisampled target goes back to resting as a color attachment.
+        resolveTarget(commandBuffer: NriCommandBuffer, mirror: boolean) {
+            const source = mirror ? this.mirrorMS : this.hdrMS;
+            const target = mirror ? this.mirror : this.hdr;
+            const attachment = mirror ? this.mirrorAttachment : this.hdrAttachment;
+            const set = mirror ? this.mirrorResolveSet : this.resolveSet;
+            const pool = this.descriptorPool;
+            const layout = this.resolveLayout;
+            const pipeline = this.resolvePipeline;
+            if (!source || !target || !attachment || !set || !pool || !layout || !pipeline) {
+                return;
+            }
+            const width = mirror ? this.mirrorWidth : this.sceneWidth;
+            const height = mirror ? this.mirrorHeight : this.sceneHeight;
+            commandBuffer.textureBarrier(source, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+            commandBuffer.textureBarrier(target, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+            commandBuffer.beginRendering(attachment);
+            commandBuffer.setViewport(0.0, 0.0, width, height);
+            commandBuffer.setScissor(0, 0, width, height);
+            commandBuffer.setDescriptorPool(pool);
+            commandBuffer.setPipelineLayout(layout);
+            commandBuffer.setDescriptorSet(0, set);
+            commandBuffer.setPipeline(pipeline);
+            commandBuffer.draw(3, 1, 0, 0);
+            commandBuffer.endRendering();
+            commandBuffer.textureBarrier(target, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+            commandBuffer.textureBarrier(source, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+        }
+
         // The ground, the trees (the near ones unless `near` is false) and the sky, inside a rendering pass
         // of the HDR formats, with the frame's Globals copy `copy`.
         drawWorld(commandBuffer: NriCommandBuffer, queuedFrame: QueuedFrame, slot: int, copy: int, near: boolean) {
@@ -2026,9 +2181,14 @@ namespace GoldenLineNri {
             const mirror = this.mirror;
             const mirrorAttachment = this.mirrorAttachment;
             const mirrorDepthAttachment = this.mirrorDepthAttachment;
+            const mirrorMSAttachment = this.mirrorMSAttachment;
             if ((mirrorOn || !this.mirrorCleared) && mirror && mirrorAttachment && mirrorDepthAttachment) {
-                commandBuffer.textureBarrier(mirror, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
-                commandBuffer.beginRenderingWithDepth(mirrorAttachment, mirrorDepthAttachment);
+                if (mirrorMSAttachment) {
+                    commandBuffer.beginRenderingWithDepth(mirrorMSAttachment, mirrorDepthAttachment);
+                } else {
+                    commandBuffer.textureBarrier(mirror, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+                    commandBuffer.beginRenderingWithDepth(mirrorAttachment, mirrorDepthAttachment);
+                }
                 commandBuffer.clearColor(0.0, 0.0, 0.0, 0.0);
                 commandBuffer.clearDepth(0.0);
                 if (mirrorOn) {
@@ -2037,15 +2197,24 @@ namespace GoldenLineNri {
                     this.drawWorld(commandBuffer, queuedFrame, slot, COPY_MIRROR, false);
                 }
                 commandBuffer.endRendering();
-                commandBuffer.textureBarrier(mirror, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+                if (mirrorMSAttachment) {
+                    this.resolveTarget(commandBuffer, true);
+                } else {
+                    commandBuffer.textureBarrier(mirror, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+                }
                 this.mirrorCleared = true;
             }
 
             this.profiler.mark(commandBuffer, PROFILE_MIRROR);
             // The ground, the trees, then the sky where nothing was drawn, into the HDR image; the water over them
-            commandBuffer.textureBarrier(hdr, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+            // (multisampled: into hdrMS, resolved into hdr after the motes)
+            const hdrMSAttachment = this.hdrMSAttachment;
+            const sceneAttachment = hdrMSAttachment ? hdrMSAttachment : hdrAttachment;
+            if (!hdrMSAttachment) {
+                commandBuffer.textureBarrier(hdr, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+            }
             commandBuffer.textureBarrier(depth, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
-            commandBuffer.beginRenderingWithDepth(hdrAttachment, depthAttachment);
+            commandBuffer.beginRenderingWithDepth(sceneAttachment, depthAttachment);
             commandBuffer.clearColor(0.0, 0.0, 0.0, 0.0);
             // Reversed depth: cleared to 0, the far plane.
             commandBuffer.clearDepth(0.0);
@@ -2061,7 +2230,7 @@ namespace GoldenLineNri {
             // The plume's shadow on the land, then the steam over everything (never in the mirror), against the
             // depth just rendered
             if (this.steam.visible) {
-                commandBuffer.beginRendering(hdrAttachment);
+                commandBuffer.beginRendering(sceneAttachment);
                 commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
                 commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
                 this.steam.draw(commandBuffer, slot);
@@ -2071,14 +2240,18 @@ namespace GoldenLineNri {
             // The dust in the sunbeams of the camera coach, against the depth
             if (this.motes.visible) {
                 commandBuffer.textureBarrier(depth, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
-                commandBuffer.beginRenderingWithDepth(hdrAttachment, depthAttachment);
+                commandBuffer.beginRenderingWithDepth(sceneAttachment, depthAttachment);
                 commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
                 commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
                 this.motes.draw(commandBuffer, slot);
                 commandBuffer.endRendering();
                 commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
             }
-            commandBuffer.textureBarrier(hdr, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+            if (hdrMSAttachment) {
+                this.resolveTarget(commandBuffer, false);
+            } else {
+                commandBuffer.textureBarrier(hdr, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+            }
             this.profiler.mark(commandBuffer, PROFILE_MOTES);
             // The glow of whatever is brighter than daylight, wider while the eye is open in a bore (main.js's
             // setGlare, with the shot's own glare)
@@ -2222,12 +2395,12 @@ namespace GoldenLineNri {
                     pool.destroy();
                 }
                 for (const pipeline of [this.terrainPipeline, this.terrainShadowPipeline, this.skyPipeline, this.envPipeline,
-                    this.tonemapPipeline]) {
+                    this.tonemapPipeline, this.tonemapScaledPipeline, this.resolvePipeline]) {
                     if (pipeline) {
                         pipeline.destroy();
                     }
                 }
-                for (const layout of [this.drawLayout, this.envLayout, this.tonemapLayout]) {
+                for (const layout of [this.drawLayout, this.envLayout, this.tonemapLayout, this.resolveLayout]) {
                     if (layout) {
                         layout.destroy();
                     }

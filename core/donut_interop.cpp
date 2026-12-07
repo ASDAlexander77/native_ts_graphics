@@ -7268,6 +7268,14 @@ extern "C"
         state.logicOp = static_cast<nvrhi::LogicOp>(logicOp);
     }
 
+    // Alpha to coverage: in a multisampled framebuffer, the pixel shader's alpha (of the first color
+    // target) becomes the share of the pixel's samples written (D3D's AlphaToCoverageEnable, Vulkan's
+    // alphaToCoverageEnable). Off by default.
+    DONUT_API void Donut_GraphicsPipelineSetAlphaToCoverage(PipelineDesc* graphicsPipelineDesc, bool enable)
+    {
+        graphicsPipelineDesc->renderState.blendState.alphaToCoverageEnable = enable != 0;
+    }
+
     // Blending of every color target with blendMode (a BlendMode value, see SetBlendMode).
     DONUT_API void Donut_GraphicsPipelineSetBlendMode(PipelineDesc* graphicsPipelineDesc, int blendMode)
     {

@@ -7,7 +7,7 @@
 // the chunks' ground strips under each, and appends the survivors to per-type, per-ring draw lists;
 // finalize_cs writes the indirect draws' instance counts. grass_vs turns each clump's ribbons to the
 // camera, sways them in the wind and colours them; the pixel shaders light them as a thin standing crop
-// (shading.js's BladeMaterial). Not ported: shadows, alpha to coverage.
+// (shading.js's BladeMaterial). Not ported: shadows.
 
 #include "golden_line_common.hlsli"
 
@@ -612,7 +612,8 @@ float4 grass_ps(GrassVaryings i) : SV_Target
 float4 grass_alpha_ps(GrassVaryings i) : SV_Target
 {
     float4 tx = t_atlas.Sample(s_clamp, i.uv);
-    if (sharpAlpha(tx.a) < 0.5)
+    float alpha = coverageAlpha(sharpAlpha(tx.a), 0.5);
+    if (alpha <= 0)
     {
         discard;
     }
@@ -629,7 +630,9 @@ float4 grass_alpha_ps(GrassVaryings i) : SV_Target
         float3 heart = float3(0.62, 0.36, 0.015) * (tx.r + 0.2);
         col = lerp(col, lerp(petal, heart, tx.b), i.info.w);
     }
-    return grassShade(i, col, tx.g, true);
+    float4 o = grassShade(i, col, tx.g, true);
+    o.a = alpha;
+    return o;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -689,7 +692,8 @@ void reed_vs(ReedVertex v, uint instance : SV_InstanceID, out ReedVaryings o)
 float4 reed_ps(ReedVaryings i) : SV_Target
 {
     float4 tx = t_atlas.Sample(s_clamp, i.uv);
-    if (sharpAlpha(tx.a) < 0.5)
+    float alpha = coverageAlpha(sharpAlpha(tx.a), 0.5);
+    if (alpha <= 0)
     {
         discard;
     }
@@ -708,7 +712,7 @@ float4 reed_ps(ReedVaryings i) : SV_Target
         * pow(saturate(dot(normalize(i.world - g.cameraPos.xyz), g.sunDir.xyz)), 4) * pow(max(i.height, 1e-6), 2.4) * 0.35;
     // (the reeds carry no baked hill shadow)
     // (reeds.js: the shadows read 15 cm up)
-    return float4(shadeBlade(b, i.world, -100.0, sunShadow(i.world + float3(0, 0.15, 0), i.position.xy)), 1);
+    return float4(shadeBlade(b, i.world, -100.0, sunShadow(i.world + float3(0, 0.15, 0), i.position.xy)), alpha);
 }
 
 #endif

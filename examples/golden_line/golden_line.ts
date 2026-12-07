@@ -155,6 +155,9 @@ namespace GoldenLine {
         noShadows = false;
         // -nosound: no sound (a -test never has any).
         noSound = false;
+        // -msaa <1|2|4|8>: the scene's samples per pixel (4, the original's pass, by default; fewer where the
+        // device can't): the cut-out leaves, grass and reeds, the ivy and the wires by alpha to coverage.
+        msaa: int = 4;
 
         protected parseOptions() {
             for (let i = 1; i < this.argc; i++) {
@@ -177,6 +180,9 @@ namespace GoldenLine {
                     this.hud = true;
                 } else if (arg == "-nohud") {
                     this.noHud = true;
+                } else if (arg == "-msaa" && i + 1 < this.argc) {
+                    this.msaa = parseInt(this[i + 1]);
+                    i++;
                 }
             }
             this.ride.finish();
@@ -221,6 +227,9 @@ namespace GoldenLine {
 
         // Created on the first frame (the size of the back buffer), dropped on resize.
         private hdr: TextureHandle | null = null;
+        // multisampled (-msaa): the scene drawn into hdrMS, resolved into hdr for the bloom and the tone map
+        private samples: int = 1;
+        private hdrMS: TextureHandle | null = null;
         private depth: TextureHandle | null = null;
         private ldr: TextureHandle | null = null;
         private hdrFramebuffer: FramebufferHandle | null = null;
@@ -256,6 +265,8 @@ namespace GoldenLine {
         private shadows: SunShadows;
         // The water's mirror image (half the frame's size) and the globals it is drawn with.
         private mirror: TextureHandle | null = null;
+        // (multisampled as the scene, so that one set of pipelines draws both; resolved into mirror)
+        private mirrorMS: TextureHandle | null = null;
         private mirrorDepth: TextureHandle | null = null;
         private mirrorFramebuffer: FramebufferHandle | null = null;
         private mirrorConstants: f32[] = [];
@@ -394,6 +405,18 @@ namespace GoldenLine {
             envSetDesc.bindSampler(0, sampler);
             this.envSet = app.createBindingSetForLayout(envSetDesc, envLayout);
             this.envPipeline = app.createComputePipelineWithLayout(envCS, envLayout);
+
+            // The scene's samples: the most the device can draw both formats with, up to -msaa.
+            const supported = app.getSupportedSampleCounts(Format.RGBA16_FLOAT, Format.D32);
+            let samples: int = 1;
+            while (samples * 2 <= this.args.msaa && (supported & (samples * 2)) != 0) {
+                samples = samples * 2;
+            }
+            this.samples = samples;
+            this.trees.multisampled = samples > 1;
+            this.grass.multisampled = samples > 1;
+            this.structures.multisampled = samples > 1;
+            this.steam.multisampled = samples > 1;
 
             if (!this.trees.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
                 return false;
@@ -591,10 +614,11 @@ namespace GoldenLine {
         releaseTargets() {
             this.water.releasePipelines();
             this.app.releaseResources([this.terrainPipeline, this.terrainShadowPipeline, this.skyPipeline, this.tonemapPipeline,
-                this.hdrFramebuffer, this.ldrFramebuffer, this.hdr, this.depth, this.ldr, this.mirrorFramebuffer,
-                this.mirror, this.mirrorDepth]);
+                this.hdrFramebuffer, this.ldrFramebuffer, this.hdr, this.hdrMS, this.depth, this.ldr, this.mirrorFramebuffer,
+                this.mirror, this.mirrorMS, this.mirrorDepth]);
             this.mirrorFramebuffer = null;
             this.mirror = null;
+            this.mirrorMS = null;
             this.mirrorDepth = null;
             this.trees.releasePipelines();
             this.grass.releasePipelines();
@@ -612,6 +636,7 @@ namespace GoldenLine {
             this.hdrFramebuffer = null;
             this.ldrFramebuffer = null;
             this.hdr = null;
+            this.hdrMS = null;
             this.depth = null;
             this.ldr = null;
         }
@@ -624,11 +649,19 @@ namespace GoldenLine {
 
         createTargets(width: int, height: int) {
             const app = this.app;
+            const samples = this.samples;
             const hdr = app.createRenderTargetTexture(width, height, Format.RGBA16_FLOAT, "HDR");
             // Reversed depth: cleared to 0, the far plane.
-            const depth = app.createDepthTexture(width, height, Format.D32, 0.0, "Depth");
+            const depth = samples > 1 ? app.createMultisampledTexture(width, height, Format.D32, samples, 0.0, "Depth")
+                : app.createDepthTexture(width, height, Format.D32, 0.0, "Depth");
             const ldr = app.createRenderTargetTexture(width, height, Format.SRGBA8_UNORM, "LDR");
-            const hdrFramebuffer = app.createFramebuffer(hdr, depth);
+            let scene = hdr;
+            if (samples > 1) {
+                const hdrMS = app.createMultisampledTexture(width, height, Format.RGBA16_FLOAT, samples, 0.0, "HDRScene");
+                this.hdrMS = hdrMS;
+                scene = hdrMS;
+            }
+            const hdrFramebuffer = app.createFramebuffer(scene, depth);
             const ldrFramebuffer = app.createFramebuffer(ldr, null);
             this.hdr = hdr;
             this.depth = depth;
@@ -660,12 +693,21 @@ namespace GoldenLine {
             const mirrorWidth: int = Math.max(1, width >> 1);
             const mirrorHeight: int = Math.max(1, height >> 1);
             const mirror = app.createRenderTargetTexture(mirrorWidth, mirrorHeight, Format.RGBA16_FLOAT, "WaterMirror");
-            const mirrorDepth = app.createDepthTexture(mirrorWidth, mirrorHeight, Format.D32, 0.0, "WaterMirrorDepth");
+            const mirrorDepth = samples > 1
+                ? app.createMultisampledTexture(mirrorWidth, mirrorHeight, Format.D32, samples, 0.0, "WaterMirrorDepth")
+                : app.createDepthTexture(mirrorWidth, mirrorHeight, Format.D32, 0.0, "WaterMirrorDepth");
             this.mirror = mirror;
             this.mirrorDepth = mirrorDepth;
-            this.mirrorFramebuffer = app.createFramebuffer(mirror, mirrorDepth);
+            let mirrorScene = mirror;
+            if (samples > 1) {
+                const mirrorMS = app.createMultisampledTexture(mirrorWidth, mirrorHeight, Format.RGBA16_FLOAT, samples, 0.0,
+                    "WaterMirrorScene");
+                this.mirrorMS = mirrorMS;
+                mirrorScene = mirrorMS;
+            }
+            this.mirrorFramebuffer = app.createFramebuffer(mirrorScene, mirrorDepth);
             this.water.createPipelines(hdrFramebuffer, mirror);
-            this.steam.createPipelines(hdr, depth);
+            this.steam.createPipelines(scene, depth);
             this.birds.createPipelines(hdrFramebuffer);
             this.motes.createPipelines(hdrFramebuffer);
             this.bloom.createTargets(hdr, width, height);
@@ -1365,6 +1407,11 @@ namespace GoldenLine {
                 commandList.writeBuffer(this.constantBuffer, Ref(this.mirrorConstants[0]), G_FLOATS * 4);
                 commandList.clearDepth(mirrorDepth, 0.0);
                 this.drawWorld(frame, mirrorFramebuffer, originZ, false);
+                const mirror = this.mirror;
+                const mirrorMS = this.mirrorMS;
+                if (mirror && mirrorMS) {
+                    commandList.resolveTexture(mirror, mirrorMS);
+                }
                 commandList.writeBuffer(this.constantBuffer, Ref(this.constants[0]), G_FLOATS * 4);
             }
 
@@ -1378,6 +1425,12 @@ namespace GoldenLine {
             this.steam.draw(commandList, frame);
             // The dust in the sunbeams of the camera coach.
             this.motes.draw(commandList, frame, hdrFramebuffer);
+            // (multisampled: the samples averaged into the HDR image the bloom and the tone map read)
+            const hdr = this.hdr;
+            const hdrMS = this.hdrMS;
+            if (hdr && hdrMS) {
+                commandList.resolveTexture(hdr, hdrMS);
+            }
             // The glow of whatever is brighter than daylight, wider while the eye is open in a bore (main.js's
             // setGlare, with the shot's own glare).
             const open = this.view == VIEW_SEAT ? 0.0 : Math.min(1.0, Math.max(0.0, (this.exposureAdapt - 1.0) / (EYE_OPEN - 1.0)));

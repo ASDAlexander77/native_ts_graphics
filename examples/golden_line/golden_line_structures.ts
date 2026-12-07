@@ -34,6 +34,9 @@ export class StructuresRenderer {
         this.shadowSet = new BindingSet(set);
     }
 
+    /** The scene is multisampled (before init): the ivy and the wires by alpha to coverage, as three's. */
+    multisampled = false;
+
     private app: App;
     private core: StructureCore;
 
@@ -148,7 +151,7 @@ export class StructuresRenderer {
         this.trackVS = app.createShader(file, "track_vs", ShaderType.Vertex);
         this.trackPS = app.createShader(file, "track_ps", ShaderType.Pixel);
         this.wireVS = app.createShader(file, "wire_vs", ShaderType.Vertex);
-        this.wirePS = app.createShader(file, "wire_ps", ShaderType.Pixel);
+        this.wirePS = app.createShaderWithDefine(file, "wire_ps", ShaderType.Pixel, "WIRE_COVERAGE", this.multisampled ? "1" : "0");
         this.mergedVS = app.createShader(file, "merged_vs", ShaderType.Vertex);
         this.masonryPS = app.createShader(file, "masonry_ps", ShaderType.Pixel);
         if (!this.builtVS || !this.builtPS || !this.trackVS || !this.trackPS || !this.wireVS || !this.wirePS
@@ -377,6 +380,7 @@ export class StructuresRenderer {
         id.addBindingLayout(this.shadowLayout);
         id.setDepthState(1, 1, ComparisonFunc.Greater);
         id.setRasterState(CullMode.None, FillMode.Solid, 1);
+        id.setAlphaToCoverage(this.multisampled);
         this.ivyPipeline = app.createGraphicsPipelineFromDesc(id, framebuffer);
         const td = GraphicsPipelineDesc.create(this.leafVS, this.turfPS);
         td.setInputLayout(this.leafLayout);
@@ -411,13 +415,18 @@ export class StructuresRenderer {
         gd.setDepthBias(4, 0.0, 2.0);
         gd.setBlendState(true, BlendFactor.One, BlendFactor.One, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
         this.glowPipeline = app.createGraphicsPipelineFromDesc(gd, framebuffer);
-        // the wires: blended by their coverage, after the sky (they leave the depth alone)
+        // the wires: blended by their coverage (multisampled: that share of the samples), after the sky (they
+        // leave the depth alone)
         const wd = GraphicsPipelineDesc.create(this.wireVS, this.wirePS);
         wd.addBindingLayout(this.drawLayout);
         wd.addBindingLayout(this.shadowLayout);
         wd.setDepthState(1, 0, ComparisonFunc.Greater);
         wd.setRasterState(CullMode.None, FillMode.Solid, 1);
-        wd.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
+        if (this.multisampled) {
+            wd.setAlphaToCoverage(true);
+        } else {
+            wd.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
+        }
         this.wirePipeline = app.createGraphicsPipelineFromDesc(wd, framebuffer);
     }
 

@@ -22,6 +22,9 @@ class MoteFrame {
 /** The motes, drawn with NRI. */
 @final
 export class NriMotes extends MotesCore {
+    /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
+    sampleCount: int = 1;
+
     private moteBuffer: NriBuffer | null = null;
     private moteView: NriDescriptor | null = null;
     private indexBuffer: NriBuffer | null = null;
@@ -68,6 +71,7 @@ export class NriMotes extends MotesCore {
         let loaded = pipelineDesc.addShader(NriShaderStage.Vertex, `${shaders}motes_mote_vs.bin`, "mote_vs") != 0;
         loaded = loaded && pipelineDesc.addShader(NriShaderStage.Pixel, `${shaders}motes_mote_ps.bin`, "mote_ps") != 0;
         pipelineDesc.setColor(colorFormat, NriColorWrite.RGBA);
+        pipelineDesc.setSampleCount(this.sampleCount);
         pipelineDesc.setBlend(NriBlendFactor.SrcAlpha, NriBlendFactor.One, NriBlendOp.Add, NriBlendFactor.SrcAlpha, NriBlendFactor.One,
             NriBlendOp.Add);
         pipelineDesc.setDepth(depthFormat, NriCompareOp.Greater, 0, 0);

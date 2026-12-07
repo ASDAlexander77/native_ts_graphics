@@ -820,7 +820,12 @@ float4 wire_ps(WireVaryings i) : SV_Target
     s.n = n;
     s.geometric = n;
     float3 color = shade(s, i.world);
+#if WIRE_COVERAGE
+    // (in a multisampled target: opaque, its coverage the share of the pixel's samples, as three's wire)
+    return float4(color, i.cover);
+#else
     return float4(color * i.cover, i.cover);
+#endif
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1074,7 +1079,8 @@ float4 ivy_ps(LeafVaryings i, bool front : SV_IsFrontFace) : SV_Target
 {
     // (a canvas texture: rows from the top)
     float4 tex = t_ivy.Sample(s_aniso, float2(i.uv.x, 1 - i.uv.y));
-    if (tex.a < 0.45)
+    float alpha = coverageAlpha(tex.a, 0.45);
+    if (alpha <= 0)
     {
         discard;
     }
@@ -1093,7 +1099,7 @@ float4 ivy_ps(LeafVaryings i, bool front : SV_IsFrontFace) : SV_Target
     s.geometric = nw;
     s.horizon = horizon;
     s.emissive = c * float3(1.4, 1.05, 0.35) * g.sunColor.rgb * ((into * 0.75 + 0.02) * g.lightDir.w * horizon);
-    return float4(shade(s, i.world), 1);
+    return float4(shade(s, i.world), alpha);
 }
 
 // materials.js's turf: rough grass on the slopes of the cutting, worn through where the cover thins

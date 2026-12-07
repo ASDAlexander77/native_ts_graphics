@@ -24,6 +24,9 @@ class BirdFrame {
 /** The flocks, drawn with NRI. */
 @final
 export class NriBirds extends BirdsCore {
+    /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
+    sampleCount: int = 1;
+
     private shapeBuffer: NriBuffer | null = null;
     private shapeView: NriDescriptor | null = null;
     private indexBuffer: NriBuffer | null = null;
@@ -75,6 +78,7 @@ export class NriBirds extends BirdsCore {
         let loaded = pipelineDesc.addShader(NriShaderStage.Vertex, `${shaders}birds_bird_vs.bin`, "bird_vs") != 0;
         loaded = loaded && pipelineDesc.addShader(NriShaderStage.Pixel, `${shaders}birds_bird_ps.bin`, "bird_ps") != 0;
         pipelineDesc.setColor(colorFormat, NriColorWrite.RGBA);
+        pipelineDesc.setSampleCount(this.sampleCount);
         pipelineDesc.setBlend(NriBlendFactor.SrcAlpha, NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add, NriBlendFactor.One,
             NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add);
         pipelineDesc.setDepth(depthFormat, NriCompareOp.Greater, 0, 0);

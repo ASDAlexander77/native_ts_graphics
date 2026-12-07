@@ -54,7 +54,12 @@ Texture3D<float4> t_air : register(t4);              // noise3d.js's volume
 Texture2D<float4> t_atlasA : register(t5);
 Texture2D<float4> t_atlasB : register(t6);
 Texture2D<float4> t_field : register(t7);
+#if MSAA
+// a multisampled scene: what each sample of a pixel holds (three's viewport depth copy of its 4x pass)
+Texture2DMS<float> t_depth : register(t8);
+#else
 Texture2D<float> t_depth : register(t8);
+#endif
 Texture2D<float4> t_cover : register(t9);
 SamplerState s_air : register(s1);                   // linear, repeat
 SamplerState s_clampLinear : register(s2);           // trilinear, clamp
@@ -67,11 +72,35 @@ static const float HEIGHT_FLOOR = 24.0;
 static const float SHADOW_MAP = 72.0;          // golden_line_plume.ts's PLUME_GRID
 
 // Distance along the view axis to what the depth buffer holds at a pixel (reversed depth).
+// (multisampled: its first sample, as three's textureLoad of a multisampled depth reads)
 float sceneDistance(float2 pixel)
 {
+#if MSAA
+    float d = t_depth.Load(int2(pixel), 0);
+#else
     float d = t_depth.Load(int3(int2(pixel), 0));
+#endif
     return sc.driftBroad.w / (d + sc.drift.w);
 }
+
+#if MSAA
+// The samples of the pixel whose depth the card at depth z passes (reversed depth, three's LessEqual): the
+// depth test three's 4x pass makes for every sample, made here as the pass reads the depth instead.
+uint depthCoverage(float2 pixel, float z)
+{
+    uint width, height, samples;
+    t_depth.GetDimensions(width, height, samples);
+    uint mask = 0;
+    for (uint k = 0; k < samples; k++)
+    {
+        if (z >= t_depth.Load(int2(pixel), k))
+        {
+            mask |= 1u << k;
+        }
+    }
+    return mask;
+}
+#endif
 
 float viewDistance(float3 world)
 {
@@ -175,8 +204,15 @@ float sixWay(float4 a, float4 b, float3 d, float scale)
     return saturate((x * d2.x + y * d2.y + z * d2.z) * scale);
 }
 
-float4 steam_ps(SteamVaryings i) : SV_Target
+float4 steam_ps(SteamVaryings i
+#if MSAA
+    , out uint sampleMask : SV_Coverage
+#endif
+    ) : SV_Target
 {
+#if MSAA
+    sampleMask = depthCoverage(i.position.xy, i.position.z);
+#endif
     float3 world = i.world;
     float2 uv = i.position.xy * sc.viewport.xy;
     float heft = sc.sunScreen.w;
