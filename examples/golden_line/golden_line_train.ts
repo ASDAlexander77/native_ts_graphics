@@ -718,4 +718,71 @@ export class TrainRenderer {
             frame.drawIndexedRangeWithPushConstants(list.counts[d], list.firsts[d], 0, Ref(p[0]), MOTION_PUSH_FLOATS * 4);
         }
     }
+
+    // ---------------------------------------------------------------- -rtx's ray-tracing scene
+
+    /**
+     * The train's solid parts for the ray-tracing scene (golden_line_rtx.ts): [mesh, first index, index count, object]
+     * per range of the main draw list as drawn now, without the contact shadow and the lights (no mesh) or the glass
+     * (it lets the sun through).
+     */
+    rtxRanges(): int[] {
+        this.core.drawMain(false);
+        const list = this.core.list;
+        const ranges: int[] = [];
+        for (let d = 0; d < list.length; d++) {
+            const mesh = list.meshes[d];
+            const kind = list.pipelines[d];
+            if (mesh < 0 || mesh == TM_GLASS || kind == TP_CONTACT || kind >= TP_CAB_SHADOW) {
+                continue;
+            }
+            ranges.push(mesh);
+            ranges.push(list.firsts[d]);
+            ranges.push(list.counts[d]);
+            ranges.push(list.objects[d]);
+        }
+        return ranges;
+    }
+
+    /** A mesh's (TM_*) vertices: rtxStride(mesh) floats each, the position first. */
+    rtxVertices(mesh: int): f32[] {
+        const core = this.core;
+        switch (mesh) {
+            case TM_PAINT: return core.paintGeo.vertices;
+            case TM_LAMP: return core.lampGeo.vertices;
+            case TM_GLASS: return core.glassGeo.vertices;
+            case TM_CAB: return core.cabGeo.vertices;
+        }
+        return core.saloonVertices;
+    }
+
+    /** A mesh's (TM_*) indices. */
+    rtxIndices(mesh: int): int[] {
+        const core = this.core;
+        switch (mesh) {
+            case TM_PAINT: return core.paintGeo.indices;
+            case TM_LAMP: return core.lampGeo.indices;
+            case TM_GLASS: return core.glassGeo.indices;
+            case TM_CAB: return core.cabGeo.indices;
+        }
+        return core.saloonIndices;
+    }
+
+    /** A mesh's (TM_*) floats per vertex. */
+    rtxStride(mesh: int): int {
+        const strides: int[] = [TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS];
+        return strides[mesh];
+    }
+
+    /**
+     * An object's local-to-render-space transform as update() placed it this frame (its z already less the origin):
+     * 12 floats, a row-major 3x4, into out.
+     */
+    objectTransform(object: int, out: f32[]) {
+        const objects = this.core.objects;
+        const o = object * TRN_OBJ_FLOATS;
+        for (let i = 0; i < 12; i++) {
+            out[i] = objects[o + i];
+        }
+    }
 }

@@ -1,11 +1,12 @@
 // The Golden Line's RTX showcase (-rtx; not part of the original page): the ray-tracing scene the lit shaders cast
-// their rays into. A bottom-level acceleration structure per streamed terrain chunk (and, later, per train draw
-// range), and a top-level one rebuilt every frame in render space (z minus the floating origin), as the raster
-// passes draw them. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
+// their rays into. A bottom-level acceleration structure per streamed terrain chunk and per train draw range (its
+// solid parts), and a top-level one rebuilt every frame in render space (z minus the floating origin), as the
+// raster passes draw them. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
 //
 // Imported with `import { RtxScene } from "./golden_line_rtx";` (from examples/golden_line/).
 
 import { AccelStructBuildFlags, App, CommandList, Feature, Frame, SceneAccelStructs, TriangleBlas } from "../../core/donut";
+import { TrainRenderer } from "./golden_line_train";
 
 // the most instances the TLAS holds (chunks, train ranges, later the trees and the grass)
 export const RTX_MAX_INSTANCES: int = 8192;
@@ -34,6 +35,15 @@ export class RtxScene {
     private dropped: RtxChunk[] = [];
     private transform: f32[] = [];
     private instances: int = 0;
+    // the train: a BLAS per distinct draw range (mesh, first index, count), and per range drawn its BLAS and object
+    private trainAdded = false;
+    private trainMeshes: int[] = [];
+    private trainVertexBuffers: BufferHandle[] = [];
+    private trainIndexBuffers: BufferHandle[] = [];
+    private trainKeys: int[] = [];
+    private trainBlases: TriangleBlas[] = [];
+    private trainRangeBlas: int[] = [];
+    private trainRangeObject: int[] = [];
 
     constructor(app: App) {
         this.app = app;
@@ -71,6 +81,59 @@ export class RtxScene {
         this.chunks.push(new RtxChunk(index, z0, blas, vertexBuffer, indexBuffer));
     }
 
+    /**
+     * The train's solid parts (TrainRenderer.rtxRanges: glass left out), each range of a mesh built into its own BLAS
+     * recorded into commandList; placed each frame by build() from the range's object.
+     */
+    addTrain(train: TrainRenderer, commandList: CommandList) {
+        const app = this.app;
+        const ranges = train.rtxRanges();
+        for (let r = 0; r + 3 < ranges.length; r += 4) {
+            const mesh = ranges[r];
+            const first = ranges[r + 1];
+            const count = ranges[r + 2];
+            // the mesh's input buffers, once
+            let m = this.trainMeshes.indexOf(mesh);
+            if (m < 0) {
+                const vertices = train.rtxVertices(mesh);
+                const indices = train.rtxIndices(mesh);
+                const vertexBuffer = app.createAccelStructInputBuffer(vertices.length * 4, "RtxTrainVertices");
+                const indexBuffer = app.createAccelStructInputBuffer(indices.length * 4, "RtxTrainIndices");
+                commandList.writeBuffer(vertexBuffer, Ref(vertices[0]), vertices.length * 4);
+                commandList.writeBuffer(indexBuffer, Ref(indices[0]), indices.length * 4);
+                m = this.trainMeshes.length;
+                this.trainMeshes.push(mesh);
+                this.trainVertexBuffers.push(vertexBuffer);
+                this.trainIndexBuffers.push(indexBuffer);
+            }
+            // the range's BLAS, once
+            let b = -1;
+            for (let k = 0; k + 2 < this.trainKeys.length; k += 3) {
+                if (this.trainKeys[k] == mesh && this.trainKeys[k + 1] == first && this.trainKeys[k + 2] == count) {
+                    b = k / 3;
+                    break;
+                }
+            }
+            if (b < 0) {
+                const stride = train.rtxStride(mesh);
+                const vertexCount = train.rtxVertices(mesh).length / stride;
+                const blas = app.createEmptyTriangleBlas("RtxTrain");
+                blas.addGeometry(this.trainIndexBuffers[m], first * 4, count, this.trainVertexBuffers[m], 0, vertexCount, stride * 4, null);
+                if (blas.build(app, commandList, AccelStructBuildFlags.PreferFastTrace) == 0) {
+                    throw new Error(`-rtx: the train's acceleration structure (mesh ${mesh}) can't be built`);
+                }
+                b = this.trainBlases.length;
+                this.trainBlases.push(blas);
+                this.trainKeys.push(mesh);
+                this.trainKeys.push(first);
+                this.trainKeys.push(count);
+            }
+            this.trainRangeBlas.push(b);
+            this.trainRangeObject.push(ranges[r + 3]);
+        }
+        this.trainAdded = true;
+    }
+
     /** A chunk streamed out: its BLAS leaves the next TLAS and is freed on the build after. */
     removeChunk(index: int) {
         for (let k = 0; k < this.chunks.length; k++) {
@@ -83,8 +146,11 @@ export class RtxScene {
         }
     }
 
-    /** This frame's TLAS, in render space (z minus originZ), recorded into frame's command list. */
-    build(frame: Frame, originZ: number) {
+    /**
+     * This frame's TLAS, in render space (z minus originZ), recorded into frame's command list: the chunks, then the
+     * train as train.update() placed it this frame (its BLASes built the first time).
+     */
+    build(frame: Frame, originZ: number, train: TrainRenderer) {
         const app = this.app;
         for (const chunk of this.dropped) {
             app.releaseObject(chunk.blas.handle);
@@ -103,6 +169,15 @@ export class RtxScene {
             t[10] = <f32>1.0;
             t[11] = <f32>(chunk.z0 - originZ);
             this.tlas.addInstanceWithTransform(chunk.blas.getAccelStruct(), RTX_MASK_TERRAIN, this.instances, INSTANCE_NO_CULL, Ref(t[0]));
+            this.instances++;
+        }
+        if (!this.trainAdded) {
+            this.addTrain(train, frame.getCommandList());
+        }
+        for (let r = 0; r < this.trainRangeBlas.length; r++) {
+            train.objectTransform(this.trainRangeObject[r], t);
+            this.tlas.addInstanceWithTransform(this.trainBlases[this.trainRangeBlas[r]].getAccelStruct(), RTX_MASK_TRAIN, this.instances,
+                INSTANCE_NO_CULL, Ref(t[0]));
             this.instances++;
         }
         frame.buildTopLevelAS(this.tlas);

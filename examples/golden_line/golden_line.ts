@@ -905,6 +905,11 @@ namespace GoldenLine {
             return this.chunks.length;
         }
 
+        /** The train's draw ranges in the ray-tracing scene (-rtx's -test check). */
+        trainRtxRangeCount(): int {
+            return this.train.rtxRanges().length / 4;
+        }
+
         hasChunk(index: int): boolean {
             for (const chunk of this.chunks) {
                 if (chunk.index == index) {
@@ -1504,7 +1509,7 @@ namespace GoldenLine {
             // -rtx: this frame's ray-tracing scene, in render space, before any lit pass casts into it
             const rtx = this.rtx;
             if (rtx) {
-                rtx.build(frame, originZ);
+                rtx.build(frame, originZ, this.train);
             }
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
@@ -1746,10 +1751,13 @@ namespace GoldenLine {
             if (dlss5 && failure == "" && (!nr || nr.evaluations != TEST_FRAMES)) {
                 failure = `DLSS 5 ran ${nr ? nr.evaluations : 0} of ${TEST_FRAMES} frames`;
             }
-            // -rtx: every chunk streamed in is in the TLAS
+            // -rtx: every chunk streamed in and every solid part of the train is in the TLAS
             const rtx = pass.rtx;
-            if (rtxOn && failure == "" && (!rtx || rtx.instanceCount() < pass.chunkCount())) {
-                failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances for ${pass.chunkCount()} chunks`;
+            if (rtxOn && failure == "") {
+                const wanted = pass.chunkCount() + pass.trainRtxRangeCount();
+                if (!rtx || rtx.instanceCount() < wanted) {
+                    failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances for ${pass.chunkCount()} chunks and ${pass.trainRtxRangeCount()} train ranges`;
+                }
             }
             result = app.finishTest(failure);
         }
