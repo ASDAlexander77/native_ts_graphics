@@ -23,6 +23,7 @@ import { RideCore, RideOptions, VIEW_OUTSIDE, VIEW_CAB, VIEW_SEAT, CRUISE, MAX_S
 import { Birds } from "./golden_line_birds";
 import { Hud, HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "./golden_line_hud";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "./golden_line_sound";
+import { Dlss5 } from "./golden_line_dlss5";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -162,6 +163,9 @@ namespace GoldenLine {
         // -msaa <1|2|4|8>: the scene's samples per pixel (4, the original's pass, by default; fewer where the
         // device can't): the cut-out leaves, grass and reeds, the ivy and the wires by alpha to coverage.
         msaa: int = 4;
+        // -dlss5: DLSS 5 (DLSS 3D-Guided Neural Rendering) over the tone-mapped image, where the build and the GPU
+        // have it (golden_line_dlss5.ts; not the original's).
+        dlss5 = false;
 
         protected parseOptions() {
             for (let i = 1; i < this.argc; i++) {
@@ -187,6 +191,8 @@ namespace GoldenLine {
                 } else if (arg == "-msaa" && i + 1 < this.argc) {
                     this.msaa = parseInt(this[i + 1]);
                     i++;
+                } else if (arg == "-dlss5") {
+                    this.dlss5 = true;
                 }
             }
             this.ride.finish();
@@ -295,6 +301,8 @@ namespace GoldenLine {
         private dazzle = 0.0;
         private shotGlare = 0.0;
         private constants: f32[] = [];
+        // -dlss5: DLSS 5 over the tone-mapped image (null without it, or where it isn't to be had)
+        dlss5: Dlss5 | null = null;
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
 
         constructor(app: App, args: GoldenLineArgs) {
@@ -423,6 +431,12 @@ namespace GoldenLine {
             this.grass.multisampled = samples > 1;
             this.structures.multisampled = samples > 1;
             this.steam.multisampled = samples > 1;
+            if (this.args.dlss5) {
+                const dlss5 = new Dlss5(app);
+                if (dlss5.init("golden_line_dlss5.hlsl", samples > 1)) {
+                    this.dlss5 = dlss5;
+                }
+            }
 
             if (!this.trees.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
                 return false;
@@ -637,6 +651,10 @@ namespace GoldenLine {
             this.motes.releasePipelines();
             this.bloom.releaseTargets();
             this.hud.releasePipelines();
+            const dlss5 = this.dlss5;
+            if (dlss5) {
+                dlss5.releaseTargets();
+            }
             this.terrainPipeline = null;
             this.terrainShadowPipeline = null;
             this.skyPipeline = null;
@@ -676,6 +694,10 @@ namespace GoldenLine {
             this.ldr = ldr;
             this.hdrFramebuffer = hdrFramebuffer;
             this.ldrFramebuffer = ldrFramebuffer;
+            const dlss5 = this.dlss5;
+            if (dlss5) {
+                dlss5.createTargets(this.constantBuffer, depth, width, height);
+            }
 
             // The water's mirror: half the frame's size (three's reflector, resolutionScale 0.5), single sampled.
             const mirrorWidth: int = Math.max(1, width >> 1);
@@ -1333,7 +1355,8 @@ namespace GoldenLine {
             }
 
             // A new take (main.js's onCut): the train and the water settle at once.
-            if (this.cameraman.cuts != this.renderedCuts) {
+            const cut = this.cameraman.cuts != this.renderedCuts;
+            if (cut) {
                 this.renderedCuts = this.cameraman.cuts;
                 this.train.cut();
                 this.water.cut();
@@ -1452,6 +1475,13 @@ namespace GoldenLine {
             frame.beginDrawToFramebuffer(tonemapPipeline, ldrFramebuffer);
             frame.drawAddBindingSet(this.tonemapSet);
             frame.drawVertices(3);
+            // DLSS 5 over the tone-mapped image, before the HUD (-dlss5)
+            const dlss5 = this.dlss5;
+            if (dlss5) {
+                const near = this.near;
+                dlss5.draw(commandList, frame, ldr, this.constants, near / (Z_FAR - near), near * Z_FAR / (Z_FAR - near), originZ,
+                    width, height, cut || firstFrame);
+            }
 
             // the frame into the back buffer: with the HUD's shapes over it, else as it is (the HUD's words come
             // after, in the ImGui pass)
@@ -1548,6 +1578,13 @@ namespace GoldenLine {
             if (setKmh != kmh) {
                 this.pass.setSpeed(setKmh / 3.6);
             }
+            const dlss5 = this.pass.dlss5;
+            if (dlss5 && dlss5.available) {
+                dlss5.enabled = ImGui.checkbox("DLSS 5", dlss5.enabled);
+                if (dlss5.enabled) {
+                    dlss5.intensity = ImGui.sliderFloat("DLSS 5 intensity", dlss5.intensity, 0.0, 1.0);
+                }
+            }
             this.pass.riding = ImGui.checkbox("Ride", this.pass.riding);
             ImGui.sameLine();
             const director = ImGui.checkbox("Director", this.pass.director);
@@ -1575,7 +1612,8 @@ namespace GoldenLine {
         const args = new GoldenLineArgs(argc, argv, TEST_FRAMES);
         args.parseArgs();
 
-        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, args.options);
+        // (-dlss5: the Vulkan extensions DLSS needs, if built with it)
+        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, args.dlss5 ? args.options | AppOptions.Dlss : args.options);
         if (app.isNull()) {
             console.log("Cannot initialize a graphics device with the requested parameters");
             return 1;
@@ -1588,6 +1626,7 @@ namespace GoldenLine {
         const test = args.test;
         const hud = args.hud;
         const view = args.ride.view;
+        const dlss5 = args.dlss5;
         // (the opening take at its hour, or the cab or seat shot then: no preset, still camera or other outside shot)
         const opening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1
             && (args.ride.shot < 0 || view != VIEW_OUTSIDE);
@@ -1611,7 +1650,20 @@ namespace GoldenLine {
         let result = 0;
         if (test) {
             // (a still with the HUD isn't checked: its shades darken the corners the checks look at)
-            result = app.finishTest(hud ? "" : checkFrame(app, view, opening));
+            let failure = hud ? "" : checkFrame(app, view, opening);
+            // -dlss5: it ran every frame where it's to be had (skipped where it isn't: no RTX GPU, no DLSS build)
+            const nr = pass.dlss5;
+            if (dlss5 && failure == "") {
+                if (!nr || !nr.available) {
+                    console.log("DLSS 5 not available: test skipped");
+                    app.destroy();
+                    return 77;
+                }
+                if (nr.evaluations != TEST_FRAMES) {
+                    failure = `DLSS 5 ran ${nr.evaluations} of ${TEST_FRAMES} frames`;
+                }
+            }
+            result = app.finishTest(failure);
         }
         app.destroy();
         return result;

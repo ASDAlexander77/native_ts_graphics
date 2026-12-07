@@ -3794,6 +3794,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_grass.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsli ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_interior.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_structures.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_hud.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_dlss5.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
 add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_sky.ts examples/golden_line/golden_line_treecore.ts examples/golden_line/golden_line_watercore.ts examples/golden_line/golden_line_grasscore.ts examples/golden_line/golden_line_structurecore.ts examples/golden_line/golden_line_traincore.ts examples/golden_line/golden_line_steamcore.ts examples/golden_line/golden_line_bloomcore.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
@@ -3806,11 +3807,15 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
-    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
+    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
 add_tslang_example_test(golden_line SUFFIX seat ARGS -shot seat)
+# DLSS 5 over the opening take, in builds with DLSS-NR (the test skips where the GPU or driver can't run it).
+if (DLSS_NR_INCLUDE_DIRS)
+    add_tslang_example_test(golden_line SUFFIX dlss5 ARGS -dlss5)
+endif()
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,
 # sampled with a level of detail bias set in the UI. It reads fragment_shading_rate's copy of the

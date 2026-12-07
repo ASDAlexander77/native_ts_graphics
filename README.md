@@ -103,6 +103,10 @@ run_jit_dlss_nr.bat            # the same under the JIT
   in the settings window, under the anti-aliasing mode. It needs the TemporalAA or DLSS mode (it uses motion
   vectors), and the checkbox only shows once DLSS-NR initializes.
 - The effect is subtle (about 6-8/255 on average in Sponza): toggle the checkbox with the camera still.
+- `golden_line -dlss5` runs it over the Golden Line's tone-mapped image, before the HUD ("DLSS 5" in its window
+  toggles it), from the scene's depth (its first sample under MSAA) and the camera's motion vectors, which a small
+  pass derives from that depth and the previous frame's camera (the train's own motion isn't in them). Its
+  `golden_line.dlss5` test exits 77 (skipped) where DLSS 5 isn't available.
 - The DLSS-NR SDK is fetched from RTX Remix's package remote at configure time (`DONUT_WITH_DLSS_NR`, ~370 MB;
   both DLSS options need `DONUT_WITH_DLSS=ON`, which the presets set). Its NVIDIA RTX SDKs license doesn't allow
   committing the headers or DLL.
