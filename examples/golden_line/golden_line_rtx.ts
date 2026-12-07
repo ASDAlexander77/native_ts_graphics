@@ -13,10 +13,12 @@ export const RTX_MAX_INSTANCES: int = 8192;
 // instance masks: what a ray may hit
 export const RTX_MASK_TERRAIN: int = 1;
 export const RTX_MASK_TRAIN: int = 2;
-// nvrhi::rt::InstanceFlags: no triangle culling (the ground's skirts and the train's thin parts face both ways)
+// nvrhi::rt::InstanceFlags: no triangle culling (no effect on the shadow rays, traced without cull flags; for the later
+// stages' rays that may cull)
 const INSTANCE_NO_CULL: int = 1;
 // TLAS builds a streamed-out chunk's BLAS outlives its last TLAS by: the TLAS keeps its BLASes alive only until it is
-// built again, while the GPU may still be tracing the frames before (Donut's 2 frames in flight, with a margin)
+// built again (D3D12; on Vulkan not at all), while the GPU may still be tracing the frames before (Vulkan: Donut's 2
+// frames in flight; D3D12: one per swap chain buffer), with a margin
 const RELEASE_DELAY: int = 8;
 
 /** One terrain chunk's BLAS and the input buffers it was built from. */
@@ -39,6 +41,8 @@ export class RtxScene {
     // chunks streamed out: freed RELEASE_DELAY builds later, once no frame in flight traces a TLAS built over them
     private dropped: RtxChunk[] = [];
     private builds: int = 0;
+    // the streamed-out chunks freed so far (-rtx's long-ride test)
+    releasedChunks: int = 0;
     private transform: f32[] = [];
     private instances: int = 0;
     // the train: a BLAS per distinct draw range (mesh, first index, count), and per range drawn its BLAS and object
@@ -88,8 +92,8 @@ export class RtxScene {
     }
 
     /**
-     * The train's solid parts (TrainRenderer.rtxRanges: glass left out), each range of a mesh built into its own BLAS
-     * recorded into commandList; placed each frame by build() from the range's object.
+     * The train's shadow casters (TrainRenderer.rtxRanges), each range of a mesh built into its own BLAS recorded into
+     * commandList; placed each frame by build() from the range's object.
      */
     addTrain(train: TrainRenderer, commandList: CommandList) {
         const app = this.app;
@@ -167,6 +171,7 @@ export class RtxScene {
                 app.releaseObject(chunk.blas.handle);
                 app.releaseResource(chunk.vertexBuffer);
                 app.releaseResource(chunk.indexBuffer);
+                this.releasedChunks++;
             } else {
                 this.dropped[kept] = chunk;
                 kept++;
@@ -204,6 +209,11 @@ export class RtxScene {
     /** For the shaders' binding sets. */
     topLevelAS(): AccelStructHandle {
         return this.tlas.getTopLevelAS();
+    }
+
+    /** The train's ranges in the TLAS (0 before the first build; -test's check). */
+    trainRangeCount(): int {
+        return this.trainRangeBlas.length;
     }
 
     /** The instances in the last TLAS built (-test's check). */

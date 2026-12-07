@@ -3834,6 +3834,15 @@ endif()
 # the D3D12 cluster API (the release-rtx preset), and its error on D3D11, which has no ray tracing.
 if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     add_tslang_example_test(golden_line SUFFIX rtx ARGS -rtx)
+    # (the opening take's shadow-box check must have run: not skipped by a changed default)
+    set_tests_properties(golden_line.rtx.dx12 golden_line.rtx.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX shadow: [0-9.]+ of [0-9.]+[
+]+Test PASSED")
+    # the floating origin's step under the train, the coach and the bore from inside, the shadows back on the cascades
+    add_tslang_example_test(golden_line SUFFIX rtx_trainz ARGS -rtx -trainz 1020)
+    add_tslang_example_test(golden_line SUFFIX rtx_seat ARGS -rtx -shot seat)
+    add_tslang_example_test(golden_line SUFFIX rtx_tunnel ARGS -rtx -shot tunnel)
+    add_tslang_example_test(golden_line SUFFIX rtx_off ARGS -rtx -rtxShadows 0)
     # a minute of the director's ride (a window never shown): chunks stream out while frames in flight still trace
     # TLASes built over them
     foreach(api dx12 vk)
@@ -3842,6 +3851,8 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtx_director.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
+            # (chunks must have streamed out and been freed: else the ride proved nothing)
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk BLASes released"
             LABELS ${api}
             TIMEOUT 300)
     endforeach()

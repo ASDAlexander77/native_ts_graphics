@@ -390,6 +390,13 @@ namespace GoldenLine {
 
         init() {
             const app = this.app;
+            // (-rtx throws where ray tracing can't run, before anything of it is made)
+            if (this.args.rtx) {
+                const rtx = new RtxScene(app);
+                rtx.init();
+                this.rtx = rtx;
+                this.rtxShadows = this.args.rtxShadows;
+            }
             this.terrainVS = app.createShader("golden_line.hlsl", "terrain_vs", ShaderType.Vertex);
             this.terrainPS = litPixelShader(app, "golden_line.hlsl", "terrain_ps", this.args.rtx);
             this.skyVS = app.createShader("golden_line.hlsl", "sky_vs", ShaderType.Vertex);
@@ -488,13 +495,6 @@ namespace GoldenLine {
             this.grass.multisampled = samples > 1;
             this.structures.multisampled = samples > 1;
             this.steam.multisampled = samples > 1;
-            // (-rtx throws where ray tracing can't run)
-            if (this.args.rtx) {
-                const rtx = new RtxScene(app);
-                rtx.init();
-                this.rtx = rtx;
-                this.rtxShadows = this.args.rtxShadows;
-            }
             // (-dlss5 throws where DLSS 5 can't run)
             if (this.args.dlss5) {
                 const dlss5 = new Dlss5(app);
@@ -947,11 +947,6 @@ namespace GoldenLine {
             return this.chunks.length;
         }
 
-        /** The train's draw ranges in the ray-tracing scene (-rtx's -test check). */
-        trainRtxRangeCount(): int {
-            return this.train.rtxRanges().length / 4;
-        }
-
         hasChunk(index: int): boolean {
             for (const chunk of this.chunks) {
                 if (chunk.index == index) {
@@ -1365,7 +1360,7 @@ namespace GoldenLine {
             this.shadows.update(commandList, eye, forward, right, up, this.fov, width / height, this.near, Z_FAR, light,
                 !this.args.noShadows);
             // (-rtx: the rays' constants, every frame: the set's volatile buffer)
-            this.shadows.updateRtx(commandList, this.rtxShadows, light, this.rtxFrame);
+            this.shadows.updateRtx(commandList, this.rtxShadows && !this.args.noShadows, light, this.rtxFrame);
             this.rtxFrame++;
         }
 
@@ -1393,8 +1388,8 @@ namespace GoldenLine {
                 return;
             }
             // the ground: each chunk's near strip (terrain-chunks.js: the part that casts); with ray-traced shadows the
-            // ground and the train cast by rays instead
-            const rays = this.rtxShadows;
+            // ground and the train cast by rays instead (none at all with -noshadows)
+            const rays = this.rtxShadows && !this.args.noShadows;
             const pc = this.pushConstants;
             for (const chunk of this.chunks) {
                 if (rays || chunk.castCount == 0) {
@@ -1798,6 +1793,11 @@ namespace GoldenLine {
 
         app.run();
         pass.stopSound();
+        // -rtx: the streamed-out chunks whose BLASes were freed (golden_line.rtx_director's check)
+        const rtxScene = pass.rtx;
+        if (rtxScene) {
+            console.log(`RTX: ${rtxScene.releasedChunks} chunk BLASes released`);
+        }
         let result = 0;
         if (test) {
             // (a still with the HUD isn't checked: its shades darken the corners the checks look at)
@@ -1810,9 +1810,9 @@ namespace GoldenLine {
             // -rtx: every chunk streamed in and every solid part of the train is in the TLAS
             const rtx = pass.rtx;
             if (rtxOn && failure == "") {
-                const wanted = pass.chunkCount() + pass.trainRtxRangeCount();
-                if (!rtx || rtx.instanceCount() < wanted) {
-                    failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances for ${pass.chunkCount()} chunks and ${pass.trainRtxRangeCount()} train ranges`;
+                const trainRanges = rtx ? rtx.trainRangeCount() : 0;
+                if (!rtx || trainRanges == 0 || rtx.instanceCount() < pass.chunkCount() + trainRanges) {
+                    failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances for ${pass.chunkCount()} chunks and ${trainRanges} train ranges`;
                 } else if (pass.rtxShadows && droneOpening) {
                     failure = checkRtxShadow(app);
                 }

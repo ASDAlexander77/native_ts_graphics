@@ -725,18 +725,18 @@ export class TrainRenderer {
     // ---------------------------------------------------------------- -rtx's ray-tracing scene
 
     /**
-     * The train's solid parts for the ray-tracing scene (golden_line_rtx.ts): [mesh, first index, index count, object]
-     * per range of the main draw list as drawn now, without the contact shadow and the lights (no mesh) or the glass
-     * (it lets the sun through).
+     * The train's shadow casters for the ray-tracing scene (golden_line_rtx.ts), as the sun's cascades have them
+     * (drawShadows): [mesh, first index, count, object] per range: the engine, tender and tail lamp as drawn, the
+     * footplate and its crew, and the coaches' solid shells (their bodies have open windows; the shells keep the sun off
+     * the ground beneath, as three's casters do).
      */
     rtxRanges(): int[] {
-        this.core.drawMain(false);
+        this.core.drawShadows();
         const list = this.core.list;
         const ranges: int[] = [];
         for (let d = 0; d < list.length; d++) {
             const mesh = list.meshes[d];
-            const kind = list.pipelines[d];
-            if (mesh < 0 || mesh == TM_GLASS || kind == TP_CONTACT || kind >= TP_CAB_SHADOW) {
+            if (mesh < 0) {
                 continue;
             }
             ranges.push(mesh);
