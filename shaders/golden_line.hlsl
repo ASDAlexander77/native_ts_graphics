@@ -405,10 +405,8 @@ float3 RRTAndODTFit(float3 v)
     return a / b;
 }
 
-float4 tonemap_ps(float4 position : SV_Position) : SV_Target
+float3 toneMap(float3 color)
 {
-    // the image and its glow (pipeline.js's color.add(glow)), before the exposure
-    float3 color = t_hdr.Load(int3(position.xy, 0)).rgb + t_glow.SampleLevel(s_glow, position.xy / g.tone.yz, 0).rgb;
     // The matrices by rows (each input row sums to 1), as dot products: a local float3x3 under
     // pack_matrix(row_major) came out transposed.
     color = color * g.tone.x / 0.6;
@@ -420,7 +418,30 @@ float4 tonemap_ps(float4 position : SV_Position) : SV_Target
                    dot(float3(-0.10208, 1.10813, -0.00605), color),
                    dot(float3(-0.00327, -0.07276, 1.07602), color));
     // Into an SRGBA8 target: the hardware applies the sRGB transfer three applies on output.
-    return float4(saturate(color), 1);
+    return saturate(color);
 }
+
+float4 tonemap_ps(float4 position : SV_Position) : SV_Target
+{
+    // the image and its glow (pipeline.js's color.add(glow)), before the exposure
+    float3 color = t_hdr.Load(int3(position.xy, 0)).rgb + t_glow.SampleLevel(s_glow, position.xy / g.tone.yz, 0).rgb;
+    return float4(toneMap(color), 1);
+}
+
+// The scene rendered smaller than the output (golden_line_nri's -scale): the image sampled across the output
+// as the glow is, by where on the screen (uv 0..1 over the output, whatever the two sizes round to).
+void tonemap_scaled_vs(uint id : SV_VertexID, out float4 position : SV_Position, out float2 screen : SCREEN)
+{
+    float2 uv = float2((id << 1) & 2, id & 2);
+    position = float4(uv.x * 2 - 1, 1 - uv.y * 2, 0, 1);
+    screen = uv;
+}
+
+float4 tonemap_scaled_ps(float4 position : SV_Position, float2 screen : SCREEN) : SV_Target
+{
+    float3 color = t_hdr.SampleLevel(s_glow, screen, 0).rgb + t_glow.SampleLevel(s_glow, screen, 0).rgb;
+    return float4(toneMap(color), 1);
+}
+
 
 #endif

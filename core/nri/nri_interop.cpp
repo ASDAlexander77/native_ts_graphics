@@ -1257,6 +1257,16 @@ extern "C"
         return index >= 0 && index < argc ? argv[index] : "";
     }
 
+    // 1 on a phone or tablet (an Android build), else 0: for an example's lighter defaults there.
+    NRI_INTEROP_API int Nri_IsMobile()
+    {
+#if defined(__ANDROID__)
+        return 1;
+#else
+        return 0;
+#endif
+    }
+
     // -test was given: Nri_RunSample rendered the test's frames.
     NRI_INTEROP_API int Nri_IsTest(TsSample* sample)
     {

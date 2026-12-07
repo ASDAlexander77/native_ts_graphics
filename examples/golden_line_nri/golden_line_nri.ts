@@ -1,6 +1,8 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
+import { NriGpuProfiler } from "../../core/nri_gpu_profiler";
+import { formatFixed } from "../../core/text_format";
 import {
     Nri, NriBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout,
     NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTextureLevels, NriImgui,
@@ -69,6 +71,16 @@ namespace GoldenLineNri {
     const CLICK_SLOP = 6.0;
     // the longest frame step (frameDt): a hitch or a pause longer than this goes by as this long
     const MAX_FRAME_DT = 0.25;
+    // -profile's passes: what each timestamp follows
+    const PROFILE_UPDATES: int = 0;     // the sky's light, the trees', grass', structures' and steam's uploads
+    const PROFILE_SHADOWS: int = 1;     // the sun's cascades
+    const PROFILE_MIRROR: int = 2;      // the water's mirror image
+    const PROFILE_WORLD: int = 3;       // the ground, trees, grass, structures, train, sky, water and birds
+    const PROFILE_STEAM: int = 4;       // the plume's ground shadow and the steam
+    const PROFILE_MOTES: int = 5;
+    const PROFILE_BLOOM: int = 6;
+    const PROFILE_OUTPUT: int = 7;      // the tone mapping, the HUD and the panel
+    const PROFILE_NAMES: string[] = ["updates", "shadows", "mirror", "world", "steam", "motes", "bloom", "output"];
 
     // The original's far plane (14 km; the near plane is the shot's, RideCore.near).
     const Z_FAR = 14000.0;
@@ -99,6 +111,14 @@ namespace GoldenLineNri {
         noUi = false;
         // -nosound: no sound (a -test never has any)
         noSound = false;
+        // -profile: the GPU's milliseconds per pass and the frame's, logged every 120 frames
+        profile = false;
+        // -scale <s>: the scene drawn at s times the output's size (0.25 to 1), scaled up by the tone mapping; the
+        // HUD and the panel stay sharp (by default 1, or 0.5 with -mobile)
+        scale = -1.0;
+        // -mobile, -desktop: the lighter settings of a phone (the default on Android) or the full ones: -scale 0.5,
+        // 1024-texel shadow maps whose two far cascades are drawn in turn, and the water's mirror at a quarter
+        mobile = Nri.isMobile() != 0;
 
         /** Whether ImGui draws (the HUD or the panel). */
         get ui(): boolean {
@@ -120,6 +140,10 @@ namespace GoldenLineNri {
             sample.addExampleOption("-nohud");
             sample.addExampleOption("-noui");
             sample.addExampleOption("-nosound");
+            sample.addExampleOption("-profile");
+            sample.addExampleOptionWithValues("-scale", 1);
+            sample.addExampleOption("-mobile");
+            sample.addExampleOption("-desktop");
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -141,12 +165,24 @@ namespace GoldenLineNri {
                     this.noUi = true;
                 } else if (arg == "-nosound") {
                     this.noSound = true;
+                } else if (arg == "-profile") {
+                    this.profile = true;
+                } else if (arg == "-mobile") {
+                    this.mobile = true;
+                } else if (arg == "-desktop") {
+                    this.mobile = false;
+                } else if (arg == "-scale" && i + 1 < argc) {
+                    this.scale = Math.min(1.0, Math.max(0.25, parseFloat(Nri.getArg(argc, argv, i + 1))));
+                    i++;
                 } else if (arg == "-frames" && i + 1 < argc) {
                     this.testFrames = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
                     i++;
                 }
             }
             this.ride.finish();
+            if (this.scale < 0.0) {
+                this.scale = this.mobile ? 0.5 : 1.0;
+            }
         }
     }
 
@@ -340,6 +376,22 @@ namespace GoldenLineNri {
         private skyPipeline: NriPipeline | null = null;
         private envPipeline: NriPipeline | null = null;
         private tonemapPipeline: NriPipeline | null = null;
+        // (the scene smaller than the output: the image sampled, not loaded)
+        private tonemapScaledPipeline: NriPipeline | null = null;
+        // -scale, and the scene's size: the HDR image, its depth, the bloom's and the mirror's from it
+        private renderScale = 1.0;
+        // -mobile: the shadow maps' side, the mirror's size (the scene's >> mirrorShift), and the far cascades in turn
+        private shadowSize: int = SH_SIZE;
+        private mirrorShift: int = 1;
+        private alternateFar = false;
+        // the cascades drawn this frame; a skipped one keeps the matrices it was last drawn with (keptRows), which
+        // hold only while the floating origin stays where it was then (keptOrigin)
+        private castNow: boolean[] = [true, true, true, true];
+        private keptRows: f32[] = [];
+        private keptOrigin = -1.0e30;
+        private farTurn: int = 0;
+        private sceneWidth: int = 1;
+        private sceneHeight: int = 1;
         private descriptorPool: NriDescriptorPool | null = null;
         private constantBuffer: NriBuffer | null = null;
         private constantStride: int = 0;
@@ -383,11 +435,29 @@ namespace GoldenLineNri {
 
         private sample: NriSample;
 
+        // -profile: timestamps after each pass (PROFILE_*), and the CPU's frame times summed alongside
+        private profiler: NriGpuProfiler = new NriGpuProfiler();
+        private profiling = false;
+        private profilerReady = false;
+        private profileCpu = 0.0;
+        private profileFrames: int = 0;
+
         constructor(sample: NriSample, args: GoldenLineNriArgs) {
             super(args.ride);
             this.sample = new NriSample(sample.handle);
             this.noShadows = args.noShadows;
             this.testFrames = args.testFrames;
+            this.profiling = args.profile;
+            this.renderScale = args.scale;
+            if (args.mobile) {
+                this.shadowSize = 1024;
+                this.mirrorShift = 2;
+                this.alternateFar = true;
+            }
+            this.shadowFit.size = this.shadowSize;
+            for (let k = 0; k < SH_CASCADES * 16; k++) {
+                this.keptRows.push(<f32>0.0);
+            }
             this.ui = args.ui;
             this.sound = new Sound(!args.test && !args.noSound);
             this.hud.enabled = args.ui && !args.noHud;
@@ -584,7 +654,7 @@ namespace GoldenLineNri {
             // The sun's four shadow maps (cleared to the far plane before any frame reads them: -noshadows leaves
             // them so); the glow, black.
             for (let i = 0; i < SH_CASCADES; i++) {
-                const texture = device.createSampledDepthTexture(this.queue, SH_SIZE, SH_SIZE, SHADOW_FORMAT);
+                const texture = device.createSampledDepthTexture(this.queue, this.shadowSize, this.shadowSize, SHADOW_FORMAT);
                 if (!texture) {
                     return false;
                 }
@@ -709,6 +779,19 @@ namespace GoldenLineNri {
             tonemap.setCullMode(NriCullMode.None);
             this.tonemapPipeline = loaded ? device.createPipelineFromDesc(tonemapLayout, tonemap) : null;
             tonemap.destroy();
+            if (this.renderScale < 1.0) {
+                const scaled = NriPipelineDesc.create();
+                loaded = scaled.addShader(NriShaderStage.Vertex, `${shaders}tonemap_scaled_vs.bin`, "tonemap_scaled_vs") != 0;
+                loaded = loaded && scaled.addShader(NriShaderStage.Pixel, `${shaders}tonemap_scaled_ps.bin`, "tonemap_scaled_ps") != 0;
+                scaled.setColor(this.viewFormat, NriColorWrite.RGBA);
+                scaled.setCullMode(NriCullMode.None);
+                this.tonemapScaledPipeline = loaded ? device.createPipelineFromDesc(tonemapLayout, scaled) : null;
+                scaled.destroy();
+                if (!this.tonemapScaledPipeline) {
+                    console.log("Cannot create the scaled tone mapping: -scale off");
+                    this.renderScale = 1.0;
+                }
+            }
 
             if (!this.terrainPipeline || !this.terrainShadowPipeline || !this.skyPipeline || !this.envPipeline || !this.tonemapPipeline) {
                 console.log("Cannot create the pipelines (are the golden_line shaders built?)");
@@ -845,9 +928,11 @@ namespace GoldenLineNri {
 
         // The frame-sized targets: the HDR image and the reversed depth; the tone mapping reads the image.
         createSizedTargets(device: NriDevice): boolean {
-            const hdr = device.createRenderTargetTexture(this.queue, this.width, this.height, HDR_FORMAT);
+            this.sceneWidth = Math.max(1, Math.round(this.width * this.renderScale));
+            this.sceneHeight = Math.max(1, Math.round(this.height * this.renderScale));
+            const hdr = device.createRenderTargetTexture(this.queue, this.sceneWidth, this.sceneHeight, HDR_FORMAT);
             // (read by the steam, which softens against it: in ShaderResource outside the passes that render into it)
-            const depth = device.createSampledDepthTexture(this.queue, this.width, this.height, DEPTH_FORMAT);
+            const depth = device.createSampledDepthTexture(this.queue, this.sceneWidth, this.sceneHeight, DEPTH_FORMAT);
             this.hdr = hdr;
             this.depth = depth;
             if (!hdr || !depth) {
@@ -867,7 +952,7 @@ namespace GoldenLineNri {
                     queuedFrame.tonemapSet.updateDescriptor(1, 0, view);
                 }
                 if (this.bloomReady) {
-                    if (!this.bloom.createTargets(device, this.queue, view, this.width, this.height)) {
+                    if (!this.bloom.createTargets(device, this.queue, view, this.sceneWidth, this.sceneHeight)) {
                         return false;
                     }
                     for (const queuedFrame of this.queuedFrames) {
@@ -875,8 +960,8 @@ namespace GoldenLineNri {
                     }
                 }
             }
-            this.mirrorWidth = Math.max(1, this.width >> 1);
-            this.mirrorHeight = Math.max(1, this.height >> 1);
+            this.mirrorWidth = Math.max(1, this.sceneWidth >> this.mirrorShift);
+            this.mirrorHeight = Math.max(1, this.sceneHeight >> this.mirrorShift);
             const mirror = device.createRenderTargetTexture(this.queue, this.mirrorWidth, this.mirrorHeight, HDR_FORMAT);
             const mirrorDepth = device.createDepthTexture(this.queue, this.mirrorWidth, this.mirrorHeight, DEPTH_FORMAT);
             this.mirror = mirror;
@@ -967,7 +1052,7 @@ namespace GoldenLineNri {
             f.camY = eye[1];
             f.camZ = eye[2];
             steam.tanY = Math.tan(deg(this.fov) / 2.0);
-            steam.tanX = steam.tanY * this.width / this.height;
+            steam.tanX = steam.tanY * this.sceneWidth / this.sceneHeight;
             steam.setDepthRange(this.near / (Z_FAR - this.near), this.near * Z_FAR / (Z_FAR - this.near));
             f.time = this.time;
             f.dt = this.frameDt();
@@ -1014,7 +1099,7 @@ namespace GoldenLineNri {
             l.lightY = c[G_LIGHT_DIR + 1];
             l.lightZ = c[G_LIGHT_DIR + 2];
             l.dazzle = this.dazzle;
-            steam.update(commandBuffer, slot, l, this.width, this.height);
+            steam.update(commandBuffer, slot, l, this.sceneWidth, this.sceneHeight);
         }
 
         // The flocks for this frame (the Donut example's updateBirds), seen from the steam's camera; scattered into
@@ -1035,8 +1120,8 @@ namespace GoldenLineNri {
             v.forwardY = f.forwardY;
             v.forwardZ = f.forwardZ;
             v.tanY = this.steam.tanY;
-            v.aspect = this.width / this.height;
-            v.height = this.height;
+            v.aspect = this.sceneWidth / this.sceneHeight;
+            v.height = this.sceneHeight;
             v.originZ = this.originZ;
             v.dt = this.frameDt();
             v.t = this.tod.t;
@@ -1079,7 +1164,7 @@ namespace GoldenLineNri {
             v.forwardY = f.forwardY;
             v.forwardZ = f.forwardZ;
             v.tanY = this.steam.tanY;
-            v.height = this.height;
+            v.height = this.sceneHeight;
             v.coach = this.train.vehicleMatrix(TRN_CAMERA_COACH);
             const c = this.constants;
             v.lightX = c[G_LIGHT_DIR];
@@ -1265,8 +1350,8 @@ namespace GoldenLineNri {
             const p = this.tod.numbers;
             const eye = this.cameraEye;
             const target = this.cameraTarget;
-            const width = this.width;
-            const height = this.height;
+            const width = this.sceneWidth;
+            const height = this.sceneHeight;
             const ex = eye[0];
             const ey = eye[1];
             const ez = eye[2] - this.originZ;
@@ -1421,6 +1506,21 @@ namespace GoldenLineNri {
             const fit = this.shadowFit;
             fit.fit(eye, forward, right, up, this.fov, this.width / this.height, this.near, Z_FAR, light);
             fit.constants[88] = <f32>(this.shadowsOn ? 1.0 : 0.0);
+            // -mobile: one of the two far cascades a frame (all of them after a cut, or the origin's step)
+            const turns = this.alternateFar && !this.urgent && this.keptOrigin == this.originZ;
+            const turn: int = 2 + (this.farTurn & 1);
+            this.farTurn++;
+            for (let i = 0; i < SH_CASCADES; i++) {
+                this.castNow[i] = !turns || i < 2 || i == turn;
+                for (let k = 0; k < 16; k++) {
+                    if (this.castNow[i]) {
+                        this.keptRows[i * 16 + k] = fit.constants[i * 16 + k];
+                    } else {
+                        fit.constants[i * 16 + k] = this.keptRows[i * 16 + k];
+                    }
+                }
+            }
+            this.keptOrigin = this.originZ;
         }
 
         // The Globals for drawing into cascade i: the frame's, seen by the cascade's camera.
@@ -1450,8 +1550,8 @@ namespace GoldenLineNri {
             commandBuffer.textureBarrier(texture, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
             commandBuffer.beginRenderingDepthOnly(this.shadowAttachments[i]);
             commandBuffer.clearDepth(1.0);
-            commandBuffer.setViewport(0.0, 0.0, SH_SIZE, SH_SIZE);
-            commandBuffer.setScissor(0, 0, SH_SIZE, SH_SIZE);
+            commandBuffer.setViewport(0.0, 0.0, this.shadowSize, this.shadowSize);
+            commandBuffer.setScissor(0, 0, this.shadowSize, this.shadowSize);
             // the ground: each chunk's near strip (not set 1: the casters read no shadows)
             commandBuffer.setDescriptorPool(pool);
             commandBuffer.setPipelineLayout(drawLayout);
@@ -1555,6 +1655,17 @@ namespace GoldenLineNri {
                 this.record(frameIndex, index);
             }
             this.frames.signal(frameIndex);
+            // (started here, after the frame: in initialize, between the uses of this.device, -mm=own takes the call
+            // into another module's class as ending its borrow, TSLANG_ISSUES 259)
+            if (this.profiling && !this.profilerReady) {
+                this.profilerReady = true;
+                const device = this.device;
+                const profiled = device ? new NriDevice(device.handle) : null;
+                if (!profiled || !this.profiler.init(profiled, PROFILE_NAMES, 16, 4, 30)) {
+                    console.log("No GPU timestamps: -profile off");
+                    this.profiling = false;
+                }
+            }
         }
 
         // The original's keys (controls.js, the Donut example's onKey): 1-5 the cameras, C into the driver's cab
@@ -1835,6 +1946,7 @@ namespace GoldenLineNri {
             const texture = this.swapChain.texture(index);
             const commandBuffer = this.frames.commandBuffer(frameIndex);
             commandBuffer.begin();
+            this.profiler.begin(commandBuffer, frameIndex);
             if (this.uiReady) {
                 this.sample.copyImguiData(commandBuffer);
             }
@@ -1897,14 +2009,18 @@ namespace GoldenLineNri {
             this.updateMotes(slot);
             commandBuffer.setDescriptorPool(pool);
 
+            this.profiler.mark(commandBuffer, PROFILE_UPDATES);
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js)
             if (this.shadowsOn) {
                 for (let i = 0; i < SH_CASCADES; i++) {
-                    this.drawShadowCasters(commandBuffer, queuedFrame, slot, i);
+                    if (this.castNow[i]) {
+                        this.drawShadowCasters(commandBuffer, queuedFrame, slot, i);
+                    }
                 }
                 commandBuffer.setDescriptorPool(pool);
             }
 
+            this.profiler.mark(commandBuffer, PROFILE_SHADOWS);
             // The water's mirror image: the ground, the middle and far trees and the sky, reflected (cleared
             // once when there is none yet: the water reads it)
             const mirror = this.mirror;
@@ -1925,6 +2041,7 @@ namespace GoldenLineNri {
                 this.mirrorCleared = true;
             }
 
+            this.profiler.mark(commandBuffer, PROFILE_MIRROR);
             // The ground, the trees, then the sky where nothing was drawn, into the HDR image; the water over them
             commandBuffer.textureBarrier(hdr, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
             commandBuffer.textureBarrier(depth, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
@@ -1932,40 +2049,44 @@ namespace GoldenLineNri {
             commandBuffer.clearColor(0.0, 0.0, 0.0, 0.0);
             // Reversed depth: cleared to 0, the far plane.
             commandBuffer.clearDepth(0.0);
-            commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
-            commandBuffer.setScissor(0, 0, this.width, this.height);
+            commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
+            commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
             this.drawWorld(commandBuffer, queuedFrame, slot, COPY_MAIN, true);
             this.water.draw(commandBuffer, slot, this.originZ);
             // The birds (before the steam, which may pass in front)
             this.birds.draw(commandBuffer, slot);
             commandBuffer.endRendering();
             commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
+            this.profiler.mark(commandBuffer, PROFILE_WORLD);
             // The plume's shadow on the land, then the steam over everything (never in the mirror), against the
             // depth just rendered
             if (this.steam.visible) {
                 commandBuffer.beginRendering(hdrAttachment);
-                commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
-                commandBuffer.setScissor(0, 0, this.width, this.height);
+                commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
+                commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
                 this.steam.draw(commandBuffer, slot);
                 commandBuffer.endRendering();
             }
+            this.profiler.mark(commandBuffer, PROFILE_STEAM);
             // The dust in the sunbeams of the camera coach, against the depth
             if (this.motes.visible) {
                 commandBuffer.textureBarrier(depth, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
                 commandBuffer.beginRenderingWithDepth(hdrAttachment, depthAttachment);
-                commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
-                commandBuffer.setScissor(0, 0, this.width, this.height);
+                commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
+                commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
                 this.motes.draw(commandBuffer, slot);
                 commandBuffer.endRendering();
                 commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
             }
             commandBuffer.textureBarrier(hdr, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+            this.profiler.mark(commandBuffer, PROFILE_MOTES);
             // The glow of whatever is brighter than daylight, wider while the eye is open in a bore (main.js's
             // setGlare, with the shot's own glare)
             const open = this.view == VIEW_SEAT ? 0.0 : Math.min(1.0, Math.max(0.0, (this.exposureAdapt - 1.0) / (EYE_OPEN - 1.0)));
             this.bloom.setGlare(open, this.shotGlare);
             this.bloom.draw(commandBuffer);
 
+            this.profiler.mark(commandBuffer, PROFILE_BLOOM);
             // The tone mapping into the back buffer (its sRGB view), or, when the HUD has shapes to lay over the
             // frame, into its target of the same format, which the HUD's pass then draws into the back buffer
             const shapes = this.hud.drawsShapes;
@@ -1980,7 +2101,8 @@ namespace GoldenLineNri {
             commandBuffer.setDescriptorPool(pool);
             commandBuffer.setPipelineLayout(tonemapLayout);
             commandBuffer.setDescriptorSet(0, queuedFrame.tonemapSet);
-            commandBuffer.setPipeline(tonemapPipeline);
+            const scaledPipeline = this.tonemapScaledPipeline;
+            commandBuffer.setPipeline(this.renderScale < 1.0 && scaledPipeline ? scaledPipeline : tonemapPipeline);
             commandBuffer.draw(3, 1, 0, 0);
             if (shapes) {
                 commandBuffer.endRendering();
@@ -1996,6 +2118,8 @@ namespace GoldenLineNri {
             }
             commandBuffer.endRendering();
 
+            this.profiler.mark(commandBuffer, PROFILE_OUTPUT);
+            this.profiler.end(commandBuffer, frameIndex);
             let presentFrom = NriTextureState.ColorAttachment;
             const readbackBuffer = this.readbackBuffer;
             if (readbackBuffer && frameIndex == this.testFrames - 1) {
@@ -2010,6 +2134,15 @@ namespace GoldenLineNri {
                 this.sample.imguiEndFrame();
             }
             this.swapChain.present(index);
+            if (this.profiling) {
+                this.profileCpu += this.sample.getFrameTime();
+                this.profileFrames++;
+                if (this.profiler.read(frameIndex, this.queuedFrames.length)) {
+                    console.log(`Profile: frame ${formatFixed(this.profileCpu * 1000.0 / this.profileFrames, 2)} ms, GPU ${this.profiler.report()}`);
+                    this.profileCpu = 0.0;
+                    this.profileFrames = 0;
+                }
+            }
             // (the sound after the frame's GPU work is recorded: it reads the steam's frame of this frame)
             this.updateSound();
         }

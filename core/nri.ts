@@ -163,6 +163,12 @@ export class Nri {
         return Nri_HasShaderPrintf();
     }
 
+    // 1 on a phone or tablet (an Android build), else 0: for an example's lighter defaults there.
+    // (Nri_IsMobile)
+    static isMobile(): int {
+        return Nri_IsMobile();
+    }
+
     // Writes count ints (Ref of an int array element) to path, as Nri_SaveBufferToFile does. 1, or 0 on
     // failure.
     // (Nri_SaveIntsToFile)
