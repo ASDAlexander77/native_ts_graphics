@@ -297,10 +297,14 @@ export class NriTrain {
     }
 
     // The pipelines of every kind (TP_*), as golden_line_train.ts makes them for Donut: reversed depth in the
-    // scene (not clipped at the near and far planes, as Donut's), forward depth into the cascades.
+    // scene (not clipped at the near and far planes, as Donut's), forward depth into the cascades. A
+    // multisampled scene gets a second set after them for the water's mirror image, single sampled as three's
+    // reflector: at TP_COUNT + kind, the kinds before the shadows'.
     private createPipelines(device: NriDevice, layout: NriPipelineLayout, shaders: string, colorFormat: NriFormat, depthFormat: NriFormat,
         shadowFormat: NriFormat): boolean {
-        for (let kind = 0; kind < TP_COUNT; kind++) {
+        const total = this.sampleCount > 1 ? TP_COUNT + TP_CAB_SHADOW : TP_COUNT;
+        for (let index = 0; index < total; index++) {
+            const kind = index < TP_COUNT ? index : index - TP_COUNT;
             let file = "train_";
             let vs = "paint_vs";
             let ps = "paint_ps";
@@ -378,7 +382,7 @@ export class NriTrain {
                 desc.setDepth(shadowFormat, NriCompareOp.Less, 1, 0);
             } else {
                 desc.setColor(colorFormat, NriColorWrite.RGBA);
-                desc.setSampleCount(this.sampleCount);
+                desc.setSampleCount(index < TP_COUNT ? this.sampleCount : 1);
                 if (blend == 1) {
                     desc.setBlend(NriBlendFactor.SrcAlpha, NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add, NriBlendFactor.One,
                         NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add);
@@ -503,8 +507,11 @@ export class NriTrain {
     // ---------------------------------------------------------------- drawing
 
     // Replays the core's list with the frame's copy `copy` of the scene's Globals (the shadow set too, except
-    // into the cascades). The pass's descriptor pool and layout are left set to this module's.
-    private replay(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int): void {
+    // into the cascades; mirror: into the water's mirror image). The pass's descriptor pool and layout are left
+    // set to this module's.
+    private replay(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean): void {
+        // (the mirror's own set, when the scene is multisampled)
+        const mirrorSet = mirror && this.pipelines.length > TP_COUNT;
         const list = this.core.list;
         const pool = this.pool;
         const layout = this.layout;
@@ -523,7 +530,7 @@ export class NriTrain {
         for (let d = 0; d < list.length; d++) {
             if (list.pipelines[d] != kind) {
                 kind = list.pipelines[d];
-                commandBuffer.setPipeline(this.pipelines[kind]);
+                commandBuffer.setPipeline(this.pipelines[mirrorSet && kind < TP_CAB_SHADOW ? TP_COUNT + kind : kind]);
             }
             if (list.meshes[d] != mesh) {
                 mesh = list.meshes[d];
@@ -546,19 +553,19 @@ export class NriTrain {
     /** The train's solid parts, its glass and lenses, and the contact shadow under it. */
     draw(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean) {
         this.core.drawMain(mirror);
-        this.replay(commandBuffer, frameSlot, copy);
+        this.replay(commandBuffer, frameSlot, copy, mirror);
     }
 
     /** The lamps' halos and, after dark, the window light on the ballast: additive, after the sky. */
     drawLights(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean) {
         this.core.drawLights(mirror);
-        this.replay(commandBuffer, frameSlot, copy);
+        this.replay(commandBuffer, frameSlot, copy, mirror);
     }
 
     /** The train into a sun cascade (depth only), with the cascade's copy of the Globals. */
     drawShadows(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int) {
         this.core.drawShadows();
-        this.replay(commandBuffer, frameSlot, copy);
+        this.replay(commandBuffer, frameSlot, copy, false);
     }
 
     destroy() {

@@ -58,6 +58,8 @@ export class TrainRenderer {
     private clearLayout: InputLayoutHandle | null = null;
     private paintPipeline: GraphicsPipelineHandle | null = null;
     private paintMirrorPipeline: GraphicsPipelineHandle | null = null;
+    // the water's mirror image's pipelines by kind (TP_*, up to the shadows'), when the scene is multisampled
+    private mirrorPipelines: (GraphicsPipelineHandle | null)[] = [];
     private glassPipeline: GraphicsPipelineHandle | null = null;
     private lensPipeline: GraphicsPipelineHandle | null = null;
     private haloPipeline: GraphicsPipelineHandle | null = null;
@@ -248,7 +250,22 @@ export class TrainRenderer {
         return true;
     }
 
-    createPipelines(framebuffer: FramebufferHandle) {
+    /**
+     * The pipelines that draw into the scene's framebuffer, and into the water's mirror image: single sampled
+     * (three's reflector), so a multisampled scene (mirrorSeparate) gets a second set for it.
+     */
+    createPipelines(framebuffer: FramebufferHandle, mirrorFramebuffer: FramebufferHandle, mirrorSeparate: boolean) {
+        this.mirrorPipelines = [];
+        if (mirrorSeparate) {
+            this.buildPipelines(mirrorFramebuffer);
+            for (let kind = 0; kind < TP_CAB_SHADOW; kind++) {
+                this.mirrorPipelines.push(this.pipelineOf(kind));
+            }
+        }
+        this.buildPipelines(framebuffer);
+    }
+
+    private buildPipelines(framebuffer: FramebufferHandle) {
         const app = this.app;
         const paint = GraphicsPipelineDesc.create(this.paintVS, this.paintPS);
         paint.setInputLayout(this.paintLayout);
@@ -374,6 +391,13 @@ export class TrainRenderer {
     }
 
     releasePipelines() {
+        // (one at a time: an array of pipelines isn't taken for an array of resources, TSLANG_ISSUES 261)
+        for (const pipeline of this.mirrorPipelines) {
+            if (pipeline) {
+                this.app.releaseResource(pipeline);
+            }
+        }
+        this.mirrorPipelines = [];
         this.app.releaseResources([this.paintShadowPipeline, this.cabShadowPipeline, this.proxyShadowPipeline]);
         this.proxyShadowPipeline = null;
         this.paintShadowPipeline = null;
@@ -442,8 +466,10 @@ export class TrainRenderer {
     }
 
     // Replays the core's draw list (the cascades' casters without the shadow set).
-    private replay(frame: Frame, framebuffer: FramebufferHandle): void {
+    // mirror: into the water's mirror image
+    private replay(frame: Frame, framebuffer: FramebufferHandle, mirror: boolean): void {
         const list = this.core.list;
+        const mirrorPipelines = this.mirrorPipelines;
         let kind = -1;
         let mesh = -2;
         let skip = false;
@@ -451,7 +477,7 @@ export class TrainRenderer {
             if (list.pipelines[d] != kind || list.meshes[d] != mesh) {
                 kind = list.pipelines[d];
                 mesh = list.meshes[d];
-                const pipeline = this.pipelineOf(kind);
+                const pipeline = mirror && kind < mirrorPipelines.length ? mirrorPipelines[kind] : this.pipelineOf(kind);
                 skip = !pipeline;
                 if (pipeline) {
                     frame.beginDrawToFramebuffer(pipeline, framebuffer);
@@ -485,7 +511,7 @@ export class TrainRenderer {
             return;
         }
         this.core.drawShadows();
-        this.replay(frame, framebuffer);
+        this.replay(frame, framebuffer, false);
     }
 
     /** The train's solid parts, its glass and lenses, and the contact shadow under it. */
@@ -496,7 +522,7 @@ export class TrainRenderer {
             return;
         }
         this.core.drawMain(mirror);
-        this.replay(frame, framebuffer);
+        this.replay(frame, framebuffer, mirror);
     }
 
     /** The lamps' halos and, after dark, the window light on the ballast: additive, after the sky. */
@@ -505,7 +531,7 @@ export class TrainRenderer {
             return;
         }
         this.core.drawLights(mirror);
-        this.replay(frame, framebuffer);
+        this.replay(frame, framebuffer, mirror);
     }
 
     // ---------------------------------------------------------------- the core's motion and state

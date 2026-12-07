@@ -374,12 +374,17 @@ export class NriStructures {
     }
 
     // The pipelines of every kind (SP_*), as golden_line_structures.ts makes them for Donut: reversed depth in
-    // the scene (not clipped at the near and far planes, as Donut's), forward depth into the cascades.
+    // the scene (not clipped at the near and far planes, as Donut's), forward depth into the cascades. A
+    // multisampled scene gets a second set after them for the water's mirror image, single sampled as three's
+    // reflector: at SP_COUNT + kind, the kinds before the shadows'.
     private createPipelines(device: NriDevice, layout: NriPipelineLayout, shaders: string, colorFormat: NriFormat, depthFormat: NriFormat,
         shadowFormat: NriFormat): boolean {
         const s = shaders + "structures_";
+        const total = this.sampleCount > 1 ? SP_COUNT + SP_BUILT_SHADOW : SP_COUNT;
         // kind: vs, ps ("" none), vertex format, cull, counter-clockwise front, depth write, bias (constant, slope), blend
-        for (let kind = 0; kind < SP_COUNT; kind++) {
+        for (let index = 0; index < total; index++) {
+            const kind = index < SP_COUNT ? index : index - SP_COUNT;
+            const samples = index < SP_COUNT ? this.sampleCount : 1;
             let vs = "built_vs";
             let ps = "built_ps";
             let vf = VF_BUILT;
@@ -474,7 +479,6 @@ export class NriStructures {
                 cull = NriCullMode.None;
             }
             const desc = NriPipelineDesc.create();
-            const samples = this.sampleCount;
             let loaded = desc.addShader(NriShaderStage.Vertex, `${s}${vs}.bin`, vs) != 0;
             if (kind == SP_WIRE) {
                 // (multisampled: opaque, its coverage the share of the samples)
@@ -674,8 +678,11 @@ export class NriStructures {
     // ---------------------------------------------------------------- drawing
 
     // Replays the core's list with the frame's copy `copy` of the scene's Globals (the shadow set too, except
-    // into the cascades). The pass's descriptor pool and layout are left set to this module's.
-    private replay(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int): void {
+    // into the cascades; mirror: into the water's mirror image). The pass's descriptor pool and layout are left
+    // set to this module's.
+    private replay(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean): void {
+        // (the mirror's own set, when the scene is multisampled)
+        const mirrorSet = mirror && this.pipelines.length > SP_COUNT;
         const list = this.core.list;
         const pool = this.pool;
         const layout = this.layout;
@@ -698,7 +705,7 @@ export class NriStructures {
                 continue;
             }
             if (kind != current) {
-                commandBuffer.setPipeline(this.pipelines[kind]);
+                commandBuffer.setPipeline(this.pipelines[mirrorSet && kind < SP_BUILT_SHADOW ? SP_COUNT + kind : kind]);
                 current = kind;
             }
             const vb = this.meshVB[mesh];
@@ -717,25 +724,25 @@ export class NriStructures {
     /** The track, the sleepers, the bridges, the towns, the tunnels, the stones and the lineside items (opaque). */
     draw(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean, originZ: number) {
         this.core.drawMain(mirror, originZ);
-        this.replay(commandBuffer, frameSlot, copy);
+        this.replay(commandBuffer, frameSlot, copy, mirror);
     }
 
     /** What casts into a sun cascade (depth only), with the cascade's copy of the Globals. */
     drawShadows(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, originZ: number) {
         this.core.drawShadows(originZ);
-        this.replay(commandBuffer, frameSlot, copy);
+        this.replay(commandBuffer, frameSlot, copy, false);
     }
 
     /** The pools of lamp light the towns' lamps throw after dark (additive, after the sky). */
     drawGlow(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, originZ: number) {
         this.core.drawGlow(originZ);
-        this.replay(commandBuffer, frameSlot, copy);
+        this.replay(commandBuffer, frameSlot, copy, false);
     }
 
-    /** The telegraph wires, blended after the sky. */
-    drawWires(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, originZ: number) {
+    /** The telegraph wires, blended after the sky. mirror: into the water's mirror image. */
+    drawWires(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, originZ: number, mirror: boolean) {
         this.core.drawWires(originZ);
-        this.replay(commandBuffer, frameSlot, copy);
+        this.replay(commandBuffer, frameSlot, copy, mirror);
     }
 
     destroy() {

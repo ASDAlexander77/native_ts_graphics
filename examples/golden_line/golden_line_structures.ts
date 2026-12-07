@@ -46,6 +46,8 @@ export class StructuresRenderer {
     private trackPS: ShaderHandle | null = null;
     private wireVS: ShaderHandle | null = null;
     private wirePS: ShaderHandle | null = null;
+    // (the wires as the 1x mirror draws them: blended by their coverage)
+    private wirePlainPS: ShaderHandle | null = null;
     private mergedVS: ShaderHandle | null = null;
     private masonryPS: ShaderHandle | null = null;
     private liningVS: ShaderHandle | null = null;
@@ -92,6 +94,8 @@ export class StructuresRenderer {
     private liningShadowPipeline: GraphicsPipelineHandle | null = null;
     private ivyShadowPipeline: GraphicsPipelineHandle | null = null;
     private glowPipeline: GraphicsPipelineHandle | null = null;
+    // the water's mirror image's pipelines by kind (SP_*, up to the shadows'), when the scene is multisampled
+    private mirrorPipelines: (GraphicsPipelineHandle | null)[] = [];
 
     private textures: TextureHandle[] = [];
     private ivyTexture: TextureHandle | null = null;
@@ -152,6 +156,7 @@ export class StructuresRenderer {
         this.trackPS = app.createShader(file, "track_ps", ShaderType.Pixel);
         this.wireVS = app.createShader(file, "wire_vs", ShaderType.Vertex);
         this.wirePS = app.createShaderWithDefine(file, "wire_ps", ShaderType.Pixel, "WIRE_COVERAGE", this.multisampled ? "1" : "0");
+        this.wirePlainPS = this.multisampled ? app.createShaderWithDefine(file, "wire_ps", ShaderType.Pixel, "WIRE_COVERAGE", "0") : this.wirePS;
         this.mergedVS = app.createShader(file, "merged_vs", ShaderType.Vertex);
         this.masonryPS = app.createShader(file, "masonry_ps", ShaderType.Pixel);
         if (!this.builtVS || !this.builtPS || !this.trackVS || !this.trackPS || !this.wireVS || !this.wirePS
@@ -312,7 +317,23 @@ export class StructuresRenderer {
         return tex;
     }
 
-    createPipelines(framebuffer: FramebufferHandle) {
+    /**
+     * The pipelines that draw into the scene's framebuffer, and into the water's mirror image: single sampled
+     * (three's reflector), so a multisampled scene gets a second set for it.
+     */
+    createPipelines(framebuffer: FramebufferHandle, mirrorFramebuffer: FramebufferHandle) {
+        this.mirrorPipelines = [];
+        if (this.multisampled) {
+            this.buildPipelines(mirrorFramebuffer, false);
+            for (let kind = 0; kind < SP_BUILT_SHADOW; kind++) {
+                this.mirrorPipelines.push(this.pipelineOf(kind));
+            }
+        }
+        this.buildPipelines(framebuffer, this.multisampled);
+    }
+
+    // ms: the framebuffer is multisampled (the ivy and the wires by alpha to coverage, as three's)
+    private buildPipelines(framebuffer: FramebufferHandle, ms: boolean) {
         const app = this.app;
         // prefabs are written outward-facing, counter-clockwise (three's front side); the mirror turns them round
         for (let k = 0; k < 3; k++) {
@@ -380,7 +401,7 @@ export class StructuresRenderer {
         id.addBindingLayout(this.shadowLayout);
         id.setDepthState(1, 1, ComparisonFunc.Greater);
         id.setRasterState(CullMode.None, FillMode.Solid, 1);
-        id.setAlphaToCoverage(this.multisampled);
+        id.setAlphaToCoverage(ms);
         this.ivyPipeline = app.createGraphicsPipelineFromDesc(id, framebuffer);
         const td = GraphicsPipelineDesc.create(this.leafVS, this.turfPS);
         td.setInputLayout(this.leafLayout);
@@ -417,12 +438,12 @@ export class StructuresRenderer {
         this.glowPipeline = app.createGraphicsPipelineFromDesc(gd, framebuffer);
         // the wires: blended by their coverage (multisampled: that share of the samples), after the sky (they
         // leave the depth alone)
-        const wd = GraphicsPipelineDesc.create(this.wireVS, this.wirePS);
+        const wd = GraphicsPipelineDesc.create(this.wireVS, ms ? this.wirePS : this.wirePlainPS);
         wd.addBindingLayout(this.drawLayout);
         wd.addBindingLayout(this.shadowLayout);
         wd.setDepthState(1, 0, ComparisonFunc.Greater);
         wd.setRasterState(CullMode.None, FillMode.Solid, 1);
-        if (this.multisampled) {
+        if (ms) {
             wd.setAlphaToCoverage(true);
         } else {
             wd.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
@@ -479,6 +500,13 @@ export class StructuresRenderer {
     }
 
     releasePipelines() {
+        // (one at a time: an array of pipelines isn't taken for an array of resources, TSLANG_ISSUES 261)
+        for (const pipeline of this.mirrorPipelines) {
+            if (pipeline) {
+                this.app.releaseResource(pipeline);
+            }
+        }
+        this.mirrorPipelines = [];
         this.app.releaseResources([this.builtShadowPipeline, this.twoShadowPipeline, this.trackShadowPipeline,
             this.mergedShadowPipeline, this.liningShadowPipeline, this.ivyShadowPipeline]);
         this.builtShadowPipeline = null;
@@ -594,13 +622,14 @@ export class StructuresRenderer {
 
     // ---------------------------------------------------------------- drawing
 
-    /** Replays the core's list: the shadow set too, except into the cascades. */
-    private replay(frame: Frame, framebuffer: FramebufferHandle): void {
+    /** Replays the core's list: the shadow set too, except into the cascades. mirror: into the water's mirror image. */
+    private replay(frame: Frame, framebuffer: FramebufferHandle, mirror: boolean): void {
         const list = this.core.list;
         const pc = this.pushConstants;
+        const mirrorPipelines = this.mirrorPipelines;
         for (let d = 0; d < list.length; d++) {
             const kind = list.pipelines[d];
-            const pipeline = this.pipelineOf(kind);
+            const pipeline = mirror && kind < mirrorPipelines.length ? mirrorPipelines[kind] : this.pipelineOf(kind);
             if (!pipeline) {
                 continue;
             }
@@ -625,24 +654,24 @@ export class StructuresRenderer {
     /** The track, the sleepers, the stones and the lineside items (opaque). mirror: into the water's mirror image. */
     draw(frame: Frame, framebuffer: FramebufferHandle, mirror: boolean, originZ: number) {
         this.core.drawMain(mirror, originZ);
-        this.replay(frame, framebuffer);
+        this.replay(frame, framebuffer, mirror);
     }
 
     /** What of the structures casts into a sun cascade (depth only): StructureCore.drawShadows. */
     drawShadows(frame: Frame, framebuffer: FramebufferHandle, originZ: number) {
         this.core.drawShadows(originZ);
-        this.replay(frame, framebuffer);
+        this.replay(frame, framebuffer, false);
     }
 
     /** The pools of lamp light the towns' lamps throw after dark (additive, after the sky). */
     drawGlow(frame: Frame, framebuffer: FramebufferHandle, originZ: number) {
         this.core.drawGlow(originZ);
-        this.replay(frame, framebuffer);
+        this.replay(frame, framebuffer, false);
     }
 
-    /** The telegraph wires, blended after the sky. */
-    drawWires(frame: Frame, framebuffer: FramebufferHandle, originZ: number) {
+    /** The telegraph wires, blended after the sky. mirror: into the water's mirror image. */
+    drawWires(frame: Frame, framebuffer: FramebufferHandle, originZ: number, mirror: boolean) {
         this.core.drawWires(originZ);
-        this.replay(frame, framebuffer);
+        this.replay(frame, framebuffer, mirror);
     }
 }
