@@ -24,6 +24,8 @@ import { Birds } from "./golden_line_birds";
 import { Hud, HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "./golden_line_hud";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "./golden_line_sound";
 import { Dlss5 } from "./golden_line_dlss5";
+import { RtxScene } from "./golden_line_rtx";
+import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026
@@ -121,6 +123,36 @@ namespace GoldenLine {
             94.0, 100.0, "Lit");
     }
 
+    // -rtx -test: the opening take's box of ballast in the train's shadow, under the engine (x, y, width, height at
+    // 1280x720), and a box of sunlit ballast ahead of it; the shadow must be cast (by rays, with -rtxShadows).
+    const RTX_SHADOW_BOX: int[] = [640, 530, 64, 24];
+    const RTX_LIT_BOX: int[] = [1060, 450, 64, 24];
+
+    function meanLuminance(check: TestCheck, box: int[]): number {
+        let sum = 0.0;
+        for (let y = box[1]; y < box[1] + box[3]; y++) {
+            for (let x = box[0]; x < box[0] + box[2]; x++) {
+                const px: int = Math.floor(x * check.width / 1280);
+                const py: int = Math.floor(y * check.height / 720);
+                const c = check.rgb(px, py);
+                sum += 0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF);
+            }
+        }
+        return sum / (box[2] * box[3]);
+    }
+
+    // -rtx -test of the opening take: the train's shadow on the ballast at most 0.6 of the sunlit ballast's light.
+    function checkRtxShadow(app: App) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const shade = meanLuminance(check, RTX_SHADOW_BOX);
+        const lit = meanLuminance(check, RTX_LIT_BOX);
+        console.log(`RTX shadow: ${shade} of ${lit}`);
+        return shade <= 0.6 * lit ? "" : `-rtx: the train's shadow isn't cast (${shade} against ${lit} in the sun)`;
+    }
+
     const WINDOW_TITLE = "Donut Example: The Golden Line";
 
     // The ride: the original's cruising speed (main.js), 18 m/s, and its top speed; W/S (controls.js's
@@ -169,6 +201,11 @@ namespace GoldenLine {
         // -dlss5: DLSS 5 (DLSS 3D-Guided Neural Rendering) over the tone-mapped image (golden_line_dlss5.ts; not the
         // original's). Throws where the build or the GPU can't run it.
         dlss5 = false;
+        // -rtx: the RTX showcase (golden_line_rtx.ts; not the original's): the sun's shadows ray traced from a TLAS of
+        // the terrain and the train. Throws where ray tracing can't run. -rtxShadows <0|1>: the ray-traced shadows
+        // (on by default; off: the cascades, as without -rtx).
+        rtx = false;
+        rtxShadows = true;
 
         protected parseOptions() {
             for (let i = 1; i < this.argc; i++) {
@@ -196,6 +233,11 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-dlss5") {
                     this.dlss5 = true;
+                } else if (arg == "-rtx") {
+                    this.rtx = true;
+                } else if (arg == "-rtxShadows" && i + 1 < this.argc) {
+                    this.rtxShadows = parseInt(this[i + 1]) != 0;
+                    i++;
                 }
             }
             this.ride.finish();
@@ -306,6 +348,12 @@ namespace GoldenLine {
         private constants: f32[] = [];
         // -dlss5: DLSS 5 over the tone-mapped image (null without it, or where it isn't to be had)
         dlss5: Dlss5 | null = null;
+        // -rtx: the ray-tracing scene (null without it), and whether the sun's shadows are ray traced from it (the
+        // terrain and the train then cast by rays, not into the cascades; -rtxShadows, the settings panel)
+        rtx: RtxScene | null = null;
+        rtxShadows = false;
+        // the frames drawn with -rtx (the sun disc's jitter seed)
+        private rtxFrame: int = 0;
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
 
         constructor(app: App, args: GoldenLineArgs) {
@@ -342,8 +390,15 @@ namespace GoldenLine {
 
         init() {
             const app = this.app;
+            // (-rtx throws where ray tracing can't run, before anything of it is made)
+            if (this.args.rtx) {
+                const rtx = new RtxScene(app);
+                rtx.init();
+                this.rtx = rtx;
+                this.rtxShadows = this.args.rtxShadows;
+            }
             this.terrainVS = app.createShader("golden_line.hlsl", "terrain_vs", ShaderType.Vertex);
-            this.terrainPS = app.createShader("golden_line.hlsl", "terrain_ps", ShaderType.Pixel);
+            this.terrainPS = litPixelShader(app, "golden_line.hlsl", "terrain_ps", this.args.rtx);
             this.skyVS = app.createShader("golden_line.hlsl", "sky_vs", ShaderType.Vertex);
             this.skyPS = app.createShader("golden_line.hlsl", "sky_ps", ShaderType.Pixel);
             this.tonemapVS = app.createShader("golden_line.hlsl", "tonemap_vs", ShaderType.Vertex);
@@ -432,6 +487,11 @@ namespace GoldenLine {
             }
             this.samples = samples;
             this.trees.multisampled = samples > 1;
+            // (-rtx: the lit pixel shaders that cast the sun's shadow rays)
+            this.trees.rtx = this.args.rtx;
+            this.grass.rtx = this.args.rtx;
+            this.structures.rtx = this.args.rtx;
+            this.train.rtx = this.args.rtx;
             this.grass.multisampled = samples > 1;
             this.structures.multisampled = samples > 1;
             this.steam.multisampled = samples > 1;
@@ -474,7 +534,8 @@ namespace GoldenLine {
                 app.releaseResource(cl.handle);
             }
             // the sun's shadow cascades, read by every lit pipeline
-            this.shadows.init();
+            const rtxScene = this.rtx;
+            this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null);
             const shadowLayout = this.shadows.layout as BindingLayoutHandle;
             const shadowSet = this.shadows.set.handle;
             this.trees.setShadows(shadowLayout, shadowSet);
@@ -828,6 +889,10 @@ namespace GoldenLine {
                     this.app.releaseResource(this.chunks[k].vertexBuffer);
                     this.app.releaseResource(this.chunks[k].indexBuffer);
                     this.trees.removeChunk(index);
+                    const rtx = this.rtx;
+                    if (rtx) {
+                        rtx.removeChunk(index);
+                    }
                     this.grass.removeChunk(index);
                     this.train.removeChunk(index);
                     this.structures.removeChunk(index);
@@ -877,6 +942,11 @@ namespace GoldenLine {
             return false;
         }
 
+        /** The terrain chunks streamed in (-rtx's -test check). */
+        chunkCount(): int {
+            return this.chunks.length;
+        }
+
         hasChunk(index: int): boolean {
             for (const chunk of this.chunks) {
                 if (chunk.index == index) {
@@ -922,6 +992,10 @@ namespace GoldenLine {
             const vertexBuffer = this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "GroundVertices");
             const indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(indices[0]), indices.length * 4, "GroundIndices");
             this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length, castStart, castCount));
+            const rtx = this.rtx;
+            if (rtx) {
+                rtx.addChunk(commandList, index, mesh.z0, mesh.position, indices);
+            }
             this.trees.addChunk(commandList, index, mesh);
             this.grass.addChunk(index, shared);
             // (its farm, if it has one, sited by the tree planting on the trees before any were cleared)
@@ -1285,6 +1359,9 @@ namespace GoldenLine {
             const light: number[] = [c[G_LIGHT_DIR], c[G_LIGHT_DIR + 1], c[G_LIGHT_DIR + 2]];
             this.shadows.update(commandList, eye, forward, right, up, this.fov, width / height, this.near, Z_FAR, light,
                 !this.args.noShadows);
+            // (-rtx: the rays' constants, every frame: the set's volatile buffer)
+            this.shadows.updateRtx(commandList, this.rtxShadows && !this.args.noShadows, light, this.rtxFrame);
+            this.rtxFrame++;
         }
 
         // The globals for drawing into cascade i: the frame's, seen by the cascade's camera.
@@ -1310,10 +1387,12 @@ namespace GoldenLine {
             if (!terrainShadow) {
                 return;
             }
-            // the ground: each chunk's near strip (terrain-chunks.js: the part that casts)
+            // the ground: each chunk's near strip (terrain-chunks.js: the part that casts); with ray-traced shadows the
+            // ground and the train cast by rays instead (none at all with -noshadows)
+            const rays = this.rtxShadows && !this.args.noShadows;
             const pc = this.pushConstants;
             for (const chunk of this.chunks) {
-                if (chunk.castCount == 0) {
+                if (rays || chunk.castCount == 0) {
                     continue;
                 }
                 frame.beginDrawToFramebuffer(terrainShadow, framebuffer);
@@ -1325,7 +1404,9 @@ namespace GoldenLine {
             }
             this.structures.drawShadows(frame, framebuffer, originZ);
             this.trees.drawShadows(frame, framebuffer, i);
-            this.train.drawShadows(frame, framebuffer);
+            if (!rays) {
+                this.train.drawShadows(frame, framebuffer);
+            }
         }
 
         // The globals for the water's mirror image at `level` (render space): the frame's camera mirrored
@@ -1468,6 +1549,12 @@ namespace GoldenLine {
             this.structures.setClearPoles(this.inspect ? [] : this.cameraman.clearPoles());
             this.structures.update(commandList, originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
                 this.cameraTarget[2] - this.cameraEye[2], this.view != VIEW_OUTSIDE, urgent);
+
+            // -rtx: this frame's ray-tracing scene, in render space, before any lit pass casts into it
+            const rtx = this.rtx;
+            if (rtx) {
+                rtx.build(frame, originZ, this.train);
+            }
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
             if (this.shadows.on) {
@@ -1628,6 +1715,10 @@ namespace GoldenLine {
                     dlss5.intensity = ImGui.sliderFloat("DLSS 5 intensity", dlss5.intensity, 0.0, 1.0);
                 }
             }
+            // -rtx: the sun's shadows by rays (off: the cascades for every caster, as without -rtx)
+            if (this.pass.rtx) {
+                this.pass.rtxShadows = ImGui.checkbox("Ray-traced shadows", this.pass.rtxShadows);
+            }
             this.pass.riding = ImGui.checkbox("Ride", this.pass.riding);
             ImGui.sameLine();
             const director = ImGui.checkbox("Director", this.pass.director);
@@ -1656,7 +1747,15 @@ namespace GoldenLine {
         args.parseArgs();
 
         // (-dlss5: the Vulkan extensions DLSS needs, if built with it)
-        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, args.dlss5 ? args.options | AppOptions.Dlss : args.options);
+        // (-rtx: ray tracing)
+        let options = args.options;
+        if (args.dlss5) {
+            options = options | AppOptions.Dlss;
+        }
+        if (args.rtx) {
+            options = options | AppOptions.RayTracing;
+        }
+        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, options);
         if (app.isNull()) {
             console.log("Cannot initialize a graphics device with the requested parameters");
             return 1;
@@ -1670,6 +1769,10 @@ namespace GoldenLine {
         const hud = args.hud;
         const view = args.ride.view;
         const dlss5 = args.dlss5;
+        const rtxOn = args.rtx;
+        // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
+        const droneOpening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1 && args.ride.shot == SHOT_DRONE
+            && args.ride.trainZ < 0.0 && view == VIEW_OUTSIDE;
         // (the opening take at its hour, or the cab or seat shot then: no preset, still camera or other outside shot)
         const opening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1
             && (args.ride.shot < 0 || view != VIEW_OUTSIDE);
@@ -1690,6 +1793,11 @@ namespace GoldenLine {
 
         app.run();
         pass.stopSound();
+        // -rtx: the streamed-out chunks whose BLASes were freed (golden_line.rtx_director's check)
+        const rtxScene = pass.rtx;
+        if (rtxScene) {
+            console.log(`RTX: ${rtxScene.releasedChunks} chunk BLASes released`);
+        }
         let result = 0;
         if (test) {
             // (a still with the HUD isn't checked: its shades darken the corners the checks look at)
@@ -1698,6 +1806,16 @@ namespace GoldenLine {
             const nr = pass.dlss5;
             if (dlss5 && failure == "" && (!nr || nr.evaluations != TEST_FRAMES)) {
                 failure = `DLSS 5 ran ${nr ? nr.evaluations : 0} of ${TEST_FRAMES} frames`;
+            }
+            // -rtx: every chunk streamed in and every solid part of the train is in the TLAS
+            const rtx = pass.rtx;
+            if (rtxOn && failure == "") {
+                const trainRanges = rtx ? rtx.trainRangeCount() : 0;
+                if (!rtx || trainRanges == 0 || rtx.instanceCount() < pass.chunkCount() + trainRanges) {
+                    failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances for ${pass.chunkCount()} chunks and ${trainRanges} train ranges`;
+                } else if (pass.rtxShadows && droneOpening) {
+                    failure = checkRtxShadow(app);
+                }
             }
             result = app.finishTest(failure);
         }

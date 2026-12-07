@@ -12,6 +12,7 @@ import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame,
 import { World, TerrainMesh } from "./golden_line_world";
 import { LsFarmSite } from "./golden_line_lineside";
 import { PROTO_COUNT } from "./golden_line_treegen";
+import { litPixelShader } from "./golden_line_rtxshader";
 import { MipLevel, barkChain, foliageChain } from "./golden_line_textures";
 import {
     TreeCore, VEG_SLOTS, VEG_SLOT_CAP, VEG_BUCKETS, VEG_DRAWS, VEG_D_SHADOW, VEG_VERTEX_FLOATS, VEG_GLOBAL_FLOATS, VEG_VIEWS,
@@ -32,6 +33,8 @@ export class TreeRenderer {
 
     /** The scene is multisampled (before createPipelines): the leaves and the photographs by alpha to coverage. */
     multisampled = false;
+    /** -rtx (before init): the lit pixel shaders that cast the sun's shadow rays (golden_line_rtxshader.ts). */
+    rtx = false;
 
     private app: App;
     private core: TreeCore;
@@ -91,12 +94,12 @@ export class TreeRenderer {
         const app = this.app;
         const file = "golden_line_trees.hlsl";
         this.treeVS = app.createShader(file, "tree_vs", ShaderType.Vertex);
-        this.leafPS = app.createShader(file, "leaf_ps", ShaderType.Pixel);
-        this.barkPS = app.createShader(file, "bark_ps", ShaderType.Pixel);
+        this.leafPS = litPixelShader(app, file, "leaf_ps", this.rtx);
+        this.barkPS = litPixelShader(app, file, "bark_ps", this.rtx);
         this.impostorVS = app.createShader(file, "impostor_vs", ShaderType.Vertex);
         this.shadowVS = app.createShader(file, "tree_shadow_vs", ShaderType.Vertex);
         this.farShadowVS = app.createShader(file, "tree_far_shadow_vs", ShaderType.Vertex);
-        this.impostorPS = app.createShader(file, "impostor_ps", ShaderType.Pixel);
+        this.impostorPS = litPixelShader(app, file, "impostor_ps", this.rtx);
         const cullCS = app.createShaderWithDefine(file, "cull_cs", ShaderType.Compute, "TREES_CULL", "1");
         const finalizeCS = app.createShaderWithDefine(file, "finalize_cs", ShaderType.Compute, "TREES_CULL", "1");
         const captureLeafVS = app.createShader(file, "capture_leaf_vs", ShaderType.Vertex);

@@ -7,6 +7,7 @@
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
+import { litPixelShader } from "./golden_line_rtxshader";
 import {
     TrainCore, TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS, TRN_CONTACT_TEXELS,
     TRN_OBJ_FLOATS, TM_PAINT, TM_LAMP, TM_GLASS, TM_CAB, TM_SALOON, TP_CAB, TP_CAB_MIRROR, TP_PAINT, TP_PAINT_MIRROR, TP_SALOON,
@@ -25,6 +26,8 @@ export class TrainRenderer {
     // the sun's shadow cascades (golden_line_shadows.ts), read in register space 1 by every pipeline here
     private shadowLayout: BindingLayoutHandle | null = null;
     private shadowSet: BindingSet = new BindingSet(null);
+    /** -rtx (before init): the lit pixel shaders that cast the sun's shadow rays (golden_line_rtxshader.ts). */
+    rtx = false;
 
     /** The shadow cascades' binding layout and set; before createPipelines. */
     setShadows(layout: BindingLayoutHandle, set: BindingSetHandle): void {
@@ -127,7 +130,7 @@ export class TrainRenderer {
         const app = this.app;
         const file = "golden_line_train.hlsl";
         this.paintVS = app.createShader(file, "paint_vs", ShaderType.Vertex);
-        this.paintPS = app.createShader(file, "paint_ps", ShaderType.Pixel);
+        this.paintPS = litPixelShader(app, file, "paint_ps", this.rtx);
         this.glassVS = app.createShader(file, "glass_vs", ShaderType.Vertex);
         this.glassPS = app.createShader(file, "glass_ps", ShaderType.Pixel);
         this.lensVS = app.createShader(file, "lens_vs", ShaderType.Vertex);
@@ -716,6 +719,101 @@ export class TrainRenderer {
             }
             p[16] = <f32>list.objects[d];
             frame.drawIndexedRangeWithPushConstants(list.counts[d], list.firsts[d], 0, Ref(p[0]), MOTION_PUSH_FLOATS * 4);
+        }
+    }
+
+    // ---------------------------------------------------------------- -rtx's ray-tracing scene
+
+    /**
+     * The train's shadow casters for the ray-tracing scene (golden_line_rtx.ts), as the sun's cascades have them
+     * (drawShadows): [mesh, first index, count, object] per range: the engine, tender and tail lamp as drawn, the
+     * footplate and its crew, and the coaches' solid shells (their bodies have open windows; the shells keep the sun off
+     * the ground beneath, as three's casters do).
+     */
+    rtxRanges(): int[] {
+        this.core.drawShadows();
+        const list = this.core.list;
+        const ranges: int[] = [];
+        for (let d = 0; d < list.length; d++) {
+            const mesh = list.meshes[d];
+            if (mesh < 0) {
+                continue;
+            }
+            ranges.push(mesh);
+            ranges.push(list.firsts[d]);
+            ranges.push(list.counts[d]);
+            ranges.push(list.objects[d]);
+        }
+        return ranges;
+    }
+
+    /** A mesh's (TM_*) vertex floats (rtxStride(mesh) a vertex, the position first). */
+    rtxVertexFloats(mesh: int): int {
+        const core = this.core;
+        switch (mesh) {
+            case TM_PAINT: return core.paintGeo.vertices.length;
+            case TM_LAMP: return core.lampGeo.vertices.length;
+            case TM_GLASS: return core.glassGeo.vertices.length;
+            case TM_CAB: return core.cabGeo.vertices.length;
+        }
+        return core.saloonVertices.length;
+    }
+
+    /** A mesh's (TM_*) indices. */
+    rtxIndexCount(mesh: int): int {
+        const core = this.core;
+        switch (mesh) {
+            case TM_PAINT: return core.paintGeo.indices.length;
+            case TM_LAMP: return core.lampGeo.indices.length;
+            case TM_GLASS: return core.glassGeo.indices.length;
+            case TM_CAB: return core.cabGeo.indices.length;
+        }
+        return core.saloonIndices.length;
+    }
+
+    /**
+     * Writes a mesh's (TM_*) vertices and indices into acceleration structure input buffers of rtxVertexFloats(mesh)
+     * floats and rtxIndexCount(mesh) indices, recorded into commandList.
+     */
+    rtxWrite(commandList: CommandList, mesh: int, vertexBuffer: BufferHandle, indexBuffer: BufferHandle) {
+        const core = this.core;
+        switch (mesh) {
+            case TM_PAINT:
+                commandList.writeBuffer(vertexBuffer, Ref(core.paintGeo.vertices[0]), core.paintGeo.vertices.length * 4);
+                commandList.writeBuffer(indexBuffer, Ref(core.paintGeo.indices[0]), core.paintGeo.indices.length * 4);
+                return;
+            case TM_LAMP:
+                commandList.writeBuffer(vertexBuffer, Ref(core.lampGeo.vertices[0]), core.lampGeo.vertices.length * 4);
+                commandList.writeBuffer(indexBuffer, Ref(core.lampGeo.indices[0]), core.lampGeo.indices.length * 4);
+                return;
+            case TM_GLASS:
+                commandList.writeBuffer(vertexBuffer, Ref(core.glassGeo.vertices[0]), core.glassGeo.vertices.length * 4);
+                commandList.writeBuffer(indexBuffer, Ref(core.glassGeo.indices[0]), core.glassGeo.indices.length * 4);
+                return;
+            case TM_CAB:
+                commandList.writeBuffer(vertexBuffer, Ref(core.cabGeo.vertices[0]), core.cabGeo.vertices.length * 4);
+                commandList.writeBuffer(indexBuffer, Ref(core.cabGeo.indices[0]), core.cabGeo.indices.length * 4);
+                return;
+        }
+        commandList.writeBuffer(vertexBuffer, Ref(core.saloonVertices[0]), core.saloonVertices.length * 4);
+        commandList.writeBuffer(indexBuffer, Ref(core.saloonIndices[0]), core.saloonIndices.length * 4);
+    }
+
+    /** A mesh's (TM_*) floats per vertex. */
+    rtxStride(mesh: int): int {
+        const strides: int[] = [TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS];
+        return strides[mesh];
+    }
+
+    /**
+     * An object's local-to-render-space transform as update() placed it this frame (its z already less the origin):
+     * 12 floats, a row-major 3x4, into out.
+     */
+    objectTransform(object: int, out: f32[]) {
+        const objects = this.core.objects;
+        const o = object * TRN_OBJ_FLOATS;
+        for (let i = 0; i < 12; i++) {
+            out[i] = objects[o + i];
         }
     }
 }

@@ -3821,7 +3821,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
-    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
+    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
@@ -3829,6 +3829,40 @@ add_tslang_example_test(golden_line SUFFIX seat ARGS -shot seat)
 # DLSS 5 over the opening take, in builds with DLSS-NR (it fails where the GPU or driver can't run it).
 if (DLSS_NR_INCLUDE_DIRS)
     add_tslang_example_test(golden_line SUFFIX dlss5 ARGS -dlss5)
+endif()
+# The RTX showcase (-rtx: ray-traced shadows from a TLAS of the terrain and the train), in builds with DLSS and
+# the D3D12 cluster API (the release-rtx preset), and its error on D3D11, which has no ray tracing.
+if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
+    add_tslang_example_test(golden_line SUFFIX rtx ARGS -rtx)
+    # (the opening take's shadow-box check must have run: not skipped by a changed default)
+    set_tests_properties(golden_line.rtx.dx12 golden_line.rtx.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX shadow: [0-9.]+ of [0-9.]+[
+]+Test PASSED")
+    # the floating origin's step under the train, the coach and the bore from inside, the shadows back on the cascades
+    add_tslang_example_test(golden_line SUFFIX rtx_trainz ARGS -rtx -trainz 1020)
+    add_tslang_example_test(golden_line SUFFIX rtx_seat ARGS -rtx -shot seat)
+    add_tslang_example_test(golden_line SUFFIX rtx_tunnel ARGS -rtx -shot tunnel)
+    add_tslang_example_test(golden_line SUFFIX rtx_off ARGS -rtx -rtxShadows 0)
+    # a minute of the director's ride (a window never shown): chunks stream out while frames in flight still trace
+    # TLASes built over them
+    foreach(api dx12 vk)
+        add_test(NAME golden_line.rtx_director.${api}
+            COMMAND golden_line -${api} -debug -rtx -director -hiddenWindow 3600
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtx_director.${api} PROPERTIES
+            FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
+            # (chunks must have streamed out and been freed: else the ride proved nothing)
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk BLASes released"
+            LABELS ${api}
+            TIMEOUT 300)
+    endforeach()
+    add_test(NAME golden_line.rtx_dx11
+        COMMAND golden_line -dx11 -rtx -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtx_dx11 PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtx: ray tracing isn't available"
+        LABELS dx11
+        TIMEOUT 300)
 endif()
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,

@@ -111,6 +111,29 @@ run_jit_dlss_nr.bat            # the same under the JIT
   both DLSS options need `DONUT_WITH_DLSS=ON`, which the presets set). Its NVIDIA RTX SDKs license doesn't allow
   committing the headers or DLL.
 
+### The Golden Line's RTX showcase (`golden_line -rtx`)
+
+`golden_line -rtx` is the first stage of an RTX showcase for the Golden Line (not part of the original page; the
+design is in [docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md](docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md)).
+The streamed terrain chunks and the train's solid parts are in a top-level acceleration structure rebuilt every frame
+(examples/golden_line/golden_line_rtx.ts), and the lit shaders trace the sun's shadows from them with inline ray
+queries (`GL_RTX` in shaders/golden_line_shadow.hlsli), one ray per pixel over the sun's disc; the trees, structures
+and grass still cast into the shadow cascades. It needs ray queries (an RTX GPU on D3D12 or Vulkan) and throws
+elsewhere, D3D11 included. Reflections, lighting, DLSS Ray Reconstruction and RTX Mega Geometry come in later stages.
+
+```
+cmake --preset release-rtx
+cmake --build --preset release-rtx
+build-release-rtx/bin/golden_line.exe -vk -rtx
+```
+
+- `release-rtx` (and the debug `default-rtx`) builds with DLSS, DLSS-NR and the D3D12 cluster API (the preview
+  Agility SDK); the later stages' cluster operations on D3D12 will also need Windows Developer Mode.
+- `-rtxShadows 0` starts with the ray-traced shadows off (the cascades for every caster, as without `-rtx`);
+  "Ray-traced shadows" in the settings window toggles them. `-dlss5` works on top as before.
+- The `golden_line.rtx.*` tests check that every chunk and the train are in the TLAS and that the train's shadow
+  falls on the ballast in the opening take; `golden_line.rtx_dx11` checks the error on D3D11.
+
 ### DLSS 5 off and on
 
 `feature_demo` and, with `RTXCR_DIR` (see [External assets](#external-assets)), `rtxcr_pathtracer` and `rtxcr_raster` take `-dlss`

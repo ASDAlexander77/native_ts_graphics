@@ -44,6 +44,60 @@ Texture2D<float> t_shadow2 : SHADOW_SRV2;
 Texture2D<float> t_shadow3 : SHADOW_SRV3;
 SamplerComparisonState s_shadow : SHADOW_SAMPLER;
 
+// -rtx (GL_RTX=1 permutations; not the original's): the sun's shadows ray traced from the terrain and the train in
+// the scene's TLAS (examples/golden_line/golden_line_rtx.ts), by inline ray queries; the cascades keep the casters
+// not in it. D3D11 has no ray tracing (-rtx throws there).
+#if GL_RTX && !defined(TARGET_D3D11)
+#define GL_RTX_SHADOWS 1
+struct RtxShadowConstants
+{
+    float4 rtx;     // x: 1 when the shadows are ray traced; y: the sun's angular radius (radians); z: the rays' tMin (m)
+    float4 sun;     // xyz: the unit direction toward the sun; w: the frame's index (the jitter's seed)
+};
+cbuffer c_RtxShadow : register(b1, space1)
+{
+    RtxShadowConstants rsh;
+};
+RaytracingAccelerationStructure t_rtxScene : register(t4, space1);
+
+// golden_line_rtx.ts's instance masks: what a shadow ray may hit
+#define RTX_MASK_TERRAIN 1
+#define RTX_MASK_TRAIN 2
+
+uint rtxHash(uint x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352dU;
+    x ^= x >> 15;
+    x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return x;
+}
+
+// 1 where the sun (a disc of rsh.rtx.y radians, sampled once per pixel and frame) is in sight of `world`, 0 where
+// the terrain or the train is in the way.
+float rtxSunVisibility(float3 world, float2 pixel)
+{
+    float3 L = normalize(rsh.sun.xyz);
+    uint seed = rtxHash(uint(pixel.x) + uint(pixel.y) * 4099U + uint(rsh.sun.w) * 6151U);
+    float u = (seed & 0xFFFF) / 65536.0;
+    float v = (seed >> 16) / 65536.0;
+    float3 t = normalize(abs(L.y) < 0.99 ? cross(L, float3(0, 1, 0)) : cross(L, float3(1, 0, 0)));
+    float3 b = cross(L, t);
+    float r = sqrt(u) * rsh.rtx.y;
+    float phi = v * 6.28318530718;
+    RayDesc ray;
+    ray.Origin = world;
+    ray.Direction = normalize(L + (t * cos(phi) + b * sin(phi)) * r);
+    ray.TMin = rsh.rtx.z;
+    ray.TMax = 2000.0;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
+    q.TraceRayInline(t_rtxScene, RAY_FLAG_NONE, RTX_MASK_TERRAIN | RTX_MASK_TRAIN, ray);
+    q.Proceed();
+    return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
+}
+#endif
+
 float shadowCompare(int i, float2 uv, float z)
 {
     // (bilinear compares, clamped: three's PCF depth texture filters linearly)
@@ -84,9 +138,8 @@ float cascadeShadow(int i, float3 world, float2 pixel)
     return sum / 5.0;
 }
 
-// How much of the sun reaches `world` (render space; a material's received-shadow position), as the view
-// at `pixel` (SV_Position.xy) sees it: CSMShadowNode's fade between cascades, 1 beyond the last.
-float sunShadow(float3 world, float2 pixel)
+// The cascades' part of sunShadow: CSMShadowNode's fade between cascades, 1 beyond the last.
+float cascadesShadow(float3 world, float2 pixel)
 {
     if (sh.params.x < 0.5)
     {
@@ -116,6 +169,20 @@ float sunShadow(float3 world, float2 pixel)
             ret -= (1 - cascadeShadow(i, world, pixel)) * ratio;
         }
     }
+    return ret;
+}
+
+// How much of the sun reaches `world` (render space; a material's received-shadow position), as the view
+// at `pixel` (SV_Position.xy) sees it: the cascades, and with -rtx the rays to the sun.
+float sunShadow(float3 world, float2 pixel)
+{
+    float ret = cascadesShadow(world, pixel);
+#if GL_RTX_SHADOWS
+    if (rsh.rtx.x > 0.5 && ret > 0)
+    {
+        ret *= rtxSunVisibility(world, pixel);
+    }
+#endif
     return ret;
 }
 

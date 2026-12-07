@@ -14,6 +14,7 @@ import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame,
 import { World, TerrainMesh } from "./golden_line_world";
 import { MipLevel } from "./golden_line_textures";
 import { WaterSource } from "./golden_line_watercore";
+import { litPixelShader } from "./golden_line_rtxshader";
 import {
     GrassCore, GroundStrip, GRASS_WINDOW, GRASS_ROWS, GRASS_TEXELS, GRASS_BUCKETS, GRASS_CANDIDATES, GRASS_DRAWS, GRASS_DRAW_ALPHA,
     REED_DRAW, REED_CAPACITY, GRASS_VERTEX_FLOATS, GRASS_GLOBAL_FLOATS,
@@ -33,6 +34,8 @@ export class GrassRenderer {
 
     /** The scene is multisampled (before createPipelines): the cut-out grass and the reeds by alpha to coverage. */
     multisampled = false;
+    /** -rtx (before init): the lit pixel shaders that cast the sun's shadow rays (golden_line_rtxshader.ts). */
+    rtx = false;
 
     private app: App;
     private core: GrassCore;
@@ -85,10 +88,10 @@ export class GrassRenderer {
         const app = this.app;
         const file = "golden_line_grass.hlsl";
         this.vs = app.createShader(file, "grass_vs", ShaderType.Vertex);
-        this.ps = app.createShader(file, "grass_ps", ShaderType.Pixel);
-        this.alphaPS = app.createShader(file, "grass_alpha_ps", ShaderType.Pixel);
+        this.ps = litPixelShader(app, file, "grass_ps", this.rtx);
+        this.alphaPS = litPixelShader(app, file, "grass_alpha_ps", this.rtx);
         this.reedVS = app.createShader(file, "reed_vs", ShaderType.Vertex);
-        this.reedPS = app.createShader(file, "reed_ps", ShaderType.Pixel);
+        this.reedPS = litPixelShader(app, file, "reed_ps", this.rtx);
         const placeCS = app.createShaderWithDefine(file, "place_cs", ShaderType.Compute, "GRASS_PLACE", "1");
         const finalizeCS = app.createShaderWithDefine(file, "finalize_cs", ShaderType.Compute, "GRASS_PLACE", "1");
         if (!this.vs || !this.ps || !this.alphaPS || !this.reedVS || !this.reedPS || !placeCS || !finalizeCS) {

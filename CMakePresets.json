@@ -268,6 +268,30 @@
       }
     },
     {
+      "name": "default-rtx",
+      "displayName": "Default with RTX",
+      "description": "Debug, golden_line's RTX showcase (-rtx): DLSS, DLSS-NR and the D3D12 cluster API (preview Agility SDK, Developer Mode).",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build-rtx",
+      "cacheVariables": {
+        "DONUT_WITH_DLSS": "ON",
+        "DONUT_WITH_DLSS_NR": "ON",
+        "NVRHI_D3D12_WITH_DXRCLUSTER": "ON"
+      }
+    },
+    {
+      "name": "release-rtx",
+      "displayName": "Release with RTX",
+      "description": "Release, golden_line's RTX showcase (-rtx): DLSS, DLSS-NR and the D3D12 cluster API (preview Agility SDK, Developer Mode).",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-release-rtx",
+      "cacheVariables": {
+        "DONUT_WITH_DLSS": "ON",
+        "DONUT_WITH_DLSS_NR": "ON",
+        "NVRHI_D3D12_WITH_DXRCLUSTER": "ON"
+      }
+    },
+    {
       "name": "android-x86_64",
       "displayName": "Android x86_64 Release (Ninja, NDK)",
       "description": "Release for Android x86_64 (the emulator), API 29, Vulkan only. Needs ANDROID_NDK_HOME, and a desktop build first for its ShaderMake.",
@@ -369,6 +393,14 @@
     {
       "name": "release-dlss-nr",
       "configurePreset": "release-dlss-nr"
+    },
+    {
+      "name": "default-rtx",
+      "configurePreset": "default-rtx"
+    },
+    {
+      "name": "release-rtx",
+      "configurePreset": "release-rtx"
     },
     {
       "name": "default-rtxcr",
