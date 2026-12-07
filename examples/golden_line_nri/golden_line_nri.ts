@@ -48,7 +48,7 @@ namespace GoldenLineNri {
 
     // Test mode: the frames rendered (the Donut example's 30: the same clock at the capture, so the two compare).
     const TEST_FRAMES = 30;
-    // The screen a composed take's lead-in steps its steam for (composeStep: only its field and sun use it).
+    // The screen a composed take's lead-in steps its steam and birds for (composeStep: only what they draw uses it).
     const COMPOSE_WIDTH = 1280;
     const COMPOSE_HEIGHT = 720;
 
@@ -1140,8 +1140,8 @@ namespace GoldenLineNri {
         }
 
         // A step of a composed take's lead-in (main.js's composeNow steps the effects too; the Donut example's
-        // composeStep): the train, the camera and the plume moved on, on the CPU, as a frame would (the take's
-        // first frame uploads them).
+        // composeStep): the train, the camera, the plume and the flocks moved on, on the CPU, as a frame would
+        // (the take's first frame uploads them).
         composeStep(dt: number, ago: number) {
             const time = this.time - ago;
             const sFront = this.trainFront();
@@ -1153,11 +1153,15 @@ namespace GoldenLineNri {
             if (this.steamCut) {
                 this.birdsCut = true;
             }
-            // (the size only places the plume's field and the sun on the screen, both drawn again on the take's
-            // first frame)
+            // (the size only places what is drawn on the screen: the plume's field, the sun, the birds' fading
+            // against the train, all drawn again on the take's first frame)
             this.fillSteamFrame(time, dt, this.steamCut, COMPOSE_WIDTH, COMPOSE_HEIGHT);
             this.steamCut = false;
             this.steam.prepare(this.steamLight, COMPOSE_WIDTH, COMPOSE_HEIGHT);
+            // the flocks after the plume, as effects/index.js's update (scattered at the jump)
+            this.fillBirdView(dt, this.birdsCut, COMPOSE_WIDTH, COMPOSE_HEIGHT);
+            this.birdsCut = false;
+            this.birds.prepare();
         }
 
         // The steam's frame and light (updateSteam's, at the given time and step, for a screen of the given size).
@@ -1246,6 +1250,13 @@ namespace GoldenLineNri {
         // The flocks for this frame (the Donut example's updateBirds), seen from the steam's camera; scattered into
         // view after a cut.
         updateBirds(slot: int, cut: boolean) {
+            this.fillBirdView(this.frameDt(), cut, this.sceneWidth, this.sceneHeight);
+            this.birds.update(slot);
+        }
+
+        // The birds' view of this frame, from the steam's frame (fillSteamFrame first), and the flocks scattered
+        // into it after a cut (updateBirds', at the given step, for a screen of the given size).
+        fillBirdView(dt: number, cut: boolean, width: int, height: int) {
             const f = this.steam.frame;
             const v = this.birds.view;
             v.camX = f.camX;
@@ -1261,10 +1272,10 @@ namespace GoldenLineNri {
             v.forwardY = f.forwardY;
             v.forwardZ = f.forwardZ;
             v.tanY = this.steam.tanY;
-            v.aspect = this.sceneWidth / this.sceneHeight;
-            v.height = this.sceneHeight;
+            v.aspect = width / height;
+            v.height = height;
             v.originZ = this.originZ;
-            v.dt = this.frameDt();
+            v.dt = dt;
             v.t = this.tod.t;
             for (let k = 0; k < 3; k++) {
                 v.skyMid[k] = this.tod.colors[C_MID * 3 + k];
@@ -1287,7 +1298,6 @@ namespace GoldenLineNri {
             if (cut) {
                 this.birds.scatter();
             }
-            this.birds.update(slot);
         }
 
         // The dust in the camera coach's sunbeams (the Donut example's updateMotes): the coach as the train placed
