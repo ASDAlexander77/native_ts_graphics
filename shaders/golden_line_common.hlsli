@@ -5,6 +5,14 @@
 
 #pragma pack_matrix(row_major)
 
+// Screen-space derivatives are coarse (one per 2x2 quad) on every API, as D3D's ddx/ddy/fwidth are and
+// as the page gets them through Chrome's D3D12 backend. SPIR-V's plain OpDPdx leaves the choice to the
+// driver, which may take fine ones: the wires' and alpha-tested edges' coverage then differed between
+// D3D12 and Vulkan.
+#define ddx ddx_coarse
+#define ddy ddy_coarse
+#define fwidth(x) (abs(ddx_coarse(x)) + abs(ddy_coarse(x)))
+
 static const float PI = 3.141592653589793;
 
 struct Globals
