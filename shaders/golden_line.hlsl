@@ -349,7 +349,9 @@ float4 terrain_ps(TerrainVaryings i) : SV_Target
     float3 F = F_Schlick(f0, 1.0, saturate(dot(V, normalize(L + V))));
     float3 directDiffuse = irradiance * albedo / PI * (1 - F);
     float3 directSpecular = irradiance * BRDF_GGX(L, V, n, f0, roughness) * multiScatteringCompensation;
-    directSpecular *= specularShare;
+    // (squared: SunlitGroundModel scales the specular summed so far after each light, and three runs the sun
+    // before the headlight, which is in the scene by day too at intensity 0)
+    directSpecular *= specularShare * specularShare;
     // SunlitGroundModel: blades and stones that stand up catch the sun on their sides.
     directDiffuse += lightColor * albedo * max(lift - dotNL, 0) / PI;
     directDiffuse += lightColor * glowTerm;

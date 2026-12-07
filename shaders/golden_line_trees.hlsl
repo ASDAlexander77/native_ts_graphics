@@ -475,7 +475,9 @@ float3 shade(Surface s, float3 world, float horizon)
     float sheen = 1.0;
     if (s.thin)
     {
-        directSpecular *= 0.12;
+        // (0.12 squared: ThinLightingModel scales the specular summed so far after each light, the sun's again
+        // after the headlight's, which three runs after it, by day too at intensity 0)
+        directSpecular *= 0.12 * 0.12;
         // Looking toward the sun through the leaf, plus a soft wrap onto the side facing away from it.
         float through = pow(saturate(dot(V, -L)), 3.0);
         float back = saturate(dot(n, L) * -0.7 + 0.3);
