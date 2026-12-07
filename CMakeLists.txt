@@ -3834,6 +3834,17 @@ endif()
 # the D3D12 cluster API (the release-rtx preset), and its error on D3D11, which has no ray tracing.
 if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     add_tslang_example_test(golden_line SUFFIX rtx ARGS -rtx)
+    # a minute of the director's ride (a window never shown): chunks stream out while frames in flight still trace
+    # TLASes built over them
+    foreach(api dx12 vk)
+        add_test(NAME golden_line.rtx_director.${api}
+            COMMAND golden_line -${api} -debug -rtx -director -hiddenWindow 3600
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtx_director.${api} PROPERTIES
+            FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
+            LABELS ${api}
+            TIMEOUT 300)
+    endforeach()
     add_test(NAME golden_line.rtx_dx11
         COMMAND golden_line -dx11 -rtx -test
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})

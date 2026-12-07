@@ -15,10 +15,16 @@ export const RTX_MASK_TERRAIN: int = 1;
 export const RTX_MASK_TRAIN: int = 2;
 // nvrhi::rt::InstanceFlags: no triangle culling (the ground's skirts and the train's thin parts face both ways)
 const INSTANCE_NO_CULL: int = 1;
+// TLAS builds a streamed-out chunk's BLAS outlives its last TLAS by: the TLAS keeps its BLASes alive only until it is
+// built again, while the GPU may still be tracing the frames before (Donut's 2 frames in flight, with a margin)
+const RELEASE_DELAY: int = 8;
 
 /** One terrain chunk's BLAS and the input buffers it was built from. */
 @final
 class RtxChunk {
+    // the build it was streamed out at (dropped ones)
+    droppedAt: int = 0;
+
     constructor(public index: int, public z0: number, public blas: TriangleBlas, public vertexBuffer: BufferHandle,
         public indexBuffer: BufferHandle) {
     }
@@ -30,9 +36,9 @@ export class RtxScene {
     private app: App;
     private tlas: SceneAccelStructs = new SceneAccelStructs(null);
     private chunks: RtxChunk[] = [];
-    // chunks streamed out: freed on the next build, once the TLAS built over them last frame is done with
-    // (the command lists that use a resource hold it until the GPU has finished them)
+    // chunks streamed out: freed RELEASE_DELAY builds later, once no frame in flight traces a TLAS built over them
     private dropped: RtxChunk[] = [];
+    private builds: int = 0;
     private transform: f32[] = [];
     private instances: int = 0;
     // the train: a BLAS per distinct draw range (mesh, first index, count), and per range drawn its BLAS and object
@@ -134,10 +140,11 @@ export class RtxScene {
         this.trainAdded = true;
     }
 
-    /** A chunk streamed out: its BLAS leaves the next TLAS and is freed on the build after. */
+    /** A chunk streamed out: its BLAS leaves the next TLAS and is freed RELEASE_DELAY builds later. */
     removeChunk(index: int) {
         for (let k = 0; k < this.chunks.length; k++) {
             if (this.chunks[k].index == index) {
+                this.chunks[k].droppedAt = this.builds;
                 this.dropped.push(this.chunks[k]);
                 this.chunks[k] = this.chunks[this.chunks.length - 1];
                 this.chunks.pop();
@@ -152,12 +159,23 @@ export class RtxScene {
      */
     build(frame: Frame, originZ: number, train: TrainRenderer) {
         const app = this.app;
-        for (const chunk of this.dropped) {
-            app.releaseObject(chunk.blas.handle);
-            app.releaseResource(chunk.vertexBuffer);
-            app.releaseResource(chunk.indexBuffer);
+        // (compacted in place: those still too recent kept)
+        let kept = 0;
+        for (let k = 0; k < this.dropped.length; k++) {
+            const chunk = this.dropped[k];
+            if (this.builds - chunk.droppedAt >= RELEASE_DELAY) {
+                app.releaseObject(chunk.blas.handle);
+                app.releaseResource(chunk.vertexBuffer);
+                app.releaseResource(chunk.indexBuffer);
+            } else {
+                this.dropped[kept] = chunk;
+                kept++;
+            }
         }
-        this.dropped = [];
+        while (this.dropped.length > kept) {
+            this.dropped.pop();
+        }
+        this.builds++;
         const t = this.transform;
         this.instances = 0;
         for (const chunk of this.chunks) {
