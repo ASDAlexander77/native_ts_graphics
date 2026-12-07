@@ -46,8 +46,8 @@ namespace GoldenLineNri {
     // Donut example's (golden_line_sound.ts over web_audio.cpp's Web Audio, on miniaudio's default output): M or
     // the HUD's button mutes it, -nosound goes without (as a -test does).
 
-    // Test mode: the frames rendered.
-    const TEST_FRAMES = 60;
+    // Test mode: the frames rendered (the Donut example's 30: the same clock at the capture, so the two compare).
+    const TEST_FRAMES = 30;
 
     const WINDOW_TITLE = "NRI Example: The Golden Line";
 
