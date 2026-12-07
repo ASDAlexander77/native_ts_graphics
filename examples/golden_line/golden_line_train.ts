@@ -196,11 +196,11 @@ export class TrainRenderer {
         commandList.writeTextureLevel(this.contactTexture, 0, Ref(core.profile[0]), TRN_CONTACT_TEXELS * 4);
         // The lettering (canvas text in Georgia), the saloon's wood, marquetry, carpet and prints, read back
         // from the original's canvases (textures.js): media/golden_line/train_*.png and .jpg.
-        this.decalTexture = app.loadTexture(commandList, mediaDir + "train_decals.png", 1);
-        this.woodTexture = app.loadTexture(commandList, mediaDir + "train_wood.jpg", 1);
-        this.inlayTexture = app.loadTexture(commandList, mediaDir + "train_inlay.jpg", 1);
-        this.carpetTexture = app.loadTexture(commandList, mediaDir + "train_carpet.jpg", 1);
-        this.artTexture = app.loadTexture(commandList, mediaDir + "train_art.png", 1);
+        this.decalTexture = app.loadTextureWithMips(commandList, mediaDir + "train_decals.png", 1);
+        this.woodTexture = app.loadTextureWithMips(commandList, mediaDir + "train_wood.jpg", 1);
+        this.inlayTexture = app.loadTextureWithMips(commandList, mediaDir + "train_inlay.jpg", 1);
+        this.carpetTexture = app.loadTextureWithMips(commandList, mediaDir + "train_carpet.jpg", 1);
+        this.artTexture = app.loadTextureWithMips(commandList, mediaDir + "train_art.png", 1);
         commandList.close();
         app.executeCommandList(commandList);
         app.waitForIdle();

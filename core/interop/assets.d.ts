@@ -91,6 +91,8 @@ enum AlphaMode {
 // Image file, path relative to the executable's directory, uploaded by an open command list.
 // sRGB != 0 treats the data as sRGB. Null (after logging why) on failure.
 @nodrops declare function Donut_LoadTexture(app: AppHandle, commandList: CommandListHandle, path: string, sRGB: int): TextureHandle;
+// Donut_LoadTexture with the full mip chain, each level box filtered from the one above.
+@nodrops declare function Donut_LoadTextureWithMips(app: AppHandle, commandList: CommandListHandle, path: string, sRGB: int): TextureHandle;
 // A JSON file whose root is an object (owned by the app; null if unreadable), read by path ("a/0/b"): whether there is a
 // value, an array's or object's size (-1 if neither), a number, bool or string (defaultValue where missing), and
 // component `component` of a 3- or 4-vector (count) as Donut's json::Read reads it (NaN where missing).

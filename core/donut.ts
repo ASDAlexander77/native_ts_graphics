@@ -1460,6 +1460,11 @@ export class App {
         return Donut_LoadTexture(this.handle, commandList.handle, path, sRGB);
     }
 
+    // Donut_LoadTexture with the full mip chain, each level box filtered from the one above.
+    loadTextureWithMips(commandList: CommandList, path: string, sRGB: int): TextureHandle {
+        return Donut_LoadTextureWithMips(this.handle, commandList.handle, path, sRGB);
+    }
+
     // A JSON file whose root is an object (owned by the app; a null handle if unreadable), read by
     // path ("a/0/b"): whether there is a value, an array's or object's size (-1 if neither), a
     // number, bool or string (defaultValue where missing), and component `component` of a 3- or

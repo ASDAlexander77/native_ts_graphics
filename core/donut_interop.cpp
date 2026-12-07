@@ -5913,6 +5913,21 @@ extern "C"
         return a->Own(texture->texture);
     }
 
+    // Donut_LoadTexture with the full mip chain: the texture cache blits each level from the one above
+    // with CommonRenderPasses (box filtered, as WebGL/WebGPU generateMipmap gives three's textures).
+    DONUT_API nvrhi::ITexture* Donut_LoadTextureWithMips(App* app, nvrhi::ICommandList* commandList, const char* path, int sRGB)
+    {
+        App* a = app;
+        donut::engine::TextureLoadOptions options;
+        options.sRGBMode = donut::engine::SRGBModeFromBool(sRGB != 0);
+
+        std::shared_ptr<donut::engine::LoadedTexture> texture = a->textureCache()->LoadTextureFromFile(
+            GetExecutablePath().parent_path() / path, options, a->commonPasses(), commandList);
+        if (!texture || !texture->texture)
+            return nullptr;
+        return a->Own(texture->texture);
+    }
+
     // Samplers shared through Donut's CommonRenderPasses (values of `which`).
     enum CommonSampler
     {
