@@ -103,7 +103,7 @@ export const MODE_MID: int = 2;
 export function bucketCap(b: int): int {
     if (b >= VEG_B_SHADOW) {
         const c = Math.floor((b - VEG_B_SHADOW) / PROTO_COUNT);
-        return c == 0 ? 220 : c == 1 ? 520 : c == 2 ? 1200 : 3600;
+        return c == 0 ? 220 : c == 1 ? 520 : c == 2 ? 2000 : 8000;
     }
     if (b < VEG_B_MID) {
         return 420;
@@ -114,7 +114,7 @@ export function bucketCap(b: int): int {
     if (b < VEG_B_FAR) {
         return 1400;
     }
-    return b == VEG_B_FAR ? 14000 : b == VEG_B_FAR + 1 ? 22000 : 30000;
+    return b == VEG_B_FAR ? 14000 : b == VEG_B_FAR + 1 ? 22000 : 48000;
 }
 
 // Reads heights back from a chunk's terrain mesh, so trees stand on exactly what is drawn (ground.js).
