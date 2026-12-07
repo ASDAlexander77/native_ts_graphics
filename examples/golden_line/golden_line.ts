@@ -73,7 +73,7 @@ namespace GoldenLine {
     const EYE_OPEN = 3.8;
     // Test mode: the frames rendered.
     const TEST_FRAMES = 30;
-    // The screen a composed take's lead-in steps its steam for (composeStep: only its field and sun use it).
+    // The screen a composed take's lead-in steps its steam and birds for (composeStep: only what they draw uses it).
     const COMPOSE_WIDTH = 1280;
     const COMPOSE_HEIGHT = 720;
 
@@ -965,17 +965,21 @@ namespace GoldenLine {
         }
 
         // A step of a composed take's lead-in (main.js's composeNow steps the effects too): the train, the
-        // camera and the plume moved on, on the CPU, as a frame would (the take's first frame uploads them).
+        // camera, the plume and the flocks moved on, on the CPU, as a frame would (the take's first frame
+        // uploads them).
         composeStep(dt: number, ago: number) {
             const time = this.time - ago;
             this.train.place(this.trainFront(), time, this.trainSpeed, dt, this.tod.numbers[LAMPS], dt == 0.0);
             this.placeCamera();
             const originZ = Math.floor(this.focusZ() / ORIGIN_STEP) * ORIGIN_STEP;
-            // (the size only places the plume's field and the sun on the screen, both drawn again on the take's
-            // first frame)
+            // (the size only places what is drawn on the screen: the plume's field, the sun, the birds' fading
+            // against the train, all drawn again on the take's first frame)
             this.updateConstants(COMPOSE_WIDTH, COMPOSE_HEIGHT, originZ);
             this.fillSteamFrame(COMPOSE_WIDTH, COMPOSE_HEIGHT, originZ, time, dt);
             this.steam.prepare(this.steamLight, COMPOSE_WIDTH, COMPOSE_HEIGHT);
+            // the flocks after the plume, as effects/index.js's update (scattered at the jump)
+            this.fillBirdView(COMPOSE_HEIGHT, COMPOSE_WIDTH / COMPOSE_HEIGHT, originZ, dt);
+            this.birds.prepare();
         }
 
         // The steam's frame and light (updateSteam's, at the given time and step).
@@ -1041,6 +1045,13 @@ namespace GoldenLine {
 
         // The flocks for this frame (birds.js's update), seen from the steam's camera; scattered into view after a cut.
         updateBirds(commandList: CommandList, height: int, aspect: number, originZ: number) {
+            this.fillBirdView(height, aspect, originZ, this.lastDt);
+            this.birds.update(commandList);
+        }
+
+        // The birds' view of this frame, from the steam's frame (fillSteamFrame first), and the flocks scattered
+        // into it after a cut (updateBirds', at the given step).
+        fillBirdView(height: int, aspect: number, originZ: number, dt: number) {
             const f = this.steam.frame;
             const v = this.birds.view;
             v.camX = f.camX;
@@ -1059,7 +1070,7 @@ namespace GoldenLine {
             v.aspect = aspect;
             v.height = height;
             v.originZ = originZ;
-            v.dt = this.lastDt;
+            v.dt = dt;
             v.t = this.tod.t;
             for (let k = 0; k < 3; k++) {
                 v.skyMid[k] = this.tod.colors[C_MID * 3 + k];
@@ -1082,7 +1093,6 @@ namespace GoldenLine {
                 this.birds.scatter();
                 this.birdsCut = false;
             }
-            this.birds.update(commandList);
         }
 
         // The dust in the camera coach's sunbeams (motes.js's update): the coach as the train placed it this frame.

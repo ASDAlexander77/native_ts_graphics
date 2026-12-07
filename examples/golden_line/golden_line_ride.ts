@@ -395,9 +395,9 @@ export class RideCore {
         }
         this.s = c.sFront;
         this.view = glViewOf(shot);
-        // The plume begins again where the take begins and runs on through its lead-in, as composeNow's
-        // steps move every module (composeStep; an example that doesn't step its steam rebuilds it at the
-        // take's first frame instead).
+        // The plume and the flocks begin again where the take begins and run on through its lead-in, as
+        // composeNow's steps move every module (composeStep; an example that doesn't step them begins them at
+        // the take's first frame instead).
         this.steamCut = true;
         let steps = 0;
         for (let t = 0.0; t < at - 1e-6; t += 1.0 / 60.0) {
@@ -416,8 +416,8 @@ export class RideCore {
 
     /**
      * One step of a composed take's lead-in, after the rig's (main.js's composeNow steps the effects too):
-     * the example's train, camera and steam moved on by dt, `ago` seconds before the take's first frame. The
-     * first step (dt 0) is the jump, where the plume is rebuilt (steamCut).
+     * the example's train, camera, steam and birds moved on by dt, `ago` seconds before the take's first
+     * frame. The first step (dt 0) is the jump, where the plume is rebuilt and the flocks scattered (steamCut).
      */
     composeStep(dt: number, ago: number) {
     }
