@@ -446,6 +446,23 @@ float4 tonemap_scaled_ps(float4 position : SV_Position, float2 screen : SCREEN) 
     return float4(toneMap(color), 1);
 }
 
+#if RTX_SPLIT
+// golden_line -rtx -rtxSharpCheck: DLSS-RR's output (t_hdr) in the top half, and in the bottom half the same top half
+// of the scene it was given (t_scene: the output's size, at DLAA), with the same glow, tone mapped alike.
+Texture2D<float4> t_scene : register(t2);
+
+float4 tonemap_split_ps(float4 position : SV_Position) : SV_Target
+{
+    float2 size = g.tone.yz;
+    float half = floor(size.y * 0.5);
+    bool below = position.y >= half;
+    float2 p = position.xy - float2(0, below ? half : 0);
+    float3 color = below ? t_scene.Load(int3(p, 0)).rgb : t_hdr.Load(int3(p, 0)).rgb;
+    color += t_glow.SampleLevel(s_glow, p / size, 0).rgb;
+    return float4(toneMap(color), 1);
+}
+#endif
+
 
 #endif
 

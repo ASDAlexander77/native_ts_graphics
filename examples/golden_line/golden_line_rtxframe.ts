@@ -32,8 +32,11 @@ export class RtxFrame {
     private app: App;
     private dlss: Dlss = new Dlss(null);
     private rayReconstruction: DlssRayReconstruction = new DlssRayReconstruction(null);
-    // NGX's quality (0 performance, 1 balanced, 2 quality, 3 ultra performance, 4 ultra quality, 5 DLAA)
-    quality: int = 5;
+    // NGX's quality (0 performance, 1 balanced, 2 quality, 3 ultra performance, 4 ultra quality, 5 DLAA; before
+    // createTargets, then setQuality)
+    quality: int = 2;
+    // a quality set since the targets were made: they're to be made again
+    qualityChanged = false;
     // the scene's size (DLSS-RR's input) and the output's
     renderWidth: int = 0;
     renderHeight: int = 0;
@@ -89,8 +92,13 @@ export class RtxFrame {
         const app = this.app;
         this.outputWidth = width;
         this.outputHeight = height;
-        this.renderWidth = width;
-        this.renderHeight = height;
+        // (NGX's render size for the quality: width | height << 16; the output's where it has none)
+        const size = app.getDlssOptimalRenderSize(this.dlss, width, height, this.quality);
+        const renderWidth: int = size % 65536;
+        const renderHeight: int = (size - renderWidth) / 65536;
+        this.renderWidth = renderWidth > 0 && renderHeight > 0 ? renderWidth : width;
+        this.renderHeight = renderWidth > 0 && renderHeight > 0 ? renderHeight : height;
+        this.qualityChanged = false;
         const w = this.renderWidth;
         const h = this.renderHeight;
         const albedoMetal = app.createRenderTargetTexture(w, h, Format.RGBA8_UNORM, "RtxAlbedoMetal");
@@ -111,6 +119,14 @@ export class RtxFrame {
         this.albedoSet = app.createBindingSetForLayout(setDesc, this.albedoLayout);
         if (this.rayReconstruction.init(w, h, width, height, this.quality, RR_PRESET) == 0) {
             throw new Error(`-rtx: DLSS Ray Reconstruction can't be made for ${w}x${h} into ${width}x${height}`);
+        }
+    }
+
+    /** A new quality (as above): the targets are made again for it before the next frame (qualityChanged). */
+    setQuality(quality: int) {
+        if (quality != this.quality) {
+            this.quality = quality;
+            this.qualityChanged = true;
         }
     }
 

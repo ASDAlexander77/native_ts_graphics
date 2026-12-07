@@ -50,7 +50,8 @@ void albedo_cs(uint2 pixel : SV_DispatchThreadID)
 
 struct ViewPush
 {
-    float4 mode;             // x: 1 the albedo guide as it is, 2 the normal guide mapped n * 0.5 + 0.5
+    float4 mode;             // x: 1 the albedo guide as it is, 2 the normal guide mapped n * 0.5 + 0.5; yz: the guide's
+                             // size over the frame's (the scene drawn smaller)
 };
 
 DECLARE_PUSH_CONSTANTS(ViewPush, pc, 1, 0);
@@ -66,7 +67,7 @@ void view_vs(uint id : SV_VertexID, out float4 position : SV_Position)
 // A guide in the frame's place, its values as the bytes read back: decoded here, as the SRGBA8 target encodes them.
 float4 view_ps(float4 position : SV_Position) : SV_Target
 {
-    float3 v = t_guide.Load(int3(position.xy, 0)).rgb;
+    float3 v = t_guide.Load(int3(position.xy * pc.mode.yz, 0)).rgb;
     if (pc.mode.x > 1.5)
     {
         v = v * 0.5 + 0.5;

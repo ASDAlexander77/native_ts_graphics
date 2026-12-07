@@ -3847,6 +3847,8 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     # the lake's mirror (one target) beside the scene's three; the normal guide shown in the frame's place
     add_tslang_example_test(golden_line SUFFIX rtx_lake ARGS -rtx -preset lake)
     add_tslang_example_test(golden_line SUFFIX rtx_guides ARGS -rtx -rtxView 2)
+    # DLSS-RR's output as sharp as the scene it was given (a wrong jitter or motion blurs it)
+    add_tslang_example_test(golden_line SUFFIX rtx_sharp ARGS -rtx -rtxSharpCheck)
     # a minute of the director's ride (a window never shown): chunks stream out while frames in flight still trace
     # TLASes built over them
     foreach(api dx12 vk)
