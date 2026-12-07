@@ -340,6 +340,8 @@ struct Blade
 float3 shadeBlade(Blade b, float3 world, float horizon, float shadow)
 {
     float3 n = normalize(b.normal);
+    // (blades: matte)
+    GL_SET_GUIDES(b.albedo, 0, n, 0.9);
     float3 V = normalize(g.cameraPos.xyz - world);
     float3 L = g.lightDir.xyz;
     float3 lightColor = g.sunColor.rgb * g.sunColor.w * horizonVisibility(horizon) * b.depth * shadow;
@@ -715,4 +717,11 @@ float4 reed_ps(ReedVaryings i) : SV_Target
     return float4(shadeBlade(b, i.world, -100.0, sunShadow(i.world + float3(0, 0.15, 0), i.position.xy)), alpha);
 }
 
+#endif
+
+// -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
+#if GL_RTX
+GL_RTX_ENTRIES(grass, GrassVaryings)
+GL_RTX_ENTRIES(grass_alpha, GrassVaryings)
+GL_RTX_ENTRIES(reed, ReedVaryings)
 #endif

@@ -453,6 +453,7 @@ float3 shade(Surface s, float3 world, float horizon)
     float3 dxy = max(abs(ddx(s.normal)), abs(ddy(s.normal)));
     float roughness = min(max(s.roughness, 0.045) + max(dxy.x, max(dxy.y, dxy.z)), 1.0);
     float3 albedo = s.albedo;
+    GL_SET_GUIDES(albedo, 0, n, roughness);
     float3 f0 = 0.04;
     float3 V = normalize(g.cameraPos.xyz - world);
     float dotNV = saturate(dot(n, V));
@@ -826,4 +827,11 @@ CaptureTargets capture_wood_ps(CaptureVaryings i)
     return o;
 }
 
+#endif
+
+// -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
+#if GL_RTX
+GL_RTX_ENTRIES(leaf, TreeVaryings)
+GL_RTX_ENTRIES(bark, TreeVaryings)
+GL_RTX_ENTRIES(impostor, ImpostorVaryings)
 #endif

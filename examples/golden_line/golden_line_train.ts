@@ -7,7 +7,7 @@
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
-import { litPixelShader } from "./golden_line_rtxshader";
+import { litMirrorShader, litPixelShader, maskGuides } from "./golden_line_rtxshader";
 import {
     TrainCore, TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS, TRN_CONTACT_TEXELS,
     TRN_OBJ_FLOATS, TM_PAINT, TM_LAMP, TM_GLASS, TM_CAB, TM_SALOON, TP_CAB, TP_CAB_MIRROR, TP_PAINT, TP_PAINT_MIRROR, TP_SALOON,
@@ -40,6 +40,8 @@ export class TrainRenderer {
 
     private paintVS: ShaderHandle | null = null;
     private paintPS: ShaderHandle | null = null;
+    // -rtx: the mirror's (litMirrorShader)
+    private paintMirrorPS: ShaderHandle | null = null;
     private glassVS: ShaderHandle | null = null;
     private glassPS: ShaderHandle | null = null;
     private lensVS: ShaderHandle | null = null;
@@ -131,6 +133,10 @@ export class TrainRenderer {
         const file = "golden_line_train.hlsl";
         this.paintVS = app.createShader(file, "paint_vs", ShaderType.Vertex);
         this.paintPS = litPixelShader(app, file, "paint_ps", this.rtx);
+        // (-rtx: the mirror's own, without the guides)
+        if (this.rtx) {
+            this.paintMirrorPS = litMirrorShader(app, file, "paint_ps");
+        }
         this.glassVS = app.createShader(file, "glass_vs", ShaderType.Vertex);
         this.glassPS = app.createShader(file, "glass_ps", ShaderType.Pixel);
         this.lensVS = app.createShader(file, "lens_vs", ShaderType.Vertex);
@@ -274,7 +280,14 @@ export class TrainRenderer {
     createPipelines(framebuffer: FramebufferHandle, mirrorFramebuffer: FramebufferHandle, mirrorSeparate: boolean) {
         this.mirrorPipelines = [];
         if (mirrorSeparate) {
+            // (-rtx: the mirror's paint writes no guides)
+            if (this.rtx) {
+                [this.paintPS, this.paintMirrorPS] = [this.paintMirrorPS, this.paintPS];
+            }
             this.buildPipelines(mirrorFramebuffer);
+            if (this.rtx) {
+                [this.paintPS, this.paintMirrorPS] = [this.paintMirrorPS, this.paintPS];
+            }
             for (let kind = 0; kind < TP_CAB_SHADOW; kind++) {
                 this.mirrorPipelines.push(this.pipelineOf(kind));
             }
@@ -305,6 +318,7 @@ export class TrainRenderer {
         cabDesc.addBindingLayout(this.shadowLayout);
         cabDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         cabDesc.setRasterState(CullMode.Back, FillMode.Solid, 1);
+        maskGuides(cabDesc, this.rtx);
         this.cabPipeline = app.createGraphicsPipelineFromDesc(cabDesc, framebuffer);
         const cabMirror = GraphicsPipelineDesc.create(this.cabVS, this.cabPS);
         cabMirror.setInputLayout(this.cabLayout);
@@ -312,6 +326,7 @@ export class TrainRenderer {
         cabMirror.addBindingLayout(this.shadowLayout);
         cabMirror.setDepthState(1, 1, ComparisonFunc.Greater);
         cabMirror.setRasterState(CullMode.Back, FillMode.Solid, 0);
+        maskGuides(cabMirror, this.rtx);
         this.cabMirrorPipeline = app.createGraphicsPipelineFromDesc(cabMirror, framebuffer);
         const saloonDesc = GraphicsPipelineDesc.create(this.saloonVS, this.saloonPS);
         saloonDesc.setInputLayout(this.saloonLayout);
@@ -319,6 +334,7 @@ export class TrainRenderer {
         saloonDesc.addBindingLayout(this.shadowLayout);
         saloonDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         saloonDesc.setRasterState(CullMode.Back, FillMode.Solid, 1);
+        maskGuides(saloonDesc, this.rtx);
         this.saloonPipeline = app.createGraphicsPipelineFromDesc(saloonDesc, framebuffer);
         // matte sheets, prints and lace, and the shades are seen from both sides
         const saloonTwo = GraphicsPipelineDesc.create(this.saloonVS, this.saloonPS);
@@ -327,6 +343,7 @@ export class TrainRenderer {
         saloonTwo.addBindingLayout(this.shadowLayout);
         saloonTwo.setDepthState(1, 1, ComparisonFunc.Greater);
         saloonTwo.setRasterState(CullMode.None, FillMode.Solid, 1);
+        maskGuides(saloonTwo, this.rtx);
         this.saloonTwoPipeline = app.createGraphicsPipelineFromDesc(saloonTwo, framebuffer);
         // the glassware and the real panes: blended over what is behind, after the sky
         const crystal = GraphicsPipelineDesc.create(this.saloonVS, this.crystalPS);
@@ -336,6 +353,7 @@ export class TrainRenderer {
         crystal.setDepthState(1, 0, ComparisonFunc.Greater);
         crystal.setRasterState(CullMode.Back, FillMode.Solid, 1);
         crystal.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
+        maskGuides(crystal, this.rtx);
         this.crystalPipeline = app.createGraphicsPipelineFromDesc(crystal, framebuffer);
         const clear = GraphicsPipelineDesc.create(this.clearVS, this.clearPS);
         clear.setInputLayout(this.clearLayout);
@@ -344,6 +362,7 @@ export class TrainRenderer {
         clear.setDepthState(1, 0, ComparisonFunc.Greater);
         clear.setRasterState(CullMode.None, FillMode.Solid, 1);
         clear.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
+        maskGuides(clear, this.rtx);
         this.clearPipeline = app.createGraphicsPipelineFromDesc(clear, framebuffer);
         const glass = GraphicsPipelineDesc.create(this.glassVS, this.glassPS);
         glass.setInputLayout(this.glassLayout);
@@ -351,6 +370,7 @@ export class TrainRenderer {
         glass.addBindingLayout(this.shadowLayout);
         glass.setDepthState(1, 1, ComparisonFunc.Greater);
         glass.setRasterState(CullMode.None, FillMode.Solid, 1);
+        maskGuides(glass, this.rtx);
         this.glassPipeline = app.createGraphicsPipelineFromDesc(glass, framebuffer);
         const lens = GraphicsPipelineDesc.create(this.lensVS, this.lensPS);
         lens.setInputLayout(this.lampLayout);
@@ -358,6 +378,7 @@ export class TrainRenderer {
         lens.addBindingLayout(this.shadowLayout);
         lens.setDepthState(1, 1, ComparisonFunc.Greater);
         lens.setRasterState(CullMode.None, FillMode.Solid, 1);
+        maskGuides(lens, this.rtx);
         this.lensPipeline = app.createGraphicsPipelineFromDesc(lens, framebuffer);
         // additive: halos and window light
         const halo = GraphicsPipelineDesc.create(this.haloVS, this.haloPS);
@@ -366,6 +387,7 @@ export class TrainRenderer {
         halo.setDepthState(1, 0, ComparisonFunc.Greater);
         halo.setRasterState(CullMode.None, FillMode.Solid, 1);
         halo.setBlendState(true, BlendFactor.One, BlendFactor.One, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
+        maskGuides(halo, this.rtx);
         this.haloPipeline = app.createGraphicsPipelineFromDesc(halo, framebuffer);
         const spill = GraphicsPipelineDesc.create(this.spillVS, this.spillPS);
         spill.addBindingLayout(this.drawLayout);
@@ -373,6 +395,7 @@ export class TrainRenderer {
         spill.setDepthState(1, 0, ComparisonFunc.Greater);
         spill.setRasterState(CullMode.None, FillMode.Solid, 1);
         spill.setBlendState(true, BlendFactor.One, BlendFactor.One, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
+        maskGuides(spill, this.rtx);
         this.spillPipeline = app.createGraphicsPipelineFromDesc(spill, framebuffer);
         // the contact shadow multiplies what is there
         const contact = GraphicsPipelineDesc.create(this.contactVS, this.contactPS);
@@ -381,6 +404,7 @@ export class TrainRenderer {
         contact.setDepthState(1, 0, ComparisonFunc.Greater);
         contact.setRasterState(CullMode.None, FillMode.Solid, 1);
         contact.setBlendState(true, BlendFactor.Zero, BlendFactor.SrcColor, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
+        maskGuides(contact, this.rtx);
         this.contactPipeline = app.createGraphicsPipelineFromDesc(contact, framebuffer);
     }
 
@@ -683,7 +707,7 @@ export class TrainRenderer {
      * and lenses as drawn, each point from its object's previous transform through previous (the previous frame's
      * worldToClip, by rows) to where it is now, where the train is what the depth holds.
      */
-    drawMotion(frame: Frame, framebuffer: FramebufferHandle, previous: f32[]) {
+    drawMotion(frame: Frame, framebuffer: FramebufferHandle, previous: f32[], jitterX: number, jitterY: number) {
         if (this.motionPipelines.length == 0) {
             return;
         }
@@ -693,6 +717,9 @@ export class TrainRenderer {
         for (let i = 0; i < 16; i++) {
             p[i] = previous[i];
         }
+        // (the jitter the projection was drawn with: the motion is unjittered)
+        p[17] = <f32>jitterX;
+        p[18] = <f32>jitterY;
         let mesh = -2;
         let skip = false;
         for (let d = 0; d < list.length; d++) {

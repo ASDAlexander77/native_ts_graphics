@@ -99,6 +99,8 @@ void sky_vs(uint id : SV_VertexID, out SkyVaryings o)
     o.ndc = float2(uv.x * 2 - 1, 1 - uv.y * 2);
     // Reversed depth: the far plane is 0.
     o.position = float4(o.ndc, 0, 1);
+    // (-rtx: each pixel's ray through the unjittered projection, as the jittered one drew the rest)
+    o.ndc -= g.cloudShift.zw;
 }
 
 float4 sky_ps(SkyVaryings i) : SV_Target
@@ -317,6 +319,7 @@ float4 terrain_ps(TerrainVaryings i) : SV_Target
     // MeshStandardNodeMaterial's roughness, with three's geometry roughness.
     float3 dxy = max(abs(ddx(i.normal)), abs(ddy(i.normal)));
     float roughness = min(max(1 - extra.y * 0.42, 0.045) + max(dxy.x, max(dxy.y, dxy.z)), 1.0);
+    GL_SET_GUIDES(albedo, 0, n, roughness);
     float3 f0 = 0.04;
     float3 V = normalize(toCamera);
     float dotNV = saturate(dot(n, V));
@@ -445,5 +448,27 @@ float4 tonemap_scaled_ps(float4 position : SV_Position, float2 screen : SCREEN) 
     return float4(toneMap(color), 1);
 }
 
+#if RTX_SPLIT
+// golden_line -rtx -rtxSharpCheck: DLSS-RR's output (t_hdr) in the top half, and in the bottom half the same top half
+// of the scene it was given (t_scene: the output's size, at DLAA), with the same glow, tone mapped alike.
+Texture2D<float4> t_scene : register(t2);
 
+float4 tonemap_split_ps(float4 position : SV_Position) : SV_Target
+{
+    float2 size = g.tone.yz;
+    float half = floor(size.y * 0.5);
+    bool below = position.y >= half;
+    float2 p = position.xy - float2(0, below ? half : 0);
+    float3 color = below ? t_scene.Load(int3(p, 0)).rgb : t_hdr.Load(int3(p, 0)).rgb;
+    color += t_glow.SampleLevel(s_glow, p / size, 0).rgb;
+    return float4(toneMap(color), 1);
+}
+#endif
+
+
+#endif
+
+// -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
+#if GL_RTX
+GL_RTX_ENTRIES(terrain, TerrainVaryings)
 #endif

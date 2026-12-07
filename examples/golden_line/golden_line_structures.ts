@@ -8,7 +8,7 @@
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
 import { TN_STRIDE } from "./golden_line_tunnel";
-import { litPixelShader } from "./golden_line_rtxshader";
+import { litMirrorShader, litPixelShader, maskGuides } from "./golden_line_rtxshader";
 import { SG_ATLAS_W, SG_ATLAS_H, SG_ATLAS_LEVELS } from "./golden_line_signs";
 import { surfaceLayer, surfaceChain, SURF_SIZE, SURF_LAYERS } from "./golden_line_surfaces";
 import { MipLevel } from "./golden_line_textures";
@@ -65,6 +65,14 @@ export class StructuresRenderer {
     private ivyPS: ShaderHandle | null = null;
     private turfPS: ShaderHandle | null = null;
     private strawPS: ShaderHandle | null = null;
+    // -rtx: the mirror's (litMirrorShader)
+    private builtMirrorPS: ShaderHandle | null = null;
+    private trackMirrorPS: ShaderHandle | null = null;
+    private masonryMirrorPS: ShaderHandle | null = null;
+    private ivyMirrorPS: ShaderHandle | null = null;
+    private turfMirrorPS: ShaderHandle | null = null;
+    private strawMirrorPS: ShaderHandle | null = null;
+    private signMirrorPS: ShaderHandle | null = null;
     private builtLayout: InputLayoutHandle | null = null;
     private trackLayout: InputLayoutHandle | null = null;
     private trackShadowLayout: InputLayoutHandle | null = null;
@@ -162,6 +170,16 @@ export class StructuresRenderer {
         this.wirePlainPS = this.multisampled ? app.createShaderWithDefine(file, "wire_ps", ShaderType.Pixel, "WIRE_COVERAGE", "0") : this.wirePS;
         this.mergedVS = app.createShader(file, "merged_vs", ShaderType.Vertex);
         this.masonryPS = litPixelShader(app, file, "masonry_ps", this.rtx);
+        // (-rtx: the mirror's own, without the guides)
+        if (this.rtx) {
+            this.builtMirrorPS = litMirrorShader(app, file, "built_ps");
+            this.trackMirrorPS = litMirrorShader(app, file, "track_ps");
+            this.masonryMirrorPS = litMirrorShader(app, file, "masonry_ps");
+            this.ivyMirrorPS = litMirrorShader(app, file, "ivy_ps");
+            this.turfMirrorPS = litMirrorShader(app, file, "turf_ps");
+            this.strawMirrorPS = litMirrorShader(app, file, "strawbank_ps");
+            this.signMirrorPS = litMirrorShader(app, file, "sign_ps");
+        }
         if (!this.builtVS || !this.builtPS || !this.trackVS || !this.trackPS || !this.wireVS || !this.wirePS
             || !this.mergedVS || !this.masonryPS) {
             return false;
@@ -326,13 +344,30 @@ export class StructuresRenderer {
      */
     createPipelines(framebuffer: FramebufferHandle, mirrorFramebuffer: FramebufferHandle) {
         this.mirrorPipelines = [];
-        if (this.multisampled) {
+        // (-rtx: the scene's framebuffer has the guide targets too, the mirror's not)
+        if (this.multisampled || this.rtx) {
+            this.swapMirrorShaders();
             this.buildPipelines(mirrorFramebuffer, false);
+            this.swapMirrorShaders();
             for (let kind = 0; kind < SP_BUILT_SHADOW; kind++) {
                 this.mirrorPipelines.push(this.pipelineOf(kind));
             }
         }
         this.buildPipelines(framebuffer, this.multisampled);
+    }
+
+    // -rtx: the mirror's pixel shaders in place of the scene's, or back
+    private swapMirrorShaders() {
+        if (!this.rtx) {
+            return;
+        }
+        [this.builtPS, this.builtMirrorPS] = [this.builtMirrorPS, this.builtPS];
+        [this.trackPS, this.trackMirrorPS] = [this.trackMirrorPS, this.trackPS];
+        [this.masonryPS, this.masonryMirrorPS] = [this.masonryMirrorPS, this.masonryPS];
+        [this.ivyPS, this.ivyMirrorPS] = [this.ivyMirrorPS, this.ivyPS];
+        [this.turfPS, this.turfMirrorPS] = [this.turfMirrorPS, this.turfPS];
+        [this.strawPS, this.strawMirrorPS] = [this.strawMirrorPS, this.strawPS];
+        [this.signPS, this.signMirrorPS] = [this.signMirrorPS, this.signPS];
     }
 
     // ms: the framebuffer is multisampled (the ivy and the wires by alpha to coverage, as three's)
@@ -397,6 +432,7 @@ export class StructuresRenderer {
         ld.addBindingLayout(this.shadowLayout);
         ld.setDepthState(1, 1, ComparisonFunc.Greater);
         ld.setRasterState(CullMode.Back, FillMode.Solid, 1);
+        maskGuides(ld, this.rtx);
         this.liningPipeline = app.createGraphicsPipelineFromDesc(ld, framebuffer);
         const id = GraphicsPipelineDesc.create(this.leafVS, this.ivyPS);
         id.setInputLayout(this.leafLayout);
@@ -438,6 +474,7 @@ export class StructuresRenderer {
         gd.setRasterState(CullMode.None, FillMode.Solid, 1);
         gd.setDepthBias(4, 0.0, 2.0);
         gd.setBlendState(true, BlendFactor.One, BlendFactor.One, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
+        maskGuides(gd, this.rtx);
         this.glowPipeline = app.createGraphicsPipelineFromDesc(gd, framebuffer);
         // the wires: blended by their coverage (multisampled: that share of the samples), after the sky (they
         // leave the depth alone)
@@ -451,6 +488,7 @@ export class StructuresRenderer {
         } else {
             wd.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
         }
+        maskGuides(wd, this.rtx);
         this.wirePipeline = app.createGraphicsPipelineFromDesc(wd, framebuffer);
     }
 

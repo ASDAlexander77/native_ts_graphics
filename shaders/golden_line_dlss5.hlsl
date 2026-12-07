@@ -1,7 +1,7 @@
 // The Golden Line's guides for DLSS 5 (DLSS 3D-Guided Neural Rendering, examples/golden_line/golden_line_dlss5.ts):
 // the scene's depth single sampled (its first sample when multisampled, as the steam reads it) and the camera's
 // motion vectors, from that depth and the previous frame's worldToClip. In pixels, previous minus current, as
-// DLSS takes them. Then (TRAIN_MOTION) the train drawn over them where it is what the depth holds, each vertex
+// DLSS takes them: unjittered (the pixel's centre less the jitter the projection was drawn with, -rtx). Then (TRAIN_MOTION) the train drawn over them where it is what the depth holds, each vertex
 // from its object's previous transform as well as its current one: the train's own motion.
 
 #include "golden_line_common.hlsli"
@@ -11,7 +11,8 @@ struct GuidesPush
 {
     float4 previous[4];      // the previous frame's worldToClip, by rows (its render space)
     float4 params;           // the reversed depth's a and b (depth = b / distance - a); this frame's width, height
-    float4 shift;            // z: this frame's origin less the previous frame's (render space z to the previous one's)
+    float4 shift;            // xy: the projection's jitter (pixels); z: this frame's origin less the previous frame's
+                             // (render space z to the previous one's)
 };
 
 DECLARE_PUSH_CONSTANTS(GuidesPush, pc, 1, 0);
@@ -39,7 +40,9 @@ void guides_ps(float4 position : SV_Position, out float depth : SV_Target0, out 
     depth = d;
 
     float2 size = pc.params.zw;
-    float2 ndc = float2(position.x / size.x * 2 - 1, 1 - position.y / size.y * 2);
+    // (the pixel's centre as the unjittered projection has it)
+    float2 current = position.xy - pc.shift.xy;
+    float2 ndc = float2(current.x / size.x * 2 - 1, 1 - current.y / size.y * 2);
     float3 ray = g.cameraForward.xyz + ndc.x * g.cameraRight.xyz + ndc.y * g.cameraUp.xyz;
     // The point seen, in the previous frame's render space; the sky's, a direction (w 0: the camera's turn alone).
     float4 seen;
@@ -62,14 +65,15 @@ void guides_ps(float4 position : SV_Position, out float depth : SV_Target0, out 
     }
     float2 previousNdc = clip.xy / clip.w;
     float2 previousPixel = float2((previousNdc.x * 0.5 + 0.5) * size.x, (0.5 - previousNdc.y * 0.5) * size.y);
-    motion = previousPixel - position.xy;
+    motion = previousPixel - current;
 }
 #else
 
 struct MotionPush
 {
     float4 previous[4];      // the previous frame's worldToClip, by rows (its render space)
-    float4 object;           // x: the train object drawn (golden_line_train.hlsli's t_objects), as a float
+    float4 object;           // x: the train object drawn (golden_line_train.hlsli's t_objects), as a float; yz: the
+                             // projection's jitter (pixels)
 };
 
 DECLARE_PUSH_CONSTANTS(MotionPush, pc, 1, 0);
@@ -105,6 +109,6 @@ float2 motion_ps(float4 position : SV_Position, float4 previousClip : PREVIOUS) 
     float2 size = g.tone.yz;
     float2 previousNdc = previousClip.xy / previousClip.w;
     float2 previousPixel = float2((previousNdc.x * 0.5 + 0.5) * size.x, (0.5 - previousNdc.y * 0.5) * size.y);
-    return previousPixel - position.xy;
+    return previousPixel - (position.xy - pc.object.yz);
 }
 #endif

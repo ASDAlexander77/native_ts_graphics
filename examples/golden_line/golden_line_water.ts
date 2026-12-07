@@ -8,12 +8,15 @@
 // Imported with `import { WaterRenderer } from "./golden_line_water";` (from examples/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
+import { maskGuides } from "./golden_line_rtxshader";
 import { World } from "./golden_line_world";
 import { WaterCore, WaterSource, rippleLevels, RIPPLE_SIZE, WATER_VERTEX_FLOATS, WATER_GLOBAL_FLOATS } from "./golden_line_watercore";
 
 @final
 export class WaterRenderer {
     private app: App;
+    /** -rtx (before createPipelines): the scene's framebuffer has DLSS-RR's guide targets, left as they are. */
+    rtx = false;
     private core: WaterCore;
 
     private vs: ShaderHandle;
@@ -109,6 +112,7 @@ export class WaterRenderer {
         pipeDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         pipeDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
         pipeDesc.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
+        maskGuides(pipeDesc, this.rtx);
         this.pipeline = app.createGraphicsPipelineFromDesc(pipeDesc, framebuffer);
     }
 

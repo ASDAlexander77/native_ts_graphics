@@ -35,7 +35,7 @@ struct Globals
     float4 valley;           // valleyBase, valleyFalloff, hazeScale, cloudAmount
     float4 cloudLit;         // w: stars
     float4 cloudShade;       // w: groundFill
-    float4 cloudShift;       // xy
+    float4 cloudShift;       // xy; zw: the projection's jitter in ndc (-rtx; 0 without), which the sky's rays take
     float4 groundBounce;
     float4 bounce;           // w: the environment's intensity
     float4 hemiSky;          // color * intensity
@@ -58,6 +58,7 @@ StructuredBuffer<float4> t_sh : register(t2);
 SamplerState s_wrap : register(s0);
 
 #include "golden_line_shadow.hlsli"
+#include "golden_line_guides.hlsli"
 
 // In the water's mirror image only what stands above the water is drawn (three's Reflector clips
 // at the plane): the clip distance of a world point.

@@ -1,0 +1,276 @@
+// The Golden Line's RTX showcase (-rtx; not part of the original page): the frame DLSS Ray Reconstruction makes of the
+// scene. The scene's two guide targets (albedo and metalness; normal and roughness, written by the lit shaders'
+// GL_RTX entries, shaders/golden_line_guides.hlsli), the albedo pass that splits them into DLSS-RR's diffuse and
+// specular albedo (shaders/golden_line_rtxframe.hlsl), the projection's jitter, and DLSS-RR's evaluation into a
+// display-size output the bloom and the tone map read, and the scene's depth at that size, which the steam, the birds
+// and the motes drawn over the output test against. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
+//
+// Imported with `import { RtxFrame } from "./golden_line_rtxframe";` (from examples/golden_line/).
+
+import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Dlss, DlssRayReconstruction, Frame, GraphicsPipelineDesc }
+    from "../../core/donut";
+
+// the jitter's sequence: Halton (2, 3), this many phases
+const JITTER_PHASES: int = 32;
+// DLSS-RR's render preset: NGX's default for the quality
+const RR_PRESET: int = 0;
+
+// The radical inverse of index in base: the Halton sequence's index-th value (index from 1).
+function halton(index: int, base: int): number {
+    let f = 1.0;
+    let r = 0.0;
+    let i = index;
+    while (i > 0) {
+        f = f / base;
+        r = r + f * (i % base);
+        i = Math.floor(i / base);
+    }
+    return r;
+}
+
+/** DLSS Ray Reconstruction over the RTX scene: its guides, its jitter and its output. */
+@final
+export class RtxFrame {
+    private app: App;
+    private dlss: Dlss = new Dlss(null);
+    private rayReconstruction: DlssRayReconstruction = new DlssRayReconstruction(null);
+    // NGX's quality (0 performance, 1 balanced, 2 quality, 3 ultra performance, 4 ultra quality, 5 DLAA; before
+    // createTargets, then setQuality)
+    quality: int = 2;
+    // a quality set since the targets were made: they're to be made again
+    qualityChanged = false;
+    // the scene's size (DLSS-RR's input) and the output's
+    renderWidth: int = 0;
+    renderHeight: int = 0;
+    outputWidth: int = 0;
+    outputHeight: int = 0;
+    // -test's checks: the frames it ran, and the times its history was reset
+    evaluations: int = 0;
+    resets: int = 0;
+
+    private albedoCS: ShaderHandle | null = null;
+    private albedoLayout: BindingLayoutHandle | null = null;
+    private albedoSet: BindingSet = new BindingSet(null);
+    private albedoPipeline: ComputePipelineHandle | null = null;
+    private albedoMetal: TextureHandle | null = null;
+    private normalRoughness: TextureHandle | null = null;
+    private diffuseAlbedo: TextureHandle | null = null;
+    private specularAlbedo: TextureHandle | null = null;
+    private outputTexture: TextureHandle | null = null;
+    // the output's depth (reversed, cleared by the upsampling) and the framebuffer of the two
+    private displayDepthTexture: TextureHandle | null = null;
+    private display: FramebufferHandle | null = null;
+    private depthVS: ShaderHandle | null = null;
+    private depthPS: ShaderHandle | null = null;
+    private depthLayout: BindingLayoutHandle | null = null;
+    private depthSet: BindingSet = new BindingSet(null);
+    private depthPipeline: GraphicsPipelineHandle | null = null;
+    private depthPush: f32[] = [<f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0];
+    // this frame's jitter (jitter()), in render pixels
+    jitterX = 0.0;
+    jitterY = 0.0;
+
+    constructor(app: App) {
+        this.app = app;
+    }
+
+    /** The NGX objects and the albedo pass. Throws where DLSS-RR can't run (-rtx needs it), or has no such quality. */
+    init() {
+        const app = this.app;
+        if (!RtxFrame.hasQuality(this.quality)) {
+            throw new Error(`-rtxQuality: DLSS Ray Reconstruction has no quality ${this.quality} (0 performance, 1 balanced, 2 quality, 3 ultra performance, 5 DLAA)`);
+        }
+        this.dlss = app.createDlss();
+        if (!this.dlss.isNull()) {
+            this.rayReconstruction = app.createDlssRayReconstruction(this.dlss);
+        }
+        if (this.dlss.isNull() || this.rayReconstruction.isNull()) {
+            throw new Error("-rtx: DLSS Ray Reconstruction isn't available (a DLSS build, an RTX GPU, nvngx_dlssd.dll beside the executable)");
+        }
+        this.albedoCS = app.createShader("golden_line_rtxframe.hlsl", "albedo_cs", ShaderType.Compute);
+        const desc = BindingLayoutDesc.create();
+        desc.layoutVolatileConstantBuffer(0);
+        desc.layoutTextureSRV(0);
+        desc.layoutTextureSRV(1);
+        desc.layoutTextureUAV(0);
+        desc.layoutTextureUAV(1);
+        this.albedoLayout = app.createBindingLayout(desc, ShaderType.Compute);
+        this.albedoPipeline = app.createComputePipelineWithLayout(this.albedoCS as ShaderHandle, this.albedoLayout as BindingLayoutHandle);
+        this.depthVS = app.createShaderWithDefine("golden_line_rtxframe.hlsl", "depth_vs", ShaderType.Vertex, "RTX_DEPTH", "1");
+        this.depthPS = app.createShaderWithDefine("golden_line_rtxframe.hlsl", "depth_ps", ShaderType.Pixel, "RTX_DEPTH", "1");
+        const depthDesc = BindingLayoutDesc.create();
+        depthDesc.layoutPushConstants(1, 16);
+        depthDesc.layoutTextureSRV(0);
+        this.depthLayout = app.createBindingLayout(depthDesc, ShaderType.All);
+    }
+
+    /**
+     * The targets for an output this size, the scene drawn at DLSS-RR's render size for the quality; DLSS-RR made for
+     * the two (throws if it can't be).
+     */
+    createTargets(sceneGlobals: BufferHandle, width: int, height: int) {
+        const app = this.app;
+        this.outputWidth = width;
+        this.outputHeight = height;
+        // (NGX's render size for the quality: width | height << 16; the output's where it has none)
+        const size = app.getDlssOptimalRenderSize(this.dlss, width, height, this.quality);
+        const renderWidth: int = size % 65536;
+        const renderHeight: int = (size - renderWidth) / 65536;
+        this.renderWidth = renderWidth > 0 && renderHeight > 0 ? renderWidth : width;
+        this.renderHeight = renderWidth > 0 && renderHeight > 0 ? renderHeight : height;
+        this.qualityChanged = false;
+        const w = this.renderWidth;
+        const h = this.renderHeight;
+        const albedoMetal = app.createRenderTargetTexture(w, h, Format.RGBA8_UNORM, "RtxAlbedoMetal");
+        const normalRoughness = app.createRenderTargetTexture(w, h, Format.RGBA16_FLOAT, "RtxNormalRoughness");
+        const diffuseAlbedo = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "RtxDiffuseAlbedo");
+        const specularAlbedo = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "RtxSpecularAlbedo");
+        this.albedoMetal = albedoMetal;
+        this.normalRoughness = normalRoughness;
+        this.diffuseAlbedo = diffuseAlbedo;
+        this.specularAlbedo = specularAlbedo;
+        const output = app.createRenderTargetUAVTexture(width, height, Format.RGBA16_FLOAT, "RtxOutput");
+        this.outputTexture = output;
+        const displayDepth = app.createDepthTexture(width, height, Format.D32, 0.0, "RtxDisplayDepth");
+        this.displayDepthTexture = displayDepth;
+        const display = app.createFramebuffer(output, displayDepth);
+        this.display = display;
+        const depthDesc = GraphicsPipelineDesc.create(this.depthVS, this.depthPS);
+        depthDesc.addBindingLayout(this.depthLayout);
+        depthDesc.setDepthState(1, 1, ComparisonFunc.Always);
+        depthDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
+        depthDesc.setColorWriteMask(ColorMask.None);
+        this.depthPipeline = app.createGraphicsPipelineFromDesc(depthDesc, display);
+        const setDesc = BindingSetDesc.create();
+        setDesc.bindEntireConstantBuffer(0, sceneGlobals);
+        setDesc.bindTextureSRV(0, albedoMetal);
+        setDesc.bindTextureSRV(1, normalRoughness);
+        setDesc.bindTextureUAV(0, diffuseAlbedo);
+        setDesc.bindTextureUAV(1, specularAlbedo);
+        this.albedoSet = app.createBindingSetForLayout(setDesc, this.albedoLayout);
+        if (this.rayReconstruction.init(w, h, width, height, this.quality, RR_PRESET) == 0) {
+            throw new Error(`-rtx: DLSS Ray Reconstruction can't be made for ${w}x${h} into ${width}x${height}`);
+        }
+    }
+
+    /** Whether DLSS-RR has a quality (NGX's values): all but ultra quality (4), which NGX gives no render size for. */
+    static hasQuality(quality: int): boolean {
+        return quality >= 0 && quality <= 5 && quality != 4;
+    }
+
+    /** A new quality (as above): the targets are made again for it before the next frame (qualityChanged). */
+    setQuality(quality: int) {
+        if (RtxFrame.hasQuality(quality) && quality != this.quality) {
+            this.quality = quality;
+            this.qualityChanged = true;
+        }
+    }
+
+    releaseTargets() {
+        // (the binding sets too: each holds its textures)
+        this.app.releaseBindingSets([this.albedoSet, this.depthSet]);
+        this.app.releaseResources([this.depthPipeline, this.display, this.displayDepthTexture, this.albedoMetal, this.normalRoughness,
+            this.diffuseAlbedo, this.specularAlbedo, this.outputTexture]);
+        this.albedoSet = new BindingSet(null);
+        this.depthSet = new BindingSet(null);
+        this.depthPipeline = null;
+        this.display = null;
+        this.displayDepthTexture = null;
+        this.albedoMetal = null;
+        this.normalRoughness = null;
+        this.diffuseAlbedo = null;
+        this.specularAlbedo = null;
+        this.outputTexture = null;
+    }
+
+    /** Frame frame's jitter into jitterX and jitterY, in render pixels (-0.5..0.5): Halton (2, 3) over JITTER_PHASES phases. */
+    jitter(frame: int) {
+        const index = frame % JITTER_PHASES + 1;
+        this.jitterX = halton(index, 2) - 0.5;
+        this.jitterY = halton(index, 3) - 0.5;
+    }
+
+    /** The guide targets the lit shaders write: [albedo and metalness, normal and roughness] (valid after createTargets). */
+    guideTargets(): TextureHandle[] {
+        return [this.albedoMetal as TextureHandle, this.normalRoughness as TextureHandle];
+    }
+
+    /** DLSS-RR's output, the output's size (valid after createTargets). */
+    output(): TextureHandle {
+        return this.outputTexture as TextureHandle;
+    }
+
+    /** DLSS-RR's output with the output's depth: what the steam, the birds and the motes draw into (valid after createTargets). */
+    displayFramebuffer(): FramebufferHandle {
+        return this.display as FramebufferHandle;
+    }
+
+    /** The output's depth (reversed; valid after createTargets). */
+    displayDepth(): TextureHandle {
+        return this.displayDepthTexture as TextureHandle;
+    }
+
+    /**
+     * The scene's depth (renderDepth: single sampled, the render size; the same texture every frame until the
+     * targets are made again) at the output's size: the nearest scene pixel's, into displayDepth().
+     */
+    upsampleDepth(frame: Frame, renderDepth: TextureHandle) {
+        const pipeline = this.depthPipeline;
+        const display = this.display;
+        if (!pipeline || !display) {
+            return;
+        }
+        if (this.depthSet.isNull()) {
+            const setDesc = BindingSetDesc.create();
+            setDesc.bindPushConstants(1, 16);
+            setDesc.bindTextureSRV(0, renderDepth);
+            this.depthSet = this.app.createBindingSetForLayout(setDesc, this.depthLayout);
+        }
+        this.depthPush[0] = <f32>(this.renderWidth / this.outputWidth);
+        this.depthPush[1] = <f32>(this.renderHeight / this.outputHeight);
+        this.depthPush[2] = <f32>this.jitterX;
+        this.depthPush[3] = <f32>this.jitterY;
+        frame.beginDrawToFramebuffer(pipeline, display);
+        frame.drawAddBindingSet(this.depthSet);
+        frame.drawVerticesWithPushConstants(3, Ref(this.depthPush[0]), 16);
+    }
+
+    /** Clears the guide targets to what the sky leaves: albedo (1, 1, 1), not metal; the normal up, rough. */
+    clearGuides(commandList: CommandList) {
+        const albedoMetal = this.albedoMetal;
+        const normalRoughness = this.normalRoughness;
+        if (albedoMetal && normalRoughness) {
+            commandList.clearTextureFloat(albedoMetal, 1.0, 1.0, 1.0, 0.0);
+            commandList.clearTextureFloat(normalRoughness, 0.0, 1.0, 0.0, 1.0);
+        }
+    }
+
+    /**
+     * Denoises, anti-aliases and upscales color (the scene's HDR image) into output(), guided by depth (reversed) and
+     * motion (pixels, previous minus current, unjittered), the view's worldToView and unjittered viewToClip (Donut's
+     * row-vector matrices, 16 floats each), and the jitter the scene was drawn with. reset: no history.
+     */
+    evaluate(commandList: CommandList, color: TextureHandle, depth: TextureHandle, motion: TextureHandle, worldToView: f32[],
+        viewToClip: f32[], jitterX: number, jitterY: number, reset: boolean) {
+        const albedoPipeline = this.albedoPipeline;
+        const normalRoughness = this.normalRoughness;
+        const diffuseAlbedo = this.diffuseAlbedo;
+        const specularAlbedo = this.specularAlbedo;
+        const output = this.outputTexture;
+        if (!albedoPipeline || !normalRoughness || !diffuseAlbedo || !specularAlbedo || !output) {
+            return;
+        }
+        commandList.dispatch(albedoPipeline, this.albedoSet, Math.floor((this.renderWidth + 7) / 8), Math.floor((this.renderHeight + 7) / 8), 1);
+        // (the specular motion: the surfaces' own, as DLSS-RR's default without reflection motion)
+        commandList.evaluateDlssRayReconstruction(this.rayReconstruction, color, output, depth, motion, diffuseAlbedo, specularAlbedo,
+            normalRoughness, motion, Ref(worldToView[0]), Ref(viewToClip[0]), jitterX, jitterY, reset ? 1 : 0);
+        // (-rtx asked for it: a failed evaluation is an error, not a stale frame)
+        if (!this.rayReconstruction.isInitialized()) {
+            throw new Error("-rtx: DLSS Ray Reconstruction's evaluation failed (see the log's NGX warning)");
+        }
+        this.evaluations++;
+        if (reset) {
+            this.resets++;
+        }
+    }
+}
