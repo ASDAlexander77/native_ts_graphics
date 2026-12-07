@@ -76,14 +76,18 @@ namespace GoldenLine {
     // -test: checks the last frame of the opening take: the low morning sky bright over the land, clear of the
     // steam at the right, the ground warm below. From the
     // driver's cab: the bright sky beyond the boiler, the frame lit; from the window seat: the crimson
-    // velvet of the armchairs, the room lit.
-    function checkFrame(app: App, view: int) {
+    // velvet of the armchairs, the room lit. Any other view (a -preset, -eye, another outside -shot or another
+    // -time: forest or a blue-hour sky where those look) only has to be at least half lit.
+    function checkFrame(app: App, view: int, opening: boolean) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
         }
         const total = check.width * check.height;
         const dark = check.countInRange(0, 8, 0, 8, 0, 8, 0, 0, check.width, check.height);
+        if (!opening) {
+            return check.share(total - dark, total, 50.0, 100.0, "Lit");
+        }
         if (view == VIEW_CAB) {
             const sky = check.rgb(check.width / 4, 2);
             if (((sky >> 16) & 0xFF) + ((sky >> 8) & 0xFF) + (sky & 0xFF) < 300) {
@@ -1575,6 +1579,9 @@ namespace GoldenLine {
         const test = args.test;
         const hud = args.hud;
         const view = args.ride.view;
+        // (the opening take at its hour, or the cab or seat shot then: no preset, still camera or other outside shot)
+        const opening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1
+            && (args.ride.shot < 0 || view != VIEW_OUTSIDE);
         const pass = new GroundAndSkyPass(app, args);
         if (!pass.init()) {
             app.destroy();
@@ -1595,7 +1602,7 @@ namespace GoldenLine {
         let result = 0;
         if (test) {
             // (a still with the HUD isn't checked: its shades darken the corners the checks look at)
-            result = app.finishTest(hud ? "" : checkFrame(app, view));
+            result = app.finishTest(hud ? "" : checkFrame(app, view, opening));
         }
         app.destroy();
         return result;
