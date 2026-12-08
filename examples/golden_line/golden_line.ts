@@ -210,8 +210,11 @@ namespace GoldenLine {
     const RTX_COACH_WINDOW_MAX = 0.3;
     const RTX_TENDER_PANEL_BOX: int[] = [200, 385, 30, 40];
     const RTX_TENDER_PANEL_MAX = 0.055;
+    // (with the lighting rays the panel's ambient goes too: 0.008-0.0095 by rays, 0.032-0.036 sky only, q2-q3 both APIs;
+    // the window keeps its numbers, 0.52 and 0.46 sky only)
+    const RTX_TENDER_PANEL_LIT_MAX = 0.02;
 
-    function checkRtxTrainReflections(app: App) {
+    function checkRtxTrainReflections(app: App, lighting: boolean) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -219,11 +222,12 @@ namespace GoldenLine {
         const ballast = meanLuminance(check, RTX_LIT_BOX);
         const pane = meanLuminance(check, RTX_COACH_WINDOW_BOX) / ballast;
         const panel = meanLuminance(check, RTX_TENDER_PANEL_BOX) / ballast;
-        console.log(`RTX train reflections: window ${pane} (at most ${RTX_COACH_WINDOW_MAX}), panel ${panel} (at most ${RTX_TENDER_PANEL_MAX}) of the ballast`);
+        const panelMax = lighting ? RTX_TENDER_PANEL_LIT_MAX : RTX_TENDER_PANEL_MAX;
+        console.log(`RTX train reflections: window ${pane} (at most ${RTX_COACH_WINDOW_MAX}), panel ${panel} (at most ${panelMax}) of the ballast`);
         if (pane > RTX_COACH_WINDOW_MAX) {
             return `-rtx: the coach's windows don't reflect the scene (${pane}, at most ${RTX_COACH_WINDOW_MAX})`;
         }
-        return panel <= RTX_TENDER_PANEL_MAX ? "" : `-rtx: the tender's paint doesn't reflect the scene (${panel}, at most ${RTX_TENDER_PANEL_MAX})`;
+        return panel <= panelMax ? "" : `-rtx: the tender's paint doesn't reflect the scene (${panel}, at most ${panelMax})`;
     }
 
     // -rtx -rtxView 4 -test of the opening take: the lighting rays' sky visibility, a pixel white where its ray reached
@@ -285,6 +289,23 @@ namespace GoldenLine {
     // (-rtxLighting: the ballast in the train's shadow also loses the part of its sky the train hides: its share of
     // RTX_LIT_BOX 0.371-0.383 with the lighting rays, 0.408-0.435 without, DLSS-RR's qualities 2-3, both APIs)
     const RTX_SHADE_TRACED_MAX = 0.395;
+
+    // -rtx -test of the opening take, with the lighting rays: the coach's shaded side (x, y, width, height at 1280x720)
+    // takes light back from the sunlit ground below it (one bounce), against RTX_LIT_BOX's ballast: 0.1469-0.1473 with
+    // the bounce, 0.1392-0.1394 without (DLSS-RR's quality 2, both APIs; at quality 3 0.129-0.130 and 0.123-0.124, so the
+    // check runs at the default quality only)
+    const RTX_BOUNCE_BOX: int[] = [0, 340, 120, 80];
+    const RTX_BOUNCE_MIN = 0.143;
+
+    function checkRtxBounce(app: App) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const bounce = meanLuminance(check, RTX_BOUNCE_BOX) / meanLuminance(check, RTX_LIT_BOX);
+        console.log(`RTX bounce: ${bounce} of the ballast (at least ${RTX_BOUNCE_MIN})`);
+        return bounce >= RTX_BOUNCE_MIN ? "" : `-rtx: the coach's shaded side takes no light from the sunlit ground (${bounce}, at least ${RTX_BOUNCE_MIN})`;
+    }
 
     function checkRtxShadow(app: App, lighting: boolean) {
         const check = new TestCheck(app);
@@ -2530,6 +2551,7 @@ namespace GoldenLine {
         const rtxQualityAt = args.rtxQualityAt;
         const rtxQualityAtValue = args.rtxQualityAtValue;
         const rtxGrassRadius = args.rtxGrassRadius;
+        const rtxQuality = args.rtxQuality;
         const bridgePreset = args.ride.preset == "bridge";
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
         const droneOpening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1 && args.ride.shot == SHOT_DRONE
@@ -2628,7 +2650,10 @@ namespace GoldenLine {
                         failure = checkRtxGrass(app);
                     }
                     if (failure == "" && pass.rtxReflections) {
-                        failure = checkRtxTrainReflections(app);
+                        failure = checkRtxTrainReflections(app, pass.rtxLighting);
+                    }
+                    if (failure == "" && pass.rtxLighting && rtxQuality == 2 && rtxQualityAt < 0) {
+                        failure = checkRtxBounce(app);
                     }
                 }
             }

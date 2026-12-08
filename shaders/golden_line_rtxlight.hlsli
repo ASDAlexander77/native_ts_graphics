@@ -40,6 +40,16 @@ RtxSkyLight rtxSkyLight(float3 world, float3 n, float2 pixel)
     RtxSkyLight l;
     l.visibility = h.hit ? 0 : 1;
     l.bounce = 0;
+    // one bounce: what the hit sends back, unless it was seen from behind (under the hill, inside a bore: no light)
+    if (h.hit && dot(h.surface.normal, dir) < 0)
+    {
+        float3 c = rtxHitShade(h, pixel);
+        if (any(isnan(c)) || any(isinf(c)))
+        {
+            c = 0;
+        }
+        l.bounce = min(c, RTX_REFLECT_MAX);
+    }
     return l;
 }
 

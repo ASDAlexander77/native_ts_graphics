@@ -118,14 +118,10 @@ RtxHit rtxTrace(float3 origin, float3 dir, float tMin, float tMax, uint mask)
     return h;
 }
 
-// The light a reflection ray brings back from its hit h (or the sky on a miss): the hit material lit by the sun through
-// its own shadow ray (the solid casters') and the hemisphere, fogged from the eye as the frame's surfaces are.
-float3 rtxHitRadiance(RtxHit h, float3 dir, float2 pixel)
+// The light a hit h sends back (unfogged): the hit material lit by the sun through its own shadow ray (the solid
+// casters') and by the hemisphere.
+float3 rtxHitShade(RtxHit h, float2 pixel)
 {
-    if (!h.hit)
-    {
-        return skyColor(dir, false, true, false, false, false, 0);
-    }
     float3 n = h.surface.normal;
     float3 L = normalize(g.sunDir.xyz);
     float3 sun = g.sunColor.rgb * g.sunColor.w * g.lightDir.w;
@@ -136,8 +132,18 @@ float3 rtxHitRadiance(RtxHit h, float3 dir, float2 pixel)
     }
     float3 hemi = lerp(g.hemiGround.rgb, g.hemiSky.rgb, n.y * 0.5 + 0.5);
     float3 diffuse = h.surface.albedo * (1 - h.surface.metal);
-    float3 color = diffuse / PI * (sun * lit + hemi) + h.surface.albedo * h.surface.metal * hemi * 0.5;
-    return applyFog(color, h.world);
+    return diffuse / PI * (sun * lit + hemi) + h.surface.albedo * h.surface.metal * hemi * 0.5;
+}
+
+// The light a reflection ray brings back from its hit h (or the sky on a miss), fogged from the eye as the frame's
+// surfaces are.
+float3 rtxHitRadiance(RtxHit h, float3 dir, float2 pixel)
+{
+    if (!h.hit)
+    {
+        return skyColor(dir, false, true, false, false, false, 0);
+    }
+    return applyFog(rtxHitShade(h, pixel), h.world);
 }
 
 // A sample of GGX's visible normals (Heitz 2018) for the view Ve (tangent space, z the normal) at alpha, from u.
