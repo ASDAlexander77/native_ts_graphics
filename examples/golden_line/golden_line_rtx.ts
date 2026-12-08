@@ -7,12 +7,14 @@
 
 import { AccelStructBuildFlags, App, CommandList, Feature, Frame, SceneAccelStructs, TriangleBlas } from "../../core/donut";
 import { TrainRenderer } from "./golden_line_train";
+import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
 
-// the most instances the TLAS holds (chunks, train ranges, later the trees and the grass)
+// the most instances the TLAS's CPU part holds (chunks, train ranges; the trees come after them, RTX_TREE_CAP more)
 export const RTX_MAX_INSTANCES: int = 8192;
 // instance masks: what a ray may hit
 export const RTX_MASK_TERRAIN: int = 1;
 export const RTX_MASK_TRAIN: int = 2;
+export const RTX_MASK_TREES: int = 4;
 // nvrhi::rt::InstanceFlags: no triangle culling (no effect on the shadow rays, traced without cull flags; for the later
 // stages' rays that may cull)
 const INSTANCE_NO_CULL: int = 1;
@@ -44,6 +46,8 @@ export class RtxScene {
     private trainBlases: TriangleBlas[] = [];
     private trainRangeBlas: int[] = [];
     private trainRangeObject: int[] = [];
+    // the trees (setTrees), their instances written on the GPU after the CPU's
+    private trees: RtxTrees | null = null;
 
     constructor(app: App) {
         this.app = app;
@@ -57,7 +61,7 @@ export class RtxScene {
         if (!this.app.isFeatureSupported(Feature.RayQuery)) {
             throw new Error("-rtx: ray tracing isn't available here (ray queries: an RTX GPU on D3D12 or Vulkan)");
         }
-        this.tlas = this.app.createTopLevelAS(RTX_MAX_INSTANCES);
+        this.tlas = this.app.createTopLevelAS(RTX_MAX_INSTANCES + RTX_TREE_CAP);
         if (this.tlas.isNull()) {
             throw new Error("-rtx: the top-level acceleration structure can't be made");
         }
@@ -131,6 +135,11 @@ export class RtxScene {
         this.trainAdded = true;
     }
 
+    /** The trees (TreeRenderer.rtxTrees), instanced from the next build on. */
+    setTrees(trees: RtxTrees) {
+        this.trees = trees;
+    }
+
     /**
      * A chunk streamed out: its BLAS leaves the next TLAS, and is freed now. (Frames still in flight may trace the TLASes
      * built over it: SceneAccelStructs holds the BLASes of its last 8 builds itself, core/donut_interop.cpp.)
@@ -156,7 +165,8 @@ export class RtxScene {
 
     /**
      * This frame's TLAS, in render space (z minus originZ), recorded into frame's command list: the chunks, then the
-     * train as train.update() placed it this frame (its BLASes built the first time).
+     * train as train.update() placed it this frame (its BLASes built the first time), then the trees in reach (after
+     * their culling this frame).
      */
     build(frame: Frame, originZ: number, train: TrainRenderer) {
         const t = this.transform;
@@ -181,7 +191,14 @@ export class RtxScene {
                 INSTANCE_NO_CULL, Ref(t[0]));
             this.instances++;
         }
-        frame.buildTopLevelAS(this.tlas);
+        // the trees after the CPU's instances, written by the GPU
+        const trees = this.trees;
+        if (trees) {
+            trees.record(frame.getCommandList(), this.instances);
+            frame.buildTopLevelASFromBuffer(this.tlas, trees.instanceBuffer, trees.cap);
+        } else {
+            frame.buildTopLevelAS(this.tlas);
+        }
     }
 
     /** For the shaders' binding sets. */

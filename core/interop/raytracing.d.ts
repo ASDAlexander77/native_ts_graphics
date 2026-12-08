@@ -23,6 +23,15 @@ enum AccelStructBuildFlags {
 @nodrops declare function Donut_CountOpacityMicromapUsage(binaryFile: BinaryFileHandle, indexOffset: int, indexCount: int, indexFormat: Format,
     descOffset: int, descCount: int, dst: Ref<int>, maxEntries: int): int;
 
+// A buffer of maxInstances top-level instances, 64 bytes each (D3D12_RAYTRACING_INSTANCE_DESC,
+// VkAccelerationStructureInstanceKHR: a row-major 3x4 transform, instance ID | mask << 24, hit group
+// offset | flags << 24, the BLAS's device address), that shaders write (a RWByteAddressBuffer,
+// Donut_BindRawBufferUAV) and Donut_BuildTopLevelASFromBuffer builds a TLAS from. An instance whose BLAS
+// address is 0 is inactive.
+@nodrops declare function Donut_CreateInstanceBuffer(app: AppHandle, maxInstances: int, debugName: string): BufferHandle;
+// An acceleration structure's GPU address (8 bytes, little-endian: a uint2 to HLSL) into buffer at
+// byteOffset, e.g. a BLAS's for the instances a shader writes (Donut_CreateInstanceBuffer).
+@nodrops declare function Donut_WriteAccelStructAddress(commandList: CommandListHandle, buffer: BufferHandle, byteOffset: int, accelStruct: AccelStructHandle): void;
 // Input for acceleration structure builds (index or vertex data).
 @nodrops declare function Donut_CreateAccelStructInputBuffer(app: AppHandle, byteSize: int, debugName: string): BufferHandle;
 // Same, that shaders also read as a ByteAddressBuffer (Donut_BindRawBufferSRV).
@@ -201,6 +210,12 @@ enum AccelStructBuildFlags {
     instanceID: int, hitGroupIndex: int, flags: int, transform: Ref<f32>): void;
 // Valid only inside a render callback.
 @nodrops declare function Donut_BuildTopLevelAS(frame: FrameHandle, sceneAccelStructs: SceneAccelStructsHandle): void;
+// Valid only inside a render callback: builds the TLAS from instanceBuffer (Donut_CreateInstanceBuffer):
+// the instances added since the last build written at its start, then gpuInstances more after them that
+// shaders wrote (inactive ones with a 0 BLAS address). Their BLASes are not held (the app keeps them
+// alive); the added instances' are, as Donut_BuildTopLevelAS's.
+@nodrops declare function Donut_BuildTopLevelASFromBuffer(frame: FrameHandle, sceneAccelStructs: SceneAccelStructsHandle, instanceBuffer: BufferHandle,
+    gpuInstances: int): void;
 // Valid only inside a render callback: refits the TLAS in place to the instances added since the
 // last build (new transforms, same instance count) instead of building it anew. Needs an AllowUpdate
 // TLAS; builds it instead the first time or when the instance count changed. 1 if it refitted.

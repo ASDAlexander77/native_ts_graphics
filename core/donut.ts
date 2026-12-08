@@ -1196,6 +1196,15 @@ export class App {
         return Donut_SaveFrameToFile(this.handle, frame.handle, path) != 0;
     }
 
+    // A buffer of maxInstances top-level instances, 64 bytes each (D3D12_RAYTRACING_INSTANCE_DESC,
+    // VkAccelerationStructureInstanceKHR: a row-major 3x4 transform, instance ID | mask << 24, hit group
+    // offset | flags << 24, the BLAS's device address), that shaders write (a RWByteAddressBuffer,
+    // Donut_BindRawBufferUAV) and Donut_BuildTopLevelASFromBuffer builds a TLAS from. An instance whose BLAS
+    // address is 0 is inactive.
+    createInstanceBuffer(maxInstances: int, debugName: string): BufferHandle {
+        return Donut_CreateInstanceBuffer(this.handle, maxInstances, debugName);
+    }
+
     // Input for acceleration structure builds (index or vertex data).
     createAccelStructInputBuffer(byteSize: int, debugName: string): BufferHandle {
         return Donut_CreateAccelStructInputBuffer(this.handle, byteSize, debugName);
@@ -1808,7 +1817,7 @@ export class App {
     }
 
     // DLSS 5, DLSS 3D-Guided Neural Rendering (loads nvngx_dlssnr.dll), over dlss's NGX instance; null
-    // unless built with DONUT_WITH_DLSS_NR, on Vulkan, where DLSS-NR is available.
+    // unless built with DONUT_WITH_DLSS_NR, on Vulkan or D3D12, where DLSS-NR is available.
     createDlssNeuralRendering(dlss: Dlss): DlssNeuralRendering {
         return new DlssNeuralRendering(Donut_CreateDlssNeuralRendering(this.handle, dlss.handle));
     }
@@ -2183,6 +2192,14 @@ export class Frame {
         Donut_BuildTopLevelAS(this.handle, sceneAccelStructs.handle);
     }
 
+    // Valid only inside a render callback: builds the TLAS from instanceBuffer (Donut_CreateInstanceBuffer):
+    // the instances added since the last build written at its start, then gpuInstances more after them that
+    // shaders wrote (inactive ones with a 0 BLAS address). Their BLASes are not held (the app keeps them
+    // alive); the added instances' are, as Donut_BuildTopLevelAS's.
+    buildTopLevelASFromBuffer(sceneAccelStructs: SceneAccelStructs, instanceBuffer: BufferHandle, gpuInstances: int): void {
+        Donut_BuildTopLevelASFromBuffer(this.handle, sceneAccelStructs.handle, instanceBuffer, gpuInstances);
+    }
+
     // Valid only inside a render callback: refits the TLAS in place to the instances added since the
     // last build (new transforms, same instance count) instead of building it anew. Needs an AllowUpdate
     // TLAS; builds it instead the first time or when the instance count changed. 1 if it refitted.
@@ -2425,6 +2442,12 @@ export class CommandList {
 
     clearTextureUInt(texture: TextureHandle, value: int): void {
         Donut_ClearTextureUInt(this.handle, texture, value);
+    }
+
+    // An acceleration structure's GPU address (8 bytes, little-endian: a uint2 to HLSL) into buffer at
+    // byteOffset, e.g. a BLAS's for the instances a shader writes (Donut_CreateInstanceBuffer).
+    writeAccelStructAddress(buffer: BufferHandle, byteOffset: int, accelStruct: AccelStructHandle): void {
+        Donut_WriteAccelStructAddress(this.handle, buffer, byteOffset, accelStruct);
     }
 
     // Builds such an array again, in place, from its inputs' current contents, into an open command list.

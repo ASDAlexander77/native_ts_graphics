@@ -28,6 +28,7 @@ import { RtxFrame } from "./golden_line_rtxframe";
 import { SceneGuides } from "./golden_line_guides";
 import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
 import { RtxScene } from "./golden_line_rtx";
+import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
 import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -284,6 +285,8 @@ namespace GoldenLine {
         // -rtxQualityAt <frame> <quality> (-test): DLSS-RR's quality changed at that frame (golden_line.rtx_quality_switch)
         rtxQualityAt: int = -1;
         rtxQualityAtValue: int = 0;
+        // -rtxTreeCap <n> (-test): the trees may take only n instances of the TLAS (golden_line.rtx_tree_overflow)
+        rtxTreeCap: int = RTX_TREE_CAP;
 
         protected parseOptions() {
             for (let i = 1; i < this.argc; i++) {
@@ -326,6 +329,9 @@ namespace GoldenLine {
                     this.rtxQualityAt = parseInt(this[i + 1]);
                     this.rtxQualityAtValue = parseInt(this[i + 2]);
                     i += 2;
+                } else if (arg == "-rtxTreeCap" && i + 1 < this.argc) {
+                    this.rtxTreeCap = parseInt(this[i + 1]);
+                    i++;
                 } else if (arg == "-rtxSharpCheck") {
                     this.rtxSharpCheck = true;
                 }
@@ -637,6 +643,7 @@ namespace GoldenLine {
             this.trees.multisampled = samples > 1;
             // (-rtx: the lit pixel shaders that cast the sun's shadow rays)
             this.trees.rtx = this.args.rtx;
+            this.trees.rtxTreeCap = this.args.rtxTreeCap;
             this.grass.rtx = this.args.rtx;
             this.structures.rtx = this.args.rtx;
             this.train.rtx = this.args.rtx;
@@ -653,6 +660,12 @@ namespace GoldenLine {
 
             if (!this.trees.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
                 return false;
+            }
+            // (-rtx: the trees in the ray-tracing scene)
+            const rtxTrees = this.trees.rtxTrees;
+            const rtxForTrees = this.rtx;
+            if (rtxTrees && rtxForTrees) {
+                rtxForTrees.setTrees(rtxTrees);
             }
             if (!this.water.init(this.constantBuffer, this.noiseTexture)) {
                 return false;
@@ -1161,6 +1174,11 @@ namespace GoldenLine {
          * -rtx -test: DLSS-RR ran every frame; below DLAA the scene was drawn smaller than the output; the quality
          * -rtxQualityAt asked for (at >= 0) holds. Empty if so.
          */
+        /** -rtx: the trees in the ray-tracing scene (-test's checks). */
+        rtxTrees(): RtxTrees | null {
+            return this.trees.rtxTrees;
+        }
+
         rtxTestFailure(at: int, quality: int): string {
             const rr = this.rtxRR;
             if (!rr || rr.evaluations != TEST_FRAMES) {
@@ -2183,6 +2201,21 @@ namespace GoldenLine {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
                 } else if (rtxView == 0 && pass.rtxShadows && droneOpening) {
                     failure = checkRtxShadow(app);
+                }
+            }
+            // -rtx: the trees in reach are in the TLAS, every one of them
+            if (rtxOn && failure == "") {
+                const rtxTrees = pass.rtxTrees();
+                if (!rtxTrees) {
+                    failure = "-rtx: the trees aren't in the ray-tracing scene";
+                } else {
+                    rtxTrees.readCounts();
+                    console.log(`RTX: trees ${rtxTrees.nearCount} near, ${rtxTrees.farCount} far, ${rtxTrees.overflow} over the ${rtxTrees.cap} room`);
+                    if (rtxTrees.overflow > 0) {
+                        failure = `-rtx: ${rtxTrees.overflow} trees didn't fit the TLAS's ${rtxTrees.cap}`;
+                    } else if (rtxTrees.nearCount + rtxTrees.farCount == 0) {
+                        failure = `-rtx: the TLAS holds no trees (${rtxTrees.nearCount} near, ${rtxTrees.farCount} far)`;
+                    }
                 }
             }
             // -rtx: DLSS-RR's checks

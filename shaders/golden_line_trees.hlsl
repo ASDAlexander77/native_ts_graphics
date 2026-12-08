@@ -105,6 +105,67 @@ float3 palette(uint p, uint k) { return t_protos[2 * PROTOS + p * 9 + k].xyz; }
 StructuredBuffer<float4> t_trees : register(t3);
 StructuredBuffer<float4> t_slots : register(t4);
 
+struct Instance
+{
+    float3 base;
+    uint proto;
+    float rnd;
+    float widthJitter;
+    float scale;
+    float yaw;
+    float tint;
+    float horizon;
+};
+
+// 1 for trees in the foreground of a wide static view (the viaduct shot, which holds reach 190).
+float wideView(float3 base)
+{
+    return step(0.5, tg.clearB.x) * step(tg.clearB.x, 1.5) * step(100, tg.clearB.y) * sstep(230, 170, length(base.xz - tg.clearA.xy));
+}
+
+// Tree idx as drawn (its place in render space, size, yaw, colours); the draws' readInstance and -rtx's
+// instances (rtx_trees_cs) alike.
+Instance treeInstance(uint idx)
+{
+    float4 a = t_trees[idx * 2];
+    float4 b = t_trees[idx * 2 + 1];
+    float4 slot = t_slots[idx / SLOT_CAP];
+    Instance inst;
+    inst.base = float3(a.x, a.y, a.z + slot.x);
+    inst.proto = (uint)floor(b.z);
+    inst.rnd = frac(b.z) / 0.99;
+    inst.widthJitter = frac(inst.rnd * 7.31) * 0.24 + 0.88;
+    // b.x packs the offset from the line (half metres) with the yaw.
+    float packed = floor(b.x / 8);
+    inst.yaw = b.x - packed * 8;
+    float lateral = packed * 0.5 - LATERAL_BIAS;
+    // A tree that would wall off the view grows only as high as the sight line allows, so the ground in
+    // front of a viewpoint stays wooded with young growth. The shadow casters follow the same rule.
+    float4 cA = tg.clearA, cB = tg.clearB;
+    float H = protoDims(inst.proto).x * a.w;
+    float level = length(inst.base.xz - cA.xy);
+    float radialTop = cA.w + level * cA.z;
+    float across = lateral / cB.z;                      // 0 on the line, 1 level with the camera
+    // (kept well under the lens's line to the wheels, so no crown ever stands across the running gear)
+    float planeTop = cB.w + 1.2 + (cA.w - cB.w - 1.5) * saturate(across) * 0.72;
+    float inBand = sstep(-0.25, 0.0, across) * (1 - sstep(abs(cB.z) + 10, abs(cB.z) + 16, abs(lateral)));
+    bool chase = cB.x > 1.5;
+    // The camera looks down, so a crown just under the drone's own flight line still fills the bottom of
+    // the frame. In that strip (again by distance from the track only) tops stay well below the lens.
+    float underLens = sstep(abs(cB.z) - 26, abs(cB.z) - 17, abs(lateral));
+    float chaseTop = lerp(planeTop, min(planeTop, cB.w + max((cA.w - cB.w) * 0.34, 2.8)), underLens);
+    float allowed = (chase ? chaseTop : radialTop) - inst.base.y;
+    float weight = saturate((cB.y - level) / (chase ? 90.0 : 24.0)) * (chase ? inBand : 1.0) * step(0.5, cB.x);
+    float shrink = lerp(1, clamp(allowed / max(H, 0.1), 0.16, 1), weight);
+    // The trees right under a long viewpoint are seen as a row of crowns: give them very unlike heights.
+    float uneven = frac(inst.rnd * 23.17) * 0.58 + 0.64;
+    inst.scale = a.w * shrink * lerp(1, uneven, wideView(inst.base) * (weight > 0.01 ? 0.45 : 1.0));
+    inst.widthJitter *= (1 - shrink) * 1.3 + 1;
+    inst.tint = b.y;
+    inst.horizon = b.w;
+    return inst;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Culling (trees.js's reset, cull and finalize)
 
@@ -199,6 +260,89 @@ void finalize_cs(uint d : SV_DispatchThreadID)
     u_args.Store(d * 20 + 4, min(u_counters[bucket], bucketCap(bucket)));
 }
 
+#elif TREES_RTX
+
+// ---------------------------------------------------------------------------------------------
+// -rtx (golden_line_rtxtrees.ts; not the original's): the trees in reach as instances of the ray-tracing
+// scene's TLAS, written after the CPU's (the chunks, the train) in its instance buffer. Placed as the
+// draws place them (treeInstance), without the wind; within RTX_TREE_NEAR as their full mesh (the leaves
+// in opacity micromaps), beyond it to RTX_TREE_FAR as their solid far caster.
+
+struct RtxTreesPush
+{
+    uint base;       // the first tree instance's index in the buffer
+    uint cap;        // the instances the trees may take from there
+    uint pad0;
+    uint pad1;
+};
+
+DECLARE_PUSH_CONSTANTS(RtxTreesPush, rp, 1, 0);
+
+// per prototype its near BLAS's GPU address, then per prototype its far one's
+StructuredBuffer<uint2> t_rtxBlas : register(t11);
+// 64 bytes an instance (D3D12_RAYTRACING_INSTANCE_DESC, VkAccelerationStructureInstanceKHR)
+RWByteAddressBuffer u_instances : register(u0);
+// near, far, taken, overflowed
+RWStructuredBuffer<uint> u_rtxCounters : register(u1);
+
+static const float RTX_TREE_NEAR = 190;     // MID_SWITCH1: the raster draws real geometry to here
+static const float RTX_TREE_FAR = 960;      // the cascades' caster reach (cull_cs)
+static const uint RTX_MASK_TREES = 4;       // golden_line_rtx.ts's
+static const uint RTX_INSTANCE_NO_CULL = 1; // nvrhi::rt::InstanceFlags::TriangleCullDisable
+
+// The trees' part of the buffer made inactive (a 0 BLAS address), before rtx_trees_cs fills it.
+[numthreads(64, 1, 1)]
+void rtx_trees_clear_cs(uint k : SV_DispatchThreadID)
+{
+    if (k >= rp.cap)
+    {
+        return;
+    }
+    uint at = (rp.base + k) * 64;
+    [unroll]
+    for (uint i = 0; i < 64; i += 16)
+    {
+        u_instances.Store4(at + i, uint4(0, 0, 0, 0));
+    }
+}
+
+[numthreads(64, 1, 1)]
+void rtx_trees_cs(uint id : SV_DispatchThreadID)
+{
+    float4 slot = t_slots[id / SLOT_CAP];
+    if (id % SLOT_CAP >= (uint)slot.y)
+    {
+        return;
+    }
+    Instance inst = treeInstance(id);
+    float H = protoDims(inst.proto).x * inst.scale;
+    float dist = length(inst.base + float3(0, H * 0.5, 0) - tg.camLod.xyz);
+    if (dist >= RTX_TREE_FAR)
+    {
+        return;
+    }
+    uint far = dist < RTX_TREE_NEAR ? 0 : 1;
+    uint k;
+    InterlockedAdd(u_rtxCounters[2], 1, k);
+    if (k >= rp.cap)
+    {
+        InterlockedAdd(u_rtxCounters[3], 1);
+        return;
+    }
+    InterlockedAdd(u_rtxCounters[far], 1);
+    // tree_vs's placement: scaled (wider by widthJitter), turned by the yaw about y, moved to the base
+    float c = cos(inst.yaw);
+    float s = sin(inst.yaw);
+    float sx = inst.scale * inst.widthJitter;
+    float sy = inst.scale;
+    uint at = (rp.base + k) * 64;
+    u_instances.Store4(at, asuint(float4(c * sx, 0, s * sx, inst.base.x)));
+    u_instances.Store4(at + 16, asuint(float4(0, sy, 0, inst.base.y)));
+    u_instances.Store4(at + 32, asuint(float4(-s * sx, 0, c * sx, inst.base.z)));
+    uint2 address = t_rtxBlas[inst.proto + far * PROTOS];
+    u_instances.Store4(at + 48, uint4((inst.proto | far << 4) | RTX_MASK_TREES << 24, RTX_INSTANCE_NO_CULL << 24, address.x, address.y));
+}
+
 #else
 
 // ---------------------------------------------------------------------------------------------
@@ -225,64 +369,9 @@ Texture2D t_impostorAlbedo : register(t8);
 Texture2D t_impostorNormal : register(t9);
 SamplerState s_clamp : register(s1);
 
-struct Instance
-{
-    float3 base;
-    uint proto;
-    float rnd;
-    float widthJitter;
-    float scale;
-    float yaw;
-    float tint;
-    float horizon;
-};
-
-// 1 for trees in the foreground of a wide static view (the viaduct shot, which holds reach 190).
-float wideView(float3 base)
-{
-    return step(0.5, tg.clearB.x) * step(tg.clearB.x, 1.5) * step(100, tg.clearB.y) * sstep(230, 170, length(base.xz - tg.clearA.xy));
-}
-
 Instance readInstance(uint instance)
 {
-    uint idx = t_visible[draw.offset + instance];
-    float4 a = t_trees[idx * 2];
-    float4 b = t_trees[idx * 2 + 1];
-    float4 slot = t_slots[idx / SLOT_CAP];
-    Instance inst;
-    inst.base = float3(a.x, a.y, a.z + slot.x);
-    inst.proto = (uint)floor(b.z);
-    inst.rnd = frac(b.z) / 0.99;
-    inst.widthJitter = frac(inst.rnd * 7.31) * 0.24 + 0.88;
-    // b.x packs the offset from the line (half metres) with the yaw.
-    float packed = floor(b.x / 8);
-    inst.yaw = b.x - packed * 8;
-    float lateral = packed * 0.5 - LATERAL_BIAS;
-    // A tree that would wall off the view grows only as high as the sight line allows, so the ground in
-    // front of a viewpoint stays wooded with young growth. The shadow casters follow the same rule.
-    float4 cA = tg.clearA, cB = tg.clearB;
-    float H = protoDims(inst.proto).x * a.w;
-    float level = length(inst.base.xz - cA.xy);
-    float radialTop = cA.w + level * cA.z;
-    float across = lateral / cB.z;                      // 0 on the line, 1 level with the camera
-    // (kept well under the lens's line to the wheels, so no crown ever stands across the running gear)
-    float planeTop = cB.w + 1.2 + (cA.w - cB.w - 1.5) * saturate(across) * 0.72;
-    float inBand = sstep(-0.25, 0.0, across) * (1 - sstep(abs(cB.z) + 10, abs(cB.z) + 16, abs(lateral)));
-    bool chase = cB.x > 1.5;
-    // The camera looks down, so a crown just under the drone's own flight line still fills the bottom of
-    // the frame. In that strip (again by distance from the track only) tops stay well below the lens.
-    float underLens = sstep(abs(cB.z) - 26, abs(cB.z) - 17, abs(lateral));
-    float chaseTop = lerp(planeTop, min(planeTop, cB.w + max((cA.w - cB.w) * 0.34, 2.8)), underLens);
-    float allowed = (chase ? chaseTop : radialTop) - inst.base.y;
-    float weight = saturate((cB.y - level) / (chase ? 90.0 : 24.0)) * (chase ? inBand : 1.0) * step(0.5, cB.x);
-    float shrink = lerp(1, clamp(allowed / max(H, 0.1), 0.16, 1), weight);
-    // The trees right under a long viewpoint are seen as a row of crowns: give them very unlike heights.
-    float uneven = frac(inst.rnd * 23.17) * 0.58 + 0.64;
-    inst.scale = a.w * shrink * lerp(1, uneven, wideView(inst.base) * (weight > 0.01 ? 0.45 : 1.0));
-    inst.widthJitter *= (1 - shrink) * 1.3 + 1;
-    inst.tint = b.y;
-    inst.horizon = b.w;
-    return inst;
+    return treeInstance(t_visible[draw.offset + instance]);
 }
 
 // Rolling gusts in 0..1 at a render-space position; tiles of 128 m and 32 m survive origin shifts.

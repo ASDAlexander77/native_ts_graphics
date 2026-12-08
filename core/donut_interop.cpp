@@ -4235,6 +4235,52 @@ extern "C"
         return app->Own(table);
     }
 
+    // A buffer of maxInstances top-level instances, 64 bytes each (D3D12_RAYTRACING_INSTANCE_DESC,
+    // VkAccelerationStructureInstanceKHR: a row-major 3x4 transform, instance ID | mask << 24, hit group
+    // offset | flags << 24, the BLAS's device address), that shaders write (a RWByteAddressBuffer,
+    // Donut_BindRawBufferUAV) and Donut_BuildTopLevelASFromBuffer builds a TLAS from. An instance whose
+    // BLAS address is 0 is inactive.
+    DONUT_API nvrhi::IBuffer* Donut_CreateInstanceBuffer(App* app, int maxInstances, const char* debugName)
+    {
+        static_assert(sizeof(nvrhi::rt::InstanceDesc) == 64, "the API's instance layout");
+        auto desc = nvrhi::BufferDesc()
+            .setByteSize(static_cast<uint64_t>(maxInstances) * sizeof(nvrhi::rt::InstanceDesc))
+            .setCanHaveUAVs(true)
+            .setCanHaveRawViews(true)
+            .setIsAccelStructBuildInput(true)
+            .setDebugName(debugName)
+            .setInitialState(nvrhi::ResourceStates::UnorderedAccess)
+            .setKeepInitialState(true);
+
+        App* a = app;
+        return a->Own(a->device()->createBuffer(desc));
+    }
+
+    // An acceleration structure's GPU address (8 bytes, little-endian: a uint2 to HLSL) into buffer at
+    // byteOffset, e.g. a BLAS's for the instances a shader writes (Donut_CreateInstanceBuffer).
+    DONUT_API void Donut_WriteAccelStructAddress(nvrhi::ICommandList* commandList, nvrhi::IBuffer* buffer, int byteOffset,
+        nvrhi::rt::IAccelStruct* accelStruct)
+    {
+        const uint64_t address = accelStruct->getDeviceAddress();
+        commandList->writeBuffer(buffer, &address, sizeof(address), static_cast<uint64_t>(byteOffset));
+    }
+
+    // A buffer of byteSize bytes that shaders read and write as a (RW)ByteAddressBuffer
+    // (Donut_BindRawBufferSRV / Donut_BindRawBufferUAV) and copies fill; it rests at UnorderedAccess.
+    DONUT_API nvrhi::IBuffer* Donut_CreateRawBuffer(App* app, int byteSize, const char* debugName)
+    {
+        auto desc = nvrhi::BufferDesc()
+            .setByteSize(static_cast<uint64_t>(byteSize))
+            .setCanHaveRawViews(true)
+            .setCanHaveUAVs(true)
+            .setDebugName(debugName)
+            .setInitialState(nvrhi::ResourceStates::UnorderedAccess)
+            .setKeepInitialState(true);
+
+        App* a = app;
+        return a->Own(a->device()->createBuffer(desc));
+    }
+
     // Buffer that acceleration structures are built from (vertex or index data), filled with
     // Donut_WriteBuffer. Returns null on failure.
     DONUT_API nvrhi::IBuffer* Donut_CreateAccelStructInputBuffer(App* app, int byteSize, const char* debugName)
@@ -4259,22 +4305,6 @@ extern "C"
             .setIsAccelStructBuildInput(true)
             .setDebugName(debugName)
             .setInitialState(nvrhi::ResourceStates::ShaderResource | nvrhi::ResourceStates::AccelStructBuildInput)
-            .setKeepInitialState(true);
-
-        App* a = app;
-        return a->Own(a->device()->createBuffer(desc));
-    }
-
-    // A buffer of byteSize bytes that shaders read and write as a (RW)ByteAddressBuffer
-    // (Donut_BindRawBufferSRV / Donut_BindRawBufferUAV) and copies fill; it rests at UnorderedAccess.
-    DONUT_API nvrhi::IBuffer* Donut_CreateRawBuffer(App* app, int byteSize, const char* debugName)
-    {
-        auto desc = nvrhi::BufferDesc()
-            .setByteSize(static_cast<uint64_t>(byteSize))
-            .setCanHaveRawViews(true)
-            .setCanHaveUAVs(true)
-            .setDebugName(debugName)
-            .setInitialState(nvrhi::ResourceStates::UnorderedAccess)
             .setKeepInitialState(true);
 
         App* a = app;
@@ -8893,6 +8923,37 @@ extern "C"
             accelStructs->pendingInstances.size(), buildFlags);
         cl->endMarker();
         accelStructs->builtInstanceCount = static_cast<int>(accelStructs->pendingInstances.size());
+        HoldBuild(accelStructs);
+        accelStructs->pendingInstances.clear();
+    }
+
+    // Inside a render callback: builds the TLAS from instanceBuffer (Donut_CreateInstanceBuffer): the
+    // instances added since the last build written at its start, then gpuInstances more after them that
+    // shaders wrote (inactive ones with a 0 BLAS address). Their BLASes are not held (the app keeps them
+    // alive); the added instances' are, as Donut_BuildTopLevelAS's.
+    DONUT_API void Donut_BuildTopLevelASFromBuffer(FrameContext* frame, SceneAccelStructs* sceneAccelStructs, nvrhi::IBuffer* instanceBuffer,
+        int gpuInstances)
+    {
+        auto* accelStructs = sceneAccelStructs;
+        nvrhi::ICommandList* cl = frame->commandList;
+        const std::vector<nvrhi::rt::InstanceDesc>& pending = accelStructs->pendingInstances;
+        if (!pending.empty())
+        {
+            // (the BLAS pointer and its address share a union)
+            std::vector<nvrhi::rt::InstanceDesc> written(pending);
+            for (nvrhi::rt::InstanceDesc& instance : written)
+            {
+                nvrhi::rt::IAccelStruct* blas = instance.bottomLevelAS;
+                instance.blasDeviceAddress = blas ? blas->getDeviceAddress() : 0;
+            }
+            cl->writeBuffer(instanceBuffer, written.data(), written.size() * sizeof(nvrhi::rt::InstanceDesc), 0);
+        }
+        const nvrhi::rt::AccelStructBuildFlags buildFlags = accelStructs->topLevel->getDesc().buildFlags;
+        const size_t count = pending.size() + static_cast<size_t>(gpuInstances);
+        cl->beginMarker("TLAS Build (instance buffer)");
+        cl->buildTopLevelAccelStructFromBuffer(accelStructs->topLevel, instanceBuffer, 0, count, buildFlags);
+        cl->endMarker();
+        accelStructs->builtInstanceCount = static_cast<int>(count);
         HoldBuild(accelStructs);
         accelStructs->pendingInstances.clear();
     }
