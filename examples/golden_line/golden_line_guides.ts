@@ -27,7 +27,8 @@ export class SceneGuides {
     private framebuffer: FramebufferHandle | null = null;
     // the motion vectors alone: what the train's own motion is drawn into (golden_line_train.ts's drawMotion)
     motionFramebuffer: FramebufferHandle | null = null;
-    // the train motion pass's pipelines into this set's motion vectors, and the frames it drew (-test's check)
+    // the train motion pass's pipelines into this set's motion vectors, and the frames it drew the train in (-test's
+    // check: a frame counts only if draws were made through this set's own pipelines)
     private trainMotion: TrainMotionTarget = new TrainMotionTarget();
     trainMotionDraws: int = 0;
     private push: f32[] = [];
@@ -132,8 +133,9 @@ export class SceneGuides {
             // (with history: the previous frame placed the train too)
             const motionFramebuffer = this.motionFramebuffer;
             if (!reset && motionFramebuffer) {
-                train.drawMotion(frame, this.trainMotion, motionFramebuffer, this.previous, jitterX, jitterY);
-                this.trainMotionDraws++;
+                if (train.drawMotion(frame, this.trainMotion, motionFramebuffer, this.previous, jitterX, jitterY) > 0) {
+                    this.trainMotionDraws++;
+                }
             }
         }
         this.remember(worldToClip, originZ);

@@ -238,8 +238,8 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
   (`rtx_quality_switch`), that a minute of the director's ride frees streamed-out chunks and resets DLSS-RR's
   history at the cuts (`rtx_director`), that DLSS 5 runs every frame over the RTX frame with the train's motion in
   both guide sets (`rtx_dlss5`), through a quality change (`rtx_dlss5_quality_switch`), and not under a guide view
-  (`rtx_dlss5_view`), and that 1200 frames of the director's ride with DLSS 5 keeps the GPU's frame within the 60 fps budget
-  at 1280x720 and resets DLSS 5 at a cut (`rtx_profile`); `golden_line.rtx_dx11` checks the error on D3D11.
+  (`rtx_dlss5_view`), and that 2400 frames of the director's ride with DLSS 5 keeps the GPU's frame within the 60 fps budget
+  at 1280x720 on the RTX 5080 and resets DLSS 5 at a cut (`rtx_profile`); `golden_line.rtx_dx11` checks the error on D3D11.
 
 ### DLSS 5 off and on
 

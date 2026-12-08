@@ -3881,34 +3881,38 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     add_tslang_example_test(golden_line SUFFIX rtx_sharp ARGS -rtx -rtxSharpCheck)
     # DLSS-RR's quality changed while running (its targets and feature made again)
     add_tslang_example_test(golden_line SUFFIX rtx_quality_switch ARGS -rtx -rtxQualityAt 10 0)
-    # DLSS 5 over the RTX frame: its guides at the output's size, the train's motion into both guide sets; a quality
-    # change while it runs; and no guide view under it
-    add_tslang_example_test(golden_line SUFFIX rtx_dlss5 ARGS -rtx -dlss5)
-    set_tests_properties(golden_line.rtx_dlss5.dx12 golden_line.rtx_dlss5.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "RTX: train motion into DLSS-RR's guides 29 frames, DLSS 5's 29[\r\n]+DLSS 5 ran 30 frames, 1 resets"
-        # (a PASS regex overrides the exit code: a failed check must fail the test by its message)
-        FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|Test FAILED|uncaught")
-    add_tslang_example_test(golden_line SUFFIX rtx_dlss5_quality_switch ARGS -rtx -dlss5 -rtxQualityAt 10 0)
-    add_test(NAME golden_line.rtx_dlss5_view
-        COMMAND golden_line -dx12 -rtx -dlss5 -rtxView 2 -test
-        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-    set_tests_properties(golden_line.rtx_dlss5_view PROPERTIES
-        PASS_REGULAR_EXPRESSION "-dlss5 can't be combined with -rtxView or -rtxSharpCheck"
-        LABELS dx12
-        TIMEOUT 300)
-    # -profile's ride summary over a stretch of the director's ride with DLSS 5 on top (no -debug: the numbers are the
-    # point): the GPU's frame within the 60 fps budget at 1280x720, DLSS 5 timed, its history reset at the cuts
-    foreach(api dx12 vk)
-        add_test(NAME golden_line.rtx_profile.${api}
-            COMMAND golden_line -${api} -rtx -dlss5 -director -profile -hiddenWindow 1200
+    # DLSS 5 over the RTX frame (in builds with DLSS-NR, as the raster dlss5 test): its guides at the output's size,
+    # the train's motion drawn into both guide sets; a quality change while it runs; and no guide view under it
+    if (DLSS_NR_INCLUDE_DIRS)
+        add_tslang_example_test(golden_line SUFFIX rtx_dlss5 ARGS -rtx -dlss5)
+        set_tests_properties(golden_line.rtx_dlss5.dx12 golden_line.rtx_dlss5.vk PROPERTIES
+            # (and the checks finished: a PASS regex overrides the exit code)
+            PASS_REGULAR_EXPRESSION "RTX: train motion into DLSS-RR's guides 29 frames, DLSS 5's 29[\r\n]+DLSS 5 ran 30 frames, 1 resets[\r\n]+(.|[\r\n])*Test PASSED"
+            FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|Test FAILED|uncaught")
+        add_tslang_example_test(golden_line SUFFIX rtx_dlss5_quality_switch ARGS -rtx -dlss5 -rtxQualityAt 10 0)
+        add_test(NAME golden_line.rtx_dlss5_view
+            COMMAND golden_line -dx12 -rtx -dlss5 -rtxView 2 -test
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        set_tests_properties(golden_line.rtx_profile.${api} PROPERTIES
-            FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
-            PASS_REGULAR_EXPRESSION "DLSS 5 ran [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[\r\n]+Profile ride 1280x720: 1080 frames, GPU frame ([0-9]|1[0-5])\\.[0-9]+ ms average, [0-9.]+ ms worst; wall [0-9.]+ ms average, [0-9.]+ ms worst, [0-9]+ over 33\\.3 ms; DLSS 5 [0-9]+\\.[0-9]+ ms"
-            LABELS ${api}
-            RUN_SERIAL TRUE
+        set_tests_properties(golden_line.rtx_dlss5_view PROPERTIES
+            PASS_REGULAR_EXPRESSION "-dlss5 can't be combined with -rtxView or -rtxSharpCheck"
+            LABELS dx12
             TIMEOUT 300)
-    endforeach()
+        # -profile's ride summary over a stretch of the director's ride with DLSS 5 on top (no -debug: the numbers are
+        # the point): the GPU's frame within the 60 fps budget at 1280x720 (calibrated on an RTX 5080: 5.3-5.6 ms;
+        # a smaller RTX GPU may need the bound raised), DLSS 5 timed, its history reset at a cut (2400 frames reach
+        # two of the director's 6.5-10 s takes, one even without the chunk building's hitches)
+        foreach(api dx12 vk)
+            add_test(NAME golden_line.rtx_profile.${api}
+                COMMAND golden_line -${api} -rtx -dlss5 -director -profile -hiddenWindow 2400
+                WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+            set_tests_properties(golden_line.rtx_profile.${api} PROPERTIES
+                FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
+                PASS_REGULAR_EXPRESSION "DLSS 5 ran [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[\r\n]+Profile ride 1280x720: 2280 frames, GPU frame ([0-9]|1[0-5])\\.[0-9]+ ms average, [0-9.]+ ms worst; wall [0-9.]+ ms average, [0-9.]+ ms worst, [0-9]+ over 33\\.3 ms; DLSS 5 [0-9]+\\.[0-9]+ ms"
+                LABELS ${api}
+                RUN_SERIAL TRUE
+                TIMEOUT 300)
+        endforeach()
+    endif()
     # the other qualities DLSS-RR has (2 by default, 0 above, 5 in rtx_sharp), and the one it hasn't
     add_tslang_example_test(golden_line SUFFIX rtx_balanced ARGS -rtx -rtxQuality 1)
     add_tslang_example_test(golden_line SUFFIX rtx_ultra_performance ARGS -rtx -rtxQuality 3)

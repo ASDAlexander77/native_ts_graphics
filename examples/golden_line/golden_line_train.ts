@@ -721,11 +721,13 @@ export class TrainRenderer {
     /**
      * The train's own motion into a guide set's motion vectors (target's, into framebuffer, after its camera pass): its solid parts, glass
      * and lenses as drawn, each point from its object's previous transform through previous (the previous frame's
-     * worldToClip, by rows) to where it is now, where the train is what the depth holds.
+     * worldToClip, by rows) to where it is now, where the train is what the depth holds. Returns the draws made (0
+     * without the target's pipelines).
      */
-    drawMotion(frame: Frame, target: TrainMotionTarget, framebuffer: FramebufferHandle, previous: f32[], jitterX: number, jitterY: number) {
+    drawMotion(frame: Frame, target: TrainMotionTarget, framebuffer: FramebufferHandle, previous: f32[], jitterX: number, jitterY: number): int {
+        let draws: int = 0;
         if (target.pipelines.length == 0) {
-            return;
+            return draws;
         }
         this.core.drawMain(false);
         const list = this.core.list;
@@ -762,7 +764,9 @@ export class TrainRenderer {
             }
             p[16] = <f32>list.objects[d];
             frame.drawIndexedRangeWithPushConstants(list.counts[d], list.firsts[d], 0, Ref(p[0]), MOTION_PUSH_FLOATS * 4);
+            draws++;
         }
+        return draws;
     }
 
     // ---------------------------------------------------------------- -rtx's ray-tracing scene
