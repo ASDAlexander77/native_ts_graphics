@@ -17,6 +17,12 @@ export const RTX_MAX_INSTANCES: int = 8192;
 export const RTX_MASK_TERRAIN: int = 1;
 export const RTX_MASK_TRAIN: int = 2;
 export const RTX_MASK_TREES: int = 4;
+// instance ID kinds: the ID's bits from RTX_ID_KIND_SHIFT on say what an instance is (golden_line_shadow.hlsli's
+// rtxCandidateSolid picks the alpha test by it), the payload below them (a chunk's index, a tree's prototype)
+export const RTX_ID_KIND_SHIFT: int = 20;
+export const RTX_KIND_SOLID: int = 0;
+export const RTX_KIND_TREE: int = 1;
+export const RTX_KIND_GRASS: int = 2;
 // nvrhi::rt::InstanceFlags: no triangle culling (no effect on the shadow rays, traced without cull flags; for the later
 // stages' rays that may cull)
 const INSTANCE_NO_CULL: int = 1;

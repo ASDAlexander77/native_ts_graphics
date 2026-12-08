@@ -27,7 +27,7 @@ import { Dlss5 } from "./golden_line_dlss5";
 import { RtxFrame } from "./golden_line_rtxframe";
 import { SceneGuides } from "./golden_line_guides";
 import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
-import { RtxScene } from "./golden_line_rtx";
+import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
 import { RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { litPixelShader } from "./golden_line_rtxshader";
 
@@ -1223,6 +1223,11 @@ namespace GoldenLine {
             }
             if (rtxTrees.nearCount + rtxTrees.farCount == 0) {
                 return `-rtx: the TLAS holds no trees (${rtxTrees.nearCount} near, ${rtxTrees.farCount} far)`;
+            }
+            // (their kind picks the shadow rays' leaf test: golden_line_shadow.hlsli's rtxCandidateSolid)
+            const kind = rtxTrees.firstInstanceID >> RTX_ID_KIND_SHIFT;
+            if (kind != RTX_KIND_TREE) {
+                return `-rtx: the trees' instances carry kind ${kind}, not ${RTX_KIND_TREE}`;
             }
             return "";
         }
