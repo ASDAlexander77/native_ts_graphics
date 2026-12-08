@@ -3856,6 +3856,17 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     add_tslang_example_test(golden_line SUFFIX rtx_guides ARGS -rtx -rtxView 2)
     # the river under the viaduct writes the water's own guides (its roughness shown), not the bed's under it
     add_tslang_example_test(golden_line SUFFIX rtx_water_guides ARGS -rtx -preset bridge -rtxView 3)
+    # the river under the viaduct reflects its bank by rays (no mirror pass), by the planar mirror with them off, and
+    # with them turned off while running; at another DLSS-RR quality; the train's paint at the blue hour
+    add_tslang_example_test(golden_line SUFFIX rtx_river ARGS -rtx -preset bridge)
+    add_tslang_example_test(golden_line SUFFIX rtx_river_off ARGS -rtx -preset bridge -rtxReflections 0)
+    add_tslang_example_test(golden_line SUFFIX rtx_river_toggle ARGS -rtx -preset bridge -rtxReflectionsAt 15 0)
+    add_tslang_example_test(golden_line SUFFIX rtx_river_q3 ARGS -rtx -preset bridge -rtxQuality 3)
+    add_tslang_example_test(golden_line SUFFIX rtx_blue ARGS -rtx -time 1)
+    set_tests_properties(golden_line.rtx_river.dx12 golden_line.rtx_river.vk golden_line.rtx_river_q3.dx12 golden_line.rtx_river_q3.vk
+        PROPERTIES PASS_REGULAR_EXPRESSION "RTX river: bank [0-9.]+ [^\r\n]*, mirror passes 0[\r\n]+Test PASSED")
+    set_tests_properties(golden_line.rtx_river_off.dx12 golden_line.rtx_river_off.vk golden_line.rtx_river_toggle.dx12
+        golden_line.rtx_river_toggle.vk PROPERTIES PASS_REGULAR_EXPRESSION "RTX river: bank [0-9.]+ [^\r\n]*, mirror passes [1-9][0-9]*[\r\n]+Test PASSED")
     set_tests_properties(golden_line.rtx_water_guides.dx12 golden_line.rtx_water_guides.vk PROPERTIES
         PASS_REGULAR_EXPRESSION "RTX water roughness guide: [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
     # DLSS-RR's output as sharp as the scene it was given (a wrong jitter or motion blurs it)
@@ -3880,6 +3891,14 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
             LABELS ${api}
             TIMEOUT 300)
     endforeach()
+    # -rtxReflections without -rtx: an error, not silently nothing
+    add_test(NAME golden_line.rtx_reflections_raster
+        COMMAND golden_line -dx12 -rtxReflections 1 -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtx_reflections_raster PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtxReflections needs -rtx"
+        LABELS dx12
+        TIMEOUT 300)
     add_test(NAME golden_line.rtx_dx11
         COMMAND golden_line -dx11 -rtx -test
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})

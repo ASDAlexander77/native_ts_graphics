@@ -137,7 +137,7 @@ export class SunShadows {
      * -rtx: this frame's ray-traced shadow constants: on (the terrain and the train cast by rays), light (the unit
      * direction toward the sun), frame (the sun disc's jitter seed). Every frame, before the lit passes.
      */
-    updateRtx(commandList: CommandList, on: boolean, light: number[], frame: int): void {
+    updateRtx(commandList: CommandList, on: boolean, light: number[], frame: int, reflections: boolean): void {
         if (!this.rtxBuffer) {
             return;
         }
@@ -145,7 +145,8 @@ export class SunShadows {
         c[0] = <f32>(on ? 1.0 : 0.0);
         c[1] = <f32>RTX_SUN_RADIUS;
         c[2] = <f32>RTX_T_MIN;
-        c[3] = <f32>0.0;
+        // (the reflections by rays: golden_line_rtxhit.hlsli's rtxReflect, from the water and the train)
+        c[3] = <f32>(reflections ? 1.0 : 0.0);
         for (let k = 0; k < 3; k++) {
             c[4 + k] = <f32>light[k];
         }

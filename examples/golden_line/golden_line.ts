@@ -243,6 +243,29 @@ namespace GoldenLine {
         return rough <= RTX_WATER_ROUGHNESS_MAX ? "" : `-rtx: the water writes no guides of its own (roughness ${rough}, at most ${RTX_WATER_ROUGHNESS_MAX})`;
     }
 
+    // -rtx -preset bridge -test: the river reflects its wooded left bank (x, y, width, height at 1280x720), against a
+    // stretch further down that reflects the hazy sky. Bank over sky at DLSS-RR's quality 2: 1.05 by rays, 1.12 by the
+    // planar mirror, 1.30 with only the sky reflected (the rays' mask 0); RTX_RIVER_BANK_MAX between the last two.
+    const RTX_RIVER_BANK_BOX: int[] = [690, 585, 35, 40];
+    const RTX_RIVER_SKY_BOX: int[] = [745, 650, 40, 40];
+    const RTX_RIVER_BANK_MAX = 1.2;
+
+    function checkRtxRiver(app: App, rays: boolean, mirrorPasses: int) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const ratio = meanLuminance(check, RTX_RIVER_BANK_BOX) / meanLuminance(check, RTX_RIVER_SKY_BOX);
+        console.log(`RTX river: bank ${ratio} of the sky's (at most ${RTX_RIVER_BANK_MAX}), mirror passes ${mirrorPasses}`);
+        if (rays && mirrorPasses > 0) {
+            return `-rtx: the mirror pass ran ${mirrorPasses} times with the rays reflecting`;
+        }
+        if (!rays && mirrorPasses == 0) {
+            return "-rtxReflections 0: the mirror pass didn't run";
+        }
+        return ratio <= RTX_RIVER_BANK_MAX ? "" : `-rtx: the river doesn't reflect its bank (${ratio}, at most ${RTX_RIVER_BANK_MAX})`;
+    }
+
     // -rtx -rtxSharpCheck -test: the mean |Laplacian| of the luminance over the rows y0..y1 (the panel's corner
     // left out: x < 400 and y < 210 above the split, the same rows below it).
     function edgeEnergy(check: TestCheck, y0: int, y1: int, split: int): number {
@@ -343,6 +366,13 @@ namespace GoldenLine {
         // the terrain and the train. Throws where ray tracing can't run. -rtxShadows <0|1>: the ray-traced shadows
         // (on by default; off: the cascades, as without -rtx).
         rtx = false;
+        // -rtxReflections <0|1> (-rtx): the water's and the train's reflections by rays (on by default; off: the planar
+        // mirror and the raster's environment terms). -rtxReflectionsAt <frame> <0|1> (-test): turned so at that frame.
+        // Without -rtx either throws.
+        rtxReflections = true;
+        rtxReflectionsGiven = false;
+        rtxReflectionsAt: int = -1;
+        rtxReflectionsAtValue = false;
         rtxShadows = true;
         // -rtxView <0|1|2|3>: the frame (0), or a DLSS-RR guide shown in its place: the albedo (1), the normal (2), the
         // roughness (3)
@@ -396,6 +426,15 @@ namespace GoldenLine {
                     this.dlss5 = true;
                 } else if (arg == "-rtx") {
                     this.rtx = true;
+                } else if (arg == "-rtxReflections" && i + 1 < this.argc) {
+                    this.rtxReflections = parseInt(this[i + 1]) != 0;
+                    this.rtxReflectionsGiven = true;
+                    i++;
+                } else if (arg == "-rtxReflectionsAt" && i + 2 < this.argc) {
+                    this.rtxReflectionsAt = parseInt(this[i + 1]);
+                    this.rtxReflectionsAtValue = parseInt(this[i + 2]) != 0;
+                    this.rtxReflectionsGiven = true;
+                    i += 2;
                 } else if (arg == "-rtxShadows" && i + 1 < this.argc) {
                     this.rtxShadows = parseInt(this[i + 1]) != 0;
                     i++;
@@ -567,6 +606,10 @@ namespace GoldenLine {
         // -profile's timer queries (golden_line_profile.ts)
         private profile: GpuProfile | null = null;
         rtxShadows = false;
+        // -rtx: whether the water and the train reflect by rays (-rtxReflections, the settings panel; off: the planar
+        // mirror), and the mirror passes drawn (-test's check: none while the rays reflect)
+        rtxReflections = false;
+        mirrorPasses: int = 0;
         // the frames drawn with -rtx (the sun disc's jitter seed)
         private rtxFrame: int = 0;
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
@@ -615,6 +658,9 @@ namespace GoldenLine {
                 this.profile = new GpuProfile(app);
             }
             // (-rtx throws where ray tracing can't run, before anything of it is made)
+            if (!this.args.rtx && this.args.rtxReflectionsGiven) {
+                throw new Error("-rtxReflections needs -rtx");
+            }
             if (this.args.rtx) {
                 if (this.args.dlss5) {
                     throw new Error("-rtx: DLSS 5 over the RTX frame comes in a later stage (stage 7)");
@@ -623,6 +669,7 @@ namespace GoldenLine {
                 rtx.init();
                 this.rtx = rtx;
                 this.rtxShadows = this.args.rtxShadows;
+                this.rtxReflections = this.args.rtxReflections;
                 // (DLSS-RR denoises, anti-aliases and upscales the RTX scene: throws where it can't run)
                 const rr = new RtxFrame(app);
                 // (-rtxSharpCheck: at DLAA, the scene the output's size)
@@ -1103,7 +1150,7 @@ namespace GoldenLine {
             this.structures.createShadowPipelines(this.shadows.framebuffers[0]);
             this.trees.createShadowPipelines(this.shadows.framebuffers[0]);
             this.train.createShadowPipelines(this.shadows.framebuffers[0]);
-            this.water.createPipelines(hdrFramebuffer, mirror);
+            this.water.createPipelines(hdrFramebuffer, mirror, this.shadows.layout as BindingLayoutHandle);
             // (-rtx: over DLSS-RR's output, against the scene's depth at its size)
             if (rr) {
                 this.steam.createPipelines(rr.output(), rr.displayDepth());
@@ -1811,7 +1858,7 @@ namespace GoldenLine {
             this.shadows.update(commandList, eye, forward, right, up, this.fov, width / height, this.near, Z_FAR, light,
                 !this.args.noShadows);
             // (-rtx: the rays' constants, every frame: the set's volatile buffer)
-            this.shadows.updateRtx(commandList, this.rtxShadows && !this.args.noShadows, light, this.rtxFrame);
+            this.shadows.updateRtx(commandList, this.rtxShadows && !this.args.noShadows, light, this.rtxFrame, this.rtx != null && this.rtxReflections);
             this.rtxFrame++;
         }
 
@@ -1921,6 +1968,10 @@ namespace GoldenLine {
             const rr = this.rtxRR;
             if (rr && this.args.rtxQualityAt >= 0 && this.rtxJitterFrame == this.args.rtxQualityAt) {
                 rr.setQuality(this.args.rtxQualityAtValue);
+            }
+            // (-rtxReflectionsAt's: the reflections turned as the settings' checkbox turns them)
+            if (rr && this.args.rtxReflectionsAt >= 0 && this.rtxJitterFrame == this.args.rtxReflectionsAt) {
+                this.rtxReflections = this.args.rtxReflectionsAtValue;
             }
             if (rr && rr.qualityChanged && this.hdrFramebuffer) {
                 this.app.waitForIdle();
@@ -2051,7 +2102,10 @@ namespace GoldenLine {
             this.water.choose(this.constants, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ, originZ, this.lastDt);
             const mirrorFramebuffer = this.mirrorFramebuffer;
             const mirrorDepth = this.mirrorDepth;
-            if (this.water.mirrorOn && mirrorFramebuffer && mirrorDepth) {
+            // (-rtx: none while the rays reflect)
+            const rayReflections = this.rtx != null && this.rtxReflections;
+            if (this.water.mirrorOn && mirrorFramebuffer && mirrorDepth && !rayReflections) {
+                this.mirrorPasses++;
                 this.updateMirrorConstants(this.water.mirrorLevel, this.water.mirrorMistDrop(this.cameraEye[1]));
                 commandList.writeBuffer(this.constantBuffer, Ref(this.mirrorConstants[0]), G_FLOATS * 4);
                 commandList.clearDepth(mirrorDepth, 0.0);
@@ -2066,7 +2120,7 @@ namespace GoldenLine {
             }
             this.drawWorld(frame, hdrFramebuffer, originZ, true);
             // The water over the lit bed, after the sky (three draws transparent things last).
-            this.water.draw(commandList, frame, hdrFramebuffer, originZ);
+            this.water.draw(commandList, frame, hdrFramebuffer, originZ, this.shadows.set);
             // The birds (before the steam, which may pass in front), the plume's shadow on the land, then the
             // steam over everything (none of them in the mirror).
             // (-rtx: after DLSS-RR, over its output)
@@ -2270,6 +2324,7 @@ namespace GoldenLine {
             // -rtx: the sun's shadows by rays (off: the cascades for every caster, as without -rtx)
             if (this.pass.rtx) {
                 this.pass.rtxShadows = ImGui.checkbox("Ray-traced shadows", this.pass.rtxShadows);
+                this.pass.rtxReflections = ImGui.checkbox("Ray-traced reflections", this.pass.rtxReflections);
             }
             // -rtx: DLSS-RR's quality (its render size; the targets made again before the next frame)
             const rr = this.pass.rtxRR;
@@ -2414,6 +2469,8 @@ namespace GoldenLine {
                     failure = checkRtxGuides(app);
                 } else if (rtxView == 3 && args.ride.preset == "bridge") {
                     failure = checkRtxWaterGuides(app);
+                } else if (rtxView == 0 && args.ride.preset == "bridge") {
+                    failure = checkRtxRiver(app, pass.rtxReflections, pass.mirrorPasses);
                 } else if (rtxSharpCheck) {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
                 } else if (rtxView == 0 && pass.rtxShadows && droneOpening) {

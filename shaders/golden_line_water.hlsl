@@ -196,9 +196,23 @@ float4 water_ps(WaterVaryings i) : SV_Target
     float4 air = aerialAt(world);
     float2 screenUV = i.position.xy / wg.screen.zw;
 
-    // Reflection.
+    // Reflection. (-rtx with the reflections on: by rays, importance-sampled by the ripples' roughness, for every body;
+    // else the planar mirror and the sky)
     float3 mirrored = 0;
-    if (draw.planar > 0.001)
+    // (GGX's alpha is about the ripples' RMS slope times sqrt 2; the roughness its square root)
+    float roughness = sqrt(sigma * 1.41);
+#if GL_RTX_SHADOWS
+    bool rays = rsh.rtx.w > 0.5;
+#else
+    bool rays = false;
+#endif
+    if (rays)
+    {
+#if GL_RTX_SHADOWS
+        mirrored = rtxReflect(world, V, N, roughness, i.position.xy, 0.02);
+#endif
+    }
+    else if (draw.planar > 0.001)
     {
         // Tilting the surface by t turns the reflected ray by 2t up/down, but only 2t sin(graze) sideways.
         float p00 = wg.screen.x * 0.5;
@@ -221,7 +235,7 @@ float4 water_ps(WaterVaryings i) : SV_Target
         }
         mirrored += sum * draw.planar;
     }
-    if (draw.planar < 0.999)
+    if (!rays && draw.planar < 0.999)
     {
         float3 bounced = reflect(-V, N);
         float3 rd = normalize(float3(bounced.x, abs(bounced.y) + max(sigma - 0.008, 0) * 1.2 + 0.004, bounced.z));
@@ -290,7 +304,7 @@ float4 water_ps(WaterVaryings i) : SV_Target
     float3 light = mirrored * fresnel + bodySeen * (1 - fresnel) * (1 - through) + glitter * air.a;
     // -rtx: DLSS-RR's guides are the water's own (its body's tint, its ripples' normal and roughness), written over
     // the bed's, out to the shore
-    GL_SET_GUIDES(LOOK_SHALLOW * 4, 0, N, sigma * 1.41);
+    GL_SET_GUIDES(LOOK_SHALLOW * 4, 0, N, roughness);
     return float4(light * shore, alpha * shore);
 }
 
