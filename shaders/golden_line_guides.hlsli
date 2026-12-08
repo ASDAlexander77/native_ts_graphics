@@ -58,6 +58,12 @@ struct GuidedTargets
     { \
         return base##_ps(i, front); \
     }
+// <base>_rtx_color_ps: <base>_ps's colour alone under GL_RTX (its rays), for a pipeline that writes no guides.
+#define GL_RTX_COLOR_ENTRY(base, Varyings) \
+    float4 base##_rtx_color_ps(Varyings i) : SV_Target0 \
+    { \
+        return base##_ps(i); \
+    }
 #else
 #define GL_SET_GUIDES(albedo, metal, normal, roughness)
 #endif

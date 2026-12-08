@@ -201,6 +201,30 @@ namespace GoldenLine {
         return lit >= RTX_GRASS_LIT_MIN ? "" : `-rtx: the sunlit grass is over-shadowed (${lit}, at least ${RTX_GRASS_LIT_MIN})`;
     }
 
+    // -rtx -test of the opening take: the train reflects the scene by rays: the coach's door window (x, y, width, height
+    // at 1280x720) and the tender's lined panel, against RTX_LIT_BOX's ballast. The window: 0.15-0.17 of the ballast by
+    // rays (DLSS-RR's qualities 1-3, both APIs), 0.44-0.49 with only the sky reflected (the rays' mask 0), 0.19 by the
+    // raster; the panel 0.036-0.041 by rays, 0.065-0.074 sky only, 0.12 by the raster.
+    const RTX_COACH_WINDOW_BOX: int[] = [66, 362, 32, 38];
+    const RTX_COACH_WINDOW_MAX = 0.3;
+    const RTX_TENDER_PANEL_BOX: int[] = [200, 385, 30, 40];
+    const RTX_TENDER_PANEL_MAX = 0.055;
+
+    function checkRtxTrainReflections(app: App) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const ballast = meanLuminance(check, RTX_LIT_BOX);
+        const pane = meanLuminance(check, RTX_COACH_WINDOW_BOX) / ballast;
+        const panel = meanLuminance(check, RTX_TENDER_PANEL_BOX) / ballast;
+        console.log(`RTX train reflections: window ${pane} (at most ${RTX_COACH_WINDOW_MAX}), panel ${panel} (at most ${RTX_TENDER_PANEL_MAX}) of the ballast`);
+        if (pane > RTX_COACH_WINDOW_MAX) {
+            return `-rtx: the coach's windows don't reflect the scene (${pane}, at most ${RTX_COACH_WINDOW_MAX})`;
+        }
+        return panel <= RTX_TENDER_PANEL_MAX ? "" : `-rtx: the tender's paint doesn't reflect the scene (${panel}, at most ${RTX_TENDER_PANEL_MAX})`;
+    }
+
     function checkRtxShadow(app: App) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
@@ -2481,6 +2505,9 @@ namespace GoldenLine {
                     // (the boxes are the default radius')
                     if (failure == "" && rtxGrassRadius == RTX_GRASS_RADIUS) {
                         failure = checkRtxGrass(app);
+                    }
+                    if (failure == "" && pass.rtxReflections) {
+                        failure = checkRtxTrainReflections(app);
                     }
                 }
             }

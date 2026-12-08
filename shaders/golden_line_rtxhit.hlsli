@@ -22,6 +22,8 @@ static const float3 RTX_FAR_TREE_ALBEDO = float3(0.09, 0.1, 0.04);
 // a reflection's radiance at most (no firefly may outshine the sun's glitter)
 static const float RTX_REFLECT_MAX = 64.0;
 static const float RTX_REFLECT_REACH = 4000.0;
+// the roughest paint that reflects by rays (rougher keeps the raster's environment terms: no ray, no noise)
+static const float RTX_REFLECT_MAX_ROUGHNESS = 0.6;
 
 struct RtxHit
 {

@@ -139,9 +139,12 @@ export class TrainRenderer {
             this.paintMirrorPS = litMirrorShader(app, file, "paint_ps");
         }
         this.glassVS = app.createShader(file, "glass_vs", ShaderType.Vertex);
-        this.glassPS = app.createShader(file, "glass_ps", ShaderType.Pixel);
+        // (-rtx: the panes' and the lenses' entries that reflect by rays, their colour alone)
+        this.glassPS = this.rtx ? app.createShaderWithDefine(file, "glass_rtx_color_ps", ShaderType.Pixel, "GL_RTX", "1")
+            : app.createShader(file, "glass_ps", ShaderType.Pixel);
         this.lensVS = app.createShader(file, "lens_vs", ShaderType.Vertex);
-        this.lensPS = app.createShader(file, "lens_ps", ShaderType.Pixel);
+        this.lensPS = this.rtx ? app.createShaderWithDefine(file, "lens_rtx_color_ps", ShaderType.Pixel, "GL_RTX", "1")
+            : app.createShader(file, "lens_ps", ShaderType.Pixel);
         this.haloVS = app.createShader(file, "halo_vs", ShaderType.Vertex);
         this.haloPS = app.createShader(file, "halo_ps", ShaderType.Pixel);
         this.contactVS = app.createShader(file, "contact_vs", ShaderType.Vertex);

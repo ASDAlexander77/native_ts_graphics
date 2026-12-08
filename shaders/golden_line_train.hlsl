@@ -146,6 +146,14 @@ float4 paint_ps(PaintVaryings i) : SV_Target
         * (1 - endFace * 0.65) * (1 - roadDust) * (1 - soot * 0.7) * (1 - sstep(0.14, 0.72, busy)) * occluded;
     float coatRough = 0.085 + streak.r * 0.09 + endFace * 0.22;
     float specIntensity = lerp(lerp(skyward * 0.3 + 0.1, 1, saturate(metal * 2 + line_.x)), 0.3, flatFace);
+    // -rtx with the reflections on: one ray a pixel where the paint is glossy enough (its roughness at most
+    // RTX_REFLECT_MAX_ROUGHNESS), in place of the environment's reflections and of the fakes of the reflected scene
+    // (the horizon band in the gloss, a polished face's tree line)
+#if GL_RTX_SHADOWS
+    bool rayReflect = rsh.rtx.w > 0.5 && roughness <= RTX_REFLECT_MAX_ROUGHNESS;
+#else
+    bool rayReflect = false;
+#endif
 
     // ---- outdoorLight: what the built-in lights cannot give dark paint
     float3 emissive;
@@ -191,6 +199,10 @@ float4 paint_ps(PaintVaryings i) : SV_Target
         float3 tintMetal = lerp(1.0, albedo * 1.4, metal);
         float calm = 1 - sstep(0.18, 0.85, length(fwidth(n))) * 0.85;
         float3 sheen = reflected * gloss * (fres * 0.55 + 0.035) * tintMetal * (1 - metal * night * 0.75) * calm;
+        if (rayReflect)
+        {
+            sheen = 0;
+        }
         // diffuse bounce onto whatever faces the ground
         float3 bounce = albedo * field * max(-n.y + 0.25, 0) * 1.3;
 
@@ -224,6 +236,10 @@ float4 paint_ps(PaintVaryings i) : SV_Target
         float trees = N(float2(turn * 0.9, 0.37)).g * 0.16 + N(float2(turn * 3.3, 0.71)).b * 0.07 - 0.08;
         float horizonLine = sstep(trees - 0.045, trees + 0.045, R.y);
         float mirror = saturate(surf.y * 1.1);
+        if (rayReflect)
+        {
+            mirror = 0;
+        }
         ao = o.skyOpen * (o.lamps * 0.75 + 1) * lerp(1.0, lerp(0.36, 1.15, horizonLine), mirror) * occluded;
     }
 
@@ -282,10 +298,27 @@ float4 paint_ps(PaintVaryings i) : SV_Target
     float3 cosineIrradiance = envRadiance(n) * g.bounce.w;
     float3 R = reflect(-V, n);
     float3 radiance = envSpecular(R, r) * g.bounce.w;
+    // (-rtx: the ray from the clearcoat's lobe where there's a coat, else from the paint's)
+    float3 traced = 0;
+    bool coatRay = coat > 0.5;
+#if GL_RTX_SHADOWS
+    if (rayReflect)
+    {
+        traced = rtxReflect(i.world + n * 0.02, V, n, coatRay ? ccR : r, i.position.xy, 0.02);
+        if (!coatRay)
+        {
+            radiance = traced;
+        }
+    }
+#endif
     float3 indirectSpecular = radiance * single_ + multi * cosineIrradiance;
     indirectDiffuse += diffuseContribution * (1 - (singleD + multiD)) * cosineIrradiance;
     float2 dfgC = DFG(ccR, dotNV);
     float3 ccIndirect = envSpecular(R, ccR) * g.bounce.w * (0.04 * dfgC.x + dfgC.y);
+    if (rayReflect && coatRay)
+    {
+        ccIndirect = traced * (0.04 * dfgC.x + dfgC.y);
+    }
 
     // ambient occlusion
     float aoExp = exp2(-(1.0 + 16.0 * r));
@@ -572,6 +605,14 @@ float4 glass_ps(PaintVaryings i) : SV_Target
     float F = min(pow(1 - facing, 3.4) * 0.86 + (1 - lamps * 0.65) * 0.17, lerp(1.0, 0.28, lit))
         + step(1.5, kind) * (1 - lit) * 0.07;
     float3 refl = outsideReflection(R) * skyOpen;
+#if GL_RTX_SHADOWS
+    // -rtx with the reflections on: the scene by a ray (old glass: nearly a mirror), off the face toward the eye
+    if (rsh.rtx.w > 0.5)
+    {
+        float3 Nf = dot(Nw, V) > 0 ? -Nw : Nw;
+        refl = rtxReflect(i.world + Nf * 0.01, -V, Nf, 0.03, i.position.xy, 0.01);
+    }
+#endif
     float3 glint = pow(max(dot(R, g.sunDir.xyz), 0), 700) * g.sunColor.rgb * g.lightDir.w * 9 * hv * skyOpen;
     float3 colour = o * (1 - F) + refl * F + glint;
     return float4(applyFog(colour, i.world), 1);
@@ -600,6 +641,14 @@ float4 lens_ps(PaintVaryings i) : SV_Target
     float3 V = normalize(i.world - g.cameraPos.xyz);
     float nv = saturate(abs(dot(V, n)));
     float3 glass = outsideReflection(reflect(V, n)) * (pow(1 - nv, 3) * 0.75 + 0.1) * o.skyOpen;
+#if GL_RTX_SHADOWS
+    // -rtx with the reflections on: the scene by a ray
+    if (rsh.rtx.w > 0.5)
+    {
+        float3 nf = dot(n, V) > 0 ? -n : n;
+        glass = rtxReflect(i.world + nf * 0.01, -V, nf, 0.05, i.position.xy, 0.01) * (pow(1 - nv, 3) * 0.75 + 0.1);
+    }
+#endif
     float3 color = i.color * (o.lamps * 0.999 + 0.001) + glass * (1 - o.lamps * 0.85);
     return float4(applyFog(color, i.world), 1);
 }
@@ -755,4 +804,7 @@ float4 spill_ps(SpillVaryings i) : SV_Target
 // -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
 #if GL_RTX
 GL_RTX_ENTRIES(paint, PaintVaryings)
+// (the panes and the lenses write no guides: their colour alone, with the rays)
+GL_RTX_COLOR_ENTRY(glass, PaintVaryings)
+GL_RTX_COLOR_ENTRY(lens, PaintVaryings)
 #endif
