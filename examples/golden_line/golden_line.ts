@@ -1,5 +1,6 @@
 // donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
 // would load it twice if this file referenced it too.
+import { RtxStructures } from "./golden_line_rtxstructures";
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck } from "../../core/test_check";
@@ -703,7 +704,7 @@ namespace GoldenLine {
                 rtx.init();
                 this.rtx = rtx;
                 // (the structures placed alone go into the reflection rays' scene as they stream)
-                this.structures.rtxScene = rtx.structures();
+                this.structures.rtxScene = new RtxStructures(app);
                 this.rtxShadows = this.args.rtxShadows;
                 this.rtxReflections = this.args.rtxReflections;
                 // (DLSS-RR denoises, anti-aliases and upscales the RTX scene: throws where it can't run)
@@ -884,9 +885,10 @@ namespace GoldenLine {
                 app.waitForIdle();
                 app.releaseResource(cl.handle);
             }
+            const rtxStructures = this.structures.rtxScene;
             this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null, this.trees.rtxTrees, this.grass.rtxGrass,
                 rtxScene ? rtxScene.terrainHitBuffer() : null, rtxScene ? rtxScene.trainHitBuffer() : null,
-                rtxScene ? rtxScene.structureHitBuffer() : null);
+                rtxStructures ? rtxStructures.hitBuffer() : null);
             const shadowLayout = this.shadows.layout as BindingLayoutHandle;
             const shadowSet = this.shadows.set.handle;
             this.trees.setShadows(shadowLayout, shadowSet);
@@ -1400,6 +1402,12 @@ namespace GoldenLine {
                 return "-rtx: the TLAS holds no grass";
             }
             return "";
+        }
+
+        /** -rtx: the structures' BLASes built and their hit records' entries reused within the hold (rtx_director's check). */
+        rtxStructuresLine(): string {
+            const structs = this.structures.rtxScene;
+            return structs ? `RTX: structures ${structs.built} meshes built, ${structs.slotsReusedEarly} hit slots reused early` : "";
         }
 
         rtxTreesFailure(): string {
@@ -2431,6 +2439,7 @@ namespace GoldenLine {
         const rtxQualityAt = args.rtxQualityAt;
         const rtxQualityAtValue = args.rtxQualityAtValue;
         const rtxGrassRadius = args.rtxGrassRadius;
+        const bridgePreset = args.ride.preset == "bridge";
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
         const droneOpening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1 && args.ride.shot == SHOT_DRONE
             && args.ride.trainZ < 0.0 && view == VIEW_OUTSIDE;
@@ -2459,8 +2468,7 @@ namespace GoldenLine {
         if (rtxScene) {
             console.log(`RTX: ${rtxScene.releasedChunks()} chunk cluster BLASes released`);
             console.log(`RTX: ${rtxScene.slotsReusedEarly()} terrain hit slots reused early`);
-            const structs = rtxScene.structures();
-            console.log(`RTX: structures ${structs.built} meshes built, ${structs.slotsReusedEarly} hit slots reused early`);
+            console.log(pass.rtxStructuresLine());
         }
         // -rtx: DLSS-RR's frames and its history resets (a cut, a jump, a resize: golden_line.rtx_director's check)
         const rtxFrame = pass.rtxRR;
@@ -2506,9 +2514,9 @@ namespace GoldenLine {
                     failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances (${rtx ? rtx.terrainChunks() : 0} chunks of ${pass.chunkCount()}) and ${trainRanges} train ranges`;
                 } else if (rtxView == 2) {
                     failure = checkRtxGuides(app);
-                } else if (rtxView == 3 && args.ride.preset == "bridge") {
+                } else if (rtxView == 3 && bridgePreset) {
                     failure = checkRtxWaterGuides(app);
-                } else if (rtxView == 0 && args.ride.preset == "bridge") {
+                } else if (rtxView == 0 && bridgePreset) {
                     // (the viaduct over the river is in the reflection rays' scene)
                     console.log(`RTX structures: ${rtx.structureInstances()} instances`);
                     failure = rtx.structureInstances() > 0 ? "" : "-rtx: the viaduct isn't in the TLAS";
