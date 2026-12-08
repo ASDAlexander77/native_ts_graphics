@@ -118,7 +118,11 @@ design is in [docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.
 The streamed terrain chunks, the train's solid parts and the trees are in a top-level acceleration structure rebuilt
 every frame (examples/golden_line/golden_line_rtx.ts), and the lit shaders trace the sun's shadows from them with
 inline ray queries (`GL_RTX` in shaders/golden_line_shadow.hlsli), one ray per pixel over the sun's disc; the
-structures and grass still cast into the shadow cascades. The trees (examples/golden_line/golden_line_rtxtrees.ts)
+structures and grass still cast into the shadow cascades. The terrain is RTX Mega Geometry's
+(examples/golden_line/golden_line_rtxterrain.ts): each streamed chunk is cut on the CPU into clusters of at most 256
+triangles and vertices, whose cluster acceleration structures and the chunk's cluster BLAS the GPU builds (core/clas.cpp,
+the cluster operations clustered_geometry uses), at once for the chunks within 400 m of the camera and one more a frame
+ahead. The trees (examples/golden_line/golden_line_rtxtrees.ts)
 are written into the TLAS's instance buffer each frame by a compute pass, placed as the draws place them: within
 190 m as their full mesh, their leaves cut out by opacity micromaps baked at start-up from the foliage's alpha by the
 Opacity Micro-Map SDK's GPU baker (the micro-triangles they leave unknown alpha-tested by the rays), out to 960 m as
@@ -129,10 +133,11 @@ materials, shaders/golden_line_guides.hlsli), with the depth and motion guides D
 (examples/golden_line/golden_line_guides.ts); DLSS-RR denoises, anti-aliases and upscales it to the window's size,
 and the steam, the birds and the dust motes are drawn over its output against the scene's depth brought up to that
 size, then the bloom, the tone mapping and the HUD as before. It needs ray queries and DLSS-RR (an RTX GPU on D3D12
-or Vulkan, `nvngx_dlssd.dll` beside the executable) and opacity micromaps (a `WITH_OMM_SDK` build; D3D12 raytracing
-tier 1.2 through the Agility SDK runtime, or Vulkan's `VK_EXT_opacity_micromap`), and throws elsewhere, D3D11
-included. Reflections, lighting and
-RTX Mega Geometry come in later stages.
+or Vulkan, `nvngx_dlssd.dll` beside the executable), opacity micromaps (a `WITH_OMM_SDK` build; D3D12 raytracing
+tier 1.2 through the Agility SDK runtime, or Vulkan's `VK_EXT_opacity_micromap`) and cluster acceleration structures
+(D3D12's raytracing preview, which `-rtx` enables before the device and which needs Windows' Developer Mode, or Vulkan's
+`VK_NV_cluster_acceleration_structure`), and throws elsewhere, D3D11 included. The grass from cluster templates,
+reflections and lighting come in later stages.
 
 ```
 cmake --preset release-rtx
@@ -141,14 +146,15 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
 ```
 
 - `release-rtx` (and the debug `default-rtx`) builds with DLSS, DLSS-NR and the D3D12 cluster API (the preview
-  Agility SDK); the later stages' cluster operations on D3D12 will also need Windows Developer Mode.
+  Agility SDK); `-rtx` on D3D12 needs Windows Developer Mode.
 - `-rtxShadows 0` starts with the ray-traced shadows off (the cascades for every caster, the trees included, as
   without `-rtx`); "Ray-traced shadows" in the settings window toggles them.
 - `-rtxQuality <0..5>` picks DLSS-RR's quality, NGX's order: 0 Performance, 1 Balanced, 2 Quality (the default),
   3 Ultra Performance, 5 DLAA (the scene at the window's size); DLSS-RR has no 4, Ultra Quality (it throws). The "DLSS-RR" list in the settings
   window changes it while running. `-rtxView 1` or `2` shows the albedo or the normal guide instead of the frame.
 - `-dlss5` doesn't combine with `-rtx` yet (it throws): DLSS 5 over the RTX frame comes in a later stage.
-- The `golden_line.rtx*` tests check that every chunk, the train and the trees in reach are in the TLAS (and that
+- The `golden_line.rtx*` tests check that every chunk, the train and the trees in reach are in the TLAS, the chunks as
+  cluster BLASes with none near the camera left unbuilt (and that
   too many trees for its room fail the test, `rtx_tree_overflow`), that the train's and a poplar's shadows fall on the
   ballast in the opening take and a near crown isn't darkened by its own leaves, that the trees leave the cascades
   while the rays cast (and come back with `-rtxShadows 0`, `rtx_off`), that DLSS-RR ran every frame at a render size below the window's,

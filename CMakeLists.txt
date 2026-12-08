@@ -3828,7 +3828,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
-    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp
+    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxterrain.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp
     examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/clas.ts core/clas.cpp core/ptlas.cpp ${GOLDEN_LINE_AGILITY_SDK})
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES} ${OMM_SDK_LIBRARIES})
 add_tslang_example_test(golden_line)
@@ -3845,7 +3845,7 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     # (the trees' count, then the opening take's shadow-box checks, the train's and the trees': not skipped by a changed
     # default)
     set_tests_properties(golden_line.rtx.dx12 golden_line.rtx.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+RTX shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX tree shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX crown: [^\r\n]*[\r\n]+Test PASSED")
+        PASS_REGULAR_EXPRESSION "RTX: terrain [1-9][0-9]* chunks as cluster BLASes[^\r\n]*[\r\n]+RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+RTX shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX tree shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX crown: [^\r\n]*[\r\n]+Test PASSED")
     # the floating origin's step under the train, the coach and the bore from inside, the shadows back on the cascades
     add_tslang_example_test(golden_line SUFFIX rtx_trainz ARGS -rtx -trainz 1020)
     add_tslang_example_test(golden_line SUFFIX rtx_seat ARGS -rtx -shot seat)
@@ -3871,7 +3871,7 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
             FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
             # (chunks must have streamed out and been freed, and DLSS-RR's history reset at the cuts: else the ride
             # proved nothing)
-            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk BLASes released[\r\n]+RTX: DLSS-RR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets"
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk cluster BLASes released[\r\n]+RTX: DLSS-RR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets"
             LABELS ${api}
             TIMEOUT 300)
     endforeach()

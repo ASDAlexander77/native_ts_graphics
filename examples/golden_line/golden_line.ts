@@ -547,7 +547,7 @@ namespace GoldenLine {
                 if (this.args.dlss5) {
                     throw new Error("-rtx: DLSS 5 over the RTX frame comes in a later stage (stage 7)");
                 }
-                const rtx = new RtxScene(app);
+                const rtx = new RtxScene(app, this.args.api == GraphicsAPI.VULKAN);
                 rtx.init();
                 this.rtx = rtx;
                 this.rtxShadows = this.args.rtxShadows;
@@ -1199,6 +1199,15 @@ namespace GoldenLine {
         }
 
         /** -rtx -test: the trees in reach are in the TLAS, every one of them (their counters read back). */
+        /** -rtx: the terrain's cluster BLASes (-test's checks; RtxScene.terrainFailure). */
+        rtxTerrainFailure(): string {
+            const rtx = this.rtx;
+            if (!rtx) {
+                return "-rtx: no ray-tracing scene";
+            }
+            return rtx.terrainFailure(this.cameraEye[2]);
+        }
+
         rtxTreesFailure(): string {
             const rtxTrees = this.trees.rtxTrees;
             if (!rtxTrees) {
@@ -1898,7 +1907,7 @@ namespace GoldenLine {
             // -rtx: this frame's ray-tracing scene, in render space, before any lit pass casts into it
             const rtx = this.rtx;
             if (rtx) {
-                rtx.build(frame, originZ, this.train, this.trees.rtxTrees);
+                rtx.build(frame, originZ, this.cameraEye[2], this.train, this.trees.rtxTrees);
             }
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
@@ -2225,7 +2234,7 @@ namespace GoldenLine {
         // -rtx: the streamed-out chunks whose BLASes were freed (golden_line.rtx_director's check)
         const rtxScene = pass.rtx;
         if (rtxScene) {
-            console.log(`RTX: ${rtxScene.releasedChunks} chunk BLASes released`);
+            console.log(`RTX: ${rtxScene.releasedChunks()} chunk cluster BLASes released`);
         }
         // -rtx: DLSS-RR's frames and its history resets (a cut, a jump, a resize: golden_line.rtx_director's check)
         const rtxFrame = pass.rtxRR;
@@ -2251,6 +2260,10 @@ namespace GoldenLine {
                     failure = "-rtxShadows 0: the trees cast no cascade shadows";
                 }
             }
+            // -rtx: the terrain's chunks are cluster BLASes, those near the camera built
+            if (rtxOn && failure == "") {
+                failure = pass.rtxTerrainFailure();
+            }
             // -rtx: the trees in reach are in the TLAS, every one of them (first: too few in it fail the rest)
             if (rtxOn && failure == "") {
                 failure = pass.rtxTreesFailure();
@@ -2259,8 +2272,8 @@ namespace GoldenLine {
             const rtx = pass.rtx;
             if (rtxOn && failure == "") {
                 const trainRanges = rtx ? rtx.trainRangeCount() : 0;
-                if (!rtx || trainRanges == 0 || rtx.instanceCount() < pass.chunkCount() + trainRanges) {
-                    failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances for ${pass.chunkCount()} chunks and ${trainRanges} train ranges`;
+                if (!rtx || trainRanges == 0 || rtx.terrainChunks() != pass.chunkCount() || rtx.instanceCount() < trainRanges) {
+                    failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances (${rtx ? rtx.terrainChunks() : 0} chunks of ${pass.chunkCount()}) and ${trainRanges} train ranges`;
                 } else if (rtxView == 2) {
                     failure = checkRtxGuides(app);
                 } else if (rtxSharpCheck) {

@@ -1,11 +1,12 @@
 // The Golden Line's RTX showcase (-rtx; not part of the original page): the ray-tracing scene the lit shaders cast
-// their rays into. A bottom-level acceleration structure per streamed terrain chunk and per train draw range (its
-// solid parts), and a top-level one rebuilt every frame in render space (z minus the floating origin), as the
-// raster passes draw them. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
+// their rays into. A cluster BLAS per streamed terrain chunk (golden_line_rtxterrain.ts: RTX Mega Geometry), a
+// bottom-level acceleration structure per train draw range (its solid parts), and a top-level one rebuilt every frame
+// from an instance buffer in render space (z minus the floating origin), as the raster passes draw them. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
 //
 // Imported with `import { RtxScene } from "./golden_line_rtx";` (from examples/golden_line/).
 
 import { AccelStructBuildFlags, App, CommandList, Feature, Frame, SceneAccelStructs, TriangleBlas } from "../../core/donut";
+import { RtxTerrain, RTX_TERRAIN_NEAR } from "./golden_line_rtxterrain";
 import { TrainRenderer } from "./golden_line_train";
 import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
 import { Clas } from "../../core/clas";
@@ -20,14 +21,6 @@ export const RTX_MASK_TREES: int = 4;
 // stages' rays that may cull)
 const INSTANCE_NO_CULL: int = 1;
 
-/** One terrain chunk's BLAS and the input buffers it was built from. */
-@final
-class RtxChunk {
-    constructor(public index: int, public z0: number, public blas: TriangleBlas, public vertexBuffer: BufferHandle,
-        public indexBuffer: BufferHandle) {
-    }
-}
-
 /** The ray-tracing scene: the BLASes and the TLAS over them. */
 @final
 export class RtxScene {
@@ -35,9 +28,10 @@ export class RtxScene {
     private tlas: SceneAccelStructs = new SceneAccelStructs(null);
     // the cluster operations (core/clas.cpp): RTX Mega Geometry's terrain and grass; freed by destroy() before the app
     private clas: Clas = new Clas(null);
-    private chunks: RtxChunk[] = [];
-    // the streamed-out chunks freed so far (-rtx's long-ride test)
-    releasedChunks: int = 0;
+    // the terrain chunks' cluster BLASes
+    private terrain: RtxTerrain;
+    // the instance buffer when there are no trees to own one (their pass writes after the CPU's instances)
+    private ownInstances: BufferHandle | null = null;
     private transform: f32[] = [];
     private instances: int = 0;
     // the train: a BLAS per distinct draw range (mesh, first index, count), and per range drawn its BLAS and object
@@ -50,8 +44,9 @@ export class RtxScene {
     private trainRangeBlas: int[] = [];
     private trainRangeObject: int[] = [];
 
-    constructor(app: App) {
+    constructor(app: App, vulkan: boolean) {
         this.app = app;
+        this.terrain = new RtxTerrain(vulkan);
         for (let i = 0; i < 12; i++) {
             this.transform.push(<f32>0.0);
         }
@@ -77,21 +72,11 @@ export class RtxScene {
     }
 
     /**
-     * A streamed chunk's ground: its positions (3 floats a vertex, chunk-local: z from z0) and all its indices, built
-     * into a BLAS recorded into commandList.
+     * A streamed chunk's ground: its positions (3 floats a vertex, chunk-local: z from z0) and all its indices, cut into
+     * clusters and uploaded into commandList, its cluster BLAS queued (RtxTerrain).
      */
     addChunk(commandList: CommandList, index: int, z0: number, positions: f32[], indices: int[]) {
-        const app = this.app;
-        const vertexBuffer = app.createAccelStructInputBuffer(positions.length * 4, "RtxGroundVertices");
-        const indexBuffer = app.createAccelStructInputBuffer(indices.length * 4, "RtxGroundIndices");
-        commandList.writeBuffer(vertexBuffer, Ref(positions[0]), positions.length * 4);
-        commandList.writeBuffer(indexBuffer, Ref(indices[0]), indices.length * 4);
-        const blas = app.createEmptyTriangleBlas("RtxGround");
-        blas.addGeometry(indexBuffer, 0, indices.length, vertexBuffer, 0, positions.length / 3, 12, null);
-        if (blas.build(app, commandList, AccelStructBuildFlags.PreferFastTrace) == 0) {
-            throw new Error(`-rtx: chunk ${index}'s acceleration structure can't be built`);
-        }
-        this.chunks.push(new RtxChunk(index, z0, blas, vertexBuffer, indexBuffer));
+        this.terrain.addChunk(commandList, this.tlas, this.clas, index, z0, positions, indices);
     }
 
     /**
@@ -145,47 +130,32 @@ export class RtxScene {
     }
 
     /**
-     * A chunk streamed out: its BLAS leaves the next TLAS, and is freed now. (Frames still in flight may trace the TLASes
-     * built over it: SceneAccelStructs holds the BLASes of its last 8 builds itself, core/donut_interop.cpp.)
+     * A chunk streamed out: its cluster BLAS leaves the next TLAS, and its buffers are freed now. (Frames still in flight
+     * may trace the TLASes built over it: SceneAccelStructs holds the buffers for its next 8 builds itself,
+     * core/donut_interop.cpp.)
      */
     removeChunk(index: int) {
-        for (let k = 0; k < this.chunks.length; k++) {
-            const chunk = this.chunks[k];
-            if (chunk.index == index) {
-                this.app.releaseObject(chunk.blas.handle);
-                this.app.releaseResource(chunk.vertexBuffer);
-                this.app.releaseResource(chunk.indexBuffer);
-                this.releasedChunks++;
-                // (compacted by a swap with the last, then a pop)
-                const last = this.chunks.length - 1;
-                if (k != last) {
-                    [this.chunks[k], this.chunks[last]] = [this.chunks[last], this.chunks[k]];
-                }
-                this.chunks.pop();
-                return;
-            }
-        }
+        this.terrain.removeChunk(this.tlas, this.clas, index);
+    }
+
+    /** The streamed-out chunks freed so far (-rtx's long-ride test). */
+    releasedChunks(): int {
+        return this.terrain.released;
     }
 
     /**
-     * This frame's TLAS, in render space (z minus originZ), recorded into frame's command list: the chunks, then the
-     * train as train.update() placed it this frame (its BLASes built the first time), then the trees in reach (after
-     * their culling this frame; TreeRenderer.rtxTrees, their instances written on the GPU after the CPU's).
+     * This frame's TLAS, in render space (z minus originZ), recorded into frame's command list: the chunk nearest cameraZ
+     * (world z) still queued built first; then the built chunks, the train as train.update() placed it this frame (its
+     * BLASes built the first time), then the trees in reach (after their culling this frame; TreeRenderer.rtxTrees, their
+     * instances written on the GPU after the CPU's).
      */
-    build(frame: Frame, originZ: number, train: TrainRenderer, trees: RtxTrees | null) {
+    build(frame: Frame, originZ: number, cameraZ: number, train: TrainRenderer, trees: RtxTrees | null) {
         const t = this.transform;
-        this.instances = 0;
-        for (const chunk of this.chunks) {
-            for (let i = 0; i < 12; i++) {
-                t[i] = <f32>0.0;
-            }
-            t[0] = <f32>1.0;
-            t[5] = <f32>1.0;
-            t[10] = <f32>1.0;
-            t[11] = <f32>(chunk.z0 - originZ);
-            this.tlas.addInstanceWithTransform(chunk.blas.getAccelStruct(), RTX_MASK_TERRAIN, this.instances, INSTANCE_NO_CULL, Ref(t[0]));
-            this.instances++;
-        }
+        const cl = frame.getCommandList();
+        // the nearest queued chunk's clusters and BLAS, before the TLAS reads them
+        this.terrain.update(cl, this.clas, cameraZ);
+        this.terrain.addInstances(this.tlas, originZ, RTX_MASK_TERRAIN, INSTANCE_NO_CULL, t);
+        this.instances = this.terrain.instanceCount();
         if (!this.trainAdded) {
             this.addTrain(train, frame.getCommandList());
         }
@@ -195,13 +165,38 @@ export class RtxScene {
                 INSTANCE_NO_CULL, Ref(t[0]));
             this.instances++;
         }
-        // the trees after the CPU's instances, written by the GPU
+        // the trees after the CPU's instances, written by the GPU (the cluster BLASes' addresses need the buffer build)
         if (trees) {
-            trees.record(frame.getCommandList(), this.instances);
+            trees.record(cl, this.instances);
             frame.buildTopLevelASFromBuffer(this.tlas, trees.instanceBuffer, trees.cap);
         } else {
-            frame.buildTopLevelAS(this.tlas);
+            if (!this.ownInstances) {
+                this.ownInstances = this.app.createInstanceBuffer(RTX_MAX_INSTANCES, "RtxInstances");
+            }
+            frame.buildTopLevelASFromBuffer(this.tlas, this.ownInstances as BufferHandle, 0);
         }
+    }
+
+    /**
+     * -test's terrain checks (logs its line first): some chunk built as a cluster BLAS, none queued within
+     * RTX_TERRAIN_NEAR of cameraZ (world z). "" if they hold.
+     */
+    terrainFailure(cameraZ: number): string {
+        const terrain = this.terrain;
+        console.log(`RTX: terrain ${terrain.instanceCount()} chunks as cluster BLASes, ${terrain.clusters} clusters, at most ${terrain.mostBuilds} built in a frame`);
+        if (terrain.built == 0) {
+            return "-rtx: no chunk is a cluster BLAS";
+        }
+        const near = terrain.queuedNear(cameraZ, RTX_TERRAIN_NEAR);
+        if (near > 0) {
+            return `-rtx: ${near} chunks within ${RTX_TERRAIN_NEAR} m are still queued`;
+        }
+        return "";
+    }
+
+    /** The chunks streamed in, built or queued (-test's check). */
+    terrainChunks(): int {
+        return this.terrain.instanceCount() + this.terrain.queued();
     }
 
     /** Frees the cluster operations' buffers: before the app. */
