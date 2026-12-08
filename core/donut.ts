@@ -3242,6 +3242,12 @@ export class GraphicsPipelineDesc {
         Donut_GraphicsPipelineSetTargetColorWriteMask(this.handle, target, mask);
     }
 
+    // Blending of one render target (SV_Target<target>) on or off, its factors and operations as they are (after
+    // Donut_GraphicsPipelineSetBlendState: a target written over while the others blend).
+    setTargetBlendEnable(target: int, enable: boolean): void {
+        Donut_GraphicsPipelineSetTargetBlendEnable(this.handle, target, enable);
+    }
+
     // Variable rate shading in a pipeline: its draws take the draw state's shading rate
     // (Donut_DrawSetVariableRateShading) combined with the framebuffer's shading rate surface.
     setVariableRateShading(enabled: boolean): void {

@@ -7329,6 +7329,13 @@ extern "C"
             .setColorWriteMask(static_cast<nvrhi::ColorMask>(mask));
     }
 
+    // Blending of one render target (SV_Target<target>) on or off, its factors and operations as they
+    // are (after Donut_GraphicsPipelineSetBlendState: a target written over while the others blend).
+    DONUT_API void Donut_GraphicsPipelineSetTargetBlendEnable(PipelineDesc* graphicsPipelineDesc, int target, bool enable)
+    {
+        graphicsPipelineDesc->renderState.blendState.targets[target].setBlendEnable(enable != 0);
+    }
+
     // A logic operation (a LogicOp value: nvrhi::LogicOp, Vulkan's order) between the pixel shader's
     // output and the targets' bits, instead of blending (Donut_HasLogicOps; UINT and UNORM targets).
     DONUT_API void Donut_GraphicsPipelineSetLogicOp(PipelineDesc* graphicsPipelineDesc, bool enable, int logicOp)
