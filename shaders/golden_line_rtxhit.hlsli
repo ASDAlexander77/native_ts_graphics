@@ -13,6 +13,8 @@
 // the terrain's hit records (RtxTerrain's slots) and the train's (RtxScene.addTrain)
 ByteAddressBuffer t_rtxTerrainHit : register(t11, space1);
 ByteAddressBuffer t_rtxTrainHit : register(t12, space1);
+// the structures' (RtxStructures' slots)
+ByteAddressBuffer t_rtxStructureHit : register(t13, space1);
 
 // what reflection rays may hit (golden_line_rtx.ts's RTX_MASK_REFLECT): not the grass (the mirror never showed it)
 #define RTX_MASK_REFLECT (RTX_MASK_TERRAIN | RTX_MASK_TRAIN | RTX_MASK_TREES | RTX_MASK_STRUCTURES)
@@ -82,6 +84,11 @@ RtxHit rtxTrace(float3 origin, float3 dir, float tMin, float tMax, uint mask)
         h.surface = rtxMeshSurface(t_rtxTrainHit, payload, primitive, bary);
         float3x4 toWorld = q.CommittedObjectToWorld3x4();
         h.surface.normal = normalize(mul((float3x3)toWorld, h.surface.normal));
+    }
+    else if (kind == RTX_KIND_STRUCTURE)
+    {
+        // (only translated: the normals are the world's)
+        h.surface = rtxStructureSurface(t_rtxStructureHit, payload, primitive, bary);
     }
     else if (kind == RTX_KIND_TREE)
     {

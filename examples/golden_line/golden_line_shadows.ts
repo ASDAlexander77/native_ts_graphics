@@ -46,7 +46,7 @@ export class SunShadows {
      * and foliage their rays alpha-test the leaves with (rtxTrees), and the grass' template UVs and atlas (rtxGrass) too.
      */
     init(rtxScene: AccelStructHandle | null, rtxTrees: RtxTrees | null, rtxGrass: RtxGrass | null, rtxTerrainHit: BufferHandle | null,
-        rtxTrainHit: BufferHandle | null): void {
+        rtxTrainHit: BufferHandle | null, rtxStructureHit: BufferHandle | null): void {
         const app = this.app;
         for (let i = 0; i < SH_CASCADES; i++) {
             const t = app.createDepthTexture(SH_SIZE, SH_SIZE, Format.D32, 1.0, `SunShadow${i}`);
@@ -80,6 +80,7 @@ export class SunShadows {
             // the reflection rays' hit records: the terrain's, the train's (golden_line_rtxhit.hlsli)
             desc.layoutRawBufferSRV(11);
             desc.layoutRawBufferSRV(12);
+            desc.layoutRawBufferSRV(13);
             if (rtxTrees) {
                 for (let p = 0; p < PROTO_COUNT; p++) {
                     this.rtxConstants[8 + p] = <f32>rtxTrees.leafFirst(p);
@@ -110,11 +111,12 @@ export class SunShadows {
             setDesc.bindRawBufferSRV(8, rtxGrass.templateTable());
             setDesc.bindRawBufferSRV(9, rtxGrass.uvTable());
             setDesc.bindTextureSRV(10, rtxGrass.atlasTexture());
-            if (!rtxTerrainHit || !rtxTrainHit) {
-                throw new Error("-rtx: the reflection rays need the terrain's and the train's hit records");
+            if (!rtxTerrainHit || !rtxTrainHit || !rtxStructureHit) {
+                throw new Error("-rtx: the reflection rays need the terrain's, the train's and the structures' hit records");
             }
             setDesc.bindRawBufferSRV(11, rtxTerrainHit as BufferHandle);
             setDesc.bindRawBufferSRV(12, rtxTrainHit as BufferHandle);
+            setDesc.bindRawBufferSRV(13, rtxStructureHit as BufferHandle);
         }
         this.set = app.createBindingSetForLayout(setDesc, this.layout);
     }

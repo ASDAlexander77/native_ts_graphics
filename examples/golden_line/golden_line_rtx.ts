@@ -12,8 +12,10 @@ import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
 import { Clas } from "../../core/clas";
 import { RtxGrass, RTX_GRASS_TILES } from "./golden_line_rtxgrass";
 import { GpuProfile, PROFILE_GRASS, PROFILE_TERRAIN, PROFILE_TLAS } from "./golden_line_profile";
+import { RtxStructures } from "./golden_line_rtxstructures";
+import { StructuresRenderer } from "./golden_line_structures";
 
-// the most instances the TLAS's CPU part holds (chunks, train ranges; the grass' tiles come after them, RTX_GRASS_TILES,
+// the most instances the TLAS's CPU part holds (chunks, train ranges, structures; the grass' tiles come after them, RTX_GRASS_TILES,
 // then the trees, RTX_TREE_CAP more)
 export const RTX_MAX_INSTANCES: int = 8192;
 // instance masks: what a ray may hit
@@ -74,6 +76,10 @@ export class RtxScene {
     private terrainHit: BufferHandle | null = null;
     private trainHit: BufferHandle | null = null;
     private trainIndexBase: int[] = [];
+    // the structures placed alone (the reflection rays' only), and this frame's placed meshes and their z
+    private structs: RtxStructures | null = null;
+    private structMeshes: int[] = [];
+    private structZs: number[] = [];
     // -test's terrain probe: made on the first setProbe; the camera (render space) it is cast around
     private probeOn = false;
     private probeConstants: f32[] = [<f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0,
@@ -110,6 +116,7 @@ export class RtxScene {
         if (this.tlas.isNull()) {
             throw new Error("-rtx: the top-level acceleration structure can't be made");
         }
+        this.structs = new RtxStructures(this.app);
         const poolBytes: int = Math.floor(this.terrain.hitPoolBytes());
         const pool = this.app.createRawBuffer(poolBytes, "RtxTerrainHit");
         this.terrainHit = pool;
@@ -133,6 +140,21 @@ export class RtxScene {
         commandList.writeBufferAt(buffer, indicesAt, Ref(indices[0]), indices.length * 4);
         commandList.writeBufferAt(buffer, verticesAt, Ref(records[0]), records.length * 4);
         this.trainHit = buffer;
+    }
+
+    /** The structures' BLASes and hit records (StructuresRenderer.rtxScene, before streaming). */
+    structures(): RtxStructures {
+        return this.structs as RtxStructures;
+    }
+
+    /** The structures' hit records (for the shaders' binding sets). */
+    structureHitBuffer(): BufferHandle {
+        return (this.structs as RtxStructures).hitBuffer();
+    }
+
+    /** The structures in the last TLAS (-test's log and check). */
+    structureInstances(): int {
+        return (this.structs as RtxStructures).instances;
     }
 
     /** The terrain's hit records (for the shaders' binding sets). */
@@ -241,10 +263,11 @@ export class RtxScene {
      * BLASes built the first time), then the trees in reach (after their culling this frame; TreeRenderer.rtxTrees, their
      * instances written on the GPU after the CPU's and the grass'). grass (GrassRenderer.rtxGrass): the grass, wheat
      * and reeds near the camera, from cluster templates (after the placement this frame), reedCount reeds; none while
-     * the rays are off (rays false). profile (-profile): the build's parts timed.
+     * the rays are off (rays false). profile (-profile): the build's parts timed. structures: the meshes placed alone
+     * (the viaducts, the bridges, the towns' buildings), for the reflection rays.
      */
     build(frame: Frame, originZ: number, cameraZ: number, train: TrainRenderer, trees: RtxTrees | null, grass: RtxGrass | null,
-        reedCount: int, rays: boolean, profile: GpuProfile | null) {
+        reedCount: int, rays: boolean, profile: GpuProfile | null, structures: StructuresRenderer) {
         const t = this.transform;
         const cl = frame.getCommandList();
         // the nearest queued chunk's clusters and BLAS, before the TLAS reads them
@@ -267,6 +290,12 @@ export class RtxScene {
                 (RTX_KIND_TRAIN << RTX_ID_KIND_SHIFT) | r, INSTANCE_NO_CULL, Ref(t[0]));
             this.instances++;
         }
+        // the structures placed alone (only the reflection rays' mask)
+        this.structMeshes = [];
+        this.structZs = [];
+        structures.rtxPlaced(this.structMeshes, this.structZs, originZ);
+        this.instances += (this.structs as RtxStructures).addInstances(this.tlas, this.structMeshes, this.structZs, RTX_MASK_STRUCTURES,
+            INSTANCE_NO_CULL, RTX_KIND_STRUCTURE << RTX_ID_KIND_SHIFT, t);
         // the grass' tiles, then the trees after the CPU's instances, written by the GPU (the cluster BLASes' addresses
         // need the buffer build)
         let instanceBuffer: BufferHandle;

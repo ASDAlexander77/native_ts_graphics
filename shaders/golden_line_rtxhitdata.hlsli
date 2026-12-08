@@ -57,6 +57,24 @@ RtxSurface rtxTerrainSurface(ByteAddressBuffer pool, uint slot, uint cluster, ui
     return s;
 }
 
+// The structures' hit records (RtxStructures): a table (per entry, uint4: a mesh's vertex records' and indices' byte
+// offsets), then per mesh placed alone its range: per vertex its albedo (RGB8) and normal (octahedral), then its indices.
+RtxSurface rtxStructureSurface(ByteAddressBuffer pool, uint slot, uint primitive, float2 barycentrics)
+{
+    uint2 entry = pool.Load2(slot * 16);
+    uint3 v = pool.Load3(entry.y + primitive * 12);
+    uint2 r0 = pool.Load2(entry.x + v.x * 8);
+    uint2 r1 = pool.Load2(entry.x + v.y * 8);
+    uint2 r2 = pool.Load2(entry.x + v.z * 8);
+    float3 w = float3(1 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
+    RtxSurface s;
+    s.albedo = rtxUnpackRGB8(r0.x) * w.x + rtxUnpackRGB8(r1.x) * w.y + rtxUnpackRGB8(r2.x) * w.z;
+    s.normal = normalize(rtxOctDecode(r0.y) * w.x + rtxOctDecode(r1.y) * w.y + rtxOctDecode(r2.y) * w.z);
+    s.roughness = 0.8;
+    s.metal = 0;
+    return s;
+}
+
 // The train's hit records (RtxScene.addTrain): a header (the indices' and the vertices' offsets), per range (its
 // instance's payload) its first index in the combined indices (uint4), the indices (uint, combined vertex numbers), per
 // vertex its normal (octahedral), albedo (RGB8), roughness and metalness (8 bits each).

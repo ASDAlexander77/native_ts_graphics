@@ -273,19 +273,29 @@ namespace GoldenLine {
     const RTX_RIVER_BANK_BOX: int[] = [690, 585, 35, 40];
     const RTX_RIVER_SKY_BOX: int[] = [745, 650, 40, 40];
     const RTX_RIVER_BANK_MAX = 1.2;
+    // And upstream the viaduct's reflection, a darker band under the far trees (the structures in the rays' scene), over
+    // the same sky stretch: 1.30-1.31 by rays (DLSS-RR's qualities 2 and 3, both APIs), 1.35 by the planar mirror, 1.50
+    // without the structures (the rays' mask less RTX_MASK_STRUCTURES).
+    const RTX_VIADUCT_BOX: int[] = [780, 540, 20, 40];
+    const RTX_VIADUCT_MAX = 1.43;
 
     function checkRtxRiver(app: App, rays: boolean, mirrorPasses: int) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
         }
-        const ratio = meanLuminance(check, RTX_RIVER_BANK_BOX) / meanLuminance(check, RTX_RIVER_SKY_BOX);
-        console.log(`RTX river: bank ${ratio} of the sky's (at most ${RTX_RIVER_BANK_MAX}), mirror passes ${mirrorPasses}`);
+        const sky = meanLuminance(check, RTX_RIVER_SKY_BOX);
+        const ratio = meanLuminance(check, RTX_RIVER_BANK_BOX) / sky;
+        const viaduct = meanLuminance(check, RTX_VIADUCT_BOX) / sky;
+        console.log(`RTX river: bank ${ratio} of the sky's (at most ${RTX_RIVER_BANK_MAX}), viaduct ${viaduct} (at most ${RTX_VIADUCT_MAX}), mirror passes ${mirrorPasses}`);
         if (rays && mirrorPasses > 0) {
             return `-rtx: the mirror pass ran ${mirrorPasses} times with the rays reflecting`;
         }
         if (!rays && mirrorPasses == 0) {
             return "-rtxReflections 0: the mirror pass didn't run";
+        }
+        if (viaduct > RTX_VIADUCT_MAX) {
+            return `-rtx: the river doesn't reflect the viaduct (${viaduct}, at most ${RTX_VIADUCT_MAX})`;
         }
         return ratio <= RTX_RIVER_BANK_MAX ? "" : `-rtx: the river doesn't reflect its bank (${ratio}, at most ${RTX_RIVER_BANK_MAX})`;
     }
@@ -692,6 +702,8 @@ namespace GoldenLine {
                 const rtx = new RtxScene(app, this.args.api == GraphicsAPI.VULKAN);
                 rtx.init();
                 this.rtx = rtx;
+                // (the structures placed alone go into the reflection rays' scene as they stream)
+                this.structures.rtxScene = rtx.structures();
                 this.rtxShadows = this.args.rtxShadows;
                 this.rtxReflections = this.args.rtxReflections;
                 // (DLSS-RR denoises, anti-aliases and upscales the RTX scene: throws where it can't run)
@@ -873,7 +885,8 @@ namespace GoldenLine {
                 app.releaseResource(cl.handle);
             }
             this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null, this.trees.rtxTrees, this.grass.rtxGrass,
-                rtxScene ? rtxScene.terrainHitBuffer() : null, rtxScene ? rtxScene.trainHitBuffer() : null);
+                rtxScene ? rtxScene.terrainHitBuffer() : null, rtxScene ? rtxScene.trainHitBuffer() : null,
+                rtxScene ? rtxScene.structureHitBuffer() : null);
             const shadowLayout = this.shadows.layout as BindingLayoutHandle;
             const shadowSet = this.shadows.set.handle;
             this.trees.setShadows(shadowLayout, shadowSet);
@@ -2107,7 +2120,7 @@ namespace GoldenLine {
                     rtx.setProbe(this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ);
                 }
                 rtx.build(frame, originZ, this.cameraEye[2], this.train, this.trees.rtxTrees, this.grass.rtxGrass, this.grass.reedCount,
-                    this.rtxShadows && !this.args.noShadows, this.profile);
+                    this.rtxShadows && !this.args.noShadows, this.profile, this.structures);
             }
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
@@ -2446,6 +2459,8 @@ namespace GoldenLine {
         if (rtxScene) {
             console.log(`RTX: ${rtxScene.releasedChunks()} chunk cluster BLASes released`);
             console.log(`RTX: ${rtxScene.slotsReusedEarly()} terrain hit slots reused early`);
+            const structs = rtxScene.structures();
+            console.log(`RTX: structures ${structs.built} meshes built, ${structs.slotsReusedEarly} hit slots reused early`);
         }
         // -rtx: DLSS-RR's frames and its history resets (a cut, a jump, a resize: golden_line.rtx_director's check)
         const rtxFrame = pass.rtxRR;
@@ -2494,7 +2509,12 @@ namespace GoldenLine {
                 } else if (rtxView == 3 && args.ride.preset == "bridge") {
                     failure = checkRtxWaterGuides(app);
                 } else if (rtxView == 0 && args.ride.preset == "bridge") {
-                    failure = checkRtxRiver(app, pass.rtxReflections, pass.mirrorPasses);
+                    // (the viaduct over the river is in the reflection rays' scene)
+                    console.log(`RTX structures: ${rtx.structureInstances()} instances`);
+                    failure = rtx.structureInstances() > 0 ? "" : "-rtx: the viaduct isn't in the TLAS";
+                    if (failure == "") {
+                        failure = checkRtxRiver(app, pass.rtxReflections, pass.mirrorPasses);
+                    }
                 } else if (rtxSharpCheck) {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
                 } else if (rtxView == 0 && pass.rtxShadows && droneOpening) {
