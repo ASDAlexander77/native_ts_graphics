@@ -18,6 +18,7 @@ import {
     TreeCore, VEG_SLOTS, VEG_SLOT_CAP, VEG_BUCKETS, VEG_DRAWS, VEG_D_SHADOW, VEG_VERTEX_FLOATS, VEG_GLOBAL_FLOATS, VEG_VIEWS,
     VEG_CAPTURE_W, VEG_CAPTURE_H, MODE_BARK, MODE_NEAR, MODE_MID,
 } from "./golden_line_treecore";
+import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
 
 @final
 export class TreeRenderer {
@@ -35,6 +36,11 @@ export class TreeRenderer {
     multisampled = false;
     /** -rtx (before init): the lit pixel shaders that cast the sun's shadow rays (golden_line_rtxshader.ts). */
     rtx = false;
+    /** -rtx: the trees in the ray-tracing scene (made by init), and the instances they may take (before init). */
+    rtxTrees: RtxTrees | null = null;
+    rtxTreeCap: int = RTX_TREE_CAP;
+    /** The caster batches drawn into the cascades since the last cull (-test: none while the rays cast the shadows). */
+    casterBatches: int = 0;
 
     private app: App;
     private core: TreeCore;
@@ -201,6 +207,13 @@ export class TreeRenderer {
         this.visibleBuffer = app.createRWStructuredBuffer(4, TreeCore.visibleTotal(), "TreesVisible");
         this.counterBuffer = app.createRWStructuredBuffer(4, VEG_BUCKETS, "TreeCounters");
         this.globalsBuffer = app.createVolatileConstantBuffer(VEG_GLOBAL_FLOATS * 4, "TreeGlobals");
+        // -rtx: the trees' BLASes, built from the same meshes
+        if (this.rtx) {
+            const rtxTrees = new RtxTrees(app);
+            rtxTrees.cap = Math.max(0, Math.min(this.rtxTreeCap, RTX_TREE_CAP));
+            rtxTrees.init(meshes, this.core, this.treeBuffer, this.slotBuffer, this.globalsBuffer, this.protoBuffer, this.foliage);
+            this.rtxTrees = rtxTrees;
+        }
 
         const cullLayoutDesc = BindingLayoutDesc.create();
         cullLayoutDesc.layoutVolatileConstantBuffer(2);
@@ -400,6 +413,7 @@ export class TreeRenderer {
         if (!pipeline) {
             return;
         }
+        this.casterBatches++;
         frame.beginDrawToFramebuffer(pipeline, framebuffer);
         frame.drawAddBindingSet(this.drawSet);
         frame.drawAddVertexBuffer(this.vertexBuffer, 0, 0);
@@ -454,6 +468,7 @@ export class TreeRenderer {
     // space); camera in render space; fovY in radians; time in seconds.
     cull(commandList: CommandList, originZ: number, worldToClip: f32[], cx: number, cy: number, cz: number, fovY: number, time: number) {
         const core = this.core;
+        this.casterBatches = 0;
         core.prepareCull(originZ, worldToClip, cx, cy, cz, fovY, time);
         commandList.writeBuffer(this.slotBuffer, Ref(core.slotInfo[0]), VEG_SLOTS * 16);
         commandList.writeBuffer(this.counterBuffer, Ref(core.zeros[0]), VEG_BUCKETS * 4);

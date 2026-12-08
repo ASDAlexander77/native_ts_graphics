@@ -44,25 +44,38 @@ Texture2D<float> t_shadow2 : SHADOW_SRV2;
 Texture2D<float> t_shadow3 : SHADOW_SRV3;
 SamplerComparisonState s_shadow : SHADOW_SAMPLER;
 
-// -rtx (GL_RTX=1 permutations; not the original's): the sun's shadows ray traced from the terrain and the train in
-// the scene's TLAS (examples/golden_line/golden_line_rtx.ts), by inline ray queries; the cascades keep the casters
-// not in it. D3D11 has no ray tracing (-rtx throws there).
+// -rtx (GL_RTX=1 permutations; not the original's): the sun's shadows ray traced from the terrain, the train and the
+// trees in the scene's TLAS (examples/golden_line/golden_line_rtx.ts, golden_line_rtxtrees.ts), by inline ray queries;
+// the cascades keep the casters not in it. The trees' leaves are cut out by their opacity micromaps, and the
+// micro-triangles those leave unknown by the foliage's alpha. D3D11 has no ray tracing (-rtx throws there).
 #if GL_RTX && !defined(TARGET_D3D11)
 #define GL_RTX_SHADOWS 1
 struct RtxShadowConstants
 {
     float4 rtx;     // x: 1 when the shadows are ray traced; y: the sun's angular radius (radians); z: the rays' tMin (m)
     float4 sun;     // xyz: the unit direction toward the sun; w: the frame's index (the jitter's seed)
+    float4 leafFirst[3]; // per tree prototype (10) its leaves' first index in t_rtxTreeIndices
 };
 cbuffer c_RtxShadow : register(b1, space1)
 {
     RtxShadowConstants rsh;
 };
 RaytracingAccelerationStructure t_rtxScene : register(t4, space1);
+// the trees' meshes (all the prototypes'; 32-bit indices, two floats of texture coordinates a vertex) and the foliage
+ByteAddressBuffer t_rtxTreeIndices : register(t5, space1);
+ByteAddressBuffer t_rtxTreeTexCoords : register(t6, space1);
+Texture2D t_rtxFoliage : register(t7, space1);
+SamplerState s_rtxFoliage : register(s1, space1);
 
 // golden_line_rtx.ts's instance masks: what a shadow ray may hit
 #define RTX_MASK_TERRAIN 1
 #define RTX_MASK_TRAIN 2
+#define RTX_MASK_TREES 4
+#define RTX_MASK_ALL 7
+// the rays from the trees' own leaves and bark start this far out (m): the crown sways in the raster, not in the TLAS
+static const float RTX_TREE_TMIN = 0.35;
+// leaf_ps's cut
+static const float RTX_LEAF_CUT = 0.45;
 
 uint rtxHash(uint x)
 {
@@ -74,9 +87,23 @@ uint rtxHash(uint x)
     return x;
 }
 
+// Whether a tree's candidate leaf triangle (one its opacity micromap left unknown) is solid where the ray crosses it:
+// the foliage's alpha at its texture coordinates.
+bool rtxLeafSolid(uint instanceID, uint primitive, float2 barycentrics)
+{
+    uint proto = instanceID & 15;
+    uint first = (uint)rsh.leafFirst[proto >> 2][proto & 3] + primitive * 3;
+    uint3 v = t_rtxTreeIndices.Load3(first * 4);
+    float2 uv0 = asfloat(t_rtxTreeTexCoords.Load2(v.x * 8));
+    float2 uv1 = asfloat(t_rtxTreeTexCoords.Load2(v.y * 8));
+    float2 uv2 = asfloat(t_rtxTreeTexCoords.Load2(v.z * 8));
+    float2 uv = uv0 * (1 - barycentrics.x - barycentrics.y) + uv1 * barycentrics.x + uv2 * barycentrics.y;
+    return t_rtxFoliage.SampleLevel(s_rtxFoliage, uv, 0).a >= RTX_LEAF_CUT;
+}
+
 // 1 where the sun (a disc of rsh.rtx.y radians, sampled once per pixel and frame) is in sight of `world`, 0 where
-// the terrain or the train is in the way.
-float rtxSunVisibility(float3 world, float2 pixel)
+// something of `mask` (RTX_MASK_*) is in the way from tMin on.
+float rtxSunVisibility(float3 world, float2 pixel, uint mask, float tMin)
 {
     float3 L = normalize(rsh.sun.xyz);
     uint seed = rtxHash(uint(pixel.x) + uint(pixel.y) * 4099U + uint(rsh.sun.w) * 6151U);
@@ -89,11 +116,23 @@ float rtxSunVisibility(float3 world, float2 pixel)
     RayDesc ray;
     ray.Origin = world;
     ray.Direction = normalize(L + (t * cos(phi) + b * sin(phi)) * r);
-    ray.TMin = rsh.rtx.z;
+    ray.TMin = tMin;
     ray.TMax = 2000.0;
-    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
-    q.TraceRayInline(t_rtxScene, RAY_FLAG_NONE, RTX_MASK_TERRAIN | RTX_MASK_TRAIN, ray);
-    q.Proceed();
+    // (D3D12's ray queries resolve the micromaps only when asked: shader model 6.9; Vulkan's always do)
+#ifdef SPIRV
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
+#else
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS> q;
+#endif
+    q.TraceRayInline(t_rtxScene, RAY_FLAG_NONE, mask, ray);
+    while (q.Proceed())
+    {
+        if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE
+            && rtxLeafSolid(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics()))
+        {
+            q.CommitNonOpaqueTriangleHit();
+        }
+    }
     return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
 }
 #endif
@@ -172,18 +211,28 @@ float cascadesShadow(float3 world, float2 pixel)
     return ret;
 }
 
+#if GL_RTX_SHADOWS
+// Same as sunShadow, the rays hitting only `mask` (RTX_MASK_*) from tMin on (the trees' own surfaces).
+float sunShadowRays(float3 world, float2 pixel, uint mask, float tMin)
+{
+    float ret = cascadesShadow(world, pixel);
+    if (rsh.rtx.x > 0.5 && ret > 0)
+    {
+        ret *= rtxSunVisibility(world, pixel, mask, tMin);
+    }
+    return ret;
+}
+#endif
+
 // How much of the sun reaches `world` (render space; a material's received-shadow position), as the view
 // at `pixel` (SV_Position.xy) sees it: the cascades, and with -rtx the rays to the sun.
 float sunShadow(float3 world, float2 pixel)
 {
-    float ret = cascadesShadow(world, pixel);
 #if GL_RTX_SHADOWS
-    if (rsh.rtx.x > 0.5 && ret > 0)
-    {
-        ret *= rtxSunVisibility(world, pixel);
-    }
+    return sunShadowRays(world, pixel, RTX_MASK_ALL, rsh.rtx.z);
+#else
+    return cascadesShadow(world, pixel);
 #endif
-    return ret;
 }
 
 #endif

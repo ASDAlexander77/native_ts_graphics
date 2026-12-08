@@ -28,6 +28,7 @@ import { RtxFrame } from "./golden_line_rtxframe";
 import { SceneGuides } from "./golden_line_guides";
 import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
 import { RtxScene } from "./golden_line_rtx";
+import { RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -129,7 +130,15 @@ namespace GoldenLine {
     // -rtx -test: the opening take's box of ballast in the train's shadow, under the engine (x, y, width, height at
     // 1280x720), and a box of sunlit ballast ahead of it; the shadow must be cast (by rays, with -rtxShadows).
     const RTX_SHADOW_BOX: int[] = [640, 530, 64, 24];
-    const RTX_LIT_BOX: int[] = [1060, 450, 64, 24];
+    // (stage 3: right of the first one, which the poplars' long shadows cross once the trees cast by rays)
+    const RTX_LIT_BOX: int[] = [1120, 447, 64, 24];
+    // the ballast in a poplar's ray-traced shadow, right of the engine (the cascades' clipped one ends short of it:
+    // 136 there without the trees' rays, 93 with, against ~139 in RTX_LIT_BOX)
+    const RTX_TREE_SHADOW_BOX: int[] = [1056, 420, 24, 12];
+    // the near round tree's crown behind the tender: its rays mustn't shade it much more than the cascades did (~78.5
+    // there with -rtxShadows 0; 70.5 with the rays, their tMin past the crown's sway): at least 0.8 of that
+    const RTX_CROWN_BOX: int[] = [480, 270, 100, 50];
+    const RTX_CROWN_MIN = 62.8;
 
     function meanLuminance(check: TestCheck, box: int[]): number {
         let sum = 0.0;
@@ -145,6 +154,23 @@ namespace GoldenLine {
     }
 
     // -rtx -test of the opening take: the train's shadow on the ballast at most 0.6 of the sunlit ballast's light.
+    // -rtx -test: the trees cast their shadows by rays, and a sunlit crown isn't shaded by its own unswayed leaves.
+    function checkRtxTrees(app: App) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const shade = meanLuminance(check, RTX_TREE_SHADOW_BOX);
+        const lit = meanLuminance(check, RTX_LIT_BOX);
+        const crown = meanLuminance(check, RTX_CROWN_BOX);
+        console.log(`RTX tree shadow: ${shade} of ${lit}`);
+        console.log(`RTX crown: ${crown} (at least ${RTX_CROWN_MIN})`);
+        if (shade > 0.8 * lit) {
+            return `-rtx: the trees' shadows aren't cast (${shade} against ${lit})`;
+        }
+        return crown >= RTX_CROWN_MIN ? "" : `-rtx: the sunlit crowns are shadowed (${crown}, at least ${RTX_CROWN_MIN})`;
+    }
+
     function checkRtxShadow(app: App) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
@@ -284,6 +310,8 @@ namespace GoldenLine {
         // -rtxQualityAt <frame> <quality> (-test): DLSS-RR's quality changed at that frame (golden_line.rtx_quality_switch)
         rtxQualityAt: int = -1;
         rtxQualityAtValue: int = 0;
+        // -rtxTreeCap <n> (-test): the trees may take only n instances of the TLAS (golden_line.rtx_tree_overflow)
+        rtxTreeCap: int = RTX_TREE_CAP;
 
         protected parseOptions() {
             for (let i = 1; i < this.argc; i++) {
@@ -326,6 +354,9 @@ namespace GoldenLine {
                     this.rtxQualityAt = parseInt(this[i + 1]);
                     this.rtxQualityAtValue = parseInt(this[i + 2]);
                     i += 2;
+                } else if (arg == "-rtxTreeCap" && i + 1 < this.argc) {
+                    this.rtxTreeCap = parseInt(this[i + 1]);
+                    i++;
                 } else if (arg == "-rtxSharpCheck") {
                     this.rtxSharpCheck = true;
                 }
@@ -637,6 +668,7 @@ namespace GoldenLine {
             this.trees.multisampled = samples > 1;
             // (-rtx: the lit pixel shaders that cast the sun's shadow rays)
             this.trees.rtx = this.args.rtx;
+            this.trees.rtxTreeCap = this.args.rtxTreeCap;
             this.grass.rtx = this.args.rtx;
             this.structures.rtx = this.args.rtx;
             this.train.rtx = this.args.rtx;
@@ -684,7 +716,7 @@ namespace GoldenLine {
             }
             // the sun's shadow cascades, read by every lit pipeline
             const rtxScene = this.rtx;
-            this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null);
+            this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null, this.trees.rtxTrees);
             const shadowLayout = this.shadows.layout as BindingLayoutHandle;
             const shadowSet = this.shadows.set.handle;
             this.trees.setShadows(shadowLayout, shadowSet);
@@ -1161,6 +1193,31 @@ namespace GoldenLine {
          * -rtx -test: DLSS-RR ran every frame; below DLAA the scene was drawn smaller than the output; the quality
          * -rtxQualityAt asked for (at >= 0) holds. Empty if so.
          */
+        /** The trees' caster batches in the last frame's cascades (-test's checks). */
+        treeCasterBatches(): int {
+            return this.trees.casterBatches;
+        }
+
+        /** -rtx -test: the trees in reach are in the TLAS, every one of them (their counters read back). */
+        rtxTreesFailure(): string {
+            const rtxTrees = this.trees.rtxTrees;
+            if (!rtxTrees) {
+                return "-rtx: the trees aren't in the ray-tracing scene";
+            }
+            rtxTrees.readCounts();
+            console.log(`RTX: trees ${rtxTrees.nearCount} near, ${rtxTrees.farCount} far, ${rtxTrees.overflow} over the ${rtxTrees.cap} room`);
+            if (rtxTrees.overflow > 0) {
+                return `-rtx: ${rtxTrees.overflow} trees didn't fit the TLAS's ${rtxTrees.cap}`;
+            }
+            if (rtxTrees.nearAsFar > 0) {
+                return `-rtx: ${rtxTrees.nearAsFar} trees drawn as geometry were their far caster in the TLAS`;
+            }
+            if (rtxTrees.nearCount + rtxTrees.farCount == 0) {
+                return `-rtx: the TLAS holds no trees (${rtxTrees.nearCount} near, ${rtxTrees.farCount} far)`;
+            }
+            return "";
+        }
+
         rtxTestFailure(at: int, quality: int): string {
             const rr = this.rtxRR;
             if (!rr || rr.evaluations != TEST_FRAMES) {
@@ -1650,7 +1707,7 @@ namespace GoldenLine {
                 return;
             }
             // the ground: each chunk's near strip (terrain-chunks.js: the part that casts); with ray-traced shadows the
-            // ground and the train cast by rays instead (none at all with -noshadows)
+            // ground, the trees and the train cast by rays instead (none at all with -noshadows)
             const rays = this.rtxShadows && !this.args.noShadows;
             const pc = this.pushConstants;
             for (const chunk of this.chunks) {
@@ -1665,8 +1722,8 @@ namespace GoldenLine {
                 frame.drawIndexedRangeWithPushConstants(chunk.castCount, chunk.castStart, 0, Ref(pc[0]), 16);
             }
             this.structures.drawShadows(frame, framebuffer, originZ);
-            this.trees.drawShadows(frame, framebuffer, i);
             if (!rays) {
+                this.trees.drawShadows(frame, framebuffer, i);
                 this.train.drawShadows(frame, framebuffer);
             }
         }
@@ -1833,7 +1890,7 @@ namespace GoldenLine {
             // -rtx: this frame's ray-tracing scene, in render space, before any lit pass casts into it
             const rtx = this.rtx;
             if (rtx) {
-                rtx.build(frame, originZ, this.train);
+                rtx.build(frame, originZ, this.train, this.trees.rtxTrees);
             }
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
@@ -2126,6 +2183,7 @@ namespace GoldenLine {
         const rtxOn = args.rtx;
         const rtxView = args.rtxView;
         const rtxSharpCheck = args.rtxSharpCheck;
+        const noShadows = args.noShadows;
         const rtxQualityAt = args.rtxQualityAt;
         const rtxQualityAtValue = args.rtxQualityAtValue;
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
@@ -2171,6 +2229,19 @@ namespace GoldenLine {
             if (dlss5 && failure == "" && (!nr || nr.evaluations != TEST_FRAMES)) {
                 failure = `DLSS 5 ran ${nr ? nr.evaluations : 0} of ${TEST_FRAMES} frames`;
             }
+            // -rtx: the trees cast into the cascades only while the rays don't (-rtxShadows 0, the settings' checkbox)
+            if (rtxOn && failure == "") {
+                const batches = pass.treeCasterBatches();
+                if (pass.rtxShadows && !noShadows && batches > 0) {
+                    failure = `-rtx: the trees drew ${batches} caster batches into the cascades`;
+                } else if (!pass.rtxShadows && !noShadows && batches == 0) {
+                    failure = "-rtxShadows 0: the trees cast no cascade shadows";
+                }
+            }
+            // -rtx: the trees in reach are in the TLAS, every one of them (first: too few in it fail the rest)
+            if (rtxOn && failure == "") {
+                failure = pass.rtxTreesFailure();
+            }
             // -rtx: every chunk streamed in and every solid part of the train is in the TLAS
             const rtx = pass.rtx;
             if (rtxOn && failure == "") {
@@ -2183,6 +2254,9 @@ namespace GoldenLine {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
                 } else if (rtxView == 0 && pass.rtxShadows && droneOpening) {
                     failure = checkRtxShadow(app);
+                    if (failure == "") {
+                        failure = checkRtxTrees(app);
+                    }
                 }
             }
             // -rtx: DLSS-RR's checks

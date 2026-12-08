@@ -538,6 +538,16 @@ export class TreeCore {
         return m;
     }
 
+    /**
+     * -rtx (golden_line_rtxtrees.ts): a prototype's mesh in the index buffer, out[0] its first index and out[1] its
+     * index count: kind 0 its wood, 1 its leaves, 2 its far caster (solid, cascade 1's).
+     */
+    rtxRange(kind: int, p: int, out: int[]) {
+        const r = kind == 0 ? this.wood[p] : kind == 1 ? this.leaf[p] : this.casters[PROTO_COUNT + p];
+        out[0] = r.firstIndex;
+        out[1] = r.indexCount;
+    }
+
     private drawRange(d: int): MeshRange {
         if (d >= VEG_D_SHADOW) {
             return this.casters[d - VEG_D_SHADOW];
