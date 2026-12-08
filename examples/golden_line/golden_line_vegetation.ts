@@ -39,6 +39,8 @@ export class TreeRenderer {
     /** -rtx: the trees in the ray-tracing scene (made by init), and the instances they may take (before init). */
     rtxTrees: RtxTrees | null = null;
     rtxTreeCap: int = RTX_TREE_CAP;
+    /** The caster batches drawn into the cascades since the last cull (-test: none while the rays cast the shadows). */
+    casterBatches: int = 0;
 
     private app: App;
     private core: TreeCore;
@@ -411,6 +413,7 @@ export class TreeRenderer {
         if (!pipeline) {
             return;
         }
+        this.casterBatches++;
         frame.beginDrawToFramebuffer(pipeline, framebuffer);
         frame.drawAddBindingSet(this.drawSet);
         frame.drawAddVertexBuffer(this.vertexBuffer, 0, 0);
@@ -465,6 +468,7 @@ export class TreeRenderer {
     // space); camera in render space; fovY in radians; time in seconds.
     cull(commandList: CommandList, originZ: number, worldToClip: f32[], cx: number, cy: number, cz: number, fovY: number, time: number) {
         const core = this.core;
+        this.casterBatches = 0;
         core.prepareCull(originZ, worldToClip, cx, cy, cz, fovY, time);
         commandList.writeBuffer(this.slotBuffer, Ref(core.slotInfo[0]), VEG_SLOTS * 16);
         commandList.writeBuffer(this.counterBuffer, Ref(core.zeros[0]), VEG_BUCKETS * 4);

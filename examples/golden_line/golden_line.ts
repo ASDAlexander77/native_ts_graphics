@@ -28,7 +28,7 @@ import { RtxFrame } from "./golden_line_rtxframe";
 import { SceneGuides } from "./golden_line_guides";
 import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
 import { RtxScene } from "./golden_line_rtx";
-import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
+import { RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -686,12 +686,6 @@ namespace GoldenLine {
             if (!this.trees.init(this.constantBuffer, this.noiseTexture, this.normalTexture, this.shBuffer)) {
                 return false;
             }
-            // (-rtx: the trees in the ray-tracing scene)
-            const rtxTrees = this.trees.rtxTrees;
-            const rtxForTrees = this.rtx;
-            if (rtxTrees && rtxForTrees) {
-                rtxForTrees.setTrees(rtxTrees);
-            }
             if (!this.water.init(this.constantBuffer, this.noiseTexture)) {
                 return false;
             }
@@ -1199,9 +1193,26 @@ namespace GoldenLine {
          * -rtx -test: DLSS-RR ran every frame; below DLAA the scene was drawn smaller than the output; the quality
          * -rtxQualityAt asked for (at >= 0) holds. Empty if so.
          */
-        /** -rtx: the trees in the ray-tracing scene (-test's checks). */
-        rtxTrees(): RtxTrees | null {
-            return this.trees.rtxTrees;
+        /** The trees' caster batches in the last frame's cascades (-test's checks). */
+        treeCasterBatches(): int {
+            return this.trees.casterBatches;
+        }
+
+        /** -rtx -test: the trees in reach are in the TLAS, every one of them (their counters read back). */
+        rtxTreesFailure(): string {
+            const rtxTrees = this.trees.rtxTrees;
+            if (!rtxTrees) {
+                return "-rtx: the trees aren't in the ray-tracing scene";
+            }
+            rtxTrees.readCounts();
+            console.log(`RTX: trees ${rtxTrees.nearCount} near, ${rtxTrees.farCount} far, ${rtxTrees.overflow} over the ${rtxTrees.cap} room`);
+            if (rtxTrees.overflow > 0) {
+                return `-rtx: ${rtxTrees.overflow} trees didn't fit the TLAS's ${rtxTrees.cap}`;
+            }
+            if (rtxTrees.nearCount + rtxTrees.farCount == 0) {
+                return `-rtx: the TLAS holds no trees (${rtxTrees.nearCount} near, ${rtxTrees.farCount} far)`;
+            }
+            return "";
         }
 
         rtxTestFailure(at: int, quality: int): string {
@@ -1693,7 +1704,7 @@ namespace GoldenLine {
                 return;
             }
             // the ground: each chunk's near strip (terrain-chunks.js: the part that casts); with ray-traced shadows the
-            // ground and the train cast by rays instead (none at all with -noshadows)
+            // ground, the trees and the train cast by rays instead (none at all with -noshadows)
             const rays = this.rtxShadows && !this.args.noShadows;
             const pc = this.pushConstants;
             for (const chunk of this.chunks) {
@@ -1708,8 +1719,8 @@ namespace GoldenLine {
                 frame.drawIndexedRangeWithPushConstants(chunk.castCount, chunk.castStart, 0, Ref(pc[0]), 16);
             }
             this.structures.drawShadows(frame, framebuffer, originZ);
-            this.trees.drawShadows(frame, framebuffer, i);
             if (!rays) {
+                this.trees.drawShadows(frame, framebuffer, i);
                 this.train.drawShadows(frame, framebuffer);
             }
         }
@@ -1876,7 +1887,7 @@ namespace GoldenLine {
             // -rtx: this frame's ray-tracing scene, in render space, before any lit pass casts into it
             const rtx = this.rtx;
             if (rtx) {
-                rtx.build(frame, originZ, this.train);
+                rtx.build(frame, originZ, this.train, this.trees.rtxTrees);
             }
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
@@ -2169,6 +2180,7 @@ namespace GoldenLine {
         const rtxOn = args.rtx;
         const rtxView = args.rtxView;
         const rtxSharpCheck = args.rtxSharpCheck;
+        const noShadows = args.noShadows;
         const rtxQualityAt = args.rtxQualityAt;
         const rtxQualityAtValue = args.rtxQualityAtValue;
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
@@ -2214,20 +2226,18 @@ namespace GoldenLine {
             if (dlss5 && failure == "" && (!nr || nr.evaluations != TEST_FRAMES)) {
                 failure = `DLSS 5 ran ${nr ? nr.evaluations : 0} of ${TEST_FRAMES} frames`;
             }
+            // -rtx: the trees cast into the cascades only while the rays don't (-rtxShadows 0, the settings' checkbox)
+            if (rtxOn && failure == "") {
+                const batches = pass.treeCasterBatches();
+                if (pass.rtxShadows && !noShadows && batches > 0) {
+                    failure = `-rtx: the trees drew ${batches} caster batches into the cascades`;
+                } else if (!pass.rtxShadows && !noShadows && batches == 0) {
+                    failure = "-rtxShadows 0: the trees cast no cascade shadows";
+                }
+            }
             // -rtx: the trees in reach are in the TLAS, every one of them (first: too few in it fail the rest)
             if (rtxOn && failure == "") {
-                const rtxTrees = pass.rtxTrees();
-                if (!rtxTrees) {
-                    failure = "-rtx: the trees aren't in the ray-tracing scene";
-                } else {
-                    rtxTrees.readCounts();
-                    console.log(`RTX: trees ${rtxTrees.nearCount} near, ${rtxTrees.farCount} far, ${rtxTrees.overflow} over the ${rtxTrees.cap} room`);
-                    if (rtxTrees.overflow > 0) {
-                        failure = `-rtx: ${rtxTrees.overflow} trees didn't fit the TLAS's ${rtxTrees.cap}`;
-                    } else if (rtxTrees.nearCount + rtxTrees.farCount == 0) {
-                        failure = `-rtx: the TLAS holds no trees (${rtxTrees.nearCount} near, ${rtxTrees.farCount} far)`;
-                    }
-                }
+                failure = pass.rtxTreesFailure();
             }
             // -rtx: every chunk streamed in and every solid part of the train is in the TLAS
             const rtx = pass.rtx;

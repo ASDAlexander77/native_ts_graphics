@@ -46,8 +46,6 @@ export class RtxScene {
     private trainBlases: TriangleBlas[] = [];
     private trainRangeBlas: int[] = [];
     private trainRangeObject: int[] = [];
-    // the trees (setTrees), their instances written on the GPU after the CPU's
-    private trees: RtxTrees | null = null;
 
     constructor(app: App) {
         this.app = app;
@@ -135,11 +133,6 @@ export class RtxScene {
         this.trainAdded = true;
     }
 
-    /** The trees (TreeRenderer.rtxTrees), instanced from the next build on. */
-    setTrees(trees: RtxTrees) {
-        this.trees = trees;
-    }
-
     /**
      * A chunk streamed out: its BLAS leaves the next TLAS, and is freed now. (Frames still in flight may trace the TLASes
      * built over it: SceneAccelStructs holds the BLASes of its last 8 builds itself, core/donut_interop.cpp.)
@@ -166,9 +159,9 @@ export class RtxScene {
     /**
      * This frame's TLAS, in render space (z minus originZ), recorded into frame's command list: the chunks, then the
      * train as train.update() placed it this frame (its BLASes built the first time), then the trees in reach (after
-     * their culling this frame).
+     * their culling this frame; TreeRenderer.rtxTrees, their instances written on the GPU after the CPU's).
      */
-    build(frame: Frame, originZ: number, train: TrainRenderer) {
+    build(frame: Frame, originZ: number, train: TrainRenderer, trees: RtxTrees | null) {
         const t = this.transform;
         this.instances = 0;
         for (const chunk of this.chunks) {
@@ -192,7 +185,6 @@ export class RtxScene {
             this.instances++;
         }
         // the trees after the CPU's instances, written by the GPU
-        const trees = this.trees;
         if (trees) {
             trees.record(frame.getCommandList(), this.instances);
             frame.buildTopLevelASFromBuffer(this.tlas, trees.instanceBuffer, trees.cap);
