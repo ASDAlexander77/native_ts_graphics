@@ -210,7 +210,7 @@ export class TreeRenderer {
         // -rtx: the trees' BLASes, built from the same meshes
         if (this.rtx) {
             const rtxTrees = new RtxTrees(app);
-            rtxTrees.cap = Math.min(this.rtxTreeCap, RTX_TREE_CAP);
+            rtxTrees.cap = Math.max(0, Math.min(this.rtxTreeCap, RTX_TREE_CAP));
             rtxTrees.init(meshes, this.core, this.treeBuffer, this.slotBuffer, this.globalsBuffer, this.protoBuffer, this.foliage);
             this.rtxTrees = rtxTrees;
         }

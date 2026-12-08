@@ -1209,6 +1209,9 @@ namespace GoldenLine {
             if (rtxTrees.overflow > 0) {
                 return `-rtx: ${rtxTrees.overflow} trees didn't fit the TLAS's ${rtxTrees.cap}`;
             }
+            if (rtxTrees.nearAsFar > 0) {
+                return `-rtx: ${rtxTrees.nearAsFar} trees drawn as geometry were their far caster in the TLAS`;
+            }
             if (rtxTrees.nearCount + rtxTrees.farCount == 0) {
                 return `-rtx: the TLAS holds no trees (${rtxTrees.nearCount} near, ${rtxTrees.farCount} far)`;
             }

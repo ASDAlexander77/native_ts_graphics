@@ -57,9 +57,11 @@ export class RtxTrees {
     private fillPipeline: ComputePipelineHandle;
     private set: BindingSet = new BindingSet(null);
     private push: int[] = [0, 0, 0, 0];
-    private zeros: int[] = [0, 0, 0, 0];
-    // the counters read back (readCounts): near, far, taken, overflowed
-    private counts: int[] = [0, 0, 0, 0];
+    private zeros: int[] = [0, 0, 0, 0, 0];
+    // the counters read back (readCounts): near, far, taken (the last frame); overflowed, near trees given the far
+    // caster (all the frames: zeroed once)
+    private counts: int[] = [0, 0, 0, 0, 0];
+    private countersZeroed = false;
     // the bakes' micro-triangles left unknown, and all of them (the log's line)
     unknownMicroTriangles: int = 0;
     microTriangles: int = 0;
@@ -183,8 +185,8 @@ export class RtxTrees {
 
         // the pass
         this.instanceBuffer = app.createInstanceBuffer(RTX_CPU_INSTANCES + RTX_TREE_CAP, "RtxInstances");
-        this.counters = app.createRWStructuredBuffer(4, 4, "RtxTreeCounters");
-        this.readback = app.createReadbackBuffer(16, "RtxTreeCountersReadback");
+        this.counters = app.createRWStructuredBuffer(4, 5, "RtxTreeCounters");
+        this.readback = app.createReadbackBuffer(20, "RtxTreeCountersReadback");
         const file = "golden_line_trees.hlsl";
         const clearCS = app.createShaderWithDefine(file, "rtx_trees_clear_cs", ShaderType.Compute, "TREES_RTX", "1");
         const fillCS = app.createShaderWithDefine(file, "rtx_trees_cs", ShaderType.Compute, "TREES_RTX", "1");
@@ -222,19 +224,21 @@ export class RtxTrees {
     record(commandList: CommandList, base: int) {
         this.push[0] = base;
         this.push[1] = this.cap;
-        commandList.writeBuffer(this.counters, Ref(this.zeros[0]), 16);
+        // (this frame's counts; the run's once)
+        commandList.writeBuffer(this.counters, Ref(this.zeros[0]), this.countersZeroed ? 12 : 20);
+        this.countersZeroed = true;
         commandList.dispatchWithPushConstants(this.clearPipeline, this.set, Ref(this.push[0]), 16, Math.floor((this.cap + 63) / 64), 1, 1);
         commandList.dispatchWithPushConstants(this.fillPipeline, this.set, Ref(this.push[0]), 16, (VEG_SLOTS * VEG_SLOT_CAP) / 64, 1, 1);
-        commandList.copyBuffer(this.readback, 0, this.counters, 0, 16);
+        commandList.copyBuffer(this.readback, 0, this.counters, 0, 20);
     }
 
     /** The last frame's counters (-test's checks): waits for the GPU. */
     readCounts() {
         this.app.waitForIdle();
-        this.app.readBuffer(this.readback, Ref(this.counts[0]), 16);
+        this.app.readBuffer(this.readback, Ref(this.counts[0]), 20);
     }
 
-    /** readCounts's: the trees instanced near, far, and those that didn't fit. */
+    /** readCounts's: the trees instanced near and far (the last frame), those that didn't fit (all the frames). */
     get nearCount(): int {
         return this.counts[0];
     }
@@ -245,6 +249,11 @@ export class RtxTrees {
 
     get overflow(): int {
         return this.counts[3];
+    }
+
+    /** readCounts's: the trees given the far caster that the raster drew as geometry (all the frames). */
+    get nearAsFar(): int {
+        return this.counts[4];
     }
 
     /** For the shadow rays' alpha test (stage 3's micromaps): the trees' indices and texture coordinates. */

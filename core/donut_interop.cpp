@@ -8948,6 +8948,15 @@ extern "C"
             }
             cl->writeBuffer(instanceBuffer, written.data(), written.size() * sizeof(nvrhi::rt::InstanceDesc), 0);
         }
+        // (the BLASes the added instances read, as built: buildTopLevelAccelStruct puts them in that state itself, the
+        // buffer build doesn't, and a BLAS built earlier in this command list needs the barrier)
+        for (const nvrhi::rt::InstanceDesc& instance : pending)
+        {
+            if (instance.bottomLevelAS)
+            {
+                cl->setAccelStructState(instance.bottomLevelAS, nvrhi::ResourceStates::AccelStructBuildBlas);
+            }
+        }
         const nvrhi::rt::AccelStructBuildFlags buildFlags = accelStructs->topLevel->getDesc().buildFlags;
         const size_t count = pending.size() + static_cast<size_t>(gpuInstances);
         cl->beginMarker("TLAS Build (instance buffer)");

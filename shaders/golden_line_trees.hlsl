@@ -265,8 +265,9 @@ void finalize_cs(uint d : SV_DispatchThreadID)
 // ---------------------------------------------------------------------------------------------
 // -rtx (golden_line_rtxtrees.ts; not the original's): the trees in reach as instances of the ray-tracing
 // scene's TLAS, written after the CPU's (the chunks, the train) in its instance buffer. Placed as the
-// draws place them (treeInstance), without the wind; within RTX_TREE_NEAR as their full mesh (the leaves
-// in opacity micromaps), beyond it to RTX_TREE_FAR as their solid far caster.
+// draws place them (treeInstance), without the wind; within RTX_TREE_NEAR at the raster's level of detail (its
+// lodDist: the distance scaled by the lens) as their full mesh (the leaves in opacity micromaps), beyond it to
+// RTX_TREE_FAR as their solid far caster.
 
 struct RtxTreesPush
 {
@@ -282,7 +283,7 @@ DECLARE_PUSH_CONSTANTS(RtxTreesPush, rp, 1, 0);
 StructuredBuffer<uint2> t_rtxBlas : register(t11);
 // 64 bytes an instance (D3D12_RAYTRACING_INSTANCE_DESC, VkAccelerationStructureInstanceKHR)
 RWByteAddressBuffer u_instances : register(u0);
-// near, far, taken, overflowed
+// near, far, taken (this frame); overflowed, near trees given the far caster (since the start: -test's checks)
 RWStructuredBuffer<uint> u_rtxCounters : register(u1);
 
 static const float RTX_TREE_NEAR = 190;     // MID_SWITCH1: the raster draws real geometry to here
@@ -321,7 +322,8 @@ void rtx_trees_cs(uint id : SV_DispatchThreadID)
     {
         return;
     }
-    uint far = dist < RTX_TREE_NEAR ? 0 : 1;
+    // (near at the raster's level of detail: narrow lenses keep their real geometry further out, cull_cs's lodDist)
+    uint far = dist * tg.camLod.w < RTX_TREE_NEAR ? 0 : 1;
     uint k;
     InterlockedAdd(u_rtxCounters[2], 1, k);
     if (k >= rp.cap)
@@ -330,6 +332,11 @@ void rtx_trees_cs(uint id : SV_DispatchThreadID)
         return;
     }
     InterlockedAdd(u_rtxCounters[far], 1);
+    // (a tree the raster draws as geometry, near or as cards, at the lens's level of detail, must be its full mesh)
+    if (far == 1 && dist * tg.camLod.w < RTX_TREE_NEAR)
+    {
+        InterlockedAdd(u_rtxCounters[4], 1);
+    }
     // tree_vs's placement: scaled (wider by widthJitter), turned by the yaw about y, moved to the base
     float c = cos(inst.yaw);
     float s = sin(inst.yaw);
