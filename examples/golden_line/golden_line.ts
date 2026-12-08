@@ -2000,6 +2000,10 @@ namespace GoldenLine {
             // -rtx: this frame's ray-tracing scene, in render space, before any lit pass casts into it
             const rtx = this.rtx;
             if (rtx) {
+                // (-test: rays down onto the terrain around the camera, checked by rtxTerrainFailure)
+                if (this.args.test) {
+                    rtx.setProbe(this.cameraEye[0], this.cameraEye[1], this.cameraEye[2] - originZ);
+                }
                 rtx.build(frame, originZ, this.cameraEye[2], this.train, this.trees.rtxTrees, this.grass.rtxGrass, this.grass.reedCount,
                     this.rtxShadows && !this.args.noShadows, this.profile);
             }

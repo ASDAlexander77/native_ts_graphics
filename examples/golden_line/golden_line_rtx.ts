@@ -5,7 +5,7 @@
 //
 // Imported with `import { RtxScene } from "./golden_line_rtx";` (from examples/golden_line/).
 
-import { AccelStructBuildFlags, App, CommandList, Feature, Frame, SceneAccelStructs, TriangleBlas } from "../../core/donut";
+import { AccelStructBuildFlags, App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Feature, Frame, SceneAccelStructs, TriangleBlas } from "../../core/donut";
 import { RtxTerrain, RTX_TERRAIN_NEAR } from "./golden_line_rtxterrain";
 import { TrainRenderer } from "./golden_line_train";
 import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
@@ -30,6 +30,12 @@ export const RTX_KIND_GRASS: int = 2;
 // nvrhi::rt::InstanceFlags: no triangle culling (no effect on the shadow rays, traced without cull flags; for the later
 // stages' rays that may cull)
 const INSTANCE_NO_CULL: int = 1;
+// -test's probe (shaders/golden_line_rtxprobe.hlsl): a 3 x 3 grid of rays straight down onto the terrain, this far
+// apart (m), from this far above the camera, and 9 more from the camera down at a slant, reaching this far
+const PROBE_RAYS: int = 18;
+const PROBE_SPACING = 20.0;
+const PROBE_HEIGHT = 500.0;
+const PROBE_REACH = 5000.0;
 
 /** The ray-tracing scene: the BLASes and the TLAS over them. */
 @final
@@ -53,6 +59,16 @@ export class RtxScene {
     private trainBlases: TriangleBlas[] = [];
     private trainRangeBlas: int[] = [];
     private trainRangeObject: int[] = [];
+    // -test's terrain probe: made on the first setProbe; the camera (render space) it is cast around
+    private probeOn = false;
+    private probeConstants: f32[] = [<f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0,
+        <f32>0.0, <f32>0.0];
+    private probePipeline: ComputePipelineHandle | null = null;
+    private probeSet: BindingSet = new BindingSet(null);
+    private probeBuffer: BufferHandle | null = null;
+    private probeCB: BufferHandle | null = null;
+    private probeReadback: BufferHandle | null = null;
+    private probeResults: int[] = [];
 
     constructor(app: App, vulkan: boolean) {
         this.app = app;
@@ -217,17 +233,85 @@ export class RtxScene {
         if (profile) {
             profile.end(cl, PROFILE_TLAS);
         }
+        if (this.probeOn) {
+            this.recordProbe(cl);
+        }
     }
 
     /**
-     * -test's terrain checks (logs its line first): some chunk built as a cluster BLAS, none queued within
-     * RTX_TERRAIN_NEAR of cameraZ (world z). "" if they hold.
+     * -test: from now on each build() also casts the terrain probe's rays down around (x, y, z), the camera in render
+     * space; terrainFailure reads the last frame's.
+     */
+    setProbe(x: number, y: number, z: number) {
+        if (!this.probeOn) {
+            const app = this.app;
+            const cs = app.createShader("golden_line_rtxprobe.hlsl", "rtx_probe_cs", ShaderType.Compute);
+            const layoutDesc = BindingLayoutDesc.create();
+            layoutDesc.layoutVolatileConstantBuffer(0);
+            layoutDesc.layoutAccelStruct(0);
+            layoutDesc.layoutRawBufferUAV(0);
+            const layout = app.createBindingLayout(layoutDesc, ShaderType.Compute);
+            this.probeCB = app.createVolatileConstantBuffer(48, "RtxProbeConstants");
+            this.probeBuffer = app.createRawBuffer(PROBE_RAYS * 8, "RtxProbe");
+            this.probeReadback = app.createReadbackBuffer(PROBE_RAYS * 8, "RtxProbeReadback");
+            const setDesc = BindingSetDesc.create();
+            setDesc.bindEntireConstantBuffer(0, this.probeCB as BufferHandle);
+            setDesc.bindAccelStruct(0, this.tlas.getTopLevelAS());
+            setDesc.bindRawBufferUAV(0, this.probeBuffer as BufferHandle);
+            this.probeSet = app.createBindingSetForLayout(setDesc, layout);
+            this.probePipeline = app.createComputePipelineWithLayout(cs, layout);
+            app.releaseResource(cs);
+            for (let i = 0; i < PROBE_RAYS * 2; i++) {
+                this.probeResults.push(0);
+            }
+            this.probeOn = true;
+        }
+        const c = this.probeConstants;
+        c[0] = <f32>x;
+        c[1] = <f32>(y + PROBE_HEIGHT);
+        c[2] = <f32>z;
+        c[3] = <f32>PROBE_REACH;
+        c[4] = <f32>PROBE_SPACING;
+        c[8] = <f32>x;
+        c[9] = <f32>y;
+        c[10] = <f32>z;
+    }
+
+    private recordProbe(cl: CommandList) {
+        cl.writeBuffer(this.probeCB as BufferHandle, Ref(this.probeConstants[0]), 48);
+        cl.dispatch(this.probePipeline as ComputePipelineHandle, this.probeSet, 1, 1, 1);
+        cl.copyBuffer(this.probeReadback as BufferHandle, 0, this.probeBuffer as BufferHandle, 0, PROBE_RAYS * 8);
+    }
+
+    /** The probe's rays that hit the terrain in the last frame (setProbe; waits for the GPU). */
+    private probeHits(): int {
+        if (!this.probeOn) {
+            return -1;
+        }
+        this.app.waitForIdle();
+        this.app.readBuffer(this.probeReadback as BufferHandle, Ref(this.probeResults[0]), PROBE_RAYS * 8);
+        let hits: int = 0;
+        for (let i = 0; i < PROBE_RAYS; i++) {
+            hits += this.probeResults[i * 2] != 0 ? 1 : 0;
+        }
+        return hits;
+    }
+
+    /**
+     * -test's terrain checks (logs its lines first): some chunk built as a cluster BLAS, the probe's rays (setProbe) all
+     * hitting the terrain, none queued within RTX_TERRAIN_NEAR of cameraZ (world z). "" if they hold.
      */
     terrainFailure(cameraZ: number): string {
         const terrain = this.terrain;
         console.log(`RTX: terrain ${terrain.instanceCount()} chunks as cluster BLASes, ${terrain.clusters} clusters, at most ${terrain.mostBuilds} built in a frame`);
         if (terrain.built == 0) {
             return "-rtx: no chunk is a cluster BLAS";
+        }
+        // (rays must hit it: the TLAS may hold a chunk they miss)
+        const hits = this.probeHits();
+        console.log(`RTX terrain probe: ${hits} of ${PROBE_RAYS} rays hit the terrain`);
+        if (hits != PROBE_RAYS) {
+            return `-rtx: ${PROBE_RAYS - hits} of ${PROBE_RAYS} probe rays missed the terrain's cluster BLASes`;
         }
         const near = terrain.queuedNear(cameraZ, RTX_TERRAIN_NEAR);
         if (near > 0) {
@@ -241,7 +325,6 @@ export class RtxScene {
         return this.terrain.instanceCount() + this.terrain.queued();
     }
 
-    /** Frees the cluster operations' buffers: before the app. */
     /** Frees the cluster operations, and first the cluster buffers of grass (the RtxGrass build() was given). */
     destroy(grass: RtxGrass | null) {
         if (grass && !this.clas.isNull()) {

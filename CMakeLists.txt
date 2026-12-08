@@ -3804,7 +3804,7 @@ donut_compile_shaders_all_platforms(
     PROJECT_NAME "Golden Line"
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line.cfg
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_common.hlsli
-        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_trees.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_water.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_trees.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_water.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_rtxprobe.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_grass.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsli ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_interior.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_structures.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_hud.hlsl
@@ -3845,7 +3845,7 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     # (the trees' count, then the opening take's shadow-box checks, the train's and the trees': not skipped by a changed
     # default)
     set_tests_properties(golden_line.rtx.dx12 golden_line.rtx.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "RTX: terrain [1-9][0-9]* chunks as cluster BLASes[^\r\n]*[\r\n]+RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+RTX: grass [1-9][0-9]* clumps, [1-9][0-9]* clusters in [1-9][0-9]* tiles [^\r\n]*, 0 over the room[\r\n]+RTX shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX tree shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX crown: [^\r\n]*[\r\n]+RTX grass shadow: [0-9.]+ [^\r\n]*[\r\n]+RTX grass lit: [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
+        PASS_REGULAR_EXPRESSION "RTX: terrain [1-9][0-9]* chunks as cluster BLASes[^\r\n]*[\r\n]+RTX terrain probe: 18 of 18 rays hit the terrain[\r\n]+RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+RTX: grass [1-9][0-9]* clumps, [1-9][0-9]* clusters in [1-9][0-9]* tiles [^\r\n]*, 0 over the room[\r\n]+RTX shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX tree shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX crown: [^\r\n]*[\r\n]+RTX grass shadow: [0-9.]+ [^\r\n]*[\r\n]+RTX grass lit: [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
     # the floating origin's step under the train, the coach and the bore from inside, the shadows back on the cascades
     add_tslang_example_test(golden_line SUFFIX rtx_trainz ARGS -rtx -trainz 1020)
     add_tslang_example_test(golden_line SUFFIX rtx_seat ARGS -rtx -shot seat)
