@@ -3881,6 +3881,21 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     add_tslang_example_test(golden_line SUFFIX rtx_sharp ARGS -rtx -rtxSharpCheck)
     # DLSS-RR's quality changed while running (its targets and feature made again)
     add_tslang_example_test(golden_line SUFFIX rtx_quality_switch ARGS -rtx -rtxQualityAt 10 0)
+    # DLSS 5 over the RTX frame: its guides at the output's size, the train's motion into both guide sets; a quality
+    # change while it runs; and no guide view under it
+    add_tslang_example_test(golden_line SUFFIX rtx_dlss5 ARGS -rtx -dlss5)
+    set_tests_properties(golden_line.rtx_dlss5.dx12 golden_line.rtx_dlss5.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX: train motion into DLSS-RR's guides 29 frames, DLSS 5's 29[\r\n]+DLSS 5 ran 30 frames, 1 resets"
+        # (a PASS regex overrides the exit code: a failed check must fail the test by its message)
+        FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|Test FAILED|uncaught")
+    add_tslang_example_test(golden_line SUFFIX rtx_dlss5_quality_switch ARGS -rtx -dlss5 -rtxQualityAt 10 0)
+    add_test(NAME golden_line.rtx_dlss5_view
+        COMMAND golden_line -dx12 -rtx -dlss5 -rtxView 2 -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtx_dlss5_view PROPERTIES
+        PASS_REGULAR_EXPRESSION "-dlss5 can't be combined with -rtxView or -rtxSharpCheck"
+        LABELS dx12
+        TIMEOUT 300)
     # the other qualities DLSS-RR has (2 by default, 0 above, 5 in rtx_sharp), and the one it hasn't
     add_tslang_example_test(golden_line SUFFIX rtx_balanced ARGS -rtx -rtxQuality 1)
     add_tslang_example_test(golden_line SUFFIX rtx_ultra_performance ARGS -rtx -rtxQuality 3)

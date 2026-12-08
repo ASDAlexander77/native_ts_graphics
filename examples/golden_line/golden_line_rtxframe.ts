@@ -7,7 +7,7 @@
 //
 // Imported with `import { RtxFrame } from "./golden_line_rtxframe";` (from examples/golden_line/).
 
-import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Dlss, DlssRayReconstruction, Frame, GraphicsPipelineDesc }
+import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Dlss, DlssNeuralRendering, DlssRayReconstruction, Frame, GraphicsPipelineDesc }
     from "../../core/donut";
 
 // the jitter's sequence: Halton (2, 3), this many phases
@@ -102,6 +102,11 @@ export class RtxFrame {
         depthDesc.layoutPushConstants(1, 16);
         depthDesc.layoutTextureSRV(0);
         this.depthLayout = app.createBindingLayout(depthDesc, ShaderType.All);
+    }
+
+    /** DLSS 5 (-dlss5) from this NGX instance, as rtxpt shares one: null where it isn't to be had. */
+    createNeuralRendering(): DlssNeuralRendering {
+        return this.app.createDlssNeuralRendering(this.dlss);
     }
 
     /**
