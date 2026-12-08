@@ -10,13 +10,17 @@ import { RtxTerrain, RTX_TERRAIN_NEAR } from "./golden_line_rtxterrain";
 import { TrainRenderer } from "./golden_line_train";
 import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
 import { Clas } from "../../core/clas";
+import { RtxGrass, RTX_GRASS_TILES } from "./golden_line_rtxgrass";
+import { GpuProfile, PROFILE_GRASS, PROFILE_TERRAIN, PROFILE_TLAS } from "./golden_line_profile";
 
-// the most instances the TLAS's CPU part holds (chunks, train ranges; the trees come after them, RTX_TREE_CAP more)
+// the most instances the TLAS's CPU part holds (chunks, train ranges; the grass' tiles come after them, RTX_GRASS_TILES,
+// then the trees, RTX_TREE_CAP more)
 export const RTX_MAX_INSTANCES: int = 8192;
 // instance masks: what a ray may hit
 export const RTX_MASK_TERRAIN: int = 1;
 export const RTX_MASK_TRAIN: int = 2;
 export const RTX_MASK_TREES: int = 4;
+export const RTX_MASK_GRASS: int = 8;
 // instance ID kinds: the ID's bits from RTX_ID_KIND_SHIFT on say what an instance is (golden_line_shadow.hlsli's
 // rtxCandidateSolid picks the alpha test by it), the payload below them (a chunk's index, a tree's prototype)
 export const RTX_ID_KIND_SHIFT: int = 20;
@@ -71,7 +75,7 @@ export class RtxScene {
             throw new Error("-rtx: cluster acceleration structures aren't available here (D3D12 preview ClustersAndPTLASSupported, Vulkan VK_NV_cluster_acceleration_structure)");
         }
         this.clas = clas;
-        this.tlas = this.app.createTopLevelAS(RTX_MAX_INSTANCES + RTX_TREE_CAP);
+        this.tlas = this.app.createTopLevelAS(RTX_MAX_INSTANCES + RTX_GRASS_TILES + RTX_TREE_CAP);
         if (this.tlas.isNull()) {
             throw new Error("-rtx: the top-level acceleration structure can't be made");
         }
@@ -153,13 +157,22 @@ export class RtxScene {
      * This frame's TLAS, in render space (z minus originZ), recorded into frame's command list: the chunk nearest cameraZ
      * (world z) still queued built first; then the built chunks, the train as train.update() placed it this frame (its
      * BLASes built the first time), then the trees in reach (after their culling this frame; TreeRenderer.rtxTrees, their
-     * instances written on the GPU after the CPU's).
+     * instances written on the GPU after the CPU's and the grass'). grass (GrassRenderer.rtxGrass): the grass, wheat
+     * and reeds near the camera, from cluster templates (after the placement this frame), reedCount reeds; none while
+     * the rays are off (rays false). profile (-profile): the build's parts timed.
      */
-    build(frame: Frame, originZ: number, cameraZ: number, train: TrainRenderer, trees: RtxTrees | null) {
+    build(frame: Frame, originZ: number, cameraZ: number, train: TrainRenderer, trees: RtxTrees | null, grass: RtxGrass | null,
+        reedCount: int, rays: boolean, profile: GpuProfile | null) {
         const t = this.transform;
         const cl = frame.getCommandList();
         // the nearest queued chunk's clusters and BLAS, before the TLAS reads them
+        if (profile) {
+            profile.begin(cl, PROFILE_TERRAIN);
+        }
         this.terrain.update(cl, this.clas, cameraZ);
+        if (profile) {
+            profile.end(cl, PROFILE_TERRAIN);
+        }
         this.terrain.addInstances(this.tlas, originZ, RTX_MASK_TERRAIN, INSTANCE_NO_CULL, t);
         this.instances = this.terrain.instanceCount();
         if (!this.trainAdded) {
@@ -171,15 +184,38 @@ export class RtxScene {
                 INSTANCE_NO_CULL, Ref(t[0]));
             this.instances++;
         }
-        // the trees after the CPU's instances, written by the GPU (the cluster BLASes' addresses need the buffer build)
+        // the grass' tiles, then the trees after the CPU's instances, written by the GPU (the cluster BLASes' addresses
+        // need the buffer build)
+        let instanceBuffer: BufferHandle;
         if (trees) {
-            trees.record(cl, this.instances);
-            frame.buildTopLevelASFromBuffer(this.tlas, trees.instanceBuffer, trees.cap);
+            instanceBuffer = trees.instanceBuffer;
         } else {
             if (!this.ownInstances) {
-                this.ownInstances = this.app.createInstanceBuffer(RTX_MAX_INSTANCES, "RtxInstances");
+                this.ownInstances = this.app.createInstanceBuffer(RTX_MAX_INSTANCES + RTX_GRASS_TILES, "RtxInstances");
             }
-            frame.buildTopLevelASFromBuffer(this.tlas, this.ownInstances as BufferHandle, 0);
+            instanceBuffer = this.ownInstances as BufferHandle;
+        }
+        let gpuInstances: int = 0;
+        if (grass) {
+            if (profile) {
+                profile.begin(cl, PROFILE_GRASS);
+            }
+            grass.record(cl, this.clas, instanceBuffer, this.instances, reedCount, rays);
+            if (profile) {
+                profile.end(cl, PROFILE_GRASS);
+            }
+            gpuInstances = RTX_GRASS_TILES;
+        }
+        if (trees) {
+            trees.record(cl, this.instances + gpuInstances);
+            gpuInstances += trees.cap;
+        }
+        if (profile) {
+            profile.begin(cl, PROFILE_TLAS);
+        }
+        frame.buildTopLevelASFromBuffer(this.tlas, instanceBuffer, gpuInstances);
+        if (profile) {
+            profile.end(cl, PROFILE_TLAS);
         }
     }
 
@@ -206,7 +242,11 @@ export class RtxScene {
     }
 
     /** Frees the cluster operations' buffers: before the app. */
-    destroy() {
+    /** Frees the cluster operations, and first the cluster buffers of grass (the RtxGrass build() was given). */
+    destroy(grass: RtxGrass | null) {
+        if (grass && !this.clas.isNull()) {
+            grass.destroy(this.clas);
+        }
         if (!this.clas.isNull()) {
             this.clas.destroy();
             this.clas = new Clas(null);

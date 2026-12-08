@@ -15,6 +15,7 @@ import { World, TerrainMesh } from "./golden_line_world";
 import { MipLevel } from "./golden_line_textures";
 import { WaterSource } from "./golden_line_watercore";
 import { litPixelShader } from "./golden_line_rtxshader";
+import { RtxGrass, RTX_GRASS_CAP, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
 import {
     GrassCore, GroundStrip, GRASS_WINDOW, GRASS_ROWS, GRASS_TEXELS, GRASS_BUCKETS, GRASS_CANDIDATES, GRASS_DRAWS, GRASS_DRAW_ALPHA,
     REED_DRAW, REED_CAPACITY, GRASS_VERTEX_FLOATS, GRASS_GLOBAL_FLOATS,
@@ -36,6 +37,13 @@ export class GrassRenderer {
     multisampled = false;
     /** -rtx (before init): the lit pixel shaders that cast the sun's shadow rays (golden_line_rtxshader.ts). */
     rtx = false;
+    /** -rtx (before init): on Vulkan (the cluster arguments' layout). */
+    rtxVulkan = false;
+    /** -rtx (before init): the ray-traced grass' radius (m) and the most clumps it may take (-rtxGrassRadius, -rtxGrassCap). */
+    rtxGrassRadius = RTX_GRASS_RADIUS;
+    rtxGrassCap: int = RTX_GRASS_CAP;
+    /** -rtx: the grass near the camera in the ray-tracing scene (golden_line_rtxgrass.ts), made by init. */
+    rtxGrass: RtxGrass | null = null;
 
     private app: App;
     private core: GrassCore;
@@ -138,6 +146,13 @@ export class GrassRenderer {
         this.counterBuffer = app.createRWStructuredBuffer(4, GRASS_BUCKETS, "GrassCounters");
         this.globalsBuffer = app.createVolatileConstantBuffer(GRASS_GLOBAL_FLOATS * 4, "GrassGlobals");
         this.reedBuffer = app.createStructuredBuffer(16, REED_CAPACITY * 2, "Reeds");
+        if (this.rtx) {
+            const rtxGrass = new RtxGrass(app, this.rtxVulkan);
+            rtxGrass.radius = this.rtxGrassRadius;
+            rtxGrass.cap = Math.max(0, Math.min(this.rtxGrassCap, RTX_GRASS_CAP));
+            rtxGrass.init(meshes, this.atlas, sceneGlobals, this.globalsBuffer, noise, wrap, this.recordBuffer, this.counterBuffer, this.reedBuffer);
+            this.rtxGrass = rtxGrass;
+        }
 
         const placeLayoutDesc = BindingLayoutDesc.create();
         placeLayoutDesc.layoutVolatileConstantBuffer(2);
@@ -289,6 +304,11 @@ export class GrassRenderer {
         commandList.writeBuffer(this.globalsBuffer, Ref(core.globals[0]), GRASS_GLOBAL_FLOATS * 4);
         commandList.dispatch(this.placePipeline, this.placeSet, (GRASS_CANDIDATES + 63) / 64, 1, 1);
         commandList.dispatch(this.finalizePipeline, this.placeSet, 1, 1, 1);
+    }
+
+    /** The reed clumps near the camera this frame (the ray-traced grass' count of them). */
+    get reedCount(): int {
+        return this.core.reedCount;
     }
 
     // The frame's grass and reeds (never in the water's mirror: grass.js's NO_REFLECT layer).

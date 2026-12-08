@@ -365,6 +365,17 @@ float3 shadeBlade(Blade b, float3 world, float horizon, float shadow)
     return applyFog(max(direct + indirect + b.emissive, 0), world);
 }
 
+// The sun reaching a blade (sunShadow); with -rtx its rays start RTX_GRASS_TMIN out: the blades sway in the raster
+// and face the camera, in the TLAS they face the sun.
+float grassSunShadow(float3 world, float2 pixel)
+{
+#if GL_RTX_SHADOWS
+    return sunShadowRays(world, pixel, RTX_MASK_ALL, max(rsh.rtx.z, RTX_GRASS_TMIN));
+#else
+    return sunShadow(world, pixel);
+#endif
+}
+
 float sharpAlpha(float a)
 {
     return saturate((a - 0.4) / max(fwidth(a), 0.03) + 0.5);
@@ -396,6 +407,45 @@ float3 turnBy(float3 v, float cs, float sn)
     return float3(v.x * cs + v.z * sn, v.y, v.z * cs - v.x * sn);
 }
 
+// A clump vertex where the wind has it (render space; before its ribbon is turned to face anything): its position
+// (x, z metres around the clump, y in units of its height), height fraction t and blade random; the clump's type and
+// records A (base, height) and D (gust, wave phase); its yaw's cosine and sine, the wave and the gust for the colour.
+// grass_vs's, and the ray-traced grass' (GRASS_RTX), so their blades sway alike.
+float3 grassSwayedPosition(float3 position, float t, float bladeRnd, uint type, float4 A, float rnd, float4 D, out float cs,
+    out float sn, out float wave, out float gust)
+{
+    float3 base = A.xyz;
+    float H = A.w;
+    float yaw = frac(rnd * 17.31) * 6.2832;
+    cs = cos(yaw);
+    sn = sin(yaw);
+    float spread = frac(rnd * 5.77) * 0.28 + 0.88;
+    float3 local = position * float3(spread, H, spread);
+    float3 world = turnBy(local, cs, sn) + base;
+    // Grass clumps lean and splay each its own way; standing wheat stays upright.
+    if (type == GRASS)
+    {
+        float heel = frac(rnd * 29.17) * 6.2832;
+        float f = frac(rnd * 43.7);
+        float slump = f * f * 0.55 * H * (t * t);
+        world.x += cos(heel) * slump;
+        world.z += sin(heel) * slump;
+    }
+
+    // Wind: gusts roll across the crop in waves; each stalk adds its own quick flutter.
+    float2 dir = gg.wind.xy;
+    float time = gg.wind.z;
+    gust = D.x;
+    wave = sin(dot(base.xz, dir) * 0.42 - time * 2.5 + D.y) * 0.5 + 0.5;
+    float press = gust * (wave * 0.7 + 0.5);
+    float bend = (press * 0.26 + 0.035) * H * gg.wind.w * (t * t);
+    float flutter = sin(time * 4.4 + bladeRnd * 31 + t * 2.2) * 0.016 * (gust + 0.35) * (t * t);
+    world.x += dir.x * bend - dir.y * flutter;
+    world.z += dir.y * bend + dir.x * flutter;
+    world.y -= bend * bend * 0.55 / max(H, 0.12);
+    return world;
+}
+
 void grass_vs(GrassVertex v, uint instance : SV_InstanceID, out GrassVaryings o)
 {
     uint type = draw.type;
@@ -417,33 +467,11 @@ void grass_vs(GrassVertex v, uint instance : SV_InstanceID, out GrassVaryings o)
     float part = v.blade.z;
     float bladeRnd = frac(v.blade.w * 7.13 + rnd * 3.7);
 
-    float yaw = frac(rnd * 17.31) * 6.2832;
-    float cs = cos(yaw);
-    float sn = sin(yaw);
-    float spread = frac(rnd * 5.77) * 0.28 + 0.88;
-    float3 local = v.position * float3(spread, H, spread);
-    float3 world = turnBy(local, cs, sn) + base;
-    // Grass clumps lean and splay each its own way; standing wheat stays upright.
-    if (type == GRASS)
-    {
-        float heel = frac(rnd * 29.17) * 6.2832;
-        float f = frac(rnd * 43.7);
-        float slump = f * f * 0.55 * H * (t * t);
-        world.x += cos(heel) * slump;
-        world.z += sin(heel) * slump;
-    }
-
-    // Wind: gusts roll across the crop in waves; each stalk adds its own quick flutter.
-    float2 dir = gg.wind.xy;
-    float time = gg.wind.z;
-    float gust = D.x;
-    float wave = sin(dot(base.xz, dir) * 0.42 - time * 2.5 + D.y) * 0.5 + 0.5;
-    float press = gust * (wave * 0.7 + 0.5);
-    float bend = (press * 0.26 + 0.035) * H * gg.wind.w * (t * t);
-    float flutter = sin(time * 4.4 + bladeRnd * 31 + t * 2.2) * 0.016 * (gust + 0.35) * (t * t);
-    world.x += dir.x * bend - dir.y * flutter;
-    world.z += dir.y * bend + dir.x * flutter;
-    world.y -= bend * bend * 0.55 / max(H, 0.12);
+    float cs;
+    float sn;
+    float wave;
+    float gust;
+    float3 world = grassSwayedPosition(v.position, t, bladeRnd, type, A, rnd, D, cs, sn, wave, gust);
 
     // Turn ribbons and cards to the camera, never letting a blade fall below about one pixel.
     float3 toCam = g.cameraPos.xyz - world;
@@ -603,7 +631,7 @@ float4 grassShade(GrassVaryings i, float3 surface, float mask, bool alpha)
     b.emissive = surface * lerp(g.mid.rgb, g.horizonSun.rgb, sunVisible() * 0.45) * 0.2 * (lift * 0.8 + 0.2) * bloomDim * own
         * groundFill();
     // (grass.js: read 7 cm up, clear of the ground's own shadow)
-    return float4(shadeBlade(b, i.world, i.info.x, sunShadow(i.world + float3(0, 0.07, 0), i.position.xy)), 1);
+    return float4(shadeBlade(b, i.world, i.info.x, grassSunShadow(i.world + float3(0, 0.07, 0), i.position.xy)), 1);
 }
 
 float4 grass_ps(GrassVaryings i) : SV_Target
@@ -656,23 +684,34 @@ struct ReedVaryings
     float height : HEIGHT;
 };
 
+// A reed vertex where the wind has it (from the reeds' anchor z; before its blade is turned to face anything): its
+// position and blade, the clump's (x, y, z from the anchor, horizontal scale) and (vertical scale, yaw); t its height
+// fraction. reed_vs's, and the ray-traced reeds' (GRASS_RTX).
+float3 reedSwayedPosition(float3 position, float4 blade, float4 a, float4 b, out float t)
+{
+    float cs = cos(b.y);
+    float sn = sin(b.y);
+    float anchorZ = gg.reeds.x;
+    t = saturate(blade.y / 1.9);                       // reed heights are in metres
+    float3 world3 = turnBy(position * float3(a.w, b.x, a.w), cs, sn) + a.xyz;
+    float2 flat = world3.xz + float2(0, anchorZ);
+    float gust = gustAt(flat);
+    float bend = (gust * 0.2 + 0.04) * gg.wind.w * (t * t);
+    float flutter = sin(gg.wind.z * 3.1 + blade.w * 31 + world3.x * 1.7) * 0.03 * (t * t);
+    world3.x += gg.wind.x * bend + flutter;
+    world3.z += gg.wind.y * bend - flutter * 0.6;
+    return world3;
+}
+
 void reed_vs(ReedVertex v, uint instance : SV_InstanceID, out ReedVaryings o)
 {
     // Per clump: (x, y, z from the anchor, horizontal scale), (vertical scale, yaw).
     float4 a = t_reeds[instance * 2];
     float4 b = t_reeds[instance * 2 + 1];
-    float cs = cos(b.y);
-    float sn = sin(b.y);
     float anchorZ = gg.reeds.x;
-    float t = saturate(v.blade.y / 1.9);                       // reed heights are in metres
-    float3 world3 = turnBy(v.position * float3(a.w, b.x, a.w), cs, sn) + a.xyz;
+    float t;
+    float3 world3 = reedSwayedPosition(v.position, v.blade, a, b, t);
     float rnd = hash(instance + 7);
-    float2 flat = world3.xz + float2(0, anchorZ);
-    float gust = gustAt(flat);
-    float bend = (gust * 0.2 + 0.04) * gg.wind.w * (t * t);
-    float flutter = sin(gg.wind.z * 3.1 + v.blade.w * 31 + world3.x * 1.7) * 0.03 * (t * t);
-    world3.x += gg.wind.x * bend + flutter;
-    world3.z += gg.wind.y * bend - flutter * 0.6;
     float3 toCam = g.cameraPos.xyz - (world3 + float3(0, 0, anchorZ));
     float dist = max(length(toCam), 0.1);
     float3 sideRaw = cross(float3(0, 1, 0), toCam / dist);
@@ -714,8 +753,342 @@ float4 reed_ps(ReedVaryings i) : SV_Target
         * pow(saturate(dot(normalize(i.world - g.cameraPos.xyz), g.sunDir.xyz)), 4) * pow(max(i.height, 1e-6), 2.4) * 0.35;
     // (the reeds carry no baked hill shadow)
     // (reeds.js: the shadows read 15 cm up)
-    return float4(shadeBlade(b, i.world, -100.0, sunShadow(i.world + float3(0, 0.15, 0), i.position.xy)), alpha);
+    return float4(shadeBlade(b, i.world, -100.0, grassSunShadow(i.world + float3(0, 0.15, 0), i.position.xy)), alpha);
 }
+
+
+// ---------------------------------------------------------------------------------------------
+// -rtx: the grass in the ray-tracing scene (examples/golden_line/golden_line_rtxgrass.ts), RTX Mega Geometry's
+// clusters instantiated from templates every frame. rtx_grass_bin_cs takes the placed clumps of the near and middle
+// rings and the reeds within the radius, allots their clusters and vertices, and counts them into square tiles
+// around the camera; rtx_grass_scan_cs makes the tiles' cluster ranges and a cluster BLAS's arguments per non-empty
+// tile; rtx_grass_write_cs writes each clump's swayed vertices (as grass_vs and reed_vs sway them, the blades
+// turned to the sun) and its template clusters' instantiate arguments in its tile's range; after the CPU's
+// instantiation and BLAS builds, rtx_grass_instances_cs writes a TLAS instance per non-empty tile.
+
+#ifdef GRASS_RTX
+
+struct RtxGrassParams
+{
+    uint4 counts;    // the TLAS's first grass instance, reeds, the clusters' and the vertices' caps
+    uint4 limits;    // the clumps' cap; the CLAS address array's address (lo, hi); the vertices' address lo
+    uint4 more;      // the vertices' address hi
+    uint4 reach;     // x: the radius (mm; 0: no grass); y: the tile (mm)
+};
+
+cbuffer c_RtxGrass : register(b3)
+{
+    RtxGrassParams rp;
+};
+
+StructuredBuffer<uint> t_bucketCounts : register(t10);   // the placement's counters, per bucket
+// per clump type (9: draws 0..7, the reeds): first template cluster, clusters, vertices; then per template cluster:
+// its first vertex in t_rtxTemplateVertices, its vertices
+ByteAddressBuffer t_rtxTemplates : register(t11);
+// per template vertex: position (xyz), tangent (xyz), blade (xyzw): 10 floats
+ByteAddressBuffer t_rtxTemplateVertices : register(t12);
+ByteAddressBuffer t_rtxTemplateAddresses : register(t13);   // the templates' GPU addresses (8 bytes each)
+ByteAddressBuffer t_rtxBlasAddresses : register(t14);       // the tiles' cluster BLASes' (8 bytes each)
+// 0 clumps, 1 clusters, 2 vertices, 3 overflowed (since the start), 4 non-empty tiles, 5 clusters placed;
+// from byte 32: the tiles' clusters, cursors, first clusters, then the non-empty tiles in order
+RWByteAddressBuffer u_rtxState : register(u0);
+RWByteAddressBuffer u_rtxItems : register(u1);              // per clump: source, tile, first vertex
+RWByteAddressBuffer u_rtxInstantiate : register(u2);        // 32 bytes per cluster
+RWByteAddressBuffer u_rtxVertices : register(u3);           // float3 per vertex
+RWByteAddressBuffer u_rtxBlasArgs : register(u4);           // 16 bytes per non-empty tile
+RWByteAddressBuffer u_rtxInstances : register(u5);          // the TLAS's instance buffer
+RWByteAddressBuffer u_rtxInstantiateCount : register(u6);
+RWByteAddressBuffer u_rtxBlasCount : register(u7);
+
+static const uint RTX_GRASS_TILE_SIDE = 15;
+static const uint RTX_GRASS_TILES = RTX_GRASS_TILE_SIDE * RTX_GRASS_TILE_SIDE;
+static const uint RTX_STATE_TILES = 8 * 4;
+static const uint RTX_STATE_CURSORS = RTX_STATE_TILES + RTX_GRASS_TILES * 4;
+static const uint RTX_STATE_FIRST = RTX_STATE_CURSORS + RTX_GRASS_TILES * 4;
+static const uint RTX_STATE_NONEMPTY = RTX_STATE_FIRST + RTX_GRASS_TILES * 4;
+static const uint RTX_REED_TYPE = 8;
+static const uint RTX_ID_GRASS = 2u << 20;   // golden_line_rtx.ts's instance ID kind (RTX_KIND_GRASS << RTX_ID_KIND_SHIFT)
+static const uint RTX_MASK_GRASS = 8;
+static const uint RTX_GRASS_NO_CULL = 1;
+
+// The clump types a record of bucket b draws (golden_line_grasscore.ts's GRASS_DRAW_BUCKET): the first and how many.
+void bucketTypes(uint b, out uint first, out uint count)
+{
+    first = b == 0 ? 0 : b == 1 ? 2 : b + 2;
+    count = b < 2 ? 2 : 1;
+}
+
+// A clump type's material (GRASS_DRAW_TYPE): WHEAT, GRASS, FLOWER.
+uint typeMaterial(uint type)
+{
+    return type < 2 ? WHEAT : type < 4 ? GRASS : type == 4 ? FLOWER : type - 5;
+}
+
+uint4 typeInfo(uint type)
+{
+    return t_rtxTemplates.Load4(type * 16);
+}
+
+// The source of item: its bucket (6: the reeds) and index; its render-space base.
+bool sourceOf(uint id, out uint bucket, out uint index, out float3 base)
+{
+    uint at = id;
+    for (uint b = 0; b < 6; b++)
+    {
+        uint cap = bucketCap(b);
+        if (at < cap)
+        {
+            bucket = b;
+            index = at;
+            base = t_records[(bucketOffset(b) + at) * 4].xyz;
+            return at < min(t_bucketCounts[b], cap);
+        }
+        at -= cap;
+    }
+    bucket = 6;
+    index = at;
+    base = 0;
+    // (the dispatch's last threads lie past the reeds' buffer: read only the reeds near the camera)
+    if (at >= rp.counts.y)
+    {
+        return false;
+    }
+    base = t_reeds[at * 2].xyz + float3(0, 0, gg.reeds.x);
+    return true;
+}
+
+[numthreads(64, 1, 1)]
+void rtx_grass_bin_cs(uint id : SV_DispatchThreadID)
+{
+    uint bucket;
+    uint index;
+    float3 base;
+    if (!sourceOf(id, bucket, index, base))
+    {
+        return;
+    }
+    float2 d = base.xz - gg.cam.xz;
+    float radius = rp.reach.x * 0.001;
+    if (rp.reach.x == 0 || dot(d, d) > radius * radius)
+    {
+        return;
+    }
+    int2 cell = int2(floor(d / (rp.reach.y * 0.001))) + int(RTX_GRASS_TILE_SIDE / 2);
+    if (any(cell < 0) || any(cell >= int(RTX_GRASS_TILE_SIDE)))
+    {
+        return;
+    }
+    uint tile = uint(cell.y) * RTX_GRASS_TILE_SIDE + uint(cell.x);
+    uint first;
+    uint count;
+    if (bucket == 6)
+    {
+        first = RTX_REED_TYPE;
+        count = 1;
+    }
+    else
+    {
+        bucketTypes(bucket, first, count);
+    }
+    uint clusters = 0;
+    uint vertices = 0;
+    for (uint k = 0; k < count; k++)
+    {
+        uint4 info = typeInfo(first + k);
+        clusters += info.y;
+        vertices += info.z;
+    }
+    uint item;
+    uint cluster0;
+    uint vertex0;
+    u_rtxState.InterlockedAdd(0, 1, item);
+    u_rtxState.InterlockedAdd(4, clusters, cluster0);
+    u_rtxState.InterlockedAdd(8, vertices, vertex0);
+    if (item >= rp.limits.x || cluster0 + clusters > rp.counts.z || vertex0 + vertices > rp.counts.w)
+    {
+        uint ignored;
+        u_rtxState.InterlockedAdd(12, 1, ignored);
+        if (item < rp.limits.x)
+        {
+            // (an item slot no clump fills)
+            u_rtxItems.Store4(item * 16, uint4(0xFFFFFFFF, 0, 0, 0));
+        }
+        return;
+    }
+    uint ignored2;
+    u_rtxState.InterlockedAdd(RTX_STATE_TILES + tile * 4, clusters, ignored2);
+    u_rtxItems.Store4(item * 16, uint4(bucket << 24 | index, tile, vertex0, 0));
+}
+
+[numthreads(1, 1, 1)]
+void rtx_grass_scan_cs()
+{
+    uint start = 0;
+    uint nonEmpty = 0;
+    for (uint tile = 0; tile < RTX_GRASS_TILES; tile++)
+    {
+        uint n = u_rtxState.Load(RTX_STATE_TILES + tile * 4);
+        u_rtxState.Store(RTX_STATE_FIRST + tile * 4, start);
+        if (n > 0)
+        {
+            // the tile's cluster BLAS: its CLASes' count, their addresses' stride and array (its range's)
+            uint offset = start * 8;
+            uint lo = rp.limits.y + offset;
+            uint hi = rp.limits.z + (lo < rp.limits.y ? 1 : 0);
+            u_rtxBlasArgs.Store4(nonEmpty * 16, uint4(n, 8, lo, hi));
+            u_rtxState.Store(RTX_STATE_NONEMPTY + nonEmpty * 4, tile);
+            nonEmpty++;
+        }
+        start += n;
+    }
+    u_rtxState.Store(16, nonEmpty);
+    u_rtxState.Store(20, start);
+    u_rtxInstantiateCount.Store(0, start);
+    u_rtxBlasCount.Store(0, nonEmpty);
+}
+
+// A grass vertex's position for the rays: swayed as grass_vs sways it, its ribbon turned to the sun (L) at its own
+// width (no pixel's widening).
+float3 rtxGrassVertex(float3 position, float3 tangent, float4 blade, uint material, float4 A, float4 Bi, float4 D, float3 L)
+{
+    float rnd = Bi.x;
+    float t = blade.y;
+    float part = blade.z;
+    float bladeRnd = frac(blade.w * 7.13 + rnd * 3.7);
+    float cs;
+    float sn;
+    float wave;
+    float gust;
+    float3 world = grassSwayedPosition(position, t, bladeRnd, material, A, rnd, D, cs, sn, wave, gust);
+    bool isHead = part == 2;
+    float3 along = turnBy(tangent, cs, sn) + float3(0, 1e-4, 0);
+    float3 sideRaw = cross(normalize(along), L);
+    float3 side = sideRaw / max(length(sideRaw), 0.05);
+    float sign_ = blade.x > 0 ? 1.0 : blade.x < 0 ? -1.0 : 0.0;
+    float halfWidth = abs(blade.x);
+    float own3 = frac(bladeRnd * 23.7) * 6.2832;
+    float3 o3 = float3(cos(own3), 0, sin(own3));
+    float3 cardSide = normalize(lerp(side, o3 * (dot(o3, side) < 0 ? -1.0 : 1.0), 0.55));
+    float3 ribbonOffset = (part == 3 ? cardSide : side) * sign_ * halfWidth;
+    float3 facing = normalize(L + float3(0, 1.25, 0));
+    float3 hx = normalize(cross(float3(0, 1, 0), facing) + float3(1e-4, 0, 0));
+    float3 hy = cross(facing, hx);
+    float3 headOffset = hx * tangent.x + hy * tangent.y;
+    return world + (isHead ? headOffset : ribbonOffset);
+}
+
+// A reed vertex's for the rays: swayed as reed_vs sways it, its blade turned to the sun.
+float3 rtxReedVertex(float3 position, float4 blade, float4 a, float4 b, float3 L)
+{
+    float t;
+    float3 world3 = reedSwayedPosition(position, blade, a, b, t);
+    float3 sideRaw = cross(float3(0, 1, 0), L);
+    float3 side = sideRaw / max(length(sideRaw), 0.05);
+    float sign_ = blade.x > 0 ? 1.0 : blade.x < 0 ? -1.0 : 0.0;
+    return world3 + side * sign_ * abs(blade.x) + float3(0, 0, gg.reeds.x);
+}
+
+[numthreads(64, 1, 1)]
+void rtx_grass_write_cs(uint id : SV_DispatchThreadID)
+{
+    if (id >= min(u_rtxState.Load(0), rp.limits.x))
+    {
+        return;
+    }
+    uint4 item = u_rtxItems.Load4(id * 16);
+    if (item.x == 0xFFFFFFFF)
+    {
+        return;
+    }
+    uint bucket = item.x >> 24;
+    uint index = item.x & 0xFFFFFF;
+    uint tile = item.y;
+    uint vertex = item.z;
+    float3 L = normalize(g.sunDir.xyz);
+    float4 A = 0;
+    float4 Bi = 0;
+    float4 D = 0;
+    float4 ra = 0;
+    float4 rb = 0;
+    uint first;
+    uint count;
+    if (bucket == 6)
+    {
+        ra = t_reeds[index * 2];
+        rb = t_reeds[index * 2 + 1];
+        first = RTX_REED_TYPE;
+        count = 1;
+    }
+    else
+    {
+        uint at = (bucketOffset(bucket) + index) * 4;
+        A = t_records[at];
+        Bi = t_records[at + 1];
+        D = t_records[at + 3];
+        bucketTypes(bucket, first, count);
+    }
+    uint tileFirst = u_rtxState.Load(RTX_STATE_FIRST + tile * 4);
+    for (uint k = 0; k < count; k++)
+    {
+        uint type = first + k;
+        uint4 info = typeInfo(type);
+        for (uint c = 0; c < info.y; c++)
+        {
+            uint cluster = info.x + c;
+            uint2 tc = t_rtxTemplates.Load2((9 + cluster) * 16);
+            uint local;
+            u_rtxState.InterlockedAdd(RTX_STATE_CURSORS + tile * 4, 1, local);
+            uint arg = tileFirst + local;
+            // D3D12_RTAS_OPERATION_INSTANTIATE_CLUSTER_TEMPLATES_ARGS / VkClusterAccelerationStructureInstantiateClusterInfoNV
+            // (offsets 0: their first two words' order differs, both 0 here)
+            uint offset = vertex * 12;
+            uint lo = rp.limits.w + offset;
+            uint hi = rp.more.x + (lo < rp.limits.w ? 1 : 0);
+            u_rtxInstantiate.Store4(arg * 32, uint4(0, 0, t_rtxTemplateAddresses.Load2(cluster * 8)));
+            u_rtxInstantiate.Store4(arg * 32 + 16, uint4(lo, hi, 12, 0));
+            for (uint j = 0; j < tc.y; j++)
+            {
+                uint src = (tc.x + j) * 40;
+                float3 position = asfloat(t_rtxTemplateVertices.Load3(src));
+                float3 tangent = asfloat(t_rtxTemplateVertices.Load3(src + 12));
+                float4 blade = asfloat(t_rtxTemplateVertices.Load4(src + 24));
+                float3 world = bucket == 6 ? rtxReedVertex(position, blade, ra, rb, L)
+                    : rtxGrassVertex(position, tangent, blade, typeMaterial(type), A, Bi, D, L);
+                u_rtxVertices.Store3((vertex + j) * 12, asuint(world));
+            }
+            vertex += tc.y;
+        }
+    }
+}
+
+[numthreads(64, 1, 1)]
+void rtx_grass_instances_cs(uint slot : SV_DispatchThreadID)
+{
+    if (slot >= RTX_GRASS_TILES)
+    {
+        return;
+    }
+    uint at = (rp.counts.x + slot) * 64;
+    if (slot < u_rtxState.Load(16))
+    {
+        uint tile = u_rtxState.Load(RTX_STATE_NONEMPTY + slot * 4);
+        uint2 address = t_rtxBlasAddresses.Load2(slot * 8);
+        // render space already: the identity
+        u_rtxInstances.Store4(at, asuint(float4(1, 0, 0, 0)));
+        u_rtxInstances.Store4(at + 16, asuint(float4(0, 1, 0, 0)));
+        u_rtxInstances.Store4(at + 32, asuint(float4(0, 0, 1, 0)));
+        u_rtxInstances.Store4(at + 48, uint4((RTX_ID_GRASS | tile) | RTX_MASK_GRASS << 24, RTX_GRASS_NO_CULL << 24, address.x, address.y));
+    }
+    else
+    {
+        u_rtxInstances.Store4(at, uint4(0, 0, 0, 0));
+        u_rtxInstances.Store4(at + 16, uint4(0, 0, 0, 0));
+        u_rtxInstances.Store4(at + 32, uint4(0, 0, 0, 0));
+        u_rtxInstances.Store4(at + 48, uint4(0, 0, 0, 0));
+    }
+}
+
+#endif
 
 #endif
 
