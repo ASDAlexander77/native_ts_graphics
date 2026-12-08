@@ -44,10 +44,11 @@ Texture2D<float> t_shadow2 : SHADOW_SRV2;
 Texture2D<float> t_shadow3 : SHADOW_SRV3;
 SamplerComparisonState s_shadow : SHADOW_SAMPLER;
 
-// -rtx (GL_RTX=1 permutations; not the original's): the sun's shadows ray traced from the terrain, the train and the
-// trees in the scene's TLAS (examples/golden_line/golden_line_rtx.ts, golden_line_rtxtrees.ts), by inline ray queries;
-// the cascades keep the casters not in it. The trees' leaves are cut out by their opacity micromaps, and the
-// micro-triangles those leave unknown by the foliage's alpha. D3D11 has no ray tracing (-rtx throws there).
+// -rtx (GL_RTX=1 permutations; not the original's): the sun's shadows ray traced from the terrain, the train, the
+// trees and the grass near the camera in the scene's TLAS (examples/golden_line/golden_line_rtx.ts,
+// golden_line_rtxtrees.ts, golden_line_rtxgrass.ts), by inline ray queries; the cascades keep the casters not in it.
+// The trees' leaves are cut out by their opacity micromaps, and the micro-triangles those leave unknown by the
+// foliage's alpha; the grass' blades by its atlas' alpha. D3D11 has no ray tracing (-rtx throws there).
 #if GL_RTX && !defined(TARGET_D3D11)
 #define GL_RTX_SHADOWS 1
 struct RtxShadowConstants
@@ -66,12 +67,18 @@ ByteAddressBuffer t_rtxTreeIndices : register(t5, space1);
 ByteAddressBuffer t_rtxTreeTexCoords : register(t6, space1);
 Texture2D t_rtxFoliage : register(t7, space1);
 SamplerState s_rtxFoliage : register(s1, space1);
+// the grass' templates (golden_line_rtxgrass.ts): its table (uint4 entries; per template cluster from entry 9: first
+// vertex, vertices, first UV, triangles), its triangles' corners' UVs (float2 each) and the clumps' atlas
+ByteAddressBuffer t_rtxGrassTemplates : register(t8, space1);
+ByteAddressBuffer t_rtxGrassUVs : register(t9, space1);
+Texture2D t_rtxGrassAtlas : register(t10, space1);
 
-// golden_line_rtx.ts's instance masks: what a shadow ray may hit
+// golden_line_rtx.ts's instance masks: what a shadow ray may hit (every receiver but the impostor trees: all of it)
 #define RTX_MASK_TERRAIN 1
 #define RTX_MASK_TRAIN 2
 #define RTX_MASK_TREES 4
-#define RTX_MASK_ALL 7
+#define RTX_MASK_GRASS 8
+#define RTX_MASK_ALL 15
 // golden_line_rtx.ts's instance ID kinds: the ID's bits from RTX_ID_KIND_SHIFT on (the payload below them)
 #define RTX_ID_KIND_SHIFT 20
 #define RTX_KIND_SOLID 0
@@ -81,6 +88,10 @@ SamplerState s_rtxFoliage : register(s1, space1);
 static const float RTX_TREE_TMIN = 0.35;
 // leaf_ps's cut
 static const float RTX_LEAF_CUT = 0.45;
+// the rays from the grass' own blades start this far out (m: a blade's sway between the raster's facing and the rays')
+static const float RTX_GRASS_TMIN = 0.08;
+// grass_alpha_ps's and reed_ps's cut (sharpAlpha's half way)
+static const float RTX_GRASS_CUT = 0.4;
 
 uint rtxHash(uint x)
 {
@@ -106,14 +117,31 @@ bool rtxTreeLeafSolid(uint instanceID, uint primitive, float2 barycentrics)
     return t_rtxFoliage.SampleLevel(s_rtxFoliage, uv, 0).a >= RTX_LEAF_CUT;
 }
 
+// Whether a grass candidate triangle (of an instantiated template cluster: its geometry index the template's) is
+// solid where the ray crosses it: the atlas' alpha at its UVs.
+bool rtxGrassSolid(uint geometry, uint primitive, float2 barycentrics)
+{
+    uint firstUV = t_rtxGrassTemplates.Load4((9 + geometry) * 16).z;
+    uint at = (firstUV + primitive * 3) * 8;
+    float2 uv0 = asfloat(t_rtxGrassUVs.Load2(at));
+    float2 uv1 = asfloat(t_rtxGrassUVs.Load2(at + 8));
+    float2 uv2 = asfloat(t_rtxGrassUVs.Load2(at + 16));
+    float2 uv = uv0 * (1 - barycentrics.x - barycentrics.y) + uv1 * barycentrics.x + uv2 * barycentrics.y;
+    return t_rtxGrassAtlas.SampleLevel(s_rtxFoliage, uv, 0).a >= RTX_GRASS_CUT;
+}
+
 // Whether a non-opaque candidate hit is solid, by its instance's kind: a tree's leaf where the foliage's alpha reaches
-// leaf_ps's cut; anything else is (no other kind has non-opaque geometry yet).
-bool rtxCandidateSolid(uint instanceID, uint primitive, float2 barycentrics)
+// leaf_ps's cut, a grass blade where the atlas' reaches the grass' cut; anything else is.
+bool rtxCandidateSolid(uint instanceID, uint geometry, uint primitive, float2 barycentrics)
 {
     uint kind = instanceID >> RTX_ID_KIND_SHIFT;
     if (kind == RTX_KIND_TREE)
     {
         return rtxTreeLeafSolid(instanceID, primitive, barycentrics);
+    }
+    if (kind == RTX_KIND_GRASS)
+    {
+        return rtxGrassSolid(geometry, primitive, barycentrics);
     }
     return true;
 }
@@ -145,7 +173,8 @@ float rtxSunVisibility(float3 world, float2 pixel, uint mask, float tMin)
     while (q.Proceed())
     {
         if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE
-            && rtxCandidateSolid(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics()))
+            && rtxCandidateSolid(q.CandidateInstanceID(), q.CandidateGeometryIndex(), q.CandidatePrimitiveIndex(),
+                q.CandidateTriangleBarycentrics()))
         {
             q.CommitNonOpaqueTriangleHit();
         }

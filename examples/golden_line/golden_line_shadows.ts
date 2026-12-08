@@ -7,6 +7,7 @@
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList } from "../../core/donut";
 import { ShadowFit, SH_CASCADES, SH_SIZE, SH_FLOATS } from "./golden_line_shadowfit";
 import { RtxTrees } from "./golden_line_rtxtrees";
+import { RtxGrass } from "./golden_line_rtxgrass";
 import { PROTO_COUNT } from "./golden_line_treegen";
 
 export { ShadowFit, SH_CASCADES, SH_SIZE } from "./golden_line_shadowfit";
@@ -42,9 +43,9 @@ export class SunShadows {
 
     /**
      * The maps, constants, layout and set; with -rtx, the TLAS the GL_RTX shaders trace (rtxScene) and the trees' meshes
-     * and foliage their rays alpha-test the leaves with (rtxTrees) too.
+     * and foliage their rays alpha-test the leaves with (rtxTrees), and the grass' template UVs and atlas (rtxGrass) too.
      */
-    init(rtxScene: AccelStructHandle | null, rtxTrees: RtxTrees | null): void {
+    init(rtxScene: AccelStructHandle | null, rtxTrees: RtxTrees | null, rtxGrass: RtxGrass | null): void {
         const app = this.app;
         for (let i = 0; i < SH_CASCADES; i++) {
             const t = app.createDepthTexture(SH_SIZE, SH_SIZE, Format.D32, 1.0, `SunShadow${i}`);
@@ -72,6 +73,9 @@ export class SunShadows {
             desc.layoutRawBufferSRV(6);
             desc.layoutTextureSRV(7);
             desc.layoutSampler(1);
+            desc.layoutRawBufferSRV(8);
+            desc.layoutRawBufferSRV(9);
+            desc.layoutTextureSRV(10);
             if (rtxTrees) {
                 for (let p = 0; p < PROTO_COUNT; p++) {
                     this.rtxConstants[8 + p] = <f32>rtxTrees.leafFirst(p);
@@ -95,6 +99,13 @@ export class SunShadows {
             setDesc.bindRawBufferSRV(6, rtxTrees.texCoordBuffer());
             setDesc.bindTextureSRV(7, rtxTrees.foliageTexture());
             setDesc.bindSampler(1, this.app.createSamplerWithDesc(1, 1, 1, SamplerAddressMode.Clamp, 0.0, 0.0, 1000.0, 1.0));
+            if (!rtxGrass) {
+                throw new Error("-rtx: the shadow rays need the grass' templates");
+            }
+            // (the grass' atlas through s1 too: clamped, linear)
+            setDesc.bindRawBufferSRV(8, rtxGrass.templateTable());
+            setDesc.bindRawBufferSRV(9, rtxGrass.uvTable());
+            setDesc.bindTextureSRV(10, rtxGrass.atlasTexture());
         }
         this.set = app.createBindingSetForLayout(setDesc, this.layout);
     }

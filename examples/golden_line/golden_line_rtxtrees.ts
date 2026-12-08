@@ -12,6 +12,7 @@ import { AccelStructBuildFlags, App, BindingLayoutDesc, BindingSet, BindingSetDe
 import { OmmBaker } from "../opacity_micromaps/omm_bake";
 import { TreeCore, TreeMeshes, VEG_SLOTS, VEG_SLOT_CAP, VEG_VERTEX_FLOATS } from "./golden_line_treecore";
 import { PROTO_COUNT } from "./golden_line_treegen";
+import { RTX_GRASS_TILES } from "./golden_line_rtxgrass";
 
 // the instances the trees may take in the TLAS (each frame's trees in reach, near and far; golden_line.rtx's
 // -test fails when they overflow it)
@@ -187,7 +188,7 @@ export class RtxTrees {
         console.log(`RTX: tree micromaps baked (${this.unknownMicroTriangles} unknown of ${this.microTriangles} micro-triangles)`);
 
         // the pass
-        this.instanceBuffer = app.createInstanceBuffer(RTX_CPU_INSTANCES + RTX_TREE_CAP, "RtxInstances");
+        this.instanceBuffer = app.createInstanceBuffer(RTX_CPU_INSTANCES + RTX_GRASS_TILES + RTX_TREE_CAP, "RtxInstances");
         this.counters = app.createRWStructuredBuffer(4, 5, "RtxTreeCounters");
         this.readback = app.createReadbackBuffer(20, "RtxTreeCountersReadback");
         this.instanceReadback = app.createReadbackBuffer(16, "RtxTreeInstanceReadback");

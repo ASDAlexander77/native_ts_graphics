@@ -29,6 +29,8 @@ import { SceneGuides } from "./golden_line_guides";
 import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
 import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
 import { RTX_TREE_CAP } from "./golden_line_rtxtrees";
+import { RTX_GRASS_CAP, RTX_GRASS_MAX_RADIUS, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
+import { GpuProfile, PROFILE_FRAME } from "./golden_line_profile";
 import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -140,6 +142,17 @@ namespace GoldenLine {
     const RTX_CROWN_BOX: int[] = [480, 270, 100, 50];
     const RTX_CROWN_MIN = 62.8;
 
+    // the sunlit wheat right of the line (x, y, width, height at 1280x720), against RTX_LIT_BOX's ballast (DLSS-RR's
+    // qualities brighten the frame unevenly): its clumps shade each other by rays at the low sun (0.64 of the ballast
+    // without the grass in the rays' mask, 0.69 at Ultra Performance; 0.46 and 0.52 with it; the shading stays with
+    // the rays started 2 m out: other clumps', not the blades' own)
+    const RTX_GRASS_SHADOW_BOX: int[] = [1000, 580, 240, 120];
+    const RTX_GRASS_SHADOW_MAX = 0.58;
+    // the farther sunlit wheat by the poplars: the rays' alpha test keeps it lit (0.86 of the ballast unshaded, 0.75
+    // with the rays, 0.69 with every blade solid; 0.92, 0.83, 0.76 at Ultra Performance)
+    const RTX_GRASS_LIT_BOX: int[] = [1100, 480, 160, 80];
+    const RTX_GRASS_LIT_MIN = 0.72;
+
     function meanLuminance(check: TestCheck, box: int[]): number {
         let sum = 0.0;
         for (let y = box[1]; y < box[1] + box[3]; y++) {
@@ -169,6 +182,23 @@ namespace GoldenLine {
             return `-rtx: the trees' shadows aren't cast (${shade} against ${lit})`;
         }
         return crown >= RTX_CROWN_MIN ? "" : `-rtx: the sunlit crowns are shadowed (${crown}, at least ${RTX_CROWN_MIN})`;
+    }
+
+    // -rtx -test of the opening take: the grass casts the sun's shadows by rays, cut by its atlas' alpha.
+    function checkRtxGrass(app: App) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const ballast = meanLuminance(check, RTX_LIT_BOX);
+        const shade = meanLuminance(check, RTX_GRASS_SHADOW_BOX) / ballast;
+        const lit = meanLuminance(check, RTX_GRASS_LIT_BOX) / ballast;
+        console.log(`RTX grass shadow: ${shade} of the ballast (at most ${RTX_GRASS_SHADOW_MAX})`);
+        console.log(`RTX grass lit: ${lit} of the ballast (at least ${RTX_GRASS_LIT_MIN})`);
+        if (shade > RTX_GRASS_SHADOW_MAX) {
+            return `-rtx: the grass' shadows aren't cast (${shade}, at most ${RTX_GRASS_SHADOW_MAX})`;
+        }
+        return lit >= RTX_GRASS_LIT_MIN ? "" : `-rtx: the sunlit grass is over-shadowed (${lit}, at least ${RTX_GRASS_LIT_MIN})`;
     }
 
     function checkRtxShadow(app: App) {
@@ -312,6 +342,15 @@ namespace GoldenLine {
         rtxQualityAtValue: int = 0;
         // -rtxTreeCap <n> (-test): the trees may take only n instances of the TLAS (golden_line.rtx_tree_overflow)
         rtxTreeCap: int = RTX_TREE_CAP;
+        // -rtxGrassRadius <m>: the grass, wheat and reeds within it are in the TLAS (0 .. RTX_GRASS_MAX_RADIUS; 0: none)
+        rtxGrassRadius = RTX_GRASS_RADIUS;
+        // -rtxGrassCap <n> (-test): the ray-traced grass may take only n clumps (golden_line.rtx_grass_overflow)
+        rtxGrassCap: int = RTX_GRASS_CAP;
+        // -profile: the GPU's milliseconds per frame (and with -rtx its scene build's parts), logged every 120 frames
+        profile = false;
+        // -windowSize <width> <height>: the window's (1280 x 720 by default)
+        windowWidth: int = 1280;
+        windowHeight: int = 720;
 
         protected parseOptions() {
             for (let i = 1; i < this.argc; i++) {
@@ -357,6 +396,18 @@ namespace GoldenLine {
                 } else if (arg == "-rtxTreeCap" && i + 1 < this.argc) {
                     this.rtxTreeCap = parseInt(this[i + 1]);
                     i++;
+                } else if (arg == "-rtxGrassRadius" && i + 1 < this.argc) {
+                    this.rtxGrassRadius = Math.min(Math.max(parseFloat(this[i + 1]), 0.0), RTX_GRASS_MAX_RADIUS);
+                    i++;
+                } else if (arg == "-rtxGrassCap" && i + 1 < this.argc) {
+                    this.rtxGrassCap = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-profile") {
+                    this.profile = true;
+                } else if (arg == "-windowSize" && i + 2 < this.argc) {
+                    this.windowWidth = Math.max(64, parseInt(this[i + 1]));
+                    this.windowHeight = Math.max(64, parseInt(this[i + 2]));
+                    i += 2;
                 } else if (arg == "-rtxSharpCheck") {
                     this.rtxSharpCheck = true;
                 }
@@ -497,6 +548,8 @@ namespace GoldenLine {
         // -rtx: the ray-tracing scene (null without it), and whether the sun's shadows are ray traced from it (the
         // terrain and the train then cast by rays, not into the cascades; -rtxShadows, the settings panel)
         rtx: RtxScene | null = null;
+        // -profile's timer queries (golden_line_profile.ts)
+        private profile: GpuProfile | null = null;
         rtxShadows = false;
         // the frames drawn with -rtx (the sun disc's jitter seed)
         private rtxFrame: int = 0;
@@ -542,6 +595,9 @@ namespace GoldenLine {
 
         init() {
             const app = this.app;
+            if (this.args.profile) {
+                this.profile = new GpuProfile(app);
+            }
             // (-rtx throws where ray tracing can't run, before anything of it is made)
             if (this.args.rtx) {
                 if (this.args.dlss5) {
@@ -670,6 +726,9 @@ namespace GoldenLine {
             this.trees.rtx = this.args.rtx;
             this.trees.rtxTreeCap = this.args.rtxTreeCap;
             this.grass.rtx = this.args.rtx;
+            this.grass.rtxVulkan = this.args.api == GraphicsAPI.VULKAN;
+            this.grass.rtxGrassRadius = this.args.rtxGrassRadius;
+            this.grass.rtxGrassCap = this.args.rtxGrassCap;
             this.structures.rtx = this.args.rtx;
             this.train.rtx = this.args.rtx;
             this.water.rtx = this.args.rtx;
@@ -716,7 +775,7 @@ namespace GoldenLine {
             }
             // the sun's shadow cascades, read by every lit pipeline
             const rtxScene = this.rtx;
-            this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null, this.trees.rtxTrees);
+            this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null, this.trees.rtxTrees, this.grass.rtxGrass);
             const shadowLayout = this.shadows.layout as BindingLayoutHandle;
             const shadowSet = this.shadows.set.handle;
             this.trees.setShadows(shadowLayout, shadowSet);
@@ -1208,6 +1267,30 @@ namespace GoldenLine {
             return rtx.terrainFailure(this.cameraEye[2]);
         }
 
+        /**
+         * -rtx -test: the grass near the camera is in the TLAS (its counts read back): every clump within the radius fit;
+         * some are there on the default opening with the rays on (rays false: none).
+         */
+        rtxGrassFailure(expectGrass: boolean): string {
+            const grass = this.grass.rtxGrass;
+            if (!grass) {
+                return "-rtx: the grass isn't in the ray-tracing scene";
+            }
+            grass.readCounts();
+            console.log(`RTX: grass ${grass.clumps} clumps, ${grass.clusters} clusters in ${grass.tiles} tiles (${grass.vertexCount} vertices, ${grass.templateClusters()} template clusters), ${grass.overflow} over the room`);
+            if (grass.overflow > 0) {
+                return `-rtx: ${grass.overflow} grass clumps didn't fit the cluster room (${grass.cap} clumps)`;
+            }
+            const rays = this.rtxShadows && !this.args.noShadows;
+            if (!rays && grass.clumps > 0) {
+                return `-rtx: ${grass.clumps} grass clumps in the TLAS with the rays off`;
+            }
+            if (rays && expectGrass && (grass.clumps == 0 || grass.tiles == 0)) {
+                return "-rtx: the TLAS holds no grass";
+            }
+            return "";
+        }
+
         rtxTreesFailure(): string {
             const rtxTrees = this.trees.rtxTrees;
             if (!rtxTrees) {
@@ -1330,7 +1413,7 @@ namespace GoldenLine {
         destroyRtx() {
             const rtx = this.rtx;
             if (rtx) {
-                rtx.destroy();
+                rtx.destroy(this.grass.rtxGrass);
             }
         }
 
@@ -1835,6 +1918,11 @@ namespace GoldenLine {
             if (!hdrFramebuffer || !ldrFramebuffer || !depth || !ldr || !terrainPipeline || !skyPipeline || !tonemapPipeline) {
                 return;
             }
+            const profile = this.profile;
+            if (profile) {
+                profile.beginFrame();
+                profile.begin(commandList, PROFILE_FRAME);
+            }
 
             // A new take (main.js's onCut): the train and the water settle at once.
             const cut = this.cameraman.cuts != this.renderedCuts;
@@ -1912,7 +2000,8 @@ namespace GoldenLine {
             // -rtx: this frame's ray-tracing scene, in render space, before any lit pass casts into it
             const rtx = this.rtx;
             if (rtx) {
-                rtx.build(frame, originZ, this.cameraEye[2], this.train, this.trees.rtxTrees);
+                rtx.build(frame, originZ, this.cameraEye[2], this.train, this.trees.rtxTrees, this.grass.rtxGrass, this.grass.reedCount,
+                    this.rtxShadows && !this.args.noShadows, this.profile);
             }
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
@@ -2046,6 +2135,11 @@ namespace GoldenLine {
             this.hud.height = height;
             if (!this.hud.draw(commandList, frame)) {
                 this.app.blitTexture(frame, ldr);
+            }
+            const profileEnd = this.profile;
+            if (profileEnd) {
+                profileEnd.end(commandList, PROFILE_FRAME);
+                profileEnd.endFrame(width, height);
             }
         }
 
@@ -2193,7 +2287,7 @@ namespace GoldenLine {
         if (args.rtx && args.api == GraphicsAPI.D3D12 && Donut_EnableD3D12RaytracingPreview() == 0) {
             throw new Error("-rtx: the D3D12 cluster API needs the preview Agility SDK runtime and Windows' Developer Mode");
         }
-        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, options);
+        const app = App.createWithOptions(args.api, WINDOW_TITLE, args.windowWidth, args.windowHeight, options);
         if (app.isNull()) {
             console.log("Cannot initialize a graphics device with the requested parameters");
             return 1;
@@ -2213,6 +2307,7 @@ namespace GoldenLine {
         const noShadows = args.noShadows;
         const rtxQualityAt = args.rtxQualityAt;
         const rtxQualityAtValue = args.rtxQualityAtValue;
+        const rtxGrassRadius = args.rtxGrassRadius;
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
         const droneOpening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1 && args.ride.shot == SHOT_DRONE
             && args.ride.trainZ < 0.0 && view == VIEW_OUTSIDE;
@@ -2273,6 +2368,10 @@ namespace GoldenLine {
             if (rtxOn && failure == "") {
                 failure = pass.rtxTreesFailure();
             }
+            // -rtx: the grass within the radius is in the TLAS, every clump of it
+            if (rtxOn && failure == "") {
+                failure = pass.rtxGrassFailure(droneOpening && rtxGrassRadius > 0.0);
+            }
             // -rtx: every chunk streamed in and every solid part of the train is in the TLAS
             const rtx = pass.rtx;
             if (rtxOn && failure == "") {
@@ -2287,6 +2386,10 @@ namespace GoldenLine {
                     failure = checkRtxShadow(app);
                     if (failure == "") {
                         failure = checkRtxTrees(app);
+                    }
+                    // (the boxes are the default radius')
+                    if (failure == "" && rtxGrassRadius == RTX_GRASS_RADIUS) {
+                        failure = checkRtxGrass(app);
                     }
                 }
             }

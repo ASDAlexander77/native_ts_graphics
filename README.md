@@ -115,10 +115,10 @@ run_jit_dlss_nr.bat            # the same under the JIT
 
 `golden_line -rtx` is the start of an RTX showcase for the Golden Line (not part of the original page; the
 design is in [docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md](docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md)).
-The streamed terrain chunks, the train's solid parts and the trees are in a top-level acceleration structure rebuilt
-every frame (examples/golden_line/golden_line_rtx.ts), and the lit shaders trace the sun's shadows from them with
-inline ray queries (`GL_RTX` in shaders/golden_line_shadow.hlsli), one ray per pixel over the sun's disc; the
-structures and grass still cast into the shadow cascades. The terrain is RTX Mega Geometry's
+The streamed terrain chunks, the train's solid parts, the trees and the grass near the camera are in a top-level
+acceleration structure rebuilt every frame (examples/golden_line/golden_line_rtx.ts), and the lit shaders trace the
+sun's shadows from them with inline ray queries (`GL_RTX` in shaders/golden_line_shadow.hlsli), one ray per pixel over
+the sun's disc; the structures still cast into the shadow cascades. The terrain is RTX Mega Geometry's
 (examples/golden_line/golden_line_rtxterrain.ts): each streamed chunk is cut on the CPU into clusters of at most 256
 triangles and vertices, whose cluster acceleration structures and the chunk's cluster BLAS the GPU builds (core/clas.cpp,
 the cluster operations clustered_geometry uses), at once for the chunks within 400 m of the camera and one more a frame
@@ -126,7 +126,11 @@ ahead. The trees (examples/golden_line/golden_line_rtxtrees.ts)
 are written into the TLAS's instance buffer each frame by a compute pass, placed as the draws place them: within
 190 m as their full mesh, their leaves cut out by opacity micromaps baked at start-up from the foliage's alpha by the
 Opacity Micro-Map SDK's GPU baker (the micro-triangles they leave unknown alpha-tested by the rays), out to 960 m as
-their solid far caster. The frame is DLSS Ray Reconstruction's
+their solid far caster. The grass, wheat, flowers and reeds within 52 m of the camera are RTX Mega Geometry's too
+(examples/golden_line/golden_line_rtxgrass.ts): the clump meshes are cut once into cluster templates, and every frame
+compute passes (`GRASS_RTX` in shaders/golden_line_grass.hlsl) bin the clumps the placement put in view into 8 m tiles
+and write their vertices, swayed as the raster sways them and turned to the sun; the GPU instantiates their clusters
+from the templates and builds a cluster BLAS per tile, and the rays cut the blades out by the atlas' alpha. The frame is DLSS Ray Reconstruction's
 (examples/golden_line/golden_line_rtxframe.ts): no MSAA, the scene drawn at DLSS-RR's render size with a jittered
 projection into the HDR target and two guides (albedo and metalness, normal and roughness, written by the lit
 materials, shaders/golden_line_guides.hlsli), with the depth and motion guides DLSS 5 uses
@@ -136,8 +140,10 @@ size, then the bloom, the tone mapping and the HUD as before. It needs ray queri
 or Vulkan, `nvngx_dlssd.dll` beside the executable), opacity micromaps (a `WITH_OMM_SDK` build; D3D12 raytracing
 tier 1.2 through the Agility SDK runtime, or Vulkan's `VK_EXT_opacity_micromap`) and cluster acceleration structures
 (D3D12's raytracing preview, which `-rtx` enables before the device and which needs Windows' Developer Mode, or Vulkan's
-`VK_NV_cluster_acceleration_structure`), and throws elsewhere, D3D11 included. The grass from cluster templates,
-reflections and lighting come in later stages.
+`VK_NV_cluster_acceleration_structure`), and throws elsewhere, D3D11 included. Reflections and lighting come in
+later stages. On an RTX 5080 at 2560x1440 the grass' passes and cluster operations take 0.36 ms (D3D12) to 0.5 ms
+(Vulkan) of GPU time a frame and the TLAS build 0.23-0.25 ms; tracing the shadow rays through the grass adds about
+2.9 ms to the frame (5.9 ms with `-rtxGrassRadius 0`, 8.7 ms without, D3D12, the opening take).
 
 ```
 cmake --preset release-rtx
@@ -152,11 +158,16 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
 - `-rtxQuality <0..5>` picks DLSS-RR's quality, NGX's order: 0 Performance, 1 Balanced, 2 Quality (the default),
   3 Ultra Performance, 5 DLAA (the scene at the window's size); DLSS-RR has no 4, Ultra Quality (it throws). The "DLSS-RR" list in the settings
   window changes it while running. `-rtxView 1` or `2` shows the albedo or the normal guide instead of the frame.
+- `-rtxGrassRadius <m>` (0 to 56; 52 by default) is how far from the camera the grass is in the TLAS; 0 leaves it out.
+- `-profile` logs the GPU's milliseconds every 120 frames: the frame, and with `-rtx` the terrain's cluster builds,
+  the grass' passes and the TLAS build. `-windowSize <width> <height>` sizes the window (1280x720 by default).
 - `-dlss5` doesn't combine with `-rtx` yet (it throws): DLSS 5 over the RTX frame comes in a later stage.
 - The `golden_line.rtx*` tests check that every chunk, the train and the trees in reach are in the TLAS, the chunks as
   cluster BLASes with none near the camera left unbuilt (and that
-  too many trees for its room fail the test, `rtx_tree_overflow`), that the train's and a poplar's shadows fall on the
-  ballast in the opening take and a near crown isn't darkened by its own leaves, that the trees leave the cascades
+  too many trees for its room fail the test, `rtx_tree_overflow`), that the grass within the radius is there (and
+  that too many clumps for its cluster room fail the test, `rtx_grass_overflow`), that the train's and a poplar's
+  shadows fall on the ballast in the opening take, a near crown isn't darkened by its own leaves, and the wheat
+  shades itself by rays without the blades turning solid, that the trees leave the cascades
   while the rays cast (and come back with `-rtxShadows 0`, `rtx_off`), that DLSS-RR ran every frame at a render size below the window's,
   that the lake's mirror and the guides draw cleanly (`rtx_lake`, `rtx_guides`), that DLSS-RR's output keeps the
   scene's edges (`rtx_sharp`, which catches a wrong jitter), that a quality change while running works

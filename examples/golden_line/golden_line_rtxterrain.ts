@@ -37,8 +37,8 @@ const BLAS_ARGS_INTS: int = 4;
 // the input buffers' sections, aligned (bytes)
 const INPUT_ALIGN: int = 16;
 
-/** An operation's description (core/clas.cpp's ClasParam). */
-function clasParams(type: int, maxArgCount: int): int[] {
+/** An operation's description (core/clas.cpp's ClasParam; the ray-traced grass' too). */
+export function clasParams(type: int, maxArgCount: int): int[] {
     const params: int[] = [];
     for (let i = 0; i < CLAS_PARAM_COUNT; i++) {
         params.push(0);
