@@ -468,3 +468,5 @@ float horizonVisibility(float horizon)
 
 // -rtx: the reflection rays and their hits' material (nothing without GL_RTX)
 #include "golden_line_rtxhit.hlsli"
+// -rtx: the lighting rays (sky visibility, one bounce; nothing without GL_RTX)
+#include "golden_line_rtxlight.hlsli"

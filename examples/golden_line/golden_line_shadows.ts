@@ -15,9 +15,13 @@ export { ShadowFit, SH_CASCADES, SH_SIZE } from "./golden_line_shadowfit";
 // -rtx: golden_line_shadow.hlsli's RtxShadowConstants (two float4), the sun's angular radius (radians: its disc,
 // jittered over for soft edges) and the shadow rays' tMin (metres: off the receiver's own surface)
 // (rtx, sun, then per tree prototype its leaves' first index, as floats: golden_line_shadow.hlsli's leafFirst)
-const RTX_SH_FLOATS: int = 20;
+// then the lighting rays' (light: on, reach, tMin, the visibility shown)
+const RTX_SH_FLOATS: int = 24;
 const RTX_SUN_RADIUS = 0.0047;
 const RTX_T_MIN = 0.02;
+// the lighting rays' reach and tMin (metres: golden_line_rtxlight.hlsli)
+const RTX_LIGHT_REACH = 120.0;
+const RTX_LIGHT_T_MIN = 0.05;
 
 /** The four cascades' depth maps, their constants, and the binding set (space 1) that reads them. */
 @final
@@ -139,7 +143,8 @@ export class SunShadows {
      * -rtx: this frame's ray-traced shadow constants: on (the terrain and the train cast by rays), light (the unit
      * direction toward the sun), frame (the sun disc's jitter seed). Every frame, before the lit passes.
      */
-    updateRtx(commandList: CommandList, on: boolean, light: number[], frame: int, reflections: boolean): void {
+    updateRtx(commandList: CommandList, on: boolean, light: number[], frame: int, reflections: boolean, lighting: boolean,
+        lightView: boolean): void {
         if (!this.rtxBuffer) {
             return;
         }
@@ -153,6 +158,11 @@ export class SunShadows {
             c[4 + k] = <f32>light[k];
         }
         c[7] = <f32>(frame % 65536);
+        // (the lighting rays: golden_line_rtxlight.hlsli's rtxAmbient; lightView: -rtxView 4)
+        c[20] = <f32>(lighting ? 1.0 : 0.0);
+        c[21] = <f32>RTX_LIGHT_REACH;
+        c[22] = <f32>RTX_LIGHT_T_MIN;
+        c[23] = <f32>(lightView ? 1.0 : 0.0);
         commandList.writeBuffer(this.rtxBuffer as BufferHandle, Ref(c[0]), RTX_SH_FLOATS * 4);
     }
 }

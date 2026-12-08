@@ -32,6 +32,9 @@ struct RtxHit
     RtxSurface surface;
     float3 world;
     bool hit;
+    // the hit surface's back was hit (its normal, before it is turned to the ray, away from the ray's origin); never for
+    // the trees, whose leaves are two-sided cards
+    bool backFace;
 };
 
 // The closest hit along origin + dir * (tMin..tMax) of the instances in mask, its surface turned to world space.
@@ -60,6 +63,7 @@ RtxHit rtxTrace(float3 origin, float3 dir, float tMin, float tMax, uint mask)
     RtxHit h;
     h.hit = q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     h.world = origin + dir * (h.hit ? q.CommittedRayT() : tMax);
+    h.backFace = false;
     h.surface.albedo = 0;
     h.surface.normal = -dir;
     h.surface.roughness = 1;
@@ -110,34 +114,41 @@ RtxHit rtxTrace(float3 origin, float3 dir, float tMin, float tMax, uint mask)
         h.surface.normal = normalize(lerp(-dir, float3(0, 1, 0), 0.4));
         h.surface.roughness = 0.8;
     }
-    // (both faces: a hit from behind is lit as from in front)
+    // (both faces: a hit from behind is lit as from in front, and marked so)
     if (dot(h.surface.normal, dir) > 0)
     {
+        h.backFace = kind != RTX_KIND_TREE;
         h.surface.normal = -h.surface.normal;
     }
     return h;
 }
 
-// The light a reflection ray brings back from its hit h (or the sky on a miss): the hit material lit by the sun through
-// its own shadow ray (the solid casters') and the hemisphere, fogged from the eye as the frame's surfaces are.
-float3 rtxHitRadiance(RtxHit h, float3 dir, float2 pixel)
+// The light a hit h sends back (unfogged): the hit material lit by the sun through its own shadow ray (the solid
+// casters') and by the hemisphere.
+float3 rtxHitShade(RtxHit h, float2 pixel)
 {
-    if (!h.hit)
-    {
-        return skyColor(dir, false, true, false, false, false, 0);
-    }
     float3 n = h.surface.normal;
     float3 L = normalize(g.sunDir.xyz);
     float3 sun = g.sunColor.rgb * g.sunColor.w * g.lightDir.w;
     float lit = max(dot(n, L), 0);
     if (lit > 0)
     {
-        lit *= rtxSunVisibility(h.world + n * 0.05, pixel, RTX_MASK_TERRAIN | RTX_MASK_TRAIN | RTX_MASK_TREES, 0.02);
+        lit *= rtxSunVisibility(h.world + n * 0.05, pixel, RTX_MASK_TERRAIN | RTX_MASK_TRAIN | RTX_MASK_TREES | RTX_MASK_STRUCTURES, 0.02);
     }
     float3 hemi = lerp(g.hemiGround.rgb, g.hemiSky.rgb, n.y * 0.5 + 0.5);
     float3 diffuse = h.surface.albedo * (1 - h.surface.metal);
-    float3 color = diffuse / PI * (sun * lit + hemi) + h.surface.albedo * h.surface.metal * hemi * 0.5;
-    return applyFog(color, h.world);
+    return diffuse / PI * (sun * lit + hemi) + h.surface.albedo * h.surface.metal * hemi * 0.5;
+}
+
+// The light a reflection ray brings back from its hit h (or the sky on a miss), fogged from the eye as the frame's
+// surfaces are.
+float3 rtxHitRadiance(RtxHit h, float3 dir, float2 pixel)
+{
+    if (!h.hit)
+    {
+        return skyColor(dir, false, true, false, false, false, 0);
+    }
+    return applyFog(rtxHitShade(h, pixel), h.world);
 }
 
 // A sample of GGX's visible normals (Heitz 2018) for the view Ve (tangent space, z the normal) at alpha, from u.

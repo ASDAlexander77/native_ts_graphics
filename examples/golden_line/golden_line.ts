@@ -210,8 +210,11 @@ namespace GoldenLine {
     const RTX_COACH_WINDOW_MAX = 0.3;
     const RTX_TENDER_PANEL_BOX: int[] = [200, 385, 30, 40];
     const RTX_TENDER_PANEL_MAX = 0.055;
+    // (with the lighting rays the panel's ambient goes too: 0.008-0.0095 by rays, 0.032-0.036 sky only, q2-q3 both APIs;
+    // the window keeps its numbers, 0.52 and 0.46 sky only)
+    const RTX_TENDER_PANEL_LIT_MAX = 0.02;
 
-    function checkRtxTrainReflections(app: App) {
+    function checkRtxTrainReflections(app: App, lighting: boolean) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -219,22 +222,109 @@ namespace GoldenLine {
         const ballast = meanLuminance(check, RTX_LIT_BOX);
         const pane = meanLuminance(check, RTX_COACH_WINDOW_BOX) / ballast;
         const panel = meanLuminance(check, RTX_TENDER_PANEL_BOX) / ballast;
-        console.log(`RTX train reflections: window ${pane} (at most ${RTX_COACH_WINDOW_MAX}), panel ${panel} (at most ${RTX_TENDER_PANEL_MAX}) of the ballast`);
+        const panelMax = lighting ? RTX_TENDER_PANEL_LIT_MAX : RTX_TENDER_PANEL_MAX;
+        console.log(`RTX train reflections: window ${pane} (at most ${RTX_COACH_WINDOW_MAX}), panel ${panel} (at most ${panelMax}) of the ballast`);
         if (pane > RTX_COACH_WINDOW_MAX) {
             return `-rtx: the coach's windows don't reflect the scene (${pane}, at most ${RTX_COACH_WINDOW_MAX})`;
         }
-        return panel <= RTX_TENDER_PANEL_MAX ? "" : `-rtx: the tender's paint doesn't reflect the scene (${panel}, at most ${RTX_TENDER_PANEL_MAX})`;
+        return panel <= panelMax ? "" : `-rtx: the tender's paint doesn't reflect the scene (${panel}, at most ${panelMax})`;
     }
 
-    function checkRtxShadow(app: App) {
+    // -rtx -rtxView 4 -test of the opening take: the lighting rays' sky visibility, a pixel white where its ray reached
+    // the sky, black where it hit, mid grey where nothing traced. Over a box (x, y, width, height at 1280x720) the
+    // visibility is the white pixels' share of the traced ones, and the traced share must be RTX_TRACED_MIN at least:
+    // the ballast beside the engine's wheels (the engine hides much of its sky) and open ballast ahead. Measured (DLSS-RR
+    // qualities 1-3, both APIs): beside the wheels 0.28-0.33 (traced 0.99-1, the wheels' paint too), open 0.72-0.81
+    // (traced 0.91-0.95). The open ballast's lost sky is real geometry, not its own surface: 0.80 with the rays starting
+    // 0.5 m off it, 0.998 with a 0.5 m reach, 0.87 with 2 m (the terrain rising beside the trackbed), the train, the trees
+    // and the hills taking the rest out to 120 m.
+    const RTX_UNDER_ENGINE_BOX: int[] = [775, 462, 75, 16];
+    const RTX_UNDER_ENGINE_MAX = 0.5;
+    const RTX_OPEN_BOX: int[] = [1000, 455, 90, 12];
+    const RTX_OPEN_MIN = 0.68;
+    const RTX_TRACED_MIN = 0.6;
+    // the near crown (RTX_CROWN_BOX: its leaves hide much of the sky from each other) and the tender's lower side (the
+    // ground hides half its sky): the crown 0.687-0.691 (traced 0.83: its gaps show the sky behind; 0.565-0.576 when its
+    // rays start inside its own unswayed leaves, without RTX_TREE_TMIN), the tender's side 0.33-0.39 (DLSS-RR's qualities
+    // 1-3, both APIs); neither traces without the paint's and the trees' rays (traced 0.02 and 0)
+    const RTX_CANOPY_MIN = 0.63;
+    const RTX_CANOPY_MAX = 0.78;
+    const RTX_TENDER_SIDE_BOX: int[] = [300, 440, 80, 20];
+    const RTX_TENDER_SIDE_MAX = 0.5;
+
+    /** A box's [visibility, traced share] in the -rtxView 4 view. */
+    function skyVisibility(check: TestCheck, box: int[]): number[] {
+        const sky = check.countInRange(240, 255, 240, 255, 240, 255, box[0], box[1], box[2], box[3]);
+        const hidden = check.countInRange(0, 15, 0, 15, 0, 15, box[0], box[1], box[2], box[3]);
+        const traced = sky + hidden;
+        return [traced > 0 ? sky / traced : 0.0, traced / (box[2] * box[3])];
+    }
+
+    function checkRtxSkyVisibility(app: App, lighting: boolean) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const under = skyVisibility(check, RTX_UNDER_ENGINE_BOX);
+        const open = skyVisibility(check, RTX_OPEN_BOX);
+        console.log(`RTX sky visibility: under the engine ${under[0]} (traced ${under[1]}), open ${open[0]} (traced ${open[1]}), lighting ${lighting ? 1 : 0}`);
+        if (!lighting) {
+            return open[1] < RTX_TRACED_MIN ? "" : `-rtxLighting 0: the open ballast still traces (${open[1]})`;
+        }
+        if (under[1] < RTX_TRACED_MIN || open[1] < RTX_TRACED_MIN) {
+            return `-rtx: the ballast doesn't trace its sky (traced ${under[1]} and ${open[1]}, at least ${RTX_TRACED_MIN})`;
+        }
+        if (open[0] < RTX_OPEN_MIN) {
+            return `-rtx: the open ballast doesn't see the sky (${open[0]}, at least ${RTX_OPEN_MIN})`;
+        }
+        const canopy = skyVisibility(check, RTX_CROWN_BOX);
+        const tender = skyVisibility(check, RTX_TENDER_SIDE_BOX);
+        console.log(`RTX sky visibility: canopy ${canopy[0]} (traced ${canopy[1]}), tender ${tender[0]} (traced ${tender[1]})`);
+        if (canopy[1] < RTX_TRACED_MIN || tender[1] < RTX_TRACED_MIN) {
+            return `-rtx: the trees and the train don't trace their sky (traced ${canopy[1]} and ${tender[1]}, at least ${RTX_TRACED_MIN})`;
+        }
+        if (canopy[0] < RTX_CANOPY_MIN) {
+            return `-rtx: the crown's rays hit its own leaves (${canopy[0]}, at least ${RTX_CANOPY_MIN})`;
+        }
+        if (canopy[0] > RTX_CANOPY_MAX || tender[0] > RTX_TENDER_SIDE_MAX) {
+            return `-rtx: the crown or the tender sees too much sky (${canopy[0]}, at most ${RTX_CANOPY_MAX}; ${tender[0]}, at most ${RTX_TENDER_SIDE_MAX})`;
+        }
+        return under[0] <= RTX_UNDER_ENGINE_MAX ? "" : `-rtx: the engine doesn't hide the sky from the ballast beside it (${under[0]}, at most ${RTX_UNDER_ENGINE_MAX})`;
+    }
+
+    // (-rtxLighting: the ballast in the train's shadow also loses the part of its sky the train hides: its share of
+    // RTX_LIT_BOX 0.371-0.383 with the lighting rays, 0.408-0.435 without, DLSS-RR's qualities 2-3, both APIs)
+    const RTX_SHADE_TRACED_MAX = 0.395;
+
+    // -rtx -test of the opening take, with the lighting rays: the coach's shaded side (x, y, width, height at 1280x720)
+    // takes light back from the sunlit ground below it (one bounce), against RTX_LIT_BOX's ballast: 0.1469-0.1473 with
+    // the bounce, 0.1392-0.1394 without (DLSS-RR's quality 2, both APIs; at quality 3 0.129-0.130 and 0.123-0.124, so the
+    // check runs at the default quality only)
+    const RTX_BOUNCE_BOX: int[] = [0, 340, 120, 80];
+    const RTX_BOUNCE_MIN = 0.143;
+
+    function checkRtxBounce(app: App) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const bounce = meanLuminance(check, RTX_BOUNCE_BOX) / meanLuminance(check, RTX_LIT_BOX);
+        console.log(`RTX bounce: ${bounce} of the ballast (at least ${RTX_BOUNCE_MIN})`);
+        return bounce >= RTX_BOUNCE_MIN ? "" : `-rtx: the coach's shaded side takes no light from the sunlit ground (${bounce}, at least ${RTX_BOUNCE_MIN})`;
+    }
+
+    function checkRtxShadow(app: App, lighting: boolean) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
         }
         const shade = meanLuminance(check, RTX_SHADOW_BOX);
         const lit = meanLuminance(check, RTX_LIT_BOX);
-        console.log(`RTX shadow: ${shade} of ${lit}`);
-        return shade <= 0.6 * lit ? "" : `-rtx: the train's shadow isn't cast (${shade} against ${lit} in the sun)`;
+        console.log(`RTX shadow: ${shade} of ${lit} (${shade / lit}${lighting ? `, at most ${RTX_SHADE_TRACED_MAX} with the lighting rays` : ""})`);
+        if (shade > 0.6 * lit) {
+            return `-rtx: the train's shadow isn't cast (${shade} against ${lit} in the sun)`;
+        }
+        return !lighting || shade <= RTX_SHADE_TRACED_MAX * lit ? "" : `-rtx: the lighting rays don't darken the ballast the train hides the sky from (${shade / lit}, at most ${RTX_SHADE_TRACED_MAX})`;
     }
 
     // -rtx -rtxView 2 -test: the normal guide shown (n * 0.5 + 0.5): the sky at the top keeps the cleared normal
@@ -408,9 +498,16 @@ namespace GoldenLine {
         rtxReflectionsGiven = false;
         rtxReflectionsAt: int = -1;
         rtxReflectionsAtValue = false;
+        // -rtxLighting <0|1> (-rtx): the ground's, the structures', the train's paint's and the trees' ambient light by
+        // rays (sky visibility, one bounce; on by default; off: the raster's ambient). -rtxLightingAt <frame> <0|1>
+        // (-test): turned so at that frame. Without -rtx either throws.
+        rtxLighting = true;
+        rtxLightingGiven = false;
+        rtxLightingAt: int = -1;
+        rtxLightingAtValue = false;
         rtxShadows = true;
-        // -rtxView <0|1|2|3>: the frame (0), or a DLSS-RR guide shown in its place: the albedo (1), the normal (2), the
-        // roughness (3)
+        // -rtxView <0|1|2|3|4>: the frame (0), or a DLSS-RR guide shown in its place: the albedo (1), the normal (2), the
+        // roughness (3); or the lighting rays' sky visibility (4, grey: written in the albedo guide's place)
         rtxView: int = 0;
         // -rtxQuality <0..5>: DLSS-RR's quality (NGX's: 0 performance, 1 balanced, 2 quality, 3 ultra performance,
         // 4 ultra quality, 5 DLAA), the scene's render size
@@ -469,6 +566,15 @@ namespace GoldenLine {
                     this.rtxReflectionsAt = parseInt(this[i + 1]);
                     this.rtxReflectionsAtValue = parseInt(this[i + 2]) != 0;
                     this.rtxReflectionsGiven = true;
+                    i += 2;
+                } else if (arg == "-rtxLighting" && i + 1 < this.argc) {
+                    this.rtxLighting = parseInt(this[i + 1]) != 0;
+                    this.rtxLightingGiven = true;
+                    i++;
+                } else if (arg == "-rtxLightingAt" && i + 2 < this.argc) {
+                    this.rtxLightingAt = parseInt(this[i + 1]);
+                    this.rtxLightingAtValue = parseInt(this[i + 2]) != 0;
+                    this.rtxLightingGiven = true;
                     i += 2;
                 } else if (arg == "-rtxShadows" && i + 1 < this.argc) {
                     this.rtxShadows = parseInt(this[i + 1]) != 0;
@@ -644,6 +750,8 @@ namespace GoldenLine {
         // -rtx: whether the water and the train reflect by rays (-rtxReflections, the settings panel; off: the planar
         // mirror), and the mirror passes drawn (-test's check: none while the rays reflect)
         rtxReflections = false;
+        // -rtx: whether the ambient light comes from rays (-rtxLighting, the settings panel; off: the raster's)
+        rtxLighting = false;
         mirrorPasses: int = 0;
         // the frames drawn with -rtx (the sun disc's jitter seed)
         private rtxFrame: int = 0;
@@ -696,6 +804,9 @@ namespace GoldenLine {
             if (!this.args.rtx && this.args.rtxReflectionsGiven) {
                 throw new Error("-rtxReflections needs -rtx");
             }
+            if (!this.args.rtx && this.args.rtxLightingGiven) {
+                throw new Error("-rtxLighting needs -rtx");
+            }
             if (this.args.rtx) {
                 if (this.args.dlss5) {
                     throw new Error("-rtx: DLSS 5 over the RTX frame comes in a later stage (stage 7)");
@@ -707,6 +818,7 @@ namespace GoldenLine {
                 this.structures.rtxScene = new RtxStructures(app);
                 this.rtxShadows = this.args.rtxShadows;
                 this.rtxReflections = this.args.rtxReflections;
+                this.rtxLighting = this.args.rtxLighting;
                 // (DLSS-RR denoises, anti-aliases and upscales the RTX scene: throws where it can't run)
                 const rr = new RtxFrame(app);
                 // (-rtxSharpCheck: at DLAA, the scene the output's size)
@@ -1236,7 +1348,7 @@ namespace GoldenLine {
                 this.rtxViewPipeline = app.createGraphicsPipelineFromDesc(viewDesc, ldrFramebuffer);
                 const viewSet = BindingSetDesc.create();
                 viewSet.bindPushConstants(1, 16);
-                viewSet.bindTextureSRV(0, guideTargets[this.args.rtxView == 1 ? 0 : 1]);
+                viewSet.bindTextureSRV(0, guideTargets[this.args.rtxView == 1 || this.args.rtxView == 4 ? 0 : 1]);
                 this.rtxViewSet = app.createBindingSetForLayout(viewSet, this.rtxViewLayout);
             }
         }
@@ -1903,7 +2015,8 @@ namespace GoldenLine {
             this.shadows.update(commandList, eye, forward, right, up, this.fov, width / height, this.near, Z_FAR, light,
                 !this.args.noShadows);
             // (-rtx: the rays' constants, every frame: the set's volatile buffer)
-            this.shadows.updateRtx(commandList, this.rtxShadows && !this.args.noShadows, light, this.rtxFrame, this.rtx != null && this.rtxReflections);
+            this.shadows.updateRtx(commandList, this.rtxShadows && !this.args.noShadows, light, this.rtxFrame, this.rtx != null && this.rtxReflections,
+                this.rtx != null && this.rtxLighting, this.args.rtxView == 4);
             this.rtxFrame++;
         }
 
@@ -2017,6 +2130,10 @@ namespace GoldenLine {
             // (-rtxReflectionsAt's: the reflections turned as the settings' checkbox turns them)
             if (rr && this.args.rtxReflectionsAt >= 0 && this.rtxJitterFrame == this.args.rtxReflectionsAt) {
                 this.rtxReflections = this.args.rtxReflectionsAtValue;
+            }
+            // (-rtxLightingAt's: the lighting turned as the settings' checkbox turns it)
+            if (rr && this.args.rtxLightingAt >= 0 && this.rtxJitterFrame == this.args.rtxLightingAt) {
+                this.rtxLighting = this.args.rtxLightingAtValue;
             }
             if (rr && rr.qualityChanged && this.hdrFramebuffer) {
                 this.app.waitForIdle();
@@ -2370,6 +2487,7 @@ namespace GoldenLine {
             if (this.pass.rtx) {
                 this.pass.rtxShadows = ImGui.checkbox("Ray-traced shadows", this.pass.rtxShadows);
                 this.pass.rtxReflections = ImGui.checkbox("Ray-traced reflections", this.pass.rtxReflections);
+                this.pass.rtxLighting = ImGui.checkbox("Ray-traced lighting", this.pass.rtxLighting);
             }
             // -rtx: DLSS-RR's quality (its render size; the targets made again before the next frame)
             const rr = this.pass.rtxRR;
@@ -2439,6 +2557,7 @@ namespace GoldenLine {
         const rtxQualityAt = args.rtxQualityAt;
         const rtxQualityAtValue = args.rtxQualityAtValue;
         const rtxGrassRadius = args.rtxGrassRadius;
+        const rtxQuality = args.rtxQuality;
         const bridgePreset = args.ride.preset == "bridge";
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
         const droneOpening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1 && args.ride.shot == SHOT_DRONE
@@ -2523,10 +2642,12 @@ namespace GoldenLine {
                     if (failure == "") {
                         failure = checkRtxRiver(app, pass.rtxReflections, pass.mirrorPasses);
                     }
+                } else if (rtxView == 4 && droneOpening) {
+                    failure = checkRtxSkyVisibility(app, pass.rtxLighting);
                 } else if (rtxSharpCheck) {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
                 } else if (rtxView == 0 && pass.rtxShadows && droneOpening) {
-                    failure = checkRtxShadow(app);
+                    failure = checkRtxShadow(app, pass.rtxLighting);
                     if (failure == "") {
                         failure = checkRtxTrees(app);
                     }
@@ -2535,7 +2656,10 @@ namespace GoldenLine {
                         failure = checkRtxGrass(app);
                     }
                     if (failure == "" && pass.rtxReflections) {
-                        failure = checkRtxTrainReflections(app);
+                        failure = checkRtxTrainReflections(app, pass.rtxLighting);
+                    }
+                    if (failure == "" && pass.rtxLighting && rtxQuality == 2 && rtxQualityAt < 0) {
+                        failure = checkRtxBounce(app);
                     }
                 }
             }
