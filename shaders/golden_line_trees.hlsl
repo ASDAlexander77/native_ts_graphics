@@ -654,7 +654,12 @@ float4 leaf_ps(TreeVaryings i) : SV_Target
     s.transmit = albedo * float3(1.5, 1.2, 0.42) * (i.data.z * 0.65 + 0.35) * (1 - i.data.w) * 0.42;
     s.wrap = 0.22;
     s.thin = true;
+#if GL_RTX_SHADOWS
+    // (-rtx: past the sway of the crown the rays see unswayed)
+    s.shadow = sunShadowRays(shadowReceiver(i.world, i.normal, 0.5), i.position.xy, RTX_MASK_ALL, max(rsh.rtx.z, RTX_TREE_TMIN));
+#else
     s.shadow = sunShadow(shadowReceiver(i.world, i.normal, 0.5), i.position.xy);
+#endif
     s.emissive = rimGlow(albedo, i.data.z * (1 - i.data.w) * 0.85, i.world, i.horizon) + skyFill(albedo, i.data.x);
     return float4(shade(s, i.world, i.horizon), alpha);
 }
@@ -673,7 +678,11 @@ float4 bark_ps(TreeVaryings i) : SV_Target
     s.transmit = 0;
     s.wrap = 0;
     s.thin = false;
+#if GL_RTX_SHADOWS
+    s.shadow = sunShadowRays(i.world + g.lightDir.xyz * 0.4, i.position.xy, RTX_MASK_ALL, max(rsh.rtx.z, RTX_TREE_TMIN));
+#else
     s.shadow = sunShadow(i.world + g.lightDir.xyz * 0.4, i.position.xy);
+#endif
     s.emissive = skyFill(albedo, i.data.x);
     return float4(shade(s, i.world, i.horizon), 1);
 }
@@ -794,7 +803,12 @@ float4 impostor_ps(ImpostorVaryings i) : SV_Target
     s.wrap = 0.25;
     s.thin = true;
     // (read 14 m toward the sun: a far crown is shaded by what stands between it and the sun, not itself)
+#if GL_RTX_SHADOWS
+    // (-rtx: an impostor's card stands inside its tree's crown, which the rays mustn't see: the trees not hit)
+    s.shadow = sunShadowRays(i.world + g.lightDir.xyz * 14, i.position.xy, RTX_MASK_TERRAIN | RTX_MASK_TRAIN, rsh.rtx.z);
+#else
     s.shadow = sunShadow(i.world + g.lightDir.xyz * 14, i.position.xy);
+#endif
     s.emissive = rimGlow(albedo, 0.34, i.world, i.aux.x) + skyFill(albedo, saturate(t.r));
     return float4(shade(s, i.world, i.aux.x), alpha);
 }

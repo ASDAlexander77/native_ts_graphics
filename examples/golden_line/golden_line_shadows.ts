@@ -6,12 +6,15 @@
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList } from "../../core/donut";
 import { ShadowFit, SH_CASCADES, SH_SIZE, SH_FLOATS } from "./golden_line_shadowfit";
+import { RtxTrees } from "./golden_line_rtxtrees";
+import { PROTO_COUNT } from "./golden_line_treegen";
 
 export { ShadowFit, SH_CASCADES, SH_SIZE } from "./golden_line_shadowfit";
 
 // -rtx: golden_line_shadow.hlsli's RtxShadowConstants (two float4), the sun's angular radius (radians: its disc,
 // jittered over for soft edges) and the shadow rays' tMin (metres: off the receiver's own surface)
-const RTX_SH_FLOATS: int = 8;
+// (rtx, sun, then per tree prototype its leaves' first index, as floats: golden_line_shadow.hlsli's leafFirst)
+const RTX_SH_FLOATS: int = 20;
 const RTX_SUN_RADIUS = 0.0047;
 const RTX_T_MIN = 0.02;
 
@@ -37,8 +40,11 @@ export class SunShadows {
         this.app = app;
     }
 
-    /** The maps, constants, layout and set; with -rtx, the TLAS the GL_RTX shaders trace (rtxScene) too. */
-    init(rtxScene: AccelStructHandle | null): void {
+    /**
+     * The maps, constants, layout and set; with -rtx, the TLAS the GL_RTX shaders trace (rtxScene) and the trees' meshes
+     * and foliage their rays alpha-test the leaves with (rtxTrees) too.
+     */
+    init(rtxScene: AccelStructHandle | null, rtxTrees: RtxTrees | null): void {
         const app = this.app;
         for (let i = 0; i < SH_CASCADES; i++) {
             const t = app.createDepthTexture(SH_SIZE, SH_SIZE, Format.D32, 1.0, `SunShadow${i}`);
@@ -62,6 +68,15 @@ export class SunShadows {
             }
             desc.layoutVolatileConstantBuffer(1);
             desc.layoutAccelStruct(4);
+            desc.layoutRawBufferSRV(5);
+            desc.layoutRawBufferSRV(6);
+            desc.layoutTextureSRV(7);
+            desc.layoutSampler(1);
+            if (rtxTrees) {
+                for (let p = 0; p < PROTO_COUNT; p++) {
+                    this.rtxConstants[8 + p] = <f32>rtxTrees.leafFirst(p);
+                }
+            }
         }
         this.layout = app.createBindingLayout(desc, ShaderType.All);
         const setDesc = BindingSetDesc.create();
@@ -73,6 +88,13 @@ export class SunShadows {
         if (rtxScene) {
             setDesc.bindEntireConstantBuffer(1, this.rtxBuffer as BufferHandle);
             setDesc.bindAccelStruct(4, rtxScene as AccelStructHandle);
+            if (!rtxTrees) {
+                throw new Error("-rtx: the shadow rays need the trees' meshes");
+            }
+            setDesc.bindRawBufferSRV(5, rtxTrees.indexBuffer());
+            setDesc.bindRawBufferSRV(6, rtxTrees.texCoordBuffer());
+            setDesc.bindTextureSRV(7, rtxTrees.foliageTexture());
+            setDesc.bindSampler(1, this.app.createSamplerWithDesc(1, 1, 1, SamplerAddressMode.Clamp, 0.0, 0.0, 1000.0, 1.0));
         }
         this.set = app.createBindingSetForLayout(setDesc, this.layout);
     }

@@ -3812,6 +3812,12 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_guides.hlsli
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
+# -rtx: the trees' opacity micromaps baked at start-up (the OMM SDK's GPU baker, examples/opacity_micromaps/omm_bake.cpp;
+# without the SDK -rtx throws) and traced by shader model 6.9's ray queries on D3D12 (the Agility SDK runtime)
+set(GOLDEN_LINE_AGILITY_SDK "")
+if (NVRHI_WITH_DX12)
+    set(GOLDEN_LINE_AGILITY_SDK core/d3d12_agility_sdk.cpp)
+endif()
 add_tslang_example(golden_line examples/golden_line/golden_line_world.ts examples/golden_line/golden_line_sky.ts examples/golden_line/golden_line_treecore.ts examples/golden_line/golden_line_watercore.ts examples/golden_line/golden_line_grasscore.ts examples/golden_line/golden_line_structurecore.ts examples/golden_line/golden_line_traincore.ts examples/golden_line/golden_line_steamcore.ts examples/golden_line/golden_line_bloomcore.ts examples/golden_line/golden_line_trees.ts examples/golden_line/golden_line_treegen.ts
     examples/golden_line/golden_line_textures.ts examples/golden_line/golden_line_vegetation.ts examples/golden_line/golden_line_water.ts examples/golden_line/golden_line_grass.ts
     examples/golden_line/golden_line_train.ts examples/golden_line/golden_line_traingeo.ts examples/golden_line/golden_line_extrude.ts examples/golden_line/golden_line_wheels.ts
@@ -3822,8 +3828,9 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
-    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp)
-target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES})
+    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp
+    examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp ${GOLDEN_LINE_AGILITY_SDK})
+target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES} ${OMM_SDK_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
 add_tslang_example_test(golden_line SUFFIX seat ARGS -shot seat)
@@ -3835,9 +3842,10 @@ endif()
 # the D3D12 cluster API (the release-rtx preset), and its error on D3D11, which has no ray tracing.
 if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     add_tslang_example_test(golden_line SUFFIX rtx ARGS -rtx)
-    # (the opening take's shadow-box check must have run: not skipped by a changed default; then the trees' count)
+    # (the trees' count, then the opening take's shadow-box checks, the train's and the trees': not skipped by a changed
+    # default)
     set_tests_properties(golden_line.rtx.dx12 golden_line.rtx.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "RTX shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+Test PASSED")
+        PASS_REGULAR_EXPRESSION "RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+RTX shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX tree shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX crown: [^\r\n]*[\r\n]+Test PASSED")
     # the floating origin's step under the train, the coach and the bore from inside, the shadows back on the cascades
     add_tslang_example_test(golden_line SUFFIX rtx_trainz ARGS -rtx -trainz 1020)
     add_tslang_example_test(golden_line SUFFIX rtx_seat ARGS -rtx -shot seat)

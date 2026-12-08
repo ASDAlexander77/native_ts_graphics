@@ -209,13 +209,7 @@ export class TreeRenderer {
         if (this.rtx) {
             const rtxTrees = new RtxTrees(app);
             rtxTrees.cap = Math.min(this.rtxTreeCap, RTX_TREE_CAP);
-            const cl = app.createCommandList();
-            cl.open();
-            rtxTrees.init(cl, meshes, this.core, this.treeBuffer, this.slotBuffer, this.globalsBuffer, this.protoBuffer);
-            cl.close();
-            app.executeCommandList(cl);
-            app.waitForIdle();
-            app.releaseResource(cl.handle);
+            rtxTrees.init(meshes, this.core, this.treeBuffer, this.slotBuffer, this.globalsBuffer, this.protoBuffer, this.foliage);
             this.rtxTrees = rtxTrees;
         }
 

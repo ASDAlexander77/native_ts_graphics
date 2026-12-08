@@ -1,12 +1,15 @@
 // The Golden Line's RTX showcase (-rtx; not part of the original page): the trees in the ray-tracing scene. Per tree
-// prototype a near BLAS (its wood and its leaves) and a far one (its solid far caster), built once; every frame a
+// prototype a near BLAS (its wood, and its leaves cut out by opacity micromaps baked at start-up from the foliage's alpha
+// by the Opacity Micro-Map SDK's GPU baker, examples/opacity_micromaps/omm_bake.cpp) and a far one (its solid far
+// caster), built once; every frame a
 // compute pass (golden_line_trees.hlsl's rtx_trees_cs) writes an instance for each tree in reach into the TLAS's
 // instance buffer, after the CPU's instances (the chunks, the train: golden_line_rtx.ts), placed as the draws place
 // it. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md (stage 3).
 //
 // Imported with `import { RtxTrees } from "./golden_line_rtxtrees";` (from examples/golden_line/).
 
-import { AccelStructBuildFlags, App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, ShaderType, TriangleBlas } from "../../core/donut";
+import { AccelStructBuildFlags, App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Feature, ShaderType, TriangleBlas } from "../../core/donut";
+import { OmmBaker } from "../opacity_micromaps/omm_bake";
 import { TreeCore, TreeMeshes, VEG_SLOTS, VEG_SLOT_CAP, VEG_VERTEX_FLOATS } from "./golden_line_treecore";
 import { PROTO_COUNT } from "./golden_line_treegen";
 
@@ -15,6 +18,18 @@ import { PROTO_COUNT } from "./golden_line_treegen";
 export const RTX_TREE_CAP: int = 131072;
 // the instances the TLAS's CPU part may take (golden_line_rtx.ts's RTX_MAX_INSTANCES)
 const RTX_CPU_INSTANCES: int = 8192;
+// the leaves' micromaps: the foliage's alpha channel against leaf_ps's cut, 4-state (the unknown micro-triangles
+// alpha-tested by the rays), up to subdivision level 9, the SDK's dynamic subdivision at opacity_micromaps' scale
+const OMM_ALPHA_CHANNEL: int = 3;
+const OMM_ALPHA_CUTOFF = 0.45;
+const OMM_MAX_SUBDIVISION: int = 9;
+const OMM_SUBDIVISION_SCALE = 2.0;
+// the histograms' room (entries of three ints)
+const OMM_MAX_USAGE: int = 64;
+// nvrhi::rt::GeometryFlags: none (the leaves: their micromaps, then the rays' alpha test), opaque (the wood)
+const GEOMETRY_FLAG_NONE: int = 0;
+// nvrhi::rt::OpacityMicromapBuildFlags::FastTrace
+const OMM_BUILD_FAST_TRACE: int = 1;
 // TreeCore.rtxRange's kinds
 const RANGE_WOOD: int = 0;
 const RANGE_LEAF: int = 1;
@@ -31,6 +46,7 @@ export class RtxTrees {
     private positions: BufferHandle;
     private texCoords: BufferHandle;
     private indices: BufferHandle;
+    private foliage: TextureHandle;
     private addresses: BufferHandle;
     private counters: BufferHandle;
     private readback: BufferHandle;
@@ -44,6 +60,9 @@ export class RtxTrees {
     private zeros: int[] = [0, 0, 0, 0];
     // the counters read back (readCounts): near, far, taken, overflowed
     private counts: int[] = [0, 0, 0, 0];
+    // the bakes' micro-triangles left unknown, and all of them (the log's line)
+    unknownMicroTriangles: int = 0;
+    microTriangles: int = 0;
 
     constructor(app: App) {
         this.app = app;
@@ -51,12 +70,17 @@ export class RtxTrees {
 
     /**
      * The input buffers and BLASes from the trees' meshes (TreeRenderer's: one vertex and one index buffer for all the
-     * prototypes, core's ranges into them), recorded into commandList; the pass reads the trees (treeBuffer, slotBuffer:
-     * TreeRenderer's), the culling's constants (globals) and the prototypes (protoBuffer).
+     * prototypes, core's ranges into them), on command lists of its own, waited for (with no other open: the baker opens
+     * its own); the pass reads the trees (treeBuffer, slotBuffer:
+     * TreeRenderer's), the culling's constants (globals) and the prototypes (protoBuffer). The leaves' micromaps are baked
+     * from foliage (uploaded, the GPU idle) first. Throws where opacity micromaps can't be made.
      */
-    init(commandList: CommandList, meshes: TreeMeshes, core: TreeCore, treeBuffer: BufferHandle, slotBuffer: BufferHandle,
-        globals: BufferHandle, protoBuffer: BufferHandle) {
+    init(meshes: TreeMeshes, core: TreeCore, treeBuffer: BufferHandle, slotBuffer: BufferHandle,
+        globals: BufferHandle, protoBuffer: BufferHandle, foliage: TextureHandle) {
         const app = this.app;
+        if (!app.isFeatureSupported(Feature.RayTracingOpacityMicromap)) {
+            throw new Error("-rtx: opacity micromaps aren't available here (D3D12 raytracing tier 1.2, Vulkan VK_EXT_opacity_micromap)");
+        }
         const vertices = meshes.vertices;
         const vertexCount: int = vertices.length / VEG_VERTEX_FLOATS;
         // tight positions (the BLASes) and texture coordinates (the micromaps' bake, the shadow rays' alpha test)
@@ -71,23 +95,70 @@ export class RtxTrees {
             uv.push(vertices[at + 7]);
         }
         const indexList = meshes.indices;
+        const commandList = app.createCommandList();
+        commandList.open();
         this.positions = app.createAccelStructInputBuffer(xyz.length * 4, "RtxTreePositions");
         this.texCoords = app.createAccelStructInputRawBuffer(uv.length * 4, "RtxTreeTexCoords");
         this.indices = app.createAccelStructInputRawBuffer(indexList.length * 4, "RtxTreeIndices");
         commandList.writeBuffer(this.positions, Ref(xyz[0]), xyz.length * 4);
         commandList.writeBuffer(this.texCoords, Ref(uv[0]), uv.length * 4);
         commandList.writeBuffer(this.indices, Ref(indexList[0]), indexList.length * 4);
+        this.foliage = foliage;
+        // (the baker reads them: on the GPU before it runs, its own command lists waited for)
+        commandList.close();
+        app.executeCommandList(commandList);
+        app.waitForIdle();
 
+        // the leaves' micromaps, per prototype (the baker's buffers are only the builds' inputs: it goes once they ran)
+        const baker = OmmBaker.create(app.getNvrhiDevice());
+        if (baker.isNull()) {
+            throw new Error("-rtx: the trees' opacity micromaps need the Opacity Micro-Map SDK (a WITH_OMM_SDK build)");
+        }
+        let range: int[] = [0, 0];
+        let histogram: int[] = [];
+        let usage: int[] = [];
+        for (let i = 0; i < OMM_MAX_USAGE * 3; i++) {
+            histogram.push(0);
+            usage.push(0);
+        }
+        // the bakes first (the baker's command lists, none of ours open), then the builds
+        let bakes: int[] = [];
+        for (let p = 0; p < PROTO_COUNT; p++) {
+            core.rtxRange(RANGE_LEAF, p, range);
+            this.leafFirsts.push(range[0]);
+            const bake = baker.bake(foliage, OMM_ALPHA_CHANNEL, OMM_ALPHA_CUTOFF, this.texCoords, this.indices, range[0], range[1],
+                OMM_MAX_SUBDIVISION, true, OMM_SUBDIVISION_SCALE);
+            if (bake < 0) {
+                baker.destroy();
+                throw new Error(`-rtx: tree prototype ${p}'s opacity micromaps can't be baked`);
+            }
+            bakes.push(bake);
+        }
+        commandList.open();
         // per prototype: near (wood, then leaves), far (the solid far caster); their addresses for the pass
         this.addresses = app.createStructuredBuffer(8, 2 * PROTO_COUNT, "RtxTreeBlasAddresses");
-        let range: int[] = [0, 0];
         for (let p = 0; p < PROTO_COUNT; p++) {
             const near = app.createEmptyTriangleBlas("RtxTreeNear");
             core.rtxRange(RANGE_WOOD, p, range);
             near.addGeometry(this.indices, range[0] * 4, range[1], this.positions, 0, vertexCount, 12, null);
             core.rtxRange(RANGE_LEAF, p, range);
-            this.leafFirsts.push(range[0]);
             near.addGeometry(this.indices, range[0] * 4, range[1], this.positions, 0, vertexCount, 12, null);
+            const bake = bakes[p];
+            const histogramCount = baker.getArrayHistogram(bake, Ref(histogram[0]), OMM_MAX_USAGE);
+            const usageCount = baker.getIndexHistogram(bake, Ref(usage[0]), OMM_MAX_USAGE);
+            const omm = histogramCount > 0 && histogramCount <= OMM_MAX_USAGE && usageCount <= OMM_MAX_USAGE
+                ? app.createOpacityMicromap(commandList, baker.getArrayBuffer(bake), 0, baker.getDescBuffer(bake), 0, Ref(histogram[0]),
+                    histogramCount, OMM_BUILD_FAST_TRACE, "RtxTreeLeaves")
+                : null;
+            if (!omm) {
+                baker.destroy();
+                throw new Error(`-rtx: tree prototype ${p}'s opacity micromaps can't be made`);
+            }
+            near.setGeometryFlags(1, GEOMETRY_FLAG_NONE);
+            near.setGeometryOpacityMicromap(1, omm as OpacityMicromapHandle, baker.getIndexBuffer(bake), 0, baker.getIndexFormat(bake),
+                Ref(usage[0]), usageCount);
+            this.unknownMicroTriangles += baker.getStat(bake, 4);
+            this.microTriangles += baker.getStat(bake, 2) + baker.getStat(bake, 3) + baker.getStat(bake, 4);
             if (near.build(app, commandList, AccelStructBuildFlags.PreferFastTrace) == 0) {
                 throw new Error(`-rtx: tree prototype ${p}'s acceleration structure can't be built`);
             }
@@ -102,6 +173,13 @@ export class RtxTrees {
             this.nearBlases.push(near);
             this.farBlases.push(far);
         }
+        // (the micromaps and BLASes built before the baker's buffers go)
+        commandList.close();
+        app.executeCommandList(commandList);
+        app.waitForIdle();
+        baker.destroy();
+        app.releaseResource(commandList.handle);
+        console.log(`RTX: tree micromaps baked (${this.unknownMicroTriangles} unknown of ${this.microTriangles} micro-triangles)`);
 
         // the pass
         this.instanceBuffer = app.createInstanceBuffer(RTX_CPU_INSTANCES + RTX_TREE_CAP, "RtxInstances");
@@ -176,6 +254,11 @@ export class RtxTrees {
 
     texCoordBuffer(): BufferHandle {
         return this.texCoords;
+    }
+
+    /** The foliage the leaves are cut from (TreeRenderer's). */
+    foliageTexture(): TextureHandle {
+        return this.foliage;
     }
 
     /** Prototype p's first leaf index (into indexBuffer). */
