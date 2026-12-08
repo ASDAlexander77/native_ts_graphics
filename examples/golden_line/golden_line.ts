@@ -228,6 +228,21 @@ namespace GoldenLine {
             40.0, 100.0, "Normal guide");
     }
 
+    // -rtx -preset bridge -rtxView 3 -test: the river below the viaduct (x, y, width, height at 1280x720) shows the
+    // water's own roughness guide (its ripples' slopes: near 0), not the bed's under it (~0.9 with the guides masked)
+    const RTX_RIVER_BOX: int[] = [720, 610, 50, 50];
+    const RTX_WATER_ROUGHNESS_MAX = 64.0;
+
+    function checkRtxWaterGuides(app: App) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const rough = meanLuminance(check, RTX_RIVER_BOX);
+        console.log(`RTX water roughness guide: ${rough} (at most ${RTX_WATER_ROUGHNESS_MAX})`);
+        return rough <= RTX_WATER_ROUGHNESS_MAX ? "" : `-rtx: the water writes no guides of its own (roughness ${rough}, at most ${RTX_WATER_ROUGHNESS_MAX})`;
+    }
+
     // -rtx -rtxSharpCheck -test: the mean |Laplacian| of the luminance over the rows y0..y1 (the panel's corner
     // left out: x < 400 and y < 210 above the split, the same rows below it).
     function edgeEnergy(check: TestCheck, y0: int, y1: int, split: int): number {
@@ -329,7 +344,8 @@ namespace GoldenLine {
         // (on by default; off: the cascades, as without -rtx).
         rtx = false;
         rtxShadows = true;
-        // -rtxView <0|1|2>: the frame (0), or a DLSS-RR guide shown in its place: the albedo (1), the normal (2)
+        // -rtxView <0|1|2|3>: the frame (0), or a DLSS-RR guide shown in its place: the albedo (1), the normal (2), the
+        // roughness (3)
         rtxView: int = 0;
         // -rtxQuality <0..5>: DLSS-RR's quality (NGX's: 0 performance, 1 balanced, 2 quality, 3 ultra performance,
         // 4 ultra quality, 5 DLAA), the scene's render size
@@ -2384,6 +2400,8 @@ namespace GoldenLine {
                     failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances (${rtx ? rtx.terrainChunks() : 0} chunks of ${pass.chunkCount()}) and ${trainRanges} train ranges`;
                 } else if (rtxView == 2) {
                     failure = checkRtxGuides(app);
+                } else if (rtxView == 3 && args.ride.preset == "bridge") {
+                    failure = checkRtxWaterGuides(app);
                 } else if (rtxSharpCheck) {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
                 } else if (rtxView == 0 && pass.rtxShadows && droneOpening) {

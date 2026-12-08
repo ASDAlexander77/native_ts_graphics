@@ -288,5 +288,12 @@ float4 water_ps(WaterVaryings i) : SV_Target
 
     float alpha = 1 - (1 - fresnel) * through * LOOK_BED;
     float3 light = mirrored * fresnel + bodySeen * (1 - fresnel) * (1 - through) + glitter * air.a;
+    // -rtx: DLSS-RR's guides are the water's own (its body's tint, its ripples' normal and roughness), written over
+    // the bed's, out to the shore
+    GL_SET_GUIDES(LOOK_SHALLOW * 4, 0, N, sigma * 1.41);
     return float4(light * shore, alpha * shore);
 }
+
+#if GL_RTX
+GL_RTX_ENTRIES(water, WaterVaryings)
+#endif

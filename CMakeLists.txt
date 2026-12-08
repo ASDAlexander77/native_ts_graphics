@@ -3854,6 +3854,10 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     # the lake's mirror (one target) beside the scene's three; the normal guide shown in the frame's place
     add_tslang_example_test(golden_line SUFFIX rtx_lake ARGS -rtx -preset lake)
     add_tslang_example_test(golden_line SUFFIX rtx_guides ARGS -rtx -rtxView 2)
+    # the river under the viaduct writes the water's own guides (its roughness shown), not the bed's under it
+    add_tslang_example_test(golden_line SUFFIX rtx_water_guides ARGS -rtx -preset bridge -rtxView 3)
+    set_tests_properties(golden_line.rtx_water_guides.dx12 golden_line.rtx_water_guides.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX water roughness guide: [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
     # DLSS-RR's output as sharp as the scene it was given (a wrong jitter or motion blurs it)
     add_tslang_example_test(golden_line SUFFIX rtx_sharp ARGS -rtx -rtxSharpCheck)
     # DLSS-RR's quality changed while running (its targets and feature made again)

@@ -8,7 +8,7 @@
 // Imported with `import { WaterRenderer } from "./golden_line_water";` (from examples/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
-import { maskGuides } from "./golden_line_rtxshader";
+import { litPixelShader } from "./golden_line_rtxshader";
 import { World } from "./golden_line_world";
 import { WaterCore, WaterSource, rippleLevels, RIPPLE_SIZE, WATER_VERTEX_FLOATS, WATER_GLOBAL_FLOATS } from "./golden_line_watercore";
 
@@ -52,7 +52,8 @@ export class WaterRenderer {
     init(sceneGlobals: BufferHandle, noise: TextureHandle): boolean {
         const app = this.app;
         this.vs = app.createShader("golden_line_water.hlsl", "water_vs", ShaderType.Vertex);
-        this.ps = app.createShader("golden_line_water.hlsl", "water_ps", ShaderType.Pixel);
+        // (-rtx: the entry that writes the water's own DLSS-RR guides)
+        this.ps = litPixelShader(app, "golden_line_water.hlsl", "water_ps", this.rtx);
         if (!this.vs || !this.ps) {
             return false;
         }
@@ -112,7 +113,11 @@ export class WaterRenderer {
         pipeDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         pipeDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
         pipeDesc.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
-        maskGuides(pipeDesc, this.rtx);
+        // (-rtx: the guides written over, not blended)
+        if (this.rtx) {
+            pipeDesc.setTargetBlendEnable(1, false);
+            pipeDesc.setTargetBlendEnable(2, false);
+        }
         this.pipeline = app.createGraphicsPipelineFromDesc(pipeDesc, framebuffer);
     }
 
