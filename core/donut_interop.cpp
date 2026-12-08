@@ -190,6 +190,7 @@ using namespace donut::math;
 #include <thread>
 #include <unordered_map>
 #include <random>
+#include <deque>
 #include <vector>
 
 #include "donut_api.h"
@@ -1428,6 +1429,12 @@ namespace
     // so they're held here.
     struct SceneAccelStructs
     {
+        // The builds whose BLASes are held (kHeldBuilds): NVRHI keeps a TLAS's BLASes alive only until
+        // it is built again (D3D12; Vulkan and instance-buffer builds not at all), while the frames
+        // before may still trace it (Donut's frames in flight, one per swap chain buffer on D3D12),
+        // so a BLAS released by the app after its last build stays alive here until no frame can.
+        static constexpr size_t kHeldBuilds = 8;
+        std::deque<std::vector<nvrhi::rt::AccelStructHandle>> held;
         std::unordered_map<std::shared_ptr<donut::engine::MeshInfo>, nvrhi::rt::AccelStructHandle> meshes;
         nvrhi::rt::AccelStructHandle topLevel;
         // Instances for the next Donut_BuildTopLevelAS (Donut_CreateTopLevelAS ones).
@@ -8854,6 +8861,25 @@ extern "C"
             static_cast<uint32_t>(hitGroupIndex);
     }
 
+    // A build's BLASes held for SceneAccelStructs::kHeldBuilds builds (see there).
+    static void HoldBuild(SceneAccelStructs* accelStructs)
+    {
+        std::vector<nvrhi::rt::AccelStructHandle> blases;
+        blases.reserve(accelStructs->pendingInstances.size());
+        for (const nvrhi::rt::InstanceDesc& instance : accelStructs->pendingInstances)
+        {
+            if (instance.bottomLevelAS)
+            {
+                blases.push_back(instance.bottomLevelAS);
+            }
+        }
+        accelStructs->held.push_back(std::move(blases));
+        while (accelStructs->held.size() > SceneAccelStructs::kHeldBuilds)
+        {
+            accelStructs->held.pop_front();
+        }
+    }
+
     // Inside a render callback: builds the TLAS from the instances added since the last build.
     DONUT_API void Donut_BuildTopLevelAS(FrameContext* frame, SceneAccelStructs* sceneAccelStructs)
     {
@@ -8867,6 +8893,7 @@ extern "C"
             accelStructs->pendingInstances.size(), buildFlags);
         cl->endMarker();
         accelStructs->builtInstanceCount = static_cast<int>(accelStructs->pendingInstances.size());
+        HoldBuild(accelStructs);
         accelStructs->pendingInstances.clear();
     }
 
@@ -8894,6 +8921,7 @@ extern "C"
         cl->buildTopLevelAccelStruct(accelStructs->topLevel, accelStructs->pendingInstances.data(),
             accelStructs->pendingInstances.size(), buildFlags | nvrhi::rt::AccelStructBuildFlags::PerformUpdate);
         cl->endMarker();
+        HoldBuild(accelStructs);
         accelStructs->pendingInstances.clear();
         return 1;
     }

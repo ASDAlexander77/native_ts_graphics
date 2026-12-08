@@ -16,18 +16,10 @@ export const RTX_MASK_TRAIN: int = 2;
 // nvrhi::rt::InstanceFlags: no triangle culling (no effect on the shadow rays, traced without cull flags; for the later
 // stages' rays that may cull)
 const INSTANCE_NO_CULL: int = 1;
-// TLAS builds a streamed-out chunk's BLAS outlives its last TLAS by: the TLAS keeps its BLASes alive only until it is
-// built again (D3D12; on Vulkan not at all), while the GPU may still be tracing the frames before (Vulkan: Donut's 2
-// frames in flight; D3D12: one per swap chain buffer), with a margin
-const RELEASE_DELAY: int = 8;
 
 /** One terrain chunk's BLAS and the input buffers it was built from. */
 @final
 class RtxChunk {
-    // streamed out (no longer in the TLAS), and the build it was at then
-    dropped = false;
-    droppedAt: int = 0;
-
     constructor(public index: int, public z0: number, public blas: TriangleBlas, public vertexBuffer: BufferHandle,
         public indexBuffer: BufferHandle) {
     }
@@ -39,9 +31,6 @@ export class RtxScene {
     private app: App;
     private tlas: SceneAccelStructs = new SceneAccelStructs(null);
     private chunks: RtxChunk[] = [];
-    // (chunks streamed out stay in chunks, dropped, until freed RELEASE_DELAY builds later, once no frame in flight
-    // traces a TLAS built over them)
-    private builds: int = 0;
     // the streamed-out chunks freed so far (-rtx's long-ride test)
     releasedChunks: int = 0;
     private transform: f32[] = [];
@@ -142,12 +131,24 @@ export class RtxScene {
         this.trainAdded = true;
     }
 
-    /** A chunk streamed out: its BLAS leaves the next TLAS and is freed RELEASE_DELAY builds later. */
+    /**
+     * A chunk streamed out: its BLAS leaves the next TLAS, and is freed now. (Frames still in flight may trace the TLASes
+     * built over it: SceneAccelStructs holds the BLASes of its last 8 builds itself, core/donut_interop.cpp.)
+     */
     removeChunk(index: int) {
         for (let k = 0; k < this.chunks.length; k++) {
-            if (this.chunks[k].index == index && !this.chunks[k].dropped) {
-                this.chunks[k].dropped = true;
-                this.chunks[k].droppedAt = this.builds;
+            const chunk = this.chunks[k];
+            if (chunk.index == index) {
+                this.app.releaseObject(chunk.blas.handle);
+                this.app.releaseResource(chunk.vertexBuffer);
+                this.app.releaseResource(chunk.indexBuffer);
+                this.releasedChunks++;
+                // (compacted by a swap with the last, then a pop)
+                const last = this.chunks.length - 1;
+                if (k != last) {
+                    [this.chunks[k], this.chunks[last]] = [this.chunks[last], this.chunks[k]];
+                }
+                this.chunks.pop();
                 return;
             }
         }
@@ -158,34 +159,9 @@ export class RtxScene {
      * train as train.update() placed it this frame (its BLASes built the first time).
      */
     build(frame: Frame, originZ: number, train: TrainRenderer) {
-        const app = this.app;
-        // the chunks dropped long enough ago freed (compacted in place: kept chunks are swapped down, the rest popped
-        // off the end)
-        let kept = 0;
-        for (let k = 0; k < this.chunks.length; k++) {
-            const chunk = this.chunks[k];
-            if (chunk.dropped && this.builds - chunk.droppedAt >= RELEASE_DELAY) {
-                app.releaseObject(chunk.blas.handle);
-                app.releaseResource(chunk.vertexBuffer);
-                app.releaseResource(chunk.indexBuffer);
-                this.releasedChunks++;
-            } else {
-                if (kept != k) {
-                    [this.chunks[kept], this.chunks[k]] = [this.chunks[k], this.chunks[kept]];
-                }
-                kept++;
-            }
-        }
-        while (this.chunks.length > kept) {
-            this.chunks.pop();
-        }
-        this.builds++;
         const t = this.transform;
         this.instances = 0;
         for (const chunk of this.chunks) {
-            if (chunk.dropped) {
-                continue;
-            }
             for (let i = 0; i < 12; i++) {
                 t[i] = <f32>0.0;
             }
