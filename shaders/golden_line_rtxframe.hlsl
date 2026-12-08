@@ -93,7 +93,13 @@ float4 view_ps(float4 position : SV_Position) : SV_Target
 {
     float4 guide = t_guide.Load(int3(position.xy * pc.mode.yz, 0));
     float3 v = guide.rgb;
-    if (pc.mode.x > 2.5)
+    if (pc.mode.x > 3.5)
+    {
+        // the lighting rays' sky visibility (written in the albedo guide's place, its alpha 0.2: golden_line_rtxlight.hlsli's
+        // RTX_LIGHT_VIEW_MARK): white the sky, black hidden; mid grey where nothing traced
+        v = abs(guide.a - 0.2) < 0.003 ? guide.rgb : 0.5;
+    }
+    else if (pc.mode.x > 2.5)
     {
         // the roughness (the normal guide's .w), grey
         v = guide.w;

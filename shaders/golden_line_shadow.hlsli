@@ -56,6 +56,8 @@ struct RtxShadowConstants
     float4 rtx;     // x: 1 when the shadows are ray traced; y: the sun's angular radius (radians); z: the rays' tMin (m)
     float4 sun;     // xyz: the unit direction toward the sun; w: the frame's index (the jitter's seed)
     float4 leafFirst[3]; // per tree prototype (10) its leaves' first index in t_rtxTreeIndices
+    float4 light;   // the lighting rays (golden_line_rtxlight.hlsli): x 1 when on; y their reach, z their tMin (m);
+                    // w 1 to show their sky visibility (-rtxView 4)
 };
 cbuffer c_RtxShadow : register(b1, space1)
 {

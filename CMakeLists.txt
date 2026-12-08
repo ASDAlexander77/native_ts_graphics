@@ -3845,7 +3845,7 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     # (the trees' count, then the opening take's shadow-box checks, the train's and the trees': not skipped by a changed
     # default)
     set_tests_properties(golden_line.rtx.dx12 golden_line.rtx.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "RTX: terrain [1-9][0-9]* chunks as cluster BLASes[^\r\n]*[\r\n]+RTX terrain probe: 18 of 18 rays hit the terrain[\r\n]+RTX terrain hits: 18 of 18 shaded[\r\n]+RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+RTX: grass [1-9][0-9]* clumps, [1-9][0-9]* clusters in [1-9][0-9]* tiles [^\r\n]*, 0 over the room[\r\n]+RTX shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX tree shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX crown: [^\r\n]*[\r\n]+RTX grass shadow: [0-9.]+ [^\r\n]*[\r\n]+RTX grass lit: [0-9.]+ [^\r\n]*[\r\n]+RTX train reflections: [^\r\n]*[\r\n]+Test PASSED")
+        PASS_REGULAR_EXPRESSION "RTX: terrain [1-9][0-9]* chunks as cluster BLASes[^\r\n]*[\r\n]+RTX terrain probe: 18 of 18 rays hit the terrain[\r\n]+RTX terrain hits: 18 of 18 shaded[\r\n]+RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+RTX: grass [1-9][0-9]* clumps, [1-9][0-9]* clusters in [1-9][0-9]* tiles [^\r\n]*, 0 over the room[\r\n]+RTX shadow: [0-9.]+ of [0-9.]+ [(][0-9.]+, at most [0-9.]+ with the lighting rays[)][\r\n]+RTX tree shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX crown: [^\r\n]*[\r\n]+RTX grass shadow: [0-9.]+ [^\r\n]*[\r\n]+RTX grass lit: [0-9.]+ [^\r\n]*[\r\n]+RTX train reflections: [^\r\n]*[\r\n]+Test PASSED")
     # the floating origin's step under the train, the coach and the bore from inside, the shadows back on the cascades
     add_tslang_example_test(golden_line SUFFIX rtx_trainz ARGS -rtx -trainz 1020)
     add_tslang_example_test(golden_line SUFFIX rtx_seat ARGS -rtx -shot seat)
@@ -3856,6 +3856,14 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     add_tslang_example_test(golden_line SUFFIX rtx_guides ARGS -rtx -rtxView 2)
     # the river under the viaduct writes the water's own guides (its roughness shown), not the bed's under it
     add_tslang_example_test(golden_line SUFFIX rtx_water_guides ARGS -rtx -preset bridge -rtxView 3)
+    # the lighting rays' sky visibility: hidden under the engine, open over the ballast ahead; and turned off while
+    # running
+    add_tslang_example_test(golden_line SUFFIX rtx_sky_visibility ARGS -rtx -rtxView 4)
+    add_tslang_example_test(golden_line SUFFIX rtx_lighting_toggle ARGS -rtx -rtxView 4 -rtxLightingAt 15 0)
+    set_tests_properties(golden_line.rtx_sky_visibility.dx12 golden_line.rtx_sky_visibility.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX sky visibility: [^\r\n]*lighting 1[\r\n]+Test PASSED")
+    set_tests_properties(golden_line.rtx_lighting_toggle.dx12 golden_line.rtx_lighting_toggle.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX sky visibility: [^\r\n]*lighting 0[\r\n]+Test PASSED")
     # the river under the viaduct reflects its bank by rays (no mirror pass), by the planar mirror with them off, and
     # with them turned off while running; at another DLSS-RR quality; the train's paint at the blue hour
     add_tslang_example_test(golden_line SUFFIX rtx_river ARGS -rtx -preset bridge)
@@ -3891,6 +3899,14 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
             LABELS ${api}
             TIMEOUT 300)
     endforeach()
+    # -rtxLighting without -rtx: an error, not silently nothing
+    add_test(NAME golden_line.rtx_lighting_raster
+        COMMAND golden_line -dx12 -rtxLighting 1 -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtx_lighting_raster PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtxLighting needs -rtx"
+        LABELS dx12
+        TIMEOUT 300)
     # -rtxReflections without -rtx: an error, not silently nothing
     add_test(NAME golden_line.rtx_reflections_raster
         COMMAND golden_line -dx12 -rtxReflections 1 -test
