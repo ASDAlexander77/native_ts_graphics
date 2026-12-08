@@ -177,11 +177,12 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
   shades itself by rays without the blades turning solid, that the trees leave the cascades
   while the rays cast (and come back with `-rtxShadows 0`, `rtx_off`), that DLSS-RR ran every frame at a render size below the window's,
   that the lake's mirror and the guides draw cleanly (`rtx_lake`, `rtx_guides`), that the river under the viaduct
-writes its own guides (`rtx_water_guides`) and reflects its bank and the viaduct by rays without the mirror pass
-(`rtx_river`, `rtx_river_q3`), by the mirror with them off or turned off while running (`rtx_river_off`,
-`rtx_river_toggle`), that the train's windows and paint reflect the scene (the opening take, `rtx_blue` at the blue
-hour), that `-rtxReflections` without `-rtx` is an error (`rtx_reflections_raster`), that DLSS-RR's output keeps the
-  scene's edges (`rtx_sharp`, which catches a wrong jitter), that a quality change while running works
+  writes its own guides (`rtx_water_guides`) and reflects its bank and the viaduct by rays without the mirror pass
+  (`rtx_river`, `rtx_river_q3`), by the mirror with them off or turned off while running (`rtx_river_off`,
+  `rtx_river_toggle`), that the train's windows and paint reflect the scene (the opening take), that the blue hour's
+  frame with the reflections stays lit, with no frame-wide black from a bad sample (`rtx_blue`), that
+  `-rtxReflections` without `-rtx` is an error (`rtx_reflections_raster`), that DLSS-RR's output keeps the scene's
+  edges (`rtx_sharp`, which catches a wrong jitter), that a quality change while running works
   (`rtx_quality_switch`), and that a minute of the director's ride frees streamed-out chunks and resets DLSS-RR's
   history at the cuts (`rtx_director`); `golden_line.rtx_dx11` checks the error on D3D11.
 

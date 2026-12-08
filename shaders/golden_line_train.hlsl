@@ -610,7 +610,7 @@ float4 glass_ps(PaintVaryings i) : SV_Target
     if (rsh.rtx.w > 0.5)
     {
         float3 Nf = dot(Nw, V) > 0 ? -Nw : Nw;
-        refl = rtxReflect(i.world + Nf * 0.01, -V, Nf, 0.03, i.position.xy, 0.01);
+        refl = rtxReflect(i.world + Nf * 0.01, -V, Nf, 0.03, i.position.xy, 0.01) * skyOpen;  // (the bore isn't in the TLAS: dark under cover, as the raster)
     }
 #endif
     float3 glint = pow(max(dot(R, g.sunDir.xyz), 0), 700) * g.sunColor.rgb * g.lightDir.w * 9 * hv * skyOpen;
@@ -646,7 +646,7 @@ float4 lens_ps(PaintVaryings i) : SV_Target
     if (rsh.rtx.w > 0.5)
     {
         float3 nf = dot(n, V) > 0 ? -n : n;
-        glass = rtxReflect(i.world + nf * 0.01, -V, nf, 0.05, i.position.xy, 0.01) * (pow(1 - nv, 3) * 0.75 + 0.1);
+        glass = rtxReflect(i.world + nf * 0.01, -V, nf, 0.05, i.position.xy, 0.01) * (pow(1 - nv, 3) * 0.75 + 0.1) * o.skyOpen;
     }
 #endif
     float3 color = i.color * (o.lamps * 0.999 + 0.001) + glass * (1 - o.lamps * 0.85);
