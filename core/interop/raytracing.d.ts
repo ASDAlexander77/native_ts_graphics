@@ -208,6 +208,15 @@ enum AccelStructBuildFlags {
 // the shader table's hit groups its hits run.
 @nodrops declare function Donut_AddTopLevelASInstanceWithHitGroup(sceneAccelStructs: SceneAccelStructsHandle, bottomLevelAS: AccelStructHandle, instanceMask: int,
     instanceID: int, hitGroupIndex: int, flags: int, transform: Ref<f32>): void;
+// An instance whose BLAS address is the 8 bytes at byte addressOffset of `addresses` when the TLAS is built (a
+// cluster BLAS's, which a GPU operation wrote): only for Donut_BuildTopLevelASFromBuffer, which copies them into the
+// instance. `addresses` is held for the TLAS's next 8 builds. transform and flags as
+// Donut_AddTopLevelASInstanceWithTransform's.
+@nodrops declare function Donut_AddTopLevelASInstanceFromAddress(sceneAccelStructs: SceneAccelStructsHandle, addresses: BufferHandle,
+    addressOffset: int, instanceMask: int, instanceID: int, flags: int, transform: Ref<f32>): void;
+// Keeps `buffer` alive for the TLAS's next 8 builds, as the BLASes of its instances: the app may free it at once (a
+// streamed-out cluster BLAS's storage, which TLASes reach by address).
+@nodrops declare function Donut_HoldTopLevelASBuffer(sceneAccelStructs: SceneAccelStructsHandle, buffer: BufferHandle): void;
 // Valid only inside a render callback.
 @nodrops declare function Donut_BuildTopLevelAS(frame: FrameHandle, sceneAccelStructs: SceneAccelStructsHandle): void;
 // Valid only inside a render callback: builds the TLAS from instanceBuffer (Donut_CreateInstanceBuffer):
