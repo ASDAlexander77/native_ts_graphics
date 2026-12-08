@@ -3861,7 +3861,7 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     add_tslang_example_test(golden_line SUFFIX rtx_sky_visibility ARGS -rtx -rtxView 4)
     add_tslang_example_test(golden_line SUFFIX rtx_lighting_toggle ARGS -rtx -rtxView 4 -rtxLightingAt 15 0)
     set_tests_properties(golden_line.rtx_sky_visibility.dx12 golden_line.rtx_sky_visibility.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "RTX sky visibility: [^\r\n]*lighting 1[\r\n]+Test PASSED")
+        PASS_REGULAR_EXPRESSION "RTX sky visibility: [^\r\n]*lighting 1[\r\n]+RTX sky visibility: canopy [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
     set_tests_properties(golden_line.rtx_lighting_toggle.dx12 golden_line.rtx_lighting_toggle.vk PROPERTIES
         PASS_REGULAR_EXPRESSION "RTX sky visibility: [^\r\n]*lighting 0[\r\n]+Test PASSED")
     # the river under the viaduct reflects its bank by rays (no mirror pass), by the planar mirror with them off, and

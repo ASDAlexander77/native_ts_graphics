@@ -535,6 +535,11 @@ struct Surface
     float wrap;
     bool thin;
     float shadow;    // the sun's cascades, read at the material's received-shadow position
+#if GL_RTX_SHADOWS
+    // -rtx: the lighting ray's seed (SV_Position.xy), and whether it is cast (the leaves and the bark; not impostors)
+    float2 pixel;
+    bool rayLight;
+#endif
 };
 
 // trees.js's shadowReceiver: out along the normal (further with distance), then toward the sun.
@@ -608,6 +613,13 @@ float3 shade(Surface s, float3 world, float horizon)
     float3 env = envRadiance(n) * g.bounce.w;
     indirectDiffuse += albedo * (1 - (FssEss + Fms * Ems)) * env;
     float3 indirectSpecular = (env * FssEss + Fms * Ems * env) * sheen;
+#if GL_RTX_SHADOWS
+    // -rtx with the lighting on: the sky's share by a ray, and the light it brings back
+    if (s.rayLight)
+    {
+        indirectDiffuse = rtxAmbient(indirectDiffuse, albedo * (1 - (FssEss + Fms * Ems)), world, n, s.pixel);
+    }
+#endif
     float aoExp = exp2(-(1 + 16 * roughness));
     float aoSpecular = saturate(s.ao - (1 - pow(dotNV + s.ao, aoExp)));
     indirectDiffuse *= s.ao;
@@ -665,6 +677,8 @@ float4 leaf_ps(TreeVaryings i) : SV_Target
 #if GL_RTX_SHADOWS
     // (-rtx: past the sway of the crown the rays see unswayed)
     s.shadow = sunShadowRays(shadowReceiver(i.world, i.normal, 0.5), i.position.xy, RTX_MASK_ALL, max(rsh.rtx.z, RTX_TREE_TMIN));
+    s.pixel = i.position.xy;
+    s.rayLight = true;
 #else
     s.shadow = sunShadow(shadowReceiver(i.world, i.normal, 0.5), i.position.xy);
 #endif
@@ -688,6 +702,8 @@ float4 bark_ps(TreeVaryings i) : SV_Target
     s.thin = false;
 #if GL_RTX_SHADOWS
     s.shadow = sunShadowRays(i.world + g.lightDir.xyz * 0.4, i.position.xy, RTX_MASK_ALL, max(rsh.rtx.z, RTX_TREE_TMIN));
+    s.pixel = i.position.xy;
+    s.rayLight = true;
 #else
     s.shadow = sunShadow(i.world + g.lightDir.xyz * 0.4, i.position.xy);
 #endif
@@ -814,6 +830,9 @@ float4 impostor_ps(ImpostorVaryings i) : SV_Target
 #if GL_RTX_SHADOWS
     // (-rtx: an impostor's card stands inside its tree's crown, which the rays mustn't see: the trees not hit)
     s.shadow = sunShadowRays(i.world + g.lightDir.xyz * 14, i.position.xy, RTX_MASK_TERRAIN | RTX_MASK_TRAIN, rsh.rtx.z);
+    // (its card stands inside a crown the rays mustn't see: the raster's ambient)
+    s.pixel = i.position.xy;
+    s.rayLight = false;
 #else
     s.shadow = sunShadow(i.world + g.lightDir.xyz * 14, i.position.xy);
 #endif

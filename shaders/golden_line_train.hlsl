@@ -320,6 +320,11 @@ float4 paint_ps(PaintVaryings i) : SV_Target
         ccIndirect = traced * (0.04 * dfgC.x + dfgC.y);
     }
 
+#if GL_RTX_SHADOWS
+    // -rtx with the lighting on: the sky's share by a ray, and the light it brings back
+    indirectDiffuse = rtxAmbient(indirectDiffuse, diffuseContribution * (1 - (singleD + multiD)), i.world, n, i.position.xy);
+#endif
+
     // ambient occlusion
     float aoExp = exp2(-(1.0 + 16.0 * r));
     float aoSpecular = saturate(ao - (1 - pow(dotNV + ao, aoExp)));
