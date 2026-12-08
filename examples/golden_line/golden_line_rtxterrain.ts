@@ -37,6 +37,55 @@ const BLAS_ARGS_INTS: int = 4;
 // the input buffers' sections, aligned (bytes)
 const INPUT_ALIGN: int = 16;
 
+// The hit records' pool (golden_line_rtxhitdata.hlsli's rtxTerrainSurface, the reflection rays' hits): a 16-byte header
+// (a slot's bytes, the triangles' and the vertices' offsets in it), then a slot per chunk alive: per cluster (its geometry
+// index) its first vertex and first triangle (uint2), per triangle its 3 local vertex indices (8 bits each), per vertex
+// its albedo (RGB8) and normal (octahedral). The sizes: the largest chunk of the ride and the most chunks alive at once,
+// with room to spare and the TLAS's hold (measured 2026-12-08 on the opening and a 3600-frame director run:
+// at most 128 clusters, 28172 triangles and 21429 vertices a chunk, 37 chunks alive).
+export const RTX_TERRAIN_HIT_SLOTS: int = 64;
+const HIT_MAX_CLUSTERS: int = 256;
+const HIT_MAX_TRIANGLES: int = 32768;
+const HIT_MAX_VERTICES: int = 24576;
+const HIT_TRIANGLES_AT: int = HIT_MAX_CLUSTERS * 8;
+const HIT_VERTICES_AT: int = HIT_TRIANGLES_AT + HIT_MAX_TRIANGLES * 4;
+const HIT_SLOT_BYTES: int = HIT_VERTICES_AT + HIT_MAX_VERTICES * 8;
+// a freed slot is reused only after this many more TLAS builds (frames in flight may still trace its chunk's)
+const HIT_HOLD_BUILDS: int = 8;
+// terrainAlbedo's wet darkening (shaders/golden_line.hlsl): the rest of its noise averages out to the vertex colour
+const HIT_WET_DARKEN = 0.42;
+
+/** A unit vector octahedral-encoded, 16 bits a component (golden_line_rtxhitdata.hlsli's rtxOctDecode). */
+export function octEncode(x: number, y: number, z: number): int {
+    const l = Math.abs(x) + Math.abs(y) + Math.abs(z);
+    let u = l > 0.0 ? x / l : 0.0;
+    let v = l > 0.0 ? y / l : 0.0;
+    if (z < 0.0) {
+        const ou = u;
+        let su = 1.0;
+        if (ou < 0.0) {
+            su = -1.0;
+        }
+        let sv = 1.0;
+        if (v < 0.0) {
+            sv = -1.0;
+        }
+        u = (1.0 - Math.abs(v)) * su;
+        v = (1.0 - Math.abs(ou)) * sv;
+    }
+    const a: int = Math.floor((u * 0.5 + 0.5) * 65535.0 + 0.5);
+    const b: int = Math.floor((v * 0.5 + 0.5) * 65535.0 + 0.5);
+    return a | (b << 16);
+}
+
+/** A colour as RGB8 (golden_line_rtxhitdata.hlsli's rtxUnpackRGB8), each channel clamped to 0..1. */
+export function packRgb8(r: number, g: number, b: number): int {
+    const ri: int = Math.floor(Math.min(Math.max(r, 0.0), 1.0) * 255.0 + 0.5);
+    const gi: int = Math.floor(Math.min(Math.max(g, 0.0), 1.0) * 255.0 + 0.5);
+    const bi: int = Math.floor(Math.min(Math.max(b, 0.0), 1.0) * 255.0 + 0.5);
+    return ri | (gi << 8) | (bi << 16);
+}
+
 /** An operation's description (core/clas.cpp's ClasParam; the ray-traced grass' too). */
 export function clasParams(type: int, maxArgCount: int): int[] {
     const params: int[] = [];
@@ -120,6 +169,8 @@ function selectNth(order: int[], centroids: number[], axis: int, start: int, end
 @final
 class RtxTerrainChunk {
     built = false;
+    // its slot in the hit records' pool
+    slot: int = -1;
     // the CLAS-from-triangles and cluster-BLAS operations, for this chunk's counts
     clasOp: int[] = [];
     blasOp: int[] = [];
@@ -147,6 +198,14 @@ export class RtxTerrain {
     // scratch for the clustering: each vertex's index in the cluster being made (-1: not in it)
     private localOf: int[] = [];
     private address: int[] = [0, 0];
+    // the hit records' pool (RtxScene.init makes it, hitPoolBytes large), each slot's chunk (-1: free) and the TLAS build
+    // it was last in; the TLAS builds so far; the slots reused before their hold ran out (the long ride's check: 0)
+    private hitPool: BufferHandle | null = null;
+    private hitHeaderWritten = false;
+    private slotOwner: int[] = [];
+    private slotLastBuild: int[] = [];
+    private builds: int = 0;
+    slotsReusedEarly: int = 0;
 
     constructor(vulkan: boolean) {
         this.vulkan = vulkan;
@@ -158,6 +217,41 @@ export class RtxTerrain {
         if (this.sizes[0] <= 0.0) {
             throw new Error("-rtx: the cluster operations report no storage size");
         }
+    }
+
+    /** The bytes of the hit records' pool. */
+    hitPoolBytes(): number {
+        return 16.0 + RTX_TERRAIN_HIT_SLOTS * HIT_SLOT_BYTES;
+    }
+
+    /** The hit records' pool (a raw buffer of hitPoolBytes), before the first chunk. */
+    setHitPool(pool: BufferHandle) {
+        this.hitPool = pool;
+        for (let s = 0; s < RTX_TERRAIN_HIT_SLOTS; s++) {
+            this.slotOwner.push(-1);
+            this.slotLastBuild.push(-HIT_HOLD_BUILDS);
+        }
+    }
+
+    /**
+     * A free slot for chunk `index`: the one longest out of the TLASes (counted if a TLAS within the hold may still
+     * reference it); throws if none is free.
+     */
+    private takeSlot(index: int): int {
+        let pick = -1;
+        for (let s = 0; s < RTX_TERRAIN_HIT_SLOTS; s++) {
+            if (this.slotOwner[s] < 0 && (pick < 0 || this.slotLastBuild[s] < this.slotLastBuild[pick])) {
+                pick = s;
+            }
+        }
+        if (pick < 0) {
+            throw new Error(`-rtx: more than ${RTX_TERRAIN_HIT_SLOTS} chunks alive (the terrain's hit records)`);
+        }
+        if (this.builds - this.slotLastBuild[pick] < HIT_HOLD_BUILDS) {
+            this.slotsReusedEarly++;
+        }
+        this.slotOwner[pick] = index;
+        return pick;
     }
 
     /** The chunks still to build (-test's checks). */
@@ -184,9 +278,11 @@ export class RtxTerrain {
 
     /**
      * A streamed chunk's ground: its positions (3 floats a vertex, chunk-local: z from z0) and indices cut into clusters,
-     * their vertices, indices and arguments uploaded into commandList, the chunk queued for its builds.
+     * their vertices, indices and arguments uploaded into commandList, the chunk queued for its builds; its hit records
+     * (from its vertices' normals, colours and extras: TerrainMesh's) into a slot of the pool.
      */
-    addChunk(commandList: CommandList, tlas: SceneAccelStructs, clas: Clas, index: int, z0: number, positions: f32[], indices: int[]) {
+    addChunk(commandList: CommandList, tlas: SceneAccelStructs, clas: Clas, index: int, z0: number, positions: f32[], indices: int[],
+        normals: f32[], colors: f32[], extras: f32[]) {
         const triangleCount = indices.length / 3;
         const vertexCount = positions.length / 3;
         // the triangles' centroids (x, z)
@@ -214,6 +310,11 @@ export class RtxTerrain {
         // per cluster: triangles, vertices, the first vertex float, the first index byte
         const meta: int[] = [];
         const members: int[] = [];
+        // the hit records: per cluster (first vertex, first triangle), per triangle its packed local indices, per vertex
+        // (albedo, normal)
+        const hitClusters: int[] = [];
+        const hitTriangles: int[] = [];
+        const hitVertices: int[] = [];
         let triangles = 0;
         let indexBytes = 0;
         // the ranges of order still to place, depth first (start, end pairs): a range that fits is a cluster, one that
@@ -270,8 +371,11 @@ export class RtxTerrain {
             const firstVertex = clusterVertices.length / 3;
             const firstMember = members.length;
             const clusterTriangles = end - start;
+            hitClusters.push(hitVertices.length / 2);
+            hitClusters.push(hitTriangles.length);
             for (let i = start; i < end; i++) {
                 const tri = order[i];
+                let packed = 0;
                 for (let k = 0; k < 3; k++) {
                     const v = indices[tri * 3 + k];
                     if (localOf[v] < 0) {
@@ -280,13 +384,18 @@ export class RtxTerrain {
                         clusterVertices.push(positions[v * 3]);
                         clusterVertices.push(positions[v * 3 + 1]);
                         clusterVertices.push(positions[v * 3 + 2]);
+                        const dry = 1.0 - HIT_WET_DARKEN * extras[v * 4 + 1];
+                        hitVertices.push(packRgb8(colors[v * 3] * dry, colors[v * 3 + 1] * dry, colors[v * 3 + 2] * dry));
+                        hitVertices.push(octEncode(normals[v * 3], normals[v * 3 + 1], normals[v * 3 + 2]));
                     }
+                    packed = packed | (localOf[v] << (k * 8));
                     const byte = indexBytes + (i - start) * 3 + k;
                     while (clusterIndices.length <= (byte >> 2)) {
                         clusterIndices.push(0);
                     }
                     clusterIndices[byte >> 2] = clusterIndices[byte >> 2] | (localOf[v] << ((byte & 3) * 8));
                 }
+                hitTriangles.push(packed);
             }
             meta.push(clusterTriangles);
             meta.push(members.length - firstMember);
@@ -309,6 +418,21 @@ export class RtxTerrain {
         if (clusters > RTX_TERRAIN_MAX_CLUSTERS) {
             throw new Error(`-rtx: chunk ${index} has ${clusters} clusters, more than the ${RTX_TERRAIN_MAX_CLUSTERS} its storage holds`);
         }
+        // the hit records, into a slot
+        if (clusters > HIT_MAX_CLUSTERS || hitTriangles.length > HIT_MAX_TRIANGLES || hitVertices.length / 2 > HIT_MAX_VERTICES) {
+            throw new Error(`-rtx: chunk ${index}'s hit records (${clusters} clusters, ${hitTriangles.length} triangles, ${hitVertices.length / 2} vertices) overflow a slot`);
+        }
+        const pool = this.hitPool as BufferHandle;
+        if (!this.hitHeaderWritten) {
+            const header: int[] = [HIT_SLOT_BYTES, HIT_TRIANGLES_AT, HIT_VERTICES_AT, 0];
+            commandList.writeBuffer(pool, Ref(header[0]), 16);
+            this.hitHeaderWritten = true;
+        }
+        const slot = this.takeSlot(index);
+        const slotAt: int = 16 + slot * HIT_SLOT_BYTES;
+        commandList.writeBufferAt(pool, slotAt, Ref(hitClusters[0]), hitClusters.length * 4);
+        commandList.writeBufferAt(pool, slotAt + HIT_TRIANGLES_AT, Ref(hitTriangles[0]), hitTriangles.length * 4);
+        commandList.writeBufferAt(pool, slotAt + HIT_VERTICES_AT, Ref(hitVertices[0]), hitVertices.length * 4);
 
         // the buffers, and the arguments pointing into them
         const vertexBuffer = clas.createBuffer(clusterVertices.length * 4, "RtxTerrainVertices");
@@ -332,7 +456,8 @@ export class RtxTerrain {
             if (this.vulkan) {
                 // VkClusterAccelerationStructureBuildTriangleClusterInfoNV: the counts and 8-bit indices in one word
                 args[a + 2] = (tris & 0x1FF) | ((verts & 0x1FF) << 9) | (1 << 24);
-                args[a + 3] = CLUSTER_FLAG_OPAQUE;
+                // (the geometry index: the cluster's number, which the hit records are looked up by)
+                args[a + 3] = CLUSTER_FLAG_OPAQUE | c;
                 // index stride 1, vertex stride 12
                 args[a + 4] = 1 | (12 << 16);
                 addAddress(indexBase, meta[c * 4 + 3], args, a + 6);
@@ -340,7 +465,7 @@ export class RtxTerrain {
             } else {
                 // D3D12_RAYTRACING_CLUSTER_ACCELERATION_STRUCTURE_TRIANGLES_ARGS (the preview's)
                 args[a + 2] = (tris & 0xFFFF) | ((verts & 0xFFFF) << 16);
-                args[a + 3] = CLUSTER_FLAG_OPAQUE;
+                args[a + 3] = CLUSTER_FLAG_OPAQUE | c;
                 // vertex stride 12, index stride 1
                 args[a + 5] = 12 | (1 << 16);
                 addAddress(vertexBase, meta[c * 4 + 2] * 4, args, a + 8);
@@ -384,6 +509,7 @@ export class RtxTerrain {
             blasArgs, blasStorage, blasAddress);
         chunk.clasOp = clasOp;
         chunk.blasOp = blasOp;
+        chunk.slot = slot;
         this.chunks.push(chunk);
     }
 
@@ -449,6 +575,8 @@ export class RtxTerrain {
                 if (chunk.built) {
                     this.released++;
                 }
+                // (its hit records' slot free once the TLASes that may reference it are past)
+                this.slotOwner[chunk.slot] = -1;
                 const last = this.chunks.length - 1;
                 if (k != last) {
                     [this.chunks[k], this.chunks[last]] = [this.chunks[last], this.chunks[k]];
@@ -462,10 +590,12 @@ export class RtxTerrain {
     /** The built chunks' instances in the TLAS, in render space (z minus originZ). */
     addInstances(tlas: SceneAccelStructs, originZ: number, mask: int, flags: int, transform: f32[]) {
         const t = transform;
+        this.builds++;
         for (const chunk of this.chunks) {
             if (!chunk.built) {
                 continue;
             }
+            this.slotLastBuild[chunk.slot] = this.builds;
             for (let i = 0; i < 12; i++) {
                 t[i] = <f32>0.0;
             }
@@ -473,7 +603,8 @@ export class RtxTerrain {
             t[5] = <f32>1.0;
             t[10] = <f32>1.0;
             t[11] = <f32>(chunk.z0 - originZ);
-            tlas.addTopLevelASInstanceFromAddress(chunk.blasAddress, 0, mask, chunk.index, flags, Ref(t[0]));
+            // (its ID: kind 0, its hit records' slot)
+            tlas.addTopLevelASInstanceFromAddress(chunk.blasAddress, 0, mask, chunk.slot, flags, Ref(t[0]));
         }
     }
 

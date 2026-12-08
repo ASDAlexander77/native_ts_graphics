@@ -524,6 +524,46 @@ export class StructureCore {
         this.writes.push(new StWrite(target, offset, data));
     }
 
+    /**
+     * -rtx: whether mesh `id` is one placed alone (a viaduct's or a bridge's piece, a town's building: drawn once at
+     * its zRef, ST_BUILT_FLOATS a vertex), which the reflection rays' scene holds (RtxStructures).
+     */
+    isPlacedMesh(id: int): boolean {
+        for (const b of this.bridges) {
+            if (b.meshes.indexOf(id) >= 0) {
+                return true;
+            }
+        }
+        for (const t of this.towns) {
+            const p = t.meshes.indexOf(id);
+            if (p >= 0) {
+                return t.kinds[p] != TP_POOL && t.kinds[p] != TP_SIGN;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * -rtx: the placed meshes (isPlacedMesh) this frame, each with its z in render space (zRef less originZ), appended
+     * to meshes and zs.
+     */
+    rtxPlaced(meshes: int[], zs: number[], originZ: number): void {
+        for (const b of this.bridges) {
+            for (let k = 0; k < b.meshes.length; k++) {
+                meshes.push(b.meshes[k]);
+                zs.push(b.zRef - originZ);
+            }
+        }
+        for (const t of this.towns) {
+            for (let p = 0; p < t.meshes.length; p++) {
+                if (t.kinds[p] != TP_POOL && t.kinds[p] != TP_SIGN) {
+                    meshes.push(t.meshes[p]);
+                    zs.push(t.zRef - originZ);
+                }
+            }
+        }
+    }
+
     /** The meshes to make since the last call. */
     takeMeshes(): StMesh[] {
         let out: StMesh[] = [];

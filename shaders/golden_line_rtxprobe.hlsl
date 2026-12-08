@@ -3,6 +3,8 @@
 // golden_line_rtx.ts's RTX_MASK_TERRAIN), so a terrain the TLAS holds but rays can't hit fails the test.
 
 #if !defined(TARGET_D3D11)
+#include "golden_line_rtxhitdata.hlsli"
+
 struct ProbeConstants
 {
     float4 origin;   // xyz: the centre, render space, above the ground; w: the rays' reach (m)
@@ -16,7 +18,9 @@ cbuffer c_Probe : register(b0)
 };
 
 RaytracingAccelerationStructure t_rtxScene : register(t0);
-// per ray: 1 if it hit, its distance (asuint)
+// the terrain's hit records (golden_line_rtxterrain.ts's pool)
+ByteAddressBuffer t_terrainHit : register(t1);
+// per ray: 1 if it hit, its distance (asuint), 1 if its hit records gave a plausible ground, 0
 RWByteAddressBuffer u_probe : register(u0);
 
 static const uint RTX_PROBE_SIDE = 3;
@@ -46,7 +50,16 @@ void rtx_probe_cs(uint id : SV_GroupThreadID)
     q.TraceRayInline(t_rtxScene, RAY_FLAG_NONE, RTX_MASK_TERRAIN, ray);
     q.Proceed();
     bool hit = q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-    u_probe.Store2(id * 8, uint2(hit ? 1 : 0, asuint(hit ? q.CommittedRayT() : -1.0)));
+    uint shaded = 0;
+    if (hit)
+    {
+        // (the terrain's ID: kind 0, its hit records' slot)
+        RtxSurface s = rtxTerrainSurface(t_terrainHit, q.CommittedInstanceID() & 0xFFFFF, q.CommittedGeometryIndex(),
+            q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics());
+        float lum = dot(s.albedo, float3(0.2126, 0.7152, 0.0722));
+        shaded = lum >= 0.02 && lum <= 0.8 && s.normal.y > 0.3 ? 1 : 0;
+    }
+    u_probe.Store4(id * 16, uint4(hit ? 1 : 0, asuint(hit ? q.CommittedRayT() : -1.0), shaded, 0));
 }
 #else
 // (D3D11 has no ray tracing: -rtx throws there)

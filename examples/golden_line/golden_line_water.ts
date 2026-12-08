@@ -8,7 +8,7 @@
 // Imported with `import { WaterRenderer } from "./golden_line_water";` (from examples/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
-import { maskGuides } from "./golden_line_rtxshader";
+import { litPixelShader } from "./golden_line_rtxshader";
 import { World } from "./golden_line_world";
 import { WaterCore, WaterSource, rippleLevels, RIPPLE_SIZE, WATER_VERTEX_FLOATS, WATER_GLOBAL_FLOATS } from "./golden_line_watercore";
 
@@ -52,7 +52,8 @@ export class WaterRenderer {
     init(sceneGlobals: BufferHandle, noise: TextureHandle): boolean {
         const app = this.app;
         this.vs = app.createShader("golden_line_water.hlsl", "water_vs", ShaderType.Vertex);
-        this.ps = app.createShader("golden_line_water.hlsl", "water_ps", ShaderType.Pixel);
+        // (-rtx: the entry that writes the water's own DLSS-RR guides)
+        this.ps = litPixelShader(app, "golden_line_water.hlsl", "water_ps", this.rtx);
         if (!this.vs || !this.ps) {
             return false;
         }
@@ -80,6 +81,10 @@ export class WaterRenderer {
 
         this.globalsBuffer = app.createVolatileConstantBuffer(WATER_GLOBAL_FLOATS * 4, "WaterGlobals");
         const desc = BindingLayoutDesc.create();
+        // (-rtx: beside the shadows' layout, descriptor set 1: register space 0 as set 0)
+        if (this.rtx) {
+            desc.setDescriptorSet(0);
+        }
         desc.layoutVolatileConstantBuffer(0);
         desc.layoutPushConstants(1, 16);
         desc.layoutVolatileConstantBuffer(2);
@@ -92,8 +97,9 @@ export class WaterRenderer {
         return true;
     }
 
-    // The pipeline and bindings for the scene's framebuffer and the mirror image (made again with them).
-    createPipelines(framebuffer: FramebufferHandle, mirror: TextureHandle) {
+    // The pipeline and bindings for the scene's framebuffer and the mirror image (made again with them); -rtx: with the
+    // shadows' layout (space 1: the TLAS and the hit records the reflection rays read).
+    createPipelines(framebuffer: FramebufferHandle, mirror: TextureHandle, shadowLayout: BindingLayoutHandle) {
         const app = this.app;
         const setDesc = BindingSetDesc.create();
         setDesc.bindEntireConstantBuffer(0, this.sceneGlobals);
@@ -109,10 +115,17 @@ export class WaterRenderer {
         const pipeDesc = GraphicsPipelineDesc.create(this.vs, this.ps);
         pipeDesc.setInputLayout(this.inputLayout);
         pipeDesc.addBindingLayout(this.layout);
+        if (this.rtx) {
+            pipeDesc.addBindingLayout(shadowLayout);
+        }
         pipeDesc.setDepthState(1, 1, ComparisonFunc.Greater);
         pipeDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
         pipeDesc.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
-        maskGuides(pipeDesc, this.rtx);
+        // (-rtx: the guides written over, not blended)
+        if (this.rtx) {
+            pipeDesc.setTargetBlendEnable(1, false);
+            pipeDesc.setTargetBlendEnable(2, false);
+        }
         this.pipeline = app.createGraphicsPipelineFromDesc(pipeDesc, framebuffer);
     }
 
@@ -177,7 +190,7 @@ export class WaterRenderer {
     }
 
     // The water, after the opaque world and the sky.
-    draw(commandList: CommandList, frame: Frame, framebuffer: FramebufferHandle, originZ: number) {
+    draw(commandList: CommandList, frame: Frame, framebuffer: FramebufferHandle, originZ: number, shadowSet: BindingSet) {
         const pipeline = this.pipeline;
         if (!pipeline || !this.hasSet) {
             return;
@@ -190,6 +203,9 @@ export class WaterRenderer {
             }
             frame.beginDrawToFramebuffer(pipeline, framebuffer);
             frame.drawAddBindingSet(this.set);
+            if (this.rtx) {
+                frame.drawAddBindingSet(shadowSet);
+            }
             frame.drawAddVertexBuffer(this.vertexBuffers[body.gpu], 0, 0);
             frame.drawSetIndexBuffer(this.indexBuffers[body.gpu]);
             core.setPush(body, originZ);

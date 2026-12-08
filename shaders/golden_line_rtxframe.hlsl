@@ -91,8 +91,14 @@ void view_vs(uint id : SV_VertexID, out float4 position : SV_Position)
 // A guide in the frame's place, its values as the bytes read back: decoded here, as the SRGBA8 target encodes them.
 float4 view_ps(float4 position : SV_Position) : SV_Target
 {
-    float3 v = t_guide.Load(int3(position.xy * pc.mode.yz, 0)).rgb;
-    if (pc.mode.x > 1.5)
+    float4 guide = t_guide.Load(int3(position.xy * pc.mode.yz, 0));
+    float3 v = guide.rgb;
+    if (pc.mode.x > 2.5)
+    {
+        // the roughness (the normal guide's .w), grey
+        v = guide.w;
+    }
+    else if (pc.mode.x > 1.5)
     {
         v = v * 0.5 + 0.5;
     }

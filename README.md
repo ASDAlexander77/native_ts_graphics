@@ -140,10 +140,15 @@ size, then the bloom, the tone mapping and the HUD as before. It needs ray queri
 or Vulkan, `nvngx_dlssd.dll` beside the executable), opacity micromaps (a `WITH_OMM_SDK` build; D3D12 raytracing
 tier 1.2 through the Agility SDK runtime, or Vulkan's `VK_EXT_opacity_micromap`) and cluster acceleration structures
 (D3D12's raytracing preview, which `-rtx` enables before the device and which needs Windows' Developer Mode, or Vulkan's
-`VK_NV_cluster_acceleration_structure`), and throws elsewhere, D3D11 included. Reflections and lighting come in
-later stages. On an RTX 5080 at 2560x1440 the grass' passes and cluster operations take 0.36 ms (D3D12) to 0.5 ms
+`VK_NV_cluster_acceleration_structure`), and throws elsewhere, D3D11 included. The water and the train's paint, brass,
+glass and lamps reflect by rays (GGX-sampled from their roughness, the paint's up to 0.6), which hit the terrain, the
+train, the trees and the structures placed alone (the viaducts, the bridges, the towns' buildings, in the TLAS for the
+reflections only) but not the grass, as the planar mirror never showed it; the mirror pass is skipped while they're on.
+Lighting comes in a later stage. On an RTX 5080 at 2560x1440 the grass' passes and cluster operations take 0.36 ms (D3D12) to 0.5 ms
 (Vulkan) of GPU time a frame and the TLAS build 0.23-0.25 ms; tracing the shadow rays through the grass adds about
-2.9 ms to the frame (5.9 ms with `-rtxGrassRadius 0`, 8.7 ms without, D3D12, the opening take).
+2.9 ms to the frame (5.9 ms with `-rtxGrassRadius 0`, 8.7 ms without, D3D12, the opening take). The reflections cost
+less than the mirror pass they replace: the frame is 0.26 ms (D3D12) to 0.34 ms (Vulkan) shorter with them over the
+river under the viaduct (`-preset bridge`), 0.08-0.12 ms in the opening take.
 
 ```
 cmake --preset release-rtx
@@ -153,11 +158,13 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
 
 - `release-rtx` (and the debug `default-rtx`) builds with DLSS, DLSS-NR and the D3D12 cluster API (the preview
   Agility SDK); `-rtx` on D3D12 needs Windows Developer Mode.
+- `-rtxReflections 0` starts with the ray-traced reflections off (the planar mirror for the water, the raster's
+  reflections for the train); "Ray-traced reflections" in the settings window toggles them. Either needs `-rtx`.
 - `-rtxShadows 0` starts with the ray-traced shadows off (the cascades for every caster, the trees included, as
   without `-rtx`); "Ray-traced shadows" in the settings window toggles them.
 - `-rtxQuality <0..5>` picks DLSS-RR's quality, NGX's order: 0 Performance, 1 Balanced, 2 Quality (the default),
   3 Ultra Performance, 5 DLAA (the scene at the window's size); DLSS-RR has no 4, Ultra Quality (it throws). The "DLSS-RR" list in the settings
-  window changes it while running. `-rtxView 1` or `2` shows the albedo or the normal guide instead of the frame.
+  window changes it while running. `-rtxView 1`, `2` or `3` shows the albedo, the normal or the roughness guide instead of the frame.
 - `-rtxGrassRadius <m>` (0 to 56; 52 by default) is how far from the camera the grass is in the TLAS; 0 leaves it out.
 - `-profile` logs the GPU's milliseconds every 120 frames: the frame, and with `-rtx` the terrain's cluster builds,
   the grass' passes and the TLAS build. `-windowSize <width> <height>` sizes the window (1280x720 by default).
@@ -169,8 +176,13 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
   shadows fall on the ballast in the opening take, a near crown isn't darkened by its own leaves, and the wheat
   shades itself by rays without the blades turning solid, that the trees leave the cascades
   while the rays cast (and come back with `-rtxShadows 0`, `rtx_off`), that DLSS-RR ran every frame at a render size below the window's,
-  that the lake's mirror and the guides draw cleanly (`rtx_lake`, `rtx_guides`), that DLSS-RR's output keeps the
-  scene's edges (`rtx_sharp`, which catches a wrong jitter), that a quality change while running works
+  that the lake's mirror and the guides draw cleanly (`rtx_lake`, `rtx_guides`), that the river under the viaduct
+  writes its own guides (`rtx_water_guides`) and reflects its bank and the viaduct by rays without the mirror pass
+  (`rtx_river`, `rtx_river_q3`), by the mirror with them off or turned off while running (`rtx_river_off`,
+  `rtx_river_toggle`), that the train's windows and paint reflect the scene (the opening take), that the blue hour's
+  frame with the reflections stays lit, with no frame-wide black from a bad sample (`rtx_blue`), that
+  `-rtxReflections` without `-rtx` is an error (`rtx_reflections_raster`), that DLSS-RR's output keeps the scene's
+  edges (`rtx_sharp`, which catches a wrong jitter), that a quality change while running works
   (`rtx_quality_switch`), and that a minute of the director's ride frees streamed-out chunks and resets DLSS-RR's
   history at the cuts (`rtx_director`); `golden_line.rtx_dx11` checks the error on D3D11.
 

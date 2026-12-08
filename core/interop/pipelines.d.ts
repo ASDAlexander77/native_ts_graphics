@@ -256,6 +256,9 @@ enum ShaderType {
 @nodrops declare function Donut_GraphicsPipelineSetColorWriteMask(graphicsPipelineDesc: GraphicsPipelineDescHandle, mask: ColorMask): void;
 // The channels one render target (SV_Target<target>) is written in (0 writes nothing to it).
 @nodrops declare function Donut_GraphicsPipelineSetTargetColorWriteMask(graphicsPipelineDesc: GraphicsPipelineDescHandle, target: int, mask: ColorMask): void;
+// Blending of one render target (SV_Target<target>) on or off, its factors and operations as they are (after
+// Donut_GraphicsPipelineSetBlendState: a target written over while the others blend).
+@nodrops declare function Donut_GraphicsPipelineSetTargetBlendEnable(graphicsPipelineDesc: GraphicsPipelineDescHandle, target: int, enable: boolean): void;
 // For a framebuffer's layout.
 @nodrops declare function Donut_CreateGraphicsPipelineFromDesc(app: AppHandle, graphicsPipelineDesc: GraphicsPipelineDescHandle, framebuffer: FramebufferHandle): GraphicsPipelineHandle;
 // Same, for the frame's framebuffer (the back buffer's layout).

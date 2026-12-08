@@ -5,6 +5,7 @@
 // example: this makes the buffers it asks for, applies its writes and replays its draw lists.
 // shaders/golden_line_structures.hlsl draws it all; the surface textures come from golden_line_surfaces.ts.
 
+import { RtxStructures } from "./golden_line_rtxstructures";
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
 import { TN_STRIDE } from "./golden_line_tunnel";
@@ -25,6 +26,8 @@ export { LS_POLES, LS_POSTS, LS_RAILS, LS_MILES, LS_BALES, LS_OLD_BALES, LS_TOE,
 
 @final
 export class StructuresRenderer {
+    // -rtx: the reflection rays' structures (set before streaming): the meshes placed alone go into it as they stream
+    rtxScene: RtxStructures | null = null;
     // the sun's shadow cascades (golden_line_shadows.ts), read in register space 1 by every pipeline here
     private shadowLayout: BindingLayoutHandle | null = null;
     private shadowSet: BindingSet = new BindingSet(null);
@@ -591,12 +594,21 @@ export class StructuresRenderer {
             if (m.vertices.length > 0) {
                 this.meshVB[m.id] = app.createStaticVertexBuffer(commandList, Ref(m.vertices[0]), m.vertices.length * 4, "Structure");
             }
+            // (-rtx: a mesh placed alone goes into the reflection rays' scene too)
+            const rtx = this.rtxScene;
+            if (rtx && m.floats == ST_BUILT_FLOATS && m.vertices.length > 0 && this.core.isPlacedMesh(m.id)) {
+                rtx.addMesh(commandList, m.id, m.vertices, m.indices);
+            }
             this.meshIB[m.id] = app.createStaticIndexBuffer(commandList, Ref(m.indices[0]), m.indices.length * 4, "StructureIndices");
         }
         for (const id of this.core.takeFreed()) {
             app.releaseResources([this.meshVB[id], this.meshIB[id]]);
             this.meshVB[id] = null;
             this.meshIB[id] = null;
+            const rtx = this.rtxScene;
+            if (rtx) {
+                rtx.removeMesh(id);
+            }
         }
         for (const w of this.core.takeWrites()) {
             const target = w.target == SW_INSTANCES ? this.instanceBuffer : w.target == SW_WIRES ? this.wireBuffer : this.signBuffer;
@@ -618,7 +630,16 @@ export class StructuresRenderer {
             this.app.releaseResources([this.meshVB[id], this.meshIB[id]]);
             this.meshVB[id] = null;
             this.meshIB[id] = null;
+            const rtx = this.rtxScene;
+            if (rtx) {
+                rtx.removeMesh(id);
+            }
         }
+    }
+
+    /** -rtx: the meshes placed alone this frame and their z in render space (StructureCore.rtxPlaced), appended. */
+    rtxPlaced(meshes: int[], zs: number[], originZ: number): void {
+        this.core.rtxPlaced(meshes, zs, originZ);
     }
 
     // ---------------------------------------------------------------- per frame

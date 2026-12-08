@@ -45,7 +45,8 @@ export class SunShadows {
      * The maps, constants, layout and set; with -rtx, the TLAS the GL_RTX shaders trace (rtxScene) and the trees' meshes
      * and foliage their rays alpha-test the leaves with (rtxTrees), and the grass' template UVs and atlas (rtxGrass) too.
      */
-    init(rtxScene: AccelStructHandle | null, rtxTrees: RtxTrees | null, rtxGrass: RtxGrass | null): void {
+    init(rtxScene: AccelStructHandle | null, rtxTrees: RtxTrees | null, rtxGrass: RtxGrass | null, rtxTerrainHit: BufferHandle | null,
+        rtxTrainHit: BufferHandle | null, rtxStructureHit: BufferHandle | null): void {
         const app = this.app;
         for (let i = 0; i < SH_CASCADES; i++) {
             const t = app.createDepthTexture(SH_SIZE, SH_SIZE, Format.D32, 1.0, `SunShadow${i}`);
@@ -76,6 +77,10 @@ export class SunShadows {
             desc.layoutRawBufferSRV(8);
             desc.layoutRawBufferSRV(9);
             desc.layoutTextureSRV(10);
+            // the reflection rays' hit records: the terrain's, the train's (golden_line_rtxhit.hlsli)
+            desc.layoutRawBufferSRV(11);
+            desc.layoutRawBufferSRV(12);
+            desc.layoutRawBufferSRV(13);
             if (rtxTrees) {
                 for (let p = 0; p < PROTO_COUNT; p++) {
                     this.rtxConstants[8 + p] = <f32>rtxTrees.leafFirst(p);
@@ -106,6 +111,12 @@ export class SunShadows {
             setDesc.bindRawBufferSRV(8, rtxGrass.templateTable());
             setDesc.bindRawBufferSRV(9, rtxGrass.uvTable());
             setDesc.bindTextureSRV(10, rtxGrass.atlasTexture());
+            if (!rtxTerrainHit || !rtxTrainHit || !rtxStructureHit) {
+                throw new Error("-rtx: the reflection rays need the terrain's, the train's and the structures' hit records");
+            }
+            setDesc.bindRawBufferSRV(11, rtxTerrainHit as BufferHandle);
+            setDesc.bindRawBufferSRV(12, rtxTrainHit as BufferHandle);
+            setDesc.bindRawBufferSRV(13, rtxStructureHit as BufferHandle);
         }
         this.set = app.createBindingSetForLayout(setDesc, this.layout);
     }
@@ -128,7 +139,7 @@ export class SunShadows {
      * -rtx: this frame's ray-traced shadow constants: on (the terrain and the train cast by rays), light (the unit
      * direction toward the sun), frame (the sun disc's jitter seed). Every frame, before the lit passes.
      */
-    updateRtx(commandList: CommandList, on: boolean, light: number[], frame: int): void {
+    updateRtx(commandList: CommandList, on: boolean, light: number[], frame: int, reflections: boolean): void {
         if (!this.rtxBuffer) {
             return;
         }
@@ -136,7 +147,8 @@ export class SunShadows {
         c[0] = <f32>(on ? 1.0 : 0.0);
         c[1] = <f32>RTX_SUN_RADIUS;
         c[2] = <f32>RTX_T_MIN;
-        c[3] = <f32>0.0;
+        // (the reflections by rays: golden_line_rtxhit.hlsli's rtxReflect, from the water and the train)
+        c[3] = <f32>(reflections ? 1.0 : 0.0);
         for (let k = 0; k < 3; k++) {
             c[4 + k] = <f32>light[k];
         }

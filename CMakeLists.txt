@@ -3828,7 +3828,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_signs.ts
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
-    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxterrain.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxgrass.ts examples/golden_line/golden_line_profile.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp
+    examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxterrain.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxgrass.ts examples/golden_line/golden_line_rtxstructures.ts examples/golden_line/golden_line_profile.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp
     examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/clas.ts core/clas.cpp core/ptlas.cpp ${GOLDEN_LINE_AGILITY_SDK})
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES} ${OMM_SDK_LIBRARIES})
 add_tslang_example_test(golden_line)
@@ -3845,7 +3845,7 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     # (the trees' count, then the opening take's shadow-box checks, the train's and the trees': not skipped by a changed
     # default)
     set_tests_properties(golden_line.rtx.dx12 golden_line.rtx.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "RTX: terrain [1-9][0-9]* chunks as cluster BLASes[^\r\n]*[\r\n]+RTX terrain probe: 18 of 18 rays hit the terrain[\r\n]+RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+RTX: grass [1-9][0-9]* clumps, [1-9][0-9]* clusters in [1-9][0-9]* tiles [^\r\n]*, 0 over the room[\r\n]+RTX shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX tree shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX crown: [^\r\n]*[\r\n]+RTX grass shadow: [0-9.]+ [^\r\n]*[\r\n]+RTX grass lit: [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
+        PASS_REGULAR_EXPRESSION "RTX: terrain [1-9][0-9]* chunks as cluster BLASes[^\r\n]*[\r\n]+RTX terrain probe: 18 of 18 rays hit the terrain[\r\n]+RTX terrain hits: 18 of 18 shaded[\r\n]+RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*[\r\n]+RTX: grass [1-9][0-9]* clumps, [1-9][0-9]* clusters in [1-9][0-9]* tiles [^\r\n]*, 0 over the room[\r\n]+RTX shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX tree shadow: [0-9.]+ of [0-9.]+[\r\n]+RTX crown: [^\r\n]*[\r\n]+RTX grass shadow: [0-9.]+ [^\r\n]*[\r\n]+RTX grass lit: [0-9.]+ [^\r\n]*[\r\n]+RTX train reflections: [^\r\n]*[\r\n]+Test PASSED")
     # the floating origin's step under the train, the coach and the bore from inside, the shadows back on the cascades
     add_tslang_example_test(golden_line SUFFIX rtx_trainz ARGS -rtx -trainz 1020)
     add_tslang_example_test(golden_line SUFFIX rtx_seat ARGS -rtx -shot seat)
@@ -3854,6 +3854,21 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
     # the lake's mirror (one target) beside the scene's three; the normal guide shown in the frame's place
     add_tslang_example_test(golden_line SUFFIX rtx_lake ARGS -rtx -preset lake)
     add_tslang_example_test(golden_line SUFFIX rtx_guides ARGS -rtx -rtxView 2)
+    # the river under the viaduct writes the water's own guides (its roughness shown), not the bed's under it
+    add_tslang_example_test(golden_line SUFFIX rtx_water_guides ARGS -rtx -preset bridge -rtxView 3)
+    # the river under the viaduct reflects its bank by rays (no mirror pass), by the planar mirror with them off, and
+    # with them turned off while running; at another DLSS-RR quality; the train's paint at the blue hour
+    add_tslang_example_test(golden_line SUFFIX rtx_river ARGS -rtx -preset bridge)
+    add_tslang_example_test(golden_line SUFFIX rtx_river_off ARGS -rtx -preset bridge -rtxReflections 0)
+    add_tslang_example_test(golden_line SUFFIX rtx_river_toggle ARGS -rtx -preset bridge -rtxReflectionsAt 15 0)
+    add_tslang_example_test(golden_line SUFFIX rtx_river_q3 ARGS -rtx -preset bridge -rtxQuality 3)
+    add_tslang_example_test(golden_line SUFFIX rtx_blue ARGS -rtx -time 1)
+    set_tests_properties(golden_line.rtx_river.dx12 golden_line.rtx_river.vk golden_line.rtx_river_q3.dx12 golden_line.rtx_river_q3.vk
+        PROPERTIES PASS_REGULAR_EXPRESSION "RTX river: bank [0-9.]+ [^\r\n]*, viaduct [0-9.]+ [^\r\n]*, mirror passes 0[\r\n]+Test PASSED")
+    set_tests_properties(golden_line.rtx_river_off.dx12 golden_line.rtx_river_off.vk golden_line.rtx_river_toggle.dx12
+        golden_line.rtx_river_toggle.vk PROPERTIES PASS_REGULAR_EXPRESSION "RTX river: bank [0-9.]+ [^\r\n]*, viaduct [0-9.]+ [^\r\n]*, mirror passes [1-9][0-9]*[\r\n]+Test PASSED")
+    set_tests_properties(golden_line.rtx_water_guides.dx12 golden_line.rtx_water_guides.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX water roughness guide: [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
     # DLSS-RR's output as sharp as the scene it was given (a wrong jitter or motion blurs it)
     add_tslang_example_test(golden_line SUFFIX rtx_sharp ARGS -rtx -rtxSharpCheck)
     # DLSS-RR's quality changed while running (its targets and feature made again)
@@ -3871,10 +3886,19 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
             FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
             # (chunks must have streamed out and been freed, and DLSS-RR's history reset at the cuts: else the ride
             # proved nothing)
-            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk cluster BLASes released[\r\n]+RTX: DLSS-RR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets"
+            # (and no terrain hit slot reused while a TLAS in flight might still reference it)
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk cluster BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: DLSS-RR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets"
             LABELS ${api}
             TIMEOUT 300)
     endforeach()
+    # -rtxReflections without -rtx: an error, not silently nothing
+    add_test(NAME golden_line.rtx_reflections_raster
+        COMMAND golden_line -dx12 -rtxReflections 1 -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtx_reflections_raster PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtxReflections needs -rtx"
+        LABELS dx12
+        TIMEOUT 300)
     add_test(NAME golden_line.rtx_dx11
         COMMAND golden_line -dx11 -rtx -test
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
