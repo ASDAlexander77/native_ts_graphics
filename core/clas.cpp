@@ -30,7 +30,7 @@
 #include <memory>
 #include <vector>
 
-#include "../../core/donut_api.h"
+#include "donut_api.h"
 
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>

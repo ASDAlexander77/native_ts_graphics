@@ -313,7 +313,7 @@ set(DONUT_NVRHI_PATCHES
     # update on TLAS ... before the same TLAS was initially built"; partitioned_tlas -tlas).
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/nvrhi-tlas-from-buffer-refit.patch"
     # rt::PipelineDesc::allowClusters sets D3D12's preview pipeline flag ALLOW_CLUSTERED_GEOMETRY also
-    # without NVRHI_D3D12_WITH_DXRCLUSTER, for cluster BLASes examples/clustered_geometry/clas.cpp builds (clustered_geometry).
+    # without NVRHI_D3D12_WITH_DXRCLUSTER, for cluster BLASes core/clas.cpp builds (clustered_geometry).
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/nvrhi-d3d12-clustered-geometry-pipeline.patch"
 )
 
@@ -635,7 +635,7 @@ if (WITH_D3D12_PREVIEW_SDK AND WIN32 AND NVRHI_WITH_DX12)
         set_source_files_properties(core/d3d12_preview_sdk.cpp PROPERTIES
             COMPILE_DEFINITIONS DONUT_D3D12_PREVIEW_SDK_VERSION=${D3D12_PREVIEW_SDK_VERSION})
         # The preview's clustered geometry operations (clustered_geometry).
-        set_source_files_properties(examples/clustered_geometry/clas.cpp PROPERTIES
+        set_source_files_properties(core/clas.cpp PROPERTIES
             COMPILE_DEFINITIONS DONUT_CLAS_WITH_D3D12_PREVIEW=1
             INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/d3d12_preview")
     endif()
@@ -883,7 +883,7 @@ set(JIT_MODULE_SOURCES
     examples/memory_management/paged_images.cpp
     examples/opacity_micromaps/omm_bake.cpp
     core/ptlas.cpp
-    examples/clustered_geometry/clas.cpp
+    core/clas.cpp
     examples/raytracing_mini_engine/msvc_fast_math.cpp
     examples/golden_line/web_audio.cpp)
 if (WIN32)
@@ -3829,7 +3829,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
     examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp
-    examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp ${GOLDEN_LINE_AGILITY_SDK})
+    examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/clas.ts core/clas.cpp core/ptlas.cpp ${GOLDEN_LINE_AGILITY_SDK})
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES} ${OMM_SDK_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
@@ -4707,7 +4707,7 @@ add_tslang_example_test(partitioned_tlas SUFFIX mode2 APIS vk ARGS -mode 2)
 
 # Port of DirectX-Graphics-Samples' D3D12RaytracingClusteredGeometry: spheres, a torus, a cube, a Klein
 # bottle and a glass slab floor decomposed into clusters of up to 256 triangles, each a CLAS built by
-# GPU-driven operations (examples/clustered_geometry/clas.cpp), each object a cluster BLAS of its CLASes; an animated sphere's
+# GPU-driven operations (core/clas.cpp), each object a cluster BLAS of its CLASes; an animated sphere's
 # CLASes instantiated every frame from cluster templates and its deformed vertices; a spiral of clones;
 # glass, chrome and per-cluster colors through ClusterID(). D3D12's preview (as partitioned_tlas) and
 # the preview DXC's shader model 6.10, or Vulkan's VK_NV_cluster_acceleration_structure (no COMPRESSED1
@@ -4734,7 +4734,7 @@ donut_compile_shaders(
 )
 if (D3D12_PREVIEW_SDK_VERSION AND DXC_PREVIEW_PATH)
     # core/ptlas.cpp: Donut_EnableD3D12RaytracingPreview.
-    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts examples/clustered_geometry/clas.ts examples/clustered_geometry/clas.cpp core/ptlas.cpp core/d3d12_preview_sdk.cpp)
+    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts core/clas.ts core/clas.cpp core/ptlas.cpp core/d3d12_preview_sdk.cpp)
     add_tslang_example_test(clustered_geometry APIS dx12)
     # The traditional path (a DXR1 BLAS per object), COMPRESSED1 vertices, and settings switched while it
     # runs (rebuilds: traditional and back, 1000 clones, CLASes sized first).
@@ -4743,7 +4743,7 @@ if (D3D12_PREVIEW_SDK_VERSION AND DXC_PREVIEW_PATH)
     add_tslang_example_test(clustered_geometry SUFFIX switches APIS dx12
         ARGS -at 1:geom-traditional -at 2:geom-clusters -at 2:extra-1k -at 3:alloc-getsizes)
 else()
-    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts examples/clustered_geometry/clas.ts examples/clustered_geometry/clas.cpp core/ptlas.cpp)
+    add_tslang_example(clustered_geometry core/directx_math.ts core/text_format.ts core/clas.ts core/clas.cpp core/ptlas.cpp)
 endif()
 add_dependencies(clustered_geometry clustered_geometry_spirv_shaders)
 add_tslang_example_test(clustered_geometry APIS vk)

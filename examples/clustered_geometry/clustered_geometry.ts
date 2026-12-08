@@ -3,7 +3,7 @@
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck, unsupported } from "../../core/test_check";
-import { Clas } from "./clas";
+import { Clas } from "../../core/clas";
 import { formatFixed } from "../../core/text_format";
 import {
     matrixInverse, matrixLookAtLH, matrixMultiply, matrixRotationRollPitchYaw, matrixScaling, matrixTranslation,
@@ -50,7 +50,7 @@ namespace ClusteredGeometry {
     const ATTRIBUTE_SIZE = 8;
     const MAX_RECURSION_DEPTH = 16;
 
-    // examples/clustered_geometry/clas.cpp's operation description (ClasParam) and D3D12's values.
+    // core/clas.cpp's operation description (ClasParam) and D3D12's values.
     const CLAS_PARAM_COUNT = 17;
     const OP_MOVE = 0;
     const OP_BLAS_FROM_CLAS = 1;
@@ -1535,7 +1535,7 @@ namespace ClusteredGeometry {
 
     // ---- The GPU side ----------------------------------------------------------------------------
 
-    // examples/clustered_geometry/clas.cpp's operation description.
+    // core/clas.cpp's operation description.
     function clasParams(type: int, mode: int, flags: int, maxArgCount: int): int[] {
         const params: int[] = [];
         for (let i = 0; i < CLAS_PARAM_COUNT; i++) {

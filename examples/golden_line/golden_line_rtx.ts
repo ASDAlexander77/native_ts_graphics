@@ -8,6 +8,7 @@
 import { AccelStructBuildFlags, App, CommandList, Feature, Frame, SceneAccelStructs, TriangleBlas } from "../../core/donut";
 import { TrainRenderer } from "./golden_line_train";
 import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
+import { Clas } from "../../core/clas";
 
 // the most instances the TLAS's CPU part holds (chunks, train ranges; the trees come after them, RTX_TREE_CAP more)
 export const RTX_MAX_INSTANCES: int = 8192;
@@ -32,6 +33,8 @@ class RtxChunk {
 export class RtxScene {
     private app: App;
     private tlas: SceneAccelStructs = new SceneAccelStructs(null);
+    // the cluster operations (core/clas.cpp): RTX Mega Geometry's terrain and grass; freed by destroy() before the app
+    private clas: Clas = new Clas(null);
     private chunks: RtxChunk[] = [];
     // the streamed-out chunks freed so far (-rtx's long-ride test)
     releasedChunks: int = 0;
@@ -54,11 +57,19 @@ export class RtxScene {
         }
     }
 
-    /** The TLAS. Throws where ray tracing can't run (-rtx asked for it): no ray queries, D3D11. */
+    /**
+     * The TLAS and the cluster operations. Throws where ray tracing can't run (-rtx asked for it): no ray queries,
+     * D3D11; no cluster acceleration structures (on D3D12, main enables the raytracing preview before the device).
+     */
     init() {
         if (!this.app.isFeatureSupported(Feature.RayQuery)) {
             throw new Error("-rtx: ray tracing isn't available here (ray queries: an RTX GPU on D3D12 or Vulkan)");
         }
+        const clas = Clas.create(this.app.getNvrhiDevice());
+        if (clas.isNull()) {
+            throw new Error("-rtx: cluster acceleration structures aren't available here (D3D12 preview ClustersAndPTLASSupported, Vulkan VK_NV_cluster_acceleration_structure)");
+        }
+        this.clas = clas;
         this.tlas = this.app.createTopLevelAS(RTX_MAX_INSTANCES + RTX_TREE_CAP);
         if (this.tlas.isNull()) {
             throw new Error("-rtx: the top-level acceleration structure can't be made");
@@ -190,6 +201,14 @@ export class RtxScene {
             frame.buildTopLevelASFromBuffer(this.tlas, trees.instanceBuffer, trees.cap);
         } else {
             frame.buildTopLevelAS(this.tlas);
+        }
+    }
+
+    /** Frees the cluster operations' buffers: before the app. */
+    destroy() {
+        if (!this.clas.isNull()) {
+            this.clas.destroy();
+            this.clas = new Clas(null);
         }
     }
 

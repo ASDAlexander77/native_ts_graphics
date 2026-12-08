@@ -1312,6 +1312,14 @@ namespace GoldenLine {
         }
 
         /** Stops the sound (its device and thread) before the app goes. */
+        /** -rtx: frees the ray-tracing scene's cluster operations (before the app). */
+        destroyRtx() {
+            const rtx = this.rtx;
+            if (rtx) {
+                rtx.destroy();
+            }
+        }
+
         stopSound() {
             this.sound.destroy();
         }
@@ -2166,6 +2174,11 @@ namespace GoldenLine {
         if (args.rtx) {
             options = options | AppOptions.RayTracing;
         }
+        // (-rtx on D3D12: the raytracing preview's experimental features before the device, for the cluster operations of
+        // core/clas.cpp; the preview Agility SDK runtime loads only with Windows' Developer Mode)
+        if (args.rtx && args.api == GraphicsAPI.D3D12 && Donut_EnableD3D12RaytracingPreview() == 0) {
+            throw new Error("-rtx: the D3D12 cluster API needs the preview Agility SDK runtime and Windows' Developer Mode");
+        }
         const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, options);
         if (app.isNull()) {
             console.log("Cannot initialize a graphics device with the requested parameters");
@@ -2265,6 +2278,7 @@ namespace GoldenLine {
             }
             result = app.finishTest(failure);
         }
+        pass.destroyRtx();
         app.destroy();
         return result;
     }

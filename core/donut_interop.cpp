@@ -2891,7 +2891,7 @@ extern "C"
         // EnableCoreFeatures).
         if ((options & AppOption_RayTracing) != 0)
             params.optionalVulkanDeviceExtensions.push_back(VK_NV_PARTITIONED_ACCELERATION_STRUCTURE_EXTENSION_NAME);
-        // Clustered geometry (examples/clustered_geometry/clas.cpp; Donut chains its feature).
+        // Clustered geometry (core/clas.cpp; Donut chains its feature).
         if ((options & AppOption_RayTracing) != 0)
             params.optionalVulkanDeviceExtensions.push_back(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME);
         // Advanced blend operations (Donut_GetAdvancedBlendOperations).

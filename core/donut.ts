@@ -3091,7 +3091,7 @@ export class RtPipelineDesc {
         Donut_RtPipelineSetAllowOpacityMicromaps(this.handle, allow);
     }
 
-    // Whether the pipeline's rays may hit cluster BLASes (examples/clustered_geometry/clas.cpp; D3D12's preview, off by default).
+    // Whether the pipeline's rays may hit cluster BLASes (core/clas.cpp; D3D12's preview, off by default).
     setAllowClusteredGeometry(allow: boolean): void {
         Donut_RtPipelineSetAllowClusteredGeometry(this.handle, allow);
     }
