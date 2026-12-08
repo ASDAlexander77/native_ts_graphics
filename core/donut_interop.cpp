@@ -9003,7 +9003,14 @@ extern "C"
                 instance.blasDeviceAddress = blas ? blas->getDeviceAddress() : 0;
             }
             cl->writeBuffer(instanceBuffer, written.data(), written.size() * sizeof(nvrhi::rt::InstanceDesc), 0);
-            // (the addresses GPU operations wrote: into their instances' BLAS address, after the write)
+            // (the addresses GPU operations wrote: into their instances' BLAS address, after the write, which wrote 0 to the
+            // same bytes: copy writes after copy writes get no barrier of NVRHI's, so the buffer passes through CopySource,
+            // ordering the write before the copies)
+            if (!accelStructs->pendingAddressSources.empty())
+            {
+                cl->setBufferState(instanceBuffer, nvrhi::ResourceStates::CopySource);
+                cl->commitBarriers();
+            }
             for (const SceneAccelStructs::AddressSource& source : accelStructs->pendingAddressSources)
             {
                 cl->copyBuffer(instanceBuffer, source.instance * sizeof(nvrhi::rt::InstanceDesc)
