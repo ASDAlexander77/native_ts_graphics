@@ -22,6 +22,17 @@ const MOTION_PUSH_FLOATS = 20;
 
 export { TrackFrame, trackFrameAt, TRN_CAMERA_COACH } from "./golden_line_traincore";
 
+/**
+ * The train motion pass into one guide set's motion vectors (golden_line_guides.ts): its pipelines, one per mesh's
+ * vertex stride (TM_*), and its binding set against that set's depth. DLSS-RR's guides (render size, -rtx) and DLSS 5's
+ * (the output's size, -dlss5) each have their own.
+ */
+@final
+export class TrainMotionTarget {
+    pipelines: (GraphicsPipelineHandle | null)[] = [];
+    set: BindingSet = new BindingSet(null);
+}
+
 @final
 export class TrainRenderer {
     // the sun's shadow cascades (golden_line_shadows.ts), read in register space 1 by every pipeline here
@@ -107,15 +118,13 @@ export class TrainRenderer {
     private carpetTexture: TextureHandle;
     private artTexture: TextureHandle;
     private push: int[] = [0, 0, 0, 0];
-    // DLSS 5's guides (golden_line_dlss5.ts, -dlss5 only): the objects as the previous frame placed them, and the
-    // pass that draws the train's own motion, one pipeline per mesh's vertex stride (TM_*)
+    // the guides' train motion (golden_line_guides.ts: -dlss5, -rtx): the objects as the previous frame placed them,
+    // and the pass that draws the train's own motion (its pipelines per guide set: TrainMotionTarget)
     private previousObjectBuffer: BufferHandle | null = null;
     private motionVS: ShaderHandle | null = null;
     private motionPS: ShaderHandle | null = null;
     private motionLayout: BindingLayoutHandle | null = null;
     private motionInputLayouts: InputLayoutHandle[] = [];
-    private motionPipelines: (GraphicsPipelineHandle | null)[] = [];
-    private motionSet: BindingSet = new BindingSet(null);
     private motionPush: f32[] = [];
 
     constructor(app: App, world: Shared<World>) {
@@ -672,11 +681,12 @@ export class TrainRenderer {
         }
     }
 
-    /** The train motion pass's pipelines into DLSS 5's motion vectors (framebuffer), against its depth. */
-    createMotionPipelines(framebuffer: FramebufferHandle, sceneGlobals: BufferHandle, depth: TextureHandle) {
+    /** The train motion pass's pipelines into a guide set's motion vectors (framebuffer), against its depth. */
+    createMotionTarget(framebuffer: FramebufferHandle, sceneGlobals: BufferHandle, depth: TextureHandle): TrainMotionTarget {
         const app = this.app;
+        const target = new TrainMotionTarget();
         if (!this.motionLayout) {
-            return;
+            return target;
         }
         const setDesc = BindingSetDesc.create();
         setDesc.bindEntireConstantBuffer(0, sceneGlobals);
@@ -684,36 +694,40 @@ export class TrainRenderer {
         setDesc.bindTextureSRV(3, depth);
         setDesc.bindStructuredBufferSRV(4, this.objectBuffer);
         setDesc.bindStructuredBufferSRV(5, this.previousObjectBuffer);
-        this.motionSet = app.createBindingSetForLayout(setDesc, this.motionLayout);
+        target.set = app.createBindingSetForLayout(setDesc, this.motionLayout);
         for (let m = 0; m < TM_COUNT; m++) {
             const desc = GraphicsPipelineDesc.create(this.motionVS, this.motionPS);
             desc.setInputLayout(this.motionInputLayouts[m]);
             desc.addBindingLayout(this.motionLayout);
             desc.setDepthState(0, 0, ComparisonFunc.Always);
             desc.setRasterState(CullMode.None, FillMode.Solid, 0);
-            this.motionPipelines.push(app.createGraphicsPipelineFromDesc(desc, framebuffer));
+            target.pipelines.push(app.createGraphicsPipelineFromDesc(desc, framebuffer));
         }
+        return target;
     }
 
-    releaseMotionPipelines() {
+    releaseMotionTarget(target: TrainMotionTarget) {
         // (one at a time: TSLANG_ISSUES 261)
-        for (const pipeline of this.motionPipelines) {
+        for (const pipeline of target.pipelines) {
             if (pipeline) {
                 this.app.releaseResource(pipeline);
             }
         }
-        this.motionPipelines = [];
-        this.motionSet = new BindingSet(null);
+        this.app.releaseBindingSets([target.set]);
+        target.pipelines = [];
+        target.set = new BindingSet(null);
     }
 
     /**
-     * The train's own motion into DLSS 5's motion vectors (framebuffer, after its camera pass): its solid parts, glass
+     * The train's own motion into a guide set's motion vectors (target's, into framebuffer, after its camera pass): its solid parts, glass
      * and lenses as drawn, each point from its object's previous transform through previous (the previous frame's
-     * worldToClip, by rows) to where it is now, where the train is what the depth holds.
+     * worldToClip, by rows) to where it is now, where the train is what the depth holds. Returns the draws made (0
+     * without the target's pipelines).
      */
-    drawMotion(frame: Frame, framebuffer: FramebufferHandle, previous: f32[], jitterX: number, jitterY: number) {
-        if (this.motionPipelines.length == 0) {
-            return;
+    drawMotion(frame: Frame, target: TrainMotionTarget, framebuffer: FramebufferHandle, previous: f32[], jitterX: number, jitterY: number): int {
+        let draws: int = 0;
+        if (target.pipelines.length == 0) {
+            return draws;
         }
         this.core.drawMain(false);
         const list = this.core.list;
@@ -734,11 +748,11 @@ export class TrainRenderer {
             }
             if (list.meshes[d] != mesh) {
                 mesh = list.meshes[d];
-                const pipeline = this.motionPipelines[mesh];
+                const pipeline = target.pipelines[mesh];
                 skip = !pipeline;
                 if (pipeline) {
                     frame.beginDrawToFramebuffer(pipeline, framebuffer);
-                    frame.drawAddBindingSet(this.motionSet);
+                    frame.drawAddBindingSet(target.set);
                     const vb = this.vertexBufferOf(mesh);
                     const ib = this.indexBufferOf(mesh);
                     if (vb) frame.drawAddVertexBuffer(vb as BufferHandle, 0, 0);
@@ -750,7 +764,9 @@ export class TrainRenderer {
             }
             p[16] = <f32>list.objects[d];
             frame.drawIndexedRangeWithPushConstants(list.counts[d], list.firsts[d], 0, Ref(p[0]), MOTION_PUSH_FLOATS * 4);
+            draws++;
         }
+        return draws;
     }
 
     // ---------------------------------------------------------------- -rtx's ray-tracing scene

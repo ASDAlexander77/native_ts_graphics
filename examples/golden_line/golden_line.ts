@@ -31,7 +31,7 @@ import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
 import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
 import { RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { RTX_GRASS_CAP, RTX_GRASS_MAX_RADIUS, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
-import { GpuProfile, PROFILE_FRAME } from "./golden_line_profile";
+import { GpuProfile, PROFILE_DLSS5, PROFILE_FRAME } from "./golden_line_profile";
 import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -808,8 +808,9 @@ namespace GoldenLine {
                 throw new Error("-rtxLighting needs -rtx");
             }
             if (this.args.rtx) {
-                if (this.args.dlss5) {
-                    throw new Error("-rtx: DLSS 5 over the RTX frame comes in a later stage (stage 7)");
+                // (they check the scene DLSS-RR gives, which DLSS 5 would change)
+                if (this.args.dlss5 && (this.args.rtxView != 0 || this.args.rtxSharpCheck)) {
+                    throw new Error("-dlss5 can't be combined with -rtxView or -rtxSharpCheck (they check the scene before DLSS 5)");
                 }
                 const rtx = new RtxScene(app, this.args.api == GraphicsAPI.VULKAN);
                 rtx.init();
@@ -947,10 +948,10 @@ namespace GoldenLine {
             this.grass.multisampled = samples > 1;
             this.structures.multisampled = samples > 1;
             this.steam.multisampled = samples > 1;
-            // (-dlss5 throws where DLSS 5 can't run)
+            // (-dlss5 throws where DLSS 5 can't run; under -rtx made from DLSS-RR's NGX instance)
             if (this.args.dlss5) {
                 const dlss5 = new Dlss5(app);
-                dlss5.init(samples > 1);
+                dlss5.init(samples > 1, this.rtxRR);
                 this.dlss5 = dlss5;
             }
 
@@ -1139,6 +1140,11 @@ namespace GoldenLine {
             const elapsedSeconds = this.ride.clock >= 0.0 ? 0.0 : elapsed;
             this.time += elapsedSeconds;
             this.lastDt = elapsedSeconds;
+            // (-profile: the wall clock's frame, as it passed)
+            const profile = this.profile;
+            if (profile) {
+                profile.wall(elapsed);
+            }
             this.tod.update(elapsedSeconds);
             // the throttle (main.js's step)
             const throttle = (this.throttleUp ? 1.0 : 0.0) - (this.throttleDown ? 1.0 : 0.0);
@@ -1190,15 +1196,13 @@ namespace GoldenLine {
             this.hud.releasePipelines();
             const dlss5 = this.dlss5;
             if (dlss5) {
-                dlss5.releaseTargets();
-                this.train.releaseMotionPipelines();
+                dlss5.releaseTargets(this.train);
             }
             const rr = this.rtxRR;
             const rtxGuides = this.rtxGuides;
             if (rr && rtxGuides) {
                 rr.releaseTargets();
-                rtxGuides.releaseTargets();
-                this.train.releaseMotionPipelines();
+                rtxGuides.releaseTargets(this.train);
                 this.app.releaseBindingSets([this.rtxViewSet]);
                 this.app.releaseResources([this.rtxViewPipeline]);
                 this.rtxViewPipeline = null;
@@ -1253,23 +1257,15 @@ namespace GoldenLine {
             this.ldr = ldr;
             this.hdrFramebuffer = hdrFramebuffer;
             this.ldrFramebuffer = ldrFramebuffer;
+            // (DLSS 5 at the output's size: under -rtx, its guides from the scene's depth brought up to it, DLSS-RR's
+            // output's, which the steam and the birds test against too)
             const dlss5 = this.dlss5;
             if (dlss5) {
-                dlss5.createTargets(this.constantBuffer, depth, width, height);
-                const motionFramebuffer = dlss5.guides.motionFramebuffer;
-                const guideDepth = dlss5.guides.depth();
-                if (motionFramebuffer && guideDepth) {
-                    this.train.createMotionPipelines(motionFramebuffer, this.constantBuffer, guideDepth);
-                }
+                dlss5.createTargets(this.constantBuffer, rr ? rr.displayDepth() : depth, width, height, this.train);
             }
             const rtxGuides = this.rtxGuides;
             if (rtxGuides) {
-                rtxGuides.createTargets(this.constantBuffer, depth, sceneWidth, sceneHeight);
-                const motionFramebuffer = rtxGuides.motionFramebuffer;
-                const guideDepth = rtxGuides.depth();
-                if (motionFramebuffer && guideDepth) {
-                    this.train.createMotionPipelines(motionFramebuffer, this.constantBuffer, guideDepth);
-                }
+                rtxGuides.createTargets(this.constantBuffer, depth, sceneWidth, sceneHeight, this.train);
             }
 
             // The water's mirror: half the scene's size (three's reflector, resolutionScale 0.5), single sampled.
@@ -1466,6 +1462,18 @@ namespace GoldenLine {
                 }
             }
             return false;
+        }
+
+        /** -profile's ride summary (golden_line_profile.ts), or "" without -profile. */
+        profileRideLine(): string {
+            const profile = this.profile;
+            return profile ? profile.rideLine() : "";
+        }
+
+        /** The frames DLSS-RR's guides drew the train's own motion (-rtx -dlss5's check), or -1 without -rtx. */
+        rtxTrainMotionDraws(): int {
+            const guides = this.rtxGuides;
+            return guides ? guides.trainMotionDraws : -1;
         }
 
         /** The terrain chunks streamed in (-rtx's -test check). */
@@ -2368,12 +2376,23 @@ namespace GoldenLine {
                     this.rtxSplitFrames++;
                 }
             }
-            // DLSS 5 over the tone-mapped image, before the HUD (-dlss5)
+            // DLSS 5 over the tone-mapped image, before the HUD (-dlss5). Under -rtx at the output's size: the
+            // unjittered worldToClip, the Globals written last the display constants (the birds'), and its history
+            // dropped where DLSS-RR's is.
             const dlss5 = this.dlss5;
             if (dlss5) {
                 const near = this.near;
-                dlss5.draw(commandList, frame, ldr, this.constants, near / (Z_FAR - near), near * Z_FAR / (Z_FAR - near), originZ,
-                    width, height, cut || firstFrame, this.train);
+                const overRtx = this.rtxRR != null;
+                const profileNr = this.profile;
+                if (profileNr) {
+                    profileNr.begin(commandList, PROFILE_DLSS5);
+                }
+                dlss5.draw(commandList, frame, ldr, overRtx ? this.rtxUnjittered : this.constants, near / (Z_FAR - near),
+                    near * Z_FAR / (Z_FAR - near), originZ, width, height, cut || firstFrame || (overRtx && jumped), this.train);
+                const profileNrEnd = this.profile;
+                if (profileNrEnd) {
+                    profileNrEnd.end(commandList, PROFILE_DLSS5);
+                }
             }
 
             // the frame into the back buffer: with the HUD's shapes over it, else as it is (the HUD's words come
@@ -2594,6 +2613,20 @@ namespace GoldenLine {
         if (rtxFrame) {
             console.log(`RTX: DLSS-RR ${rtxFrame.evaluations} frames, ${rtxFrame.resets} resets (${pass.cameraman.cuts} cuts)`);
         }
+        // -dlss5: its frames and history resets; under -rtx, the train's motion into both guide sets
+        const nrRun = pass.dlss5;
+        if (nrRun) {
+            const rtxMotion = pass.rtxTrainMotionDraws();
+            if (rtxMotion >= 0) {
+                console.log(`RTX: train motion into DLSS-RR's guides ${rtxMotion} frames, DLSS 5's ${nrRun.guides.trainMotionDraws}`);
+            }
+            console.log(`DLSS 5 ran ${nrRun.evaluations} frames, ${nrRun.resets} resets`);
+        }
+        // -profile: the ride's summary
+        const rideLine = pass.profileRideLine();
+        if (rideLine != "") {
+            console.log(rideLine);
+        }
         let result = 0;
         if (test) {
             // (a still with the HUD isn't checked: its shades darken the corners the checks look at)
@@ -2639,14 +2672,15 @@ namespace GoldenLine {
                     // (the viaduct over the river is in the reflection rays' scene)
                     console.log(`RTX structures: ${rtx.structureInstances()} instances`);
                     failure = rtx.structureInstances() > 0 ? "" : "-rtx: the viaduct isn't in the TLAS";
-                    if (failure == "") {
+                    // (-dlss5: no image bound on a frame the network touched, which differs run to run)
+                    if (failure == "" && !dlss5) {
                         failure = checkRtxRiver(app, pass.rtxReflections, pass.mirrorPasses);
                     }
                 } else if (rtxView == 4 && droneOpening) {
                     failure = checkRtxSkyVisibility(app, pass.rtxLighting);
                 } else if (rtxSharpCheck) {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
-                } else if (rtxView == 0 && pass.rtxShadows && droneOpening) {
+                } else if (rtxView == 0 && pass.rtxShadows && droneOpening && !dlss5) {
                     failure = checkRtxShadow(app, pass.rtxLighting);
                     if (failure == "") {
                         failure = checkRtxTrees(app);

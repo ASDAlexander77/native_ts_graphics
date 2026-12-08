@@ -113,8 +113,9 @@ run_jit_dlss_nr.bat            # the same under the JIT
 
 ### The Golden Line's RTX showcase (`golden_line -rtx`)
 
-`golden_line -rtx` is the start of an RTX showcase for the Golden Line (not part of the original page; the
-design is in [docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md](docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md)).
+`golden_line -rtx` is an RTX showcase for the Golden Line: ray-traced shadows, reflections and lighting over RTX Mega
+Geometry's cluster acceleration structures, denoised by DLSS Ray Reconstruction, with DLSS 5 on top (not part of the
+original page; the design is in [docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md](docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md)).
 The streamed terrain chunks, the train's solid parts, the trees and the grass near the camera are in a top-level
 acceleration structure rebuilt every frame (examples/golden_line/golden_line_rtx.ts), and the lit shaders trace the
 sun's shadows from them with inline ray queries (`GL_RTX` in shaders/golden_line_shadow.hlsli), one ray per pixel over
@@ -136,7 +137,7 @@ projection into the HDR target and two guides (albedo and metalness, normal and 
 materials, shaders/golden_line_guides.hlsli), with the depth and motion guides DLSS 5 uses
 (examples/golden_line/golden_line_guides.ts); DLSS-RR denoises, anti-aliases and upscales it to the window's size,
 and the steam, the birds and the dust motes are drawn over its output against the scene's depth brought up to that
-size, then the bloom, the tone mapping and the HUD as before. It needs ray queries and DLSS-RR (an RTX GPU on D3D12
+size, then the bloom, the tone mapping, DLSS 5 (`-dlss5`) and the HUD as before. It needs ray queries and DLSS-RR (an RTX GPU on D3D12
 or Vulkan, `nvngx_dlssd.dll` beside the executable), opacity micromaps (a `WITH_OMM_SDK` build; D3D12 raytracing
 tier 1.2 through the Agility SDK runtime, or Vulkan's `VK_EXT_opacity_micromap`) and cluster acceleration structures
 (D3D12's raytracing preview, which `-rtx` enables before the device and which needs Windows' Developer Mode, or Vulkan's
@@ -154,6 +155,39 @@ the rays), the water, the glass and lamps, and the far trees' impostors keep the
 less than the mirror pass they replace: the frame is 0.26 ms (D3D12) to 0.34 ms (Vulkan) shorter with them over the
 river under the viaduct (`-preset bridge`), 0.08-0.12 ms in the opening take. The lighting rays add 0.78 ms (D3D12)
 to 0.88 ms (Vulkan) to the frame in the opening take, 1.3-1.5 ms over the river.
+
+Over 3600 frames of the director's ride (`-director -profile -hiddenWindow 3600 -windowSize 2560 1440`, which the
+hidden window fits to a 2560x1421 client area on a 1440-high desktop; the first 120 frames left out), the GPU's frame
+on the RTX 5080 averages, D3D12 / Vulkan, with its worst frame in brackets:
+
+| | GPU frame, D3D12 | GPU frame, Vulkan |
+|---|---|---|
+| raster (4x MSAA) | 2.71 ms (4.82) | 2.88 ms (5.05) |
+| raster, `-dlss5` | 5.99 ms (8.10) | 6.35 ms (8.98) |
+| `-rtx`, DLSS-RR Ultra Performance (`-rtxQuality 3`) | 3.72 ms (5.81) | 3.89 ms (6.35) |
+| `-rtx`, Performance (`-rtxQuality 0`) | 5.23 ms (7.64) | 5.35 ms (7.71) |
+| `-rtx`, Balanced (`-rtxQuality 1`) | 6.06 ms (8.70) | 6.31 ms (9.62) |
+| `-rtx`, Quality (the default) | 7.13 ms (13.54) | 7.28 ms (14.05) |
+| `-rtx`, DLAA (`-rtxQuality 5`) | 13.84 ms (24.12) | 13.77 ms (23.92) |
+| `-rtx -dlss5`, Quality | 11.21 ms (17.93) | 11.41 ms (17.99) |
+
+so every quality keeps the ride's average within 60 fps, and DLSS 5 itself takes 3.2-3.3 ms at that size. The
+wall clock is another matter: in either mode the ride has 33-51 frames over 33.3 ms, 75-120 ms ones every
+~25 frames while the director builds the place it cuts to next and 290-650 ms ones at the cuts that build several
+chunks at once. They are the CPU's chunk building (about 72 ms a chunk: the terrain 36 ms, its trees 22 ms, its
+structures 11 ms; `-rtx` adds 4-5 ms, the terrain's cluster cut), not the acceleration structures, and are left for a
+change of their own.
+
+| | Raster | `-rtx` |
+|---|---|---|
+| The opening take | ![The opening take, rasterized](docs/screenshots/golden_line_raster_opening.jpg) | ![The opening take with -rtx](docs/screenshots/golden_line_rtx_opening.jpg) |
+| The river under the viaduct (`-preset bridge`) | ![The river under the viaduct, rasterized](docs/screenshots/golden_line_raster_bridge.jpg) | ![The river under the viaduct with -rtx](docs/screenshots/golden_line_rtx_bridge.jpg) |
+
+| | `-rtx` | `-rtx -dlss5` |
+|---|---|---|
+| The opening take | ![The opening take with -rtx](docs/screenshots/golden_line_rtx_opening.jpg) | ![The opening take with -rtx and DLSS 5](docs/screenshots/golden_line_rtx_dlss5.jpg) |
+
+The pictures are D3D12 frames rendered at 2560x1440 and scaled to half, by `pwsh -File tools/capture_golden_line_rtx.ps1`.
 
 ```
 cmake --preset release-rtx
@@ -176,8 +210,12 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
   nothing traced).
 - `-rtxGrassRadius <m>` (0 to 56; 52 by default) is how far from the camera the grass is in the TLAS; 0 leaves it out.
 - `-profile` logs the GPU's milliseconds every 120 frames: the frame, and with `-rtx` the terrain's cluster builds,
-  the grass' passes and the TLAS build. `-windowSize <width> <height>` sizes the window (1280x720 by default).
-- `-dlss5` doesn't combine with `-rtx` yet (it throws): DLSS 5 over the RTX frame comes in a later stage.
+  the grass' passes and the TLAS build, and with `-dlss5` DLSS 5; at exit, a `Profile ride` line sums the ride up after
+  its first 120 frames: the GPU's frame (average and worst), the wall clock's (average, worst, and how many took over
+  33.3 ms) and DLSS 5's. `-windowSize <width> <height>` sizes the window (1280x720 by default).
+- `-rtx -dlss5` runs DLSS 5 over DLSS-RR's output at the window's size, its depth and motion guides from the scene's
+  depth brought up to it (the train's own motion drawn into them as into DLSS-RR's), one NGX instance for both.
+  `-dlss5` with `-rtxView` or `-rtxSharpCheck` is an error: they check the scene before DLSS 5.
 - The `golden_line.rtx*` tests check that every chunk, the train and the trees in reach are in the TLAS, the chunks as
   cluster BLASes with none near the camera left unbuilt (and that
   too many trees for its room fail the test, `rtx_tree_overflow`), that the grass within the radius is there (and
@@ -197,8 +235,11 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
   `rtx`), that `-rtxLighting` without `-rtx` is an error (`rtx_lighting_raster`), that the coach's interior stays lit
   (`rtx_seat`), that DLSS-RR's output keeps the scene's
   edges (`rtx_sharp`, which catches a wrong jitter), that a quality change while running works
-  (`rtx_quality_switch`), and that a minute of the director's ride frees streamed-out chunks and resets DLSS-RR's
-  history at the cuts (`rtx_director`); `golden_line.rtx_dx11` checks the error on D3D11.
+  (`rtx_quality_switch`), that a minute of the director's ride frees streamed-out chunks and resets DLSS-RR's
+  history at the cuts (`rtx_director`), that DLSS 5 runs every frame over the RTX frame with the train's motion in
+  both guide sets (`rtx_dlss5`), through a quality change (`rtx_dlss5_quality_switch`), and not under a guide view
+  (`rtx_dlss5_view`), and that 2400 frames of the director's ride with DLSS 5 keeps the GPU's frame within the 60 fps budget
+  at 1280x720 on the RTX 5080 and resets DLSS 5 at a cut (`rtx_profile`); `golden_line.rtx_dx11` checks the error on D3D11.
 
 ### DLSS 5 off and on
 

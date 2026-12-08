@@ -8,6 +8,7 @@
 
 import { App, CommandList, Dlss, DlssNeuralRendering, Frame } from "../../core/donut";
 import { SceneGuides } from "./golden_line_guides";
+import { RtxFrame } from "./golden_line_rtxframe";
 import { TrainRenderer } from "./golden_line_train";
 
 /** DLSS 5 over the tone-mapped image: the NGX objects, its guides and its evaluation. */
@@ -27,8 +28,9 @@ export class Dlss5 {
     model: int = 0;
     useAutoMask = true;
     skinStrength = 0.5;
-    // -test's check: the frames it ran
+    // -test's check: the frames it ran, and those with no history (a cut, a jump, the first)
     evaluations: int = 0;
+    resets: int = 0;
     // the depth and motion guides
     guides: SceneGuides;
     private ran = false;
@@ -40,35 +42,46 @@ export class Dlss5 {
 
     /**
      * The NGX objects and the guides' shaders. Throws where DLSS 5 isn't to be had (-dlss5 asked for it): a build
-     * without it, another vendor's GPU, an old driver.
+     * without it, another vendor's GPU, an old driver. rr (-rtx): DLSS 5 made from DLSS-RR's NGX instance (one per
+     * process, as rtxpt has it), else its own.
      */
-    init(multisampled: boolean) {
+    init(multisampled: boolean, rr: RtxFrame | null) {
         const app = this.app;
-        this.dlss = app.createDlss();
-        if (this.dlss.isNull()) {
-            throw new Error("-dlss5: DLSS 5 isn't in this build (configure with DONUT_WITH_DLSS and DONUT_WITH_DLSS_NR)");
+        if (rr) {
+            this.neuralRendering = rr.createNeuralRendering();
+        } else {
+            this.dlss = app.createDlss();
+            if (this.dlss.isNull()) {
+                throw new Error("-dlss5: DLSS 5 isn't in this build (configure with DONUT_WITH_DLSS and DONUT_WITH_DLSS_NR)");
+            }
+            this.neuralRendering = app.createDlssNeuralRendering(this.dlss);
         }
-        this.neuralRendering = app.createDlssNeuralRendering(this.dlss);
         if (this.neuralRendering.isNull()) {
             throw new Error("-dlss5: DLSS 5 isn't available on this system (it needs an NVIDIA RTX GPU and driver 616.92 or newer)");
         }
         this.guides.init(multisampled);
     }
 
-    /** The guides' targets for a frame this size, reading the scene's depth; the network made for the size (throws if it can't be). */
-    createTargets(sceneGlobals: BufferHandle, sceneDepth: TextureHandle, width: int, height: int) {
+    /**
+     * The guides' targets for a frame this size, reading the scene's depth (single sampled or not, at this size: under
+     * -rtx DLSS-RR's output's); the network made for the size (throws if it can't be).
+     */
+    createTargets(sceneGlobals: BufferHandle, sceneDepth: TextureHandle, width: int, height: int, train: TrainRenderer) {
         if (this.neuralRendering.isNull()) {
             return;
         }
-        this.guides.createTargets(sceneGlobals, sceneDepth, width, height);
+        this.guides.createTargets(sceneGlobals, sceneDepth, width, height, train);
         this.available = this.neuralRendering.init(width, height) != 0;
         if (!this.available) {
             throw new Error(`-dlss5: DLSS 5 can't be made for ${width}x${height}`);
         }
     }
 
-    releaseTargets() {
-        this.guides.releaseTargets();
+    releaseTargets(train: TrainRenderer) {
+        if (this.neuralRendering.isNull()) {
+            return;
+        }
+        this.guides.releaseTargets(train);
     }
 
     /**
@@ -83,6 +96,9 @@ export class Dlss5 {
         const runs = this.enabled && this.available && depth != null && motion != null;
         if (runs && depth && motion) {
             const reset = this.guides.draw(frame, worldToClip, a, b, originZ, width, height, 0.0, 0.0, cut || !this.ran, train);
+            if (reset) {
+                this.resets++;
+            }
             commandList.evaluateDlssNeuralRenderingTextures(this.neuralRendering, ldr, depth, motion, 0.0, 0.0, 1,
                 this.intensity, this.toneStrength, this.structureStrength, this.model, this.useAutoMask ? 1 : 0, this.skinStrength,
                 reset ? 1 : 0);

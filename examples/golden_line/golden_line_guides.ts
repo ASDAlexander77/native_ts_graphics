@@ -7,7 +7,7 @@
 // Imported with `import { SceneGuides } from "./golden_line_guides";` (from examples/golden_line/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc } from "../../core/donut";
-import { TrainRenderer } from "./golden_line_train";
+import { TrainMotionTarget, TrainRenderer } from "./golden_line_train";
 
 // GuidesPush: the previous worldToClip (16), the depth's a, b and the size (4), the jitter and the origin's shift (4).
 const PUSH_FLOATS = 24;
@@ -27,6 +27,10 @@ export class SceneGuides {
     private framebuffer: FramebufferHandle | null = null;
     // the motion vectors alone: what the train's own motion is drawn into (golden_line_train.ts's drawMotion)
     motionFramebuffer: FramebufferHandle | null = null;
+    // the train motion pass's pipelines into this set's motion vectors, and the frames it drew the train in (-test's
+    // check: a frame counts only if draws were made through this set's own pipelines)
+    private trainMotion: TrainMotionTarget = new TrainMotionTarget();
+    trainMotionDraws: int = 0;
     private push: f32[] = [];
     // the previous frame's worldToClip (unjittered) and origin, and whether there is one (else no history: reset)
     private previous: f32[] = [];
@@ -56,8 +60,8 @@ export class SceneGuides {
         this.layout = app.createBindingLayout(desc, ShaderType.All);
     }
 
-    /** The guides' targets for a frame this size, reading the scene's depth. */
-    createTargets(sceneGlobals: BufferHandle, sceneDepth: TextureHandle, width: int, height: int) {
+    /** The guides' targets for a frame this size, reading the scene's depth; the train's motion pass into them. */
+    createTargets(sceneGlobals: BufferHandle, sceneDepth: TextureHandle, width: int, height: int, train: TrainRenderer) {
         const app = this.app;
         const depth = app.createRenderTargetTexture(width, height, Format.R32_FLOAT, "GuideDepth");
         const motion = app.createRenderTargetTexture(width, height, Format.RG16_FLOAT, "GuideMotion");
@@ -75,10 +79,12 @@ export class SceneGuides {
         pipelineDesc.setDepthState(0, 0, ComparisonFunc.Always);
         pipelineDesc.setRasterState(CullMode.None, FillMode.Solid, 0);
         this.pipeline = app.createGraphicsPipelineFromDesc(pipelineDesc, this.framebuffer);
+        this.trainMotion = train.createMotionTarget(this.motionFramebuffer as FramebufferHandle, sceneGlobals, depth);
         this.hasPrevious = false;
     }
 
-    releaseTargets() {
+    releaseTargets(train: TrainRenderer) {
+        train.releaseMotionTarget(this.trainMotion);
         this.app.releaseBindingSets([this.set]);
         this.app.releaseResources([this.pipeline, this.framebuffer, this.motionFramebuffer, this.depthTexture, this.motionTexture]);
         this.motionFramebuffer = null;
@@ -127,7 +133,9 @@ export class SceneGuides {
             // (with history: the previous frame placed the train too)
             const motionFramebuffer = this.motionFramebuffer;
             if (!reset && motionFramebuffer) {
-                train.drawMotion(frame, motionFramebuffer, this.previous, jitterX, jitterY);
+                if (train.drawMotion(frame, this.trainMotion, motionFramebuffer, this.previous, jitterX, jitterY) > 0) {
+                    this.trainMotionDraws++;
+                }
             }
         }
         this.remember(worldToClip, originZ);
