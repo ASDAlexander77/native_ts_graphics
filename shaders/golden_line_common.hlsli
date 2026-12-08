@@ -465,3 +465,6 @@ float horizonVisibility(float horizon)
 {
     return sstep(horizon - 0.014, horizon + 0.03, g.sunDir.w);
 }
+
+// -rtx: the reflection rays and their hits' material (nothing without GL_RTX)
+#include "golden_line_rtxhit.hlsli"

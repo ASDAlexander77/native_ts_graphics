@@ -789,9 +789,20 @@ namespace GoldenLine {
                 app.waitForIdle();
                 app.releaseResource(cl.handle);
             }
-            // the sun's shadow cascades, read by every lit pipeline
+            // the sun's shadow cascades, read by every lit pipeline (-rtx: the rays' TLAS and hit records too: the train's
+            // made now)
             const rtxScene = this.rtx;
-            this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null, this.trees.rtxTrees, this.grass.rtxGrass);
+            if (rtxScene) {
+                const cl = app.createCommandList();
+                cl.open();
+                rtxScene.initHits(this.train, cl);
+                cl.close();
+                app.executeCommandList(cl);
+                app.waitForIdle();
+                app.releaseResource(cl.handle);
+            }
+            this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null, this.trees.rtxTrees, this.grass.rtxGrass,
+                rtxScene ? rtxScene.terrainHitBuffer() : null, rtxScene ? rtxScene.trainHitBuffer() : null);
             const shadowLayout = this.shadows.layout as BindingLayoutHandle;
             const shadowSet = this.shadows.set.handle;
             this.trees.setShadows(shadowLayout, shadowSet);
@@ -1392,7 +1403,7 @@ namespace GoldenLine {
             this.chunks.push(new ChunkMesh(index, mesh.z0, vertexBuffer, indexBuffer, indices.length, castStart, castCount));
             const rtx = this.rtx;
             if (rtx) {
-                rtx.addChunk(commandList, index, mesh.z0, mesh.position, indices);
+                rtx.addChunk(commandList, index, mesh.z0, mesh.position, indices, mesh.normal, mesh.color, mesh.extra);
             }
             this.trees.addChunk(commandList, index, mesh);
             this.grass.addChunk(index, shared);
@@ -2355,6 +2366,7 @@ namespace GoldenLine {
         const rtxScene = pass.rtx;
         if (rtxScene) {
             console.log(`RTX: ${rtxScene.releasedChunks()} chunk cluster BLASes released`);
+            console.log(`RTX: ${rtxScene.slotsReusedEarly()} terrain hit slots reused early`);
         }
         // -rtx: DLSS-RR's frames and its history resets (a cut, a jump, a resize: golden_line.rtx_director's check)
         const rtxFrame = pass.rtxRR;

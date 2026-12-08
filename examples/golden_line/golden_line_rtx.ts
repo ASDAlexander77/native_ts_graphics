@@ -21,12 +21,21 @@ export const RTX_MASK_TERRAIN: int = 1;
 export const RTX_MASK_TRAIN: int = 2;
 export const RTX_MASK_TREES: int = 4;
 export const RTX_MASK_GRASS: int = 8;
+// (the structures: in the reflection rays' mask, not the shadow rays')
+export const RTX_MASK_STRUCTURES: int = 16;
+// what reflection rays may hit (golden_line_rtxhit.hlsli's): not the grass, which the water's mirror never showed
+export const RTX_MASK_REFLECT: int = RTX_MASK_TERRAIN | RTX_MASK_TRAIN | RTX_MASK_TREES | RTX_MASK_STRUCTURES;
 // instance ID kinds: the ID's bits from RTX_ID_KIND_SHIFT on say what an instance is (golden_line_shadow.hlsli's
 // rtxCandidateSolid picks the alpha test by it), the payload below them (a chunk's index, a tree's prototype)
 export const RTX_ID_KIND_SHIFT: int = 20;
 export const RTX_KIND_SOLID: int = 0;
 export const RTX_KIND_TREE: int = 1;
 export const RTX_KIND_GRASS: int = 2;
+// (the terrain is kind 0, its payload its hit records' slot; the train's ranges kind 3, their payload the range's number)
+export const RTX_KIND_TRAIN: int = 3;
+export const RTX_KIND_STRUCTURE: int = 4;
+// the most train ranges the train's hit records have entries for
+const RTX_TRAIN_MAX_RANGES: int = 1024;
 // nvrhi::rt::InstanceFlags: no triangle culling (no effect on the shadow rays, traced without cull flags; for the later
 // stages' rays that may cull)
 const INSTANCE_NO_CULL: int = 1;
@@ -59,6 +68,12 @@ export class RtxScene {
     private trainBlases: TriangleBlas[] = [];
     private trainRangeBlas: int[] = [];
     private trainRangeObject: int[] = [];
+    // the hit records of the reflection rays' hits (golden_line_rtxhitdata.hlsli): the terrain's pool (RtxTerrain's
+    // slots) and the train's (initHits: every mesh's vertices and indices, then addTrain's range entries); each train
+    // mesh's first index in the train's
+    private terrainHit: BufferHandle | null = null;
+    private trainHit: BufferHandle | null = null;
+    private trainIndexBase: int[] = [];
     // -test's terrain probe: made on the first setProbe; the camera (render space) it is cast around
     private probeOn = false;
     private probeConstants: f32[] = [<f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0,
@@ -95,14 +110,53 @@ export class RtxScene {
         if (this.tlas.isNull()) {
             throw new Error("-rtx: the top-level acceleration structure can't be made");
         }
+        const poolBytes: int = Math.floor(this.terrain.hitPoolBytes());
+        const pool = this.app.createRawBuffer(poolBytes, "RtxTerrainHit");
+        this.terrainHit = pool;
+        this.terrain.setHitPool(pool);
+    }
+
+    /**
+     * The train's hit records (every mesh's vertices and indices; the ranges' entries follow in addTrain), uploaded into
+     * commandList. Before the shaders' binding sets (golden_line_shadows.ts binds them).
+     */
+    initHits(train: TrainRenderer, commandList: CommandList) {
+        const records: int[] = [];
+        const indices: int[] = [];
+        const vertexBase: int[] = [];
+        train.rtxHitRecords(records, indices, vertexBase, this.trainIndexBase);
+        const indicesAt: int = 16 + RTX_TRAIN_MAX_RANGES * 16;
+        const verticesAt: int = indicesAt + indices.length * 4;
+        const buffer = this.app.createRawBuffer(verticesAt + records.length * 4, "RtxTrainHit");
+        const header: int[] = [indicesAt, verticesAt, 0, 0];
+        commandList.writeBuffer(buffer, Ref(header[0]), 16);
+        commandList.writeBufferAt(buffer, indicesAt, Ref(indices[0]), indices.length * 4);
+        commandList.writeBufferAt(buffer, verticesAt, Ref(records[0]), records.length * 4);
+        this.trainHit = buffer;
+    }
+
+    /** The terrain's hit records (for the shaders' binding sets). */
+    terrainHitBuffer(): BufferHandle {
+        return this.terrainHit as BufferHandle;
+    }
+
+    /** The train's hit records (initHits; for the shaders' binding sets). */
+    trainHitBuffer(): BufferHandle {
+        return this.trainHit as BufferHandle;
+    }
+
+    /** The terrain's hit slots reused while a TLAS might still reference them (golden_line.rtx_director's check: 0). */
+    slotsReusedEarly(): int {
+        return this.terrain.slotsReusedEarly;
     }
 
     /**
      * A streamed chunk's ground: its positions (3 floats a vertex, chunk-local: z from z0) and all its indices, cut into
      * clusters and uploaded into commandList, its cluster BLAS queued (RtxTerrain).
      */
-    addChunk(commandList: CommandList, index: int, z0: number, positions: f32[], indices: int[]) {
-        this.terrain.addChunk(commandList, this.tlas, this.clas, index, z0, positions, indices);
+    addChunk(commandList: CommandList, index: int, z0: number, positions: f32[], indices: int[], normals: f32[], colors: f32[],
+        extras: f32[]) {
+        this.terrain.addChunk(commandList, this.tlas, this.clas, index, z0, positions, indices, normals, colors, extras);
     }
 
     /**
@@ -112,6 +166,8 @@ export class RtxScene {
     addTrain(train: TrainRenderer, commandList: CommandList) {
         const app = this.app;
         const ranges = train.rtxRanges();
+        // each range's entry in the train's hit records: its first index there
+        const entries: int[] = [];
         for (let r = 0; r + 3 < ranges.length; r += 4) {
             const mesh = ranges[r];
             const first = ranges[r + 1];
@@ -151,6 +207,16 @@ export class RtxScene {
             }
             this.trainRangeBlas.push(b);
             this.trainRangeObject.push(ranges[r + 3]);
+            entries.push(this.trainIndexBase[mesh] + first);
+            entries.push(0);
+            entries.push(0);
+            entries.push(0);
+        }
+        if (this.trainRangeBlas.length > RTX_TRAIN_MAX_RANGES) {
+            throw new Error(`-rtx: the train has ${this.trainRangeBlas.length} ranges, more than its hit records' ${RTX_TRAIN_MAX_RANGES}`);
+        }
+        if (entries.length > 0) {
+            commandList.writeBufferAt(this.trainHit as BufferHandle, 16, Ref(entries[0]), entries.length * 4);
         }
         this.trainAdded = true;
     }
@@ -196,8 +262,9 @@ export class RtxScene {
         }
         for (let r = 0; r < this.trainRangeBlas.length; r++) {
             train.objectTransform(this.trainRangeObject[r], t);
-            this.tlas.addInstanceWithTransform(this.trainBlases[this.trainRangeBlas[r]].getAccelStruct(), RTX_MASK_TRAIN, this.instances,
-                INSTANCE_NO_CULL, Ref(t[0]));
+            // (its ID: the train's kind, the range's number: its hit records' entry)
+            this.tlas.addInstanceWithTransform(this.trainBlases[this.trainRangeBlas[r]].getAccelStruct(), RTX_MASK_TRAIN,
+                (RTX_KIND_TRAIN << RTX_ID_KIND_SHIFT) | r, INSTANCE_NO_CULL, Ref(t[0]));
             this.instances++;
         }
         // the grass' tiles, then the trees after the CPU's instances, written by the GPU (the cluster BLASes' addresses
@@ -249,19 +316,21 @@ export class RtxScene {
             const layoutDesc = BindingLayoutDesc.create();
             layoutDesc.layoutVolatileConstantBuffer(0);
             layoutDesc.layoutAccelStruct(0);
+            layoutDesc.layoutRawBufferSRV(1);
             layoutDesc.layoutRawBufferUAV(0);
             const layout = app.createBindingLayout(layoutDesc, ShaderType.Compute);
             this.probeCB = app.createVolatileConstantBuffer(48, "RtxProbeConstants");
-            this.probeBuffer = app.createRawBuffer(PROBE_RAYS * 8, "RtxProbe");
-            this.probeReadback = app.createReadbackBuffer(PROBE_RAYS * 8, "RtxProbeReadback");
+            this.probeBuffer = app.createRawBuffer(PROBE_RAYS * 16, "RtxProbe");
+            this.probeReadback = app.createReadbackBuffer(PROBE_RAYS * 16, "RtxProbeReadback");
             const setDesc = BindingSetDesc.create();
             setDesc.bindEntireConstantBuffer(0, this.probeCB as BufferHandle);
             setDesc.bindAccelStruct(0, this.tlas.getTopLevelAS());
+            setDesc.bindRawBufferSRV(1, this.terrainHit as BufferHandle);
             setDesc.bindRawBufferUAV(0, this.probeBuffer as BufferHandle);
             this.probeSet = app.createBindingSetForLayout(setDesc, layout);
             this.probePipeline = app.createComputePipelineWithLayout(cs, layout);
             app.releaseResource(cs);
-            for (let i = 0; i < PROBE_RAYS * 2; i++) {
+            for (let i = 0; i < PROBE_RAYS * 4; i++) {
                 this.probeResults.push(0);
             }
             this.probeOn = true;
@@ -280,19 +349,25 @@ export class RtxScene {
     private recordProbe(cl: CommandList) {
         cl.writeBuffer(this.probeCB as BufferHandle, Ref(this.probeConstants[0]), 48);
         cl.dispatch(this.probePipeline as ComputePipelineHandle, this.probeSet, 1, 1, 1);
-        cl.copyBuffer(this.probeReadback as BufferHandle, 0, this.probeBuffer as BufferHandle, 0, PROBE_RAYS * 8);
+        cl.copyBuffer(this.probeReadback as BufferHandle, 0, this.probeBuffer as BufferHandle, 0, PROBE_RAYS * 16);
     }
 
-    /** The probe's rays that hit the terrain in the last frame (setProbe; waits for the GPU). */
-    private probeHits(): int {
+    /**
+     * The probe's rays that hit the terrain in the last frame (setProbe; waits for the GPU), or (shaded) those whose hit
+     * records gave a plausible ground: an albedo's luminance in 0.02..0.8, a normal facing up.
+     */
+    private probeHits(shaded: boolean): int {
         if (!this.probeOn) {
             return -1;
         }
         this.app.waitForIdle();
-        this.app.readBuffer(this.probeReadback as BufferHandle, Ref(this.probeResults[0]), PROBE_RAYS * 8);
+        this.app.readBuffer(this.probeReadback as BufferHandle, Ref(this.probeResults[0]), PROBE_RAYS * 16);
+        const field: int = shaded ? 2 : 0;
         let hits: int = 0;
         for (let i = 0; i < PROBE_RAYS; i++) {
-            hits += this.probeResults[i * 2] != 0 ? 1 : 0;
+            if (this.probeResults[i * 4 + field] != 0) {
+                hits++;
+            }
         }
         return hits;
     }
@@ -308,10 +383,16 @@ export class RtxScene {
             return "-rtx: no chunk is a cluster BLAS";
         }
         // (rays must hit it: the TLAS may hold a chunk they miss)
-        const hits = this.probeHits();
+        const hits = this.probeHits(false);
         console.log(`RTX terrain probe: ${hits} of ${PROBE_RAYS} rays hit the terrain`);
         if (hits != PROBE_RAYS) {
             return `-rtx: ${PROBE_RAYS - hits} of ${PROBE_RAYS} probe rays missed the terrain's cluster BLASes`;
+        }
+        // (and their hits found the ground's hit records: the reflection rays' material)
+        const shaded = this.probeHits(true);
+        console.log(`RTX terrain hits: ${shaded} of ${PROBE_RAYS} shaded`);
+        if (shaded != PROBE_RAYS) {
+            return `-rtx: ${PROBE_RAYS - shaded} of ${PROBE_RAYS} terrain hits have no material`;
         }
         const near = terrain.queuedNear(cameraZ, RTX_TERRAIN_NEAR);
         if (near > 0) {

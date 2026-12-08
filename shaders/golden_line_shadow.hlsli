@@ -79,11 +79,15 @@ Texture2D t_rtxGrassAtlas : register(t10, space1);
 #define RTX_MASK_TREES 4
 #define RTX_MASK_GRASS 8
 #define RTX_MASK_ALL 15
+// (the structures: only the reflection rays hit them, golden_line_rtxhit.hlsli's RTX_MASK_REFLECT)
+#define RTX_MASK_STRUCTURES 16
 // golden_line_rtx.ts's instance ID kinds: the ID's bits from RTX_ID_KIND_SHIFT on (the payload below them)
 #define RTX_ID_KIND_SHIFT 20
 #define RTX_KIND_SOLID 0
 #define RTX_KIND_TREE 1
 #define RTX_KIND_GRASS 2
+#define RTX_KIND_TRAIN 3
+#define RTX_KIND_STRUCTURE 4
 // the rays from the trees' own leaves and bark start this far out (m): the crown sways in the raster, not in the TLAS
 static const float RTX_TREE_TMIN = 0.35;
 // leaf_ps's cut

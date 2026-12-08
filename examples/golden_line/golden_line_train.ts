@@ -8,6 +8,7 @@
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
 import { litMirrorShader, litPixelShader, maskGuides } from "./golden_line_rtxshader";
+import { octEncode, packRgb8 } from "./golden_line_rtxterrain";
 import {
     TrainCore, TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS, TRN_CONTACT_TEXELS,
     TRN_OBJ_FLOATS, TM_PAINT, TM_LAMP, TM_GLASS, TM_CAB, TM_SALOON, TP_CAB, TP_CAB_MIRROR, TP_PAINT, TP_PAINT_MIRROR, TP_SALOON,
@@ -827,6 +828,55 @@ export class TrainRenderer {
     }
 
     /** A mesh's (TM_*) floats per vertex. */
+    /**
+     * -rtx's hit records of every mesh (TM_*; golden_line_rtxhitdata.hlsli's rtxMeshSurface), appended: per vertex 4 ints
+     * into records (its normal, octahedral; its albedo, RGB8; its roughness and metalness, 8 bits each; 0), the meshes'
+     * indices renumbered into the records into indices, each mesh's first record and first index into vertexBase and
+     * indexBase.
+     */
+    rtxHitRecords(records: int[], indices: int[], vertexBase: int[], indexBase: int[]) {
+        const core = this.core;
+        this.rtxHitMesh(TM_PAINT, core.paintGeo.vertices, core.paintGeo.indices, records, indices, vertexBase, indexBase);
+        this.rtxHitMesh(TM_LAMP, core.lampGeo.vertices, core.lampGeo.indices, records, indices, vertexBase, indexBase);
+        this.rtxHitMesh(TM_GLASS, core.glassGeo.vertices, core.glassGeo.indices, records, indices, vertexBase, indexBase);
+        this.rtxHitMesh(TM_CAB, core.cabGeo.vertices, core.cabGeo.indices, records, indices, vertexBase, indexBase);
+        this.rtxHitMesh(TM_SALOON, core.saloonVertices, core.saloonIndices, records, indices, vertexBase, indexBase);
+    }
+
+    // One mesh's hit records (rtxHitRecords): its normal (floats 3-5 of every layout), its colour (6-8; the glass none: a
+    // dark pane), its roughness and metalness (paint's and the cab's surf, the saloon's sr; the lamps and panes polished).
+    private rtxHitMesh(mesh: int, vs: f32[], is: int[], records: int[], indices: int[], vertexBase: int[], indexBase: int[]) {
+        const stride = this.rtxStride(mesh);
+        const base: int = Math.floor(records.length / 4);
+        vertexBase.push(base);
+        indexBase.push(indices.length);
+        const count: int = Math.floor(vs.length / stride);
+        for (let v = 0; v < count; v++) {
+            const o = v * stride;
+            records.push(octEncode(vs[o + 3], vs[o + 4], vs[o + 5]));
+            let roughness = 0.05;
+            let metal = 0.0;
+            let albedo = packRgb8(0.02, 0.02, 0.02);
+            if (mesh != TM_GLASS) {
+                albedo = packRgb8(vs[o + 6], vs[o + 7], vs[o + 8]);
+            }
+            if (mesh == TM_PAINT || mesh == TM_CAB) {
+                roughness = vs[o + 9];
+                metal = vs[o + 10];
+            } else if (mesh == TM_SALOON) {
+                roughness = vs[o + 15];
+            } else if (mesh == TM_LAMP) {
+                roughness = 0.3;
+            }
+            records.push(albedo);
+            records.push(packRgb8(roughness, metal, 0.0));
+            records.push(0);
+        }
+        for (let i = 0; i < is.length; i++) {
+            indices.push(base + is[i]);
+        }
+    }
+
     rtxStride(mesh: int): int {
         const strides: int[] = [TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS];
         return strides[mesh];
