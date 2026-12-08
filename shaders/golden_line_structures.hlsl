@@ -317,7 +317,7 @@ float3 shade(Surface s, float3 world)
     float3 indirectSpecular = (envSpecular(R, r) * g.bounce.w * single_ + multi * cosineIrradiance) * s.specular;
 #if GL_RTX_SHADOWS
     // -rtx with the lighting on: the sky's share by a ray, and the light it brings back
-    indirectDiffuse = rtxAmbient(indirectDiffuse, diffuseColor * (1 - (singleD + multiD)), world, n, s.pixel);
+    indirectDiffuse = rtxAmbient(indirectDiffuse, diffuseColor * (1 - (singleD + multiD)), world, n, s.pixel, 0.0);
 #endif
     float aoExp = exp2(-(1.0 + 16.0 * r));
     float aoSpecular = saturate(s.ao - (1 - pow(dotNV + s.ao, aoExp)));

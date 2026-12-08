@@ -32,6 +32,9 @@ struct RtxHit
     RtxSurface surface;
     float3 world;
     bool hit;
+    // the hit surface's back was hit (its normal, before it is turned to the ray, away from the ray's origin); never for
+    // the trees, whose leaves are two-sided cards
+    bool backFace;
 };
 
 // The closest hit along origin + dir * (tMin..tMax) of the instances in mask, its surface turned to world space.
@@ -60,6 +63,7 @@ RtxHit rtxTrace(float3 origin, float3 dir, float tMin, float tMax, uint mask)
     RtxHit h;
     h.hit = q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     h.world = origin + dir * (h.hit ? q.CommittedRayT() : tMax);
+    h.backFace = false;
     h.surface.albedo = 0;
     h.surface.normal = -dir;
     h.surface.roughness = 1;
@@ -110,9 +114,10 @@ RtxHit rtxTrace(float3 origin, float3 dir, float tMin, float tMax, uint mask)
         h.surface.normal = normalize(lerp(-dir, float3(0, 1, 0), 0.4));
         h.surface.roughness = 0.8;
     }
-    // (both faces: a hit from behind is lit as from in front)
+    // (both faces: a hit from behind is lit as from in front, and marked so)
     if (dot(h.surface.normal, dir) > 0)
     {
+        h.backFace = kind != RTX_KIND_TREE;
         h.surface.normal = -h.surface.normal;
     }
     return h;
@@ -128,7 +133,7 @@ float3 rtxHitShade(RtxHit h, float2 pixel)
     float lit = max(dot(n, L), 0);
     if (lit > 0)
     {
-        lit *= rtxSunVisibility(h.world + n * 0.05, pixel, RTX_MASK_TERRAIN | RTX_MASK_TRAIN | RTX_MASK_TREES, 0.02);
+        lit *= rtxSunVisibility(h.world + n * 0.05, pixel, RTX_MASK_TERRAIN | RTX_MASK_TRAIN | RTX_MASK_TREES | RTX_MASK_STRUCTURES, 0.02);
     }
     float3 hemi = lerp(g.hemiGround.rgb, g.hemiSky.rgb, n.y * 0.5 + 0.5);
     float3 diffuse = h.surface.albedo * (1 - h.surface.metal);

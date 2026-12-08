@@ -25,9 +25,9 @@ struct RtxSkyLight
     float3 bounce;      // the light the hit sends back along the ray
 };
 
-// One cosine-weighted ray about n from world (rsh.light.z off the surface, out to rsh.light.y), seeded by the pixel and
-// the frame apart from the shadow and reflection rays.
-RtxSkyLight rtxSkyLight(float3 world, float3 n, float2 pixel)
+// One cosine-weighted ray about n from world (rsh.light.z off the surface; from tMin on, out to rsh.light.y), seeded by
+// the pixel and the frame apart from the shadow and reflection rays.
+RtxSkyLight rtxSkyLight(float3 world, float3 n, float2 pixel, float tMin)
 {
     uint seed = rtxHash((uint(pixel.x) + uint(pixel.y) * 4099U + uint(rsh.sun.w) * 6151U) ^ 0x85EBCA6BU);
     float2 u = float2(seed & 0xFFFF, seed >> 16) / 65536.0;
@@ -36,12 +36,12 @@ RtxSkyLight rtxSkyLight(float3 world, float3 n, float2 pixel)
     float r = sqrt(u.x);
     float phi = 2 * PI * u.y;
     float3 dir = normalize(t * (r * cos(phi)) + b * (r * sin(phi)) + n * sqrt(max(0, 1 - u.x)));
-    RtxHit h = rtxTrace(world + n * rsh.light.z, dir, 0.0, rsh.light.y, RTX_MASK_LIGHT);
+    RtxHit h = rtxTrace(world + n * rsh.light.z, dir, tMin, rsh.light.y, RTX_MASK_LIGHT);
     RtxSkyLight l;
     l.visibility = h.hit ? 0 : 1;
     l.bounce = 0;
     // one bounce: what the hit sends back, unless it was seen from behind (under the hill, inside a bore: no light)
-    if (h.hit && dot(h.surface.normal, dir) < 0)
+    if (h.hit && !h.backFace)
     {
         float3 c = rtxHitShade(h, pixel);
         if (any(isnan(c)) || any(isinf(c)))
@@ -55,14 +55,15 @@ RtxSkyLight rtxSkyLight(float3 world, float3 n, float2 pixel)
 
 // A traced material's ambient diffuse light: raster (its hemisphere, environment and fill terms, before its ao) where
 // the ray sees the sky, plus diffuseWeight times the bounce where it hits; raster as it is with the lighting off.
-// -rtxView 4 (rsh.light.w): the visibility written in the albedo guide's place, marked as traced.
-float3 rtxAmbient(float3 raster, float3 diffuseWeight, float3 world, float3 n, float2 pixel)
+// -rtxView 4 (rsh.light.w): the visibility written in the albedo guide's place, marked as traced. tMin: past the
+// raster's sway (the trees: RTX_TREE_TMIN, as their shadow rays), else 0.
+float3 rtxAmbient(float3 raster, float3 diffuseWeight, float3 world, float3 n, float2 pixel, float tMin)
 {
     if (rsh.light.x <= 0.5)
     {
         return raster;
     }
-    RtxSkyLight l = rtxSkyLight(world, n, pixel);
+    RtxSkyLight l = rtxSkyLight(world, n, pixel, tMin);
     rtxLightVisibility = l.visibility;
     if (rsh.light.w > 0.5)
     {

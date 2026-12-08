@@ -322,7 +322,7 @@ float4 paint_ps(PaintVaryings i) : SV_Target
 
 #if GL_RTX_SHADOWS
     // -rtx with the lighting on: the sky's share by a ray, and the light it brings back
-    indirectDiffuse = rtxAmbient(indirectDiffuse, diffuseContribution * (1 - (singleD + multiD)), i.world, n, i.position.xy);
+    indirectDiffuse = rtxAmbient(indirectDiffuse, diffuseContribution * (1 - (singleD + multiD)), i.world, n, i.position.xy, 0.0);
 #endif
 
     // ambient occlusion

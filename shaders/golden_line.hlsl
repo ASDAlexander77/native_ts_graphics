@@ -379,7 +379,7 @@ float4 terrain_ps(TerrainVaryings i) : SV_Target
     indirectSpecular *= specularShare;
 #if GL_RTX_SHADOWS
     // -rtx with the lighting on: the sky's share by a ray, and the light it brings back
-    indirectDiffuse = rtxAmbient(indirectDiffuse, albedo * (1 - (singleScattering + multiScattering)), i.world, n, i.position.xy);
+    indirectDiffuse = rtxAmbient(indirectDiffuse, albedo * (1 - (singleScattering + multiScattering)), i.world, n, i.position.xy, 0.0);
 #endif
     // The ambient occlusion: how much of the sky light reaches ground and crop.
     float ao = g.cloudShade.w;

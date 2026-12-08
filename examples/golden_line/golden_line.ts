@@ -235,17 +235,20 @@ namespace GoldenLine {
     // visibility is the white pixels' share of the traced ones, and the traced share must be RTX_TRACED_MIN at least:
     // the ballast beside the engine's wheels (the engine hides much of its sky) and open ballast ahead. Measured (DLSS-RR
     // qualities 1-3, both APIs): beside the wheels 0.28-0.33 (traced 0.99-1, the wheels' paint too), open 0.72-0.81
-    // (the rails and the ballast's stones take the rest; traced 0.91-0.95).
+    // (traced 0.91-0.95). The open ballast's lost sky is real geometry, not its own surface: 0.80 with the rays starting
+    // 0.5 m off it, 0.998 with a 0.5 m reach, 0.87 with 2 m (the terrain rising beside the trackbed), the train, the trees
+    // and the hills taking the rest out to 120 m.
     const RTX_UNDER_ENGINE_BOX: int[] = [775, 462, 75, 16];
     const RTX_UNDER_ENGINE_MAX = 0.5;
     const RTX_OPEN_BOX: int[] = [1000, 455, 90, 12];
-    const RTX_OPEN_MIN = 0.6;
+    const RTX_OPEN_MIN = 0.68;
     const RTX_TRACED_MIN = 0.6;
     // the near crown (RTX_CROWN_BOX: its leaves hide much of the sky from each other) and the tender's lower side (the
-    // ground hides half its sky): the crown 0.565-0.576 (traced 0.83: its gaps show the sky behind), the tender's side
-    // 0.33-0.39 (DLSS-RR's qualities 1-3, both APIs); neither traces without the paint's and the trees' rays (traced 0.02
-    // and 0)
-    const RTX_CANOPY_MAX = 0.7;
+    // ground hides half its sky): the crown 0.687-0.691 (traced 0.83: its gaps show the sky behind; 0.565-0.576 when its
+    // rays start inside its own unswayed leaves, without RTX_TREE_TMIN), the tender's side 0.33-0.39 (DLSS-RR's qualities
+    // 1-3, both APIs); neither traces without the paint's and the trees' rays (traced 0.02 and 0)
+    const RTX_CANOPY_MIN = 0.63;
+    const RTX_CANOPY_MAX = 0.78;
     const RTX_TENDER_SIDE_BOX: int[] = [300, 440, 80, 20];
     const RTX_TENDER_SIDE_MAX = 0.5;
 
@@ -279,6 +282,9 @@ namespace GoldenLine {
         console.log(`RTX sky visibility: canopy ${canopy[0]} (traced ${canopy[1]}), tender ${tender[0]} (traced ${tender[1]})`);
         if (canopy[1] < RTX_TRACED_MIN || tender[1] < RTX_TRACED_MIN) {
             return `-rtx: the trees and the train don't trace their sky (traced ${canopy[1]} and ${tender[1]}, at least ${RTX_TRACED_MIN})`;
+        }
+        if (canopy[0] < RTX_CANOPY_MIN) {
+            return `-rtx: the crown's rays hit its own leaves (${canopy[0]}, at least ${RTX_CANOPY_MIN})`;
         }
         if (canopy[0] > RTX_CANOPY_MAX || tender[0] > RTX_TENDER_SIDE_MAX) {
             return `-rtx: the crown or the tender sees too much sky (${canopy[0]}, at most ${RTX_CANOPY_MAX}; ${tender[0]}, at most ${RTX_TENDER_SIDE_MAX})`;

@@ -617,7 +617,8 @@ float3 shade(Surface s, float3 world, float horizon)
     // -rtx with the lighting on: the sky's share by a ray, and the light it brings back
     if (s.rayLight)
     {
-        indirectDiffuse = rtxAmbient(indirectDiffuse, albedo * (1 - (FssEss + Fms * Ems)), world, n, s.pixel);
+        // (past the crown's sway, as the shadow rays: the TLAS holds the trees unswayed)
+        indirectDiffuse = rtxAmbient(indirectDiffuse, albedo * (1 - (FssEss + Fms * Ems)), world, n, s.pixel, RTX_TREE_TMIN);
     }
 #endif
     float aoExp = exp2(-(1 + 16 * roughness));
