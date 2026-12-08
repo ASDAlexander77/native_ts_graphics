@@ -31,7 +31,7 @@ import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
 import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
 import { RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { RTX_GRASS_CAP, RTX_GRASS_MAX_RADIUS, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
-import { GpuProfile, PROFILE_FRAME } from "./golden_line_profile";
+import { GpuProfile, PROFILE_DLSS5, PROFILE_FRAME } from "./golden_line_profile";
 import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -1140,6 +1140,11 @@ namespace GoldenLine {
             const elapsedSeconds = this.ride.clock >= 0.0 ? 0.0 : elapsed;
             this.time += elapsedSeconds;
             this.lastDt = elapsedSeconds;
+            // (-profile: the wall clock's frame, as it passed)
+            const profile = this.profile;
+            if (profile) {
+                profile.wall(elapsed);
+            }
             this.tod.update(elapsedSeconds);
             // the throttle (main.js's step)
             const throttle = (this.throttleUp ? 1.0 : 0.0) - (this.throttleDown ? 1.0 : 0.0);
@@ -1457,6 +1462,12 @@ namespace GoldenLine {
                 }
             }
             return false;
+        }
+
+        /** -profile's ride summary (golden_line_profile.ts), or "" without -profile. */
+        profileRideLine(): string {
+            const profile = this.profile;
+            return profile ? profile.rideLine() : "";
         }
 
         /** The frames DLSS-RR's guides drew the train's own motion (-rtx -dlss5's check), or -1 without -rtx. */
@@ -2372,8 +2383,16 @@ namespace GoldenLine {
             if (dlss5) {
                 const near = this.near;
                 const overRtx = this.rtxRR != null;
+                const profileNr = this.profile;
+                if (profileNr) {
+                    profileNr.begin(commandList, PROFILE_DLSS5);
+                }
                 dlss5.draw(commandList, frame, ldr, overRtx ? this.rtxUnjittered : this.constants, near / (Z_FAR - near),
                     near * Z_FAR / (Z_FAR - near), originZ, width, height, cut || firstFrame || (overRtx && jumped), this.train);
+                const profileNrEnd = this.profile;
+                if (profileNrEnd) {
+                    profileNrEnd.end(commandList, PROFILE_DLSS5);
+                }
             }
 
             // the frame into the back buffer: with the HUD's shapes over it, else as it is (the HUD's words come
@@ -2602,6 +2621,11 @@ namespace GoldenLine {
                 console.log(`RTX: train motion into DLSS-RR's guides ${rtxMotion} frames, DLSS 5's ${nrRun.guides.trainMotionDraws}`);
             }
             console.log(`DLSS 5 ran ${nrRun.evaluations} frames, ${nrRun.resets} resets`);
+        }
+        // -profile: the ride's summary
+        const rideLine = pass.profileRideLine();
+        if (rideLine != "") {
+            console.log(rideLine);
         }
         let result = 0;
         if (test) {

@@ -3896,6 +3896,19 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
         PASS_REGULAR_EXPRESSION "-dlss5 can't be combined with -rtxView or -rtxSharpCheck"
         LABELS dx12
         TIMEOUT 300)
+    # -profile's ride summary over a stretch of the director's ride with DLSS 5 on top (no -debug: the numbers are the
+    # point): the GPU's frame within the 60 fps budget at 1280x720, DLSS 5 timed, its history reset at the cuts
+    foreach(api dx12 vk)
+        add_test(NAME golden_line.rtx_profile.${api}
+            COMMAND golden_line -${api} -rtx -dlss5 -director -profile -hiddenWindow 1200
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtx_profile.${api} PROPERTIES
+            FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
+            PASS_REGULAR_EXPRESSION "DLSS 5 ran [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[\r\n]+Profile ride 1280x720: 1080 frames, GPU frame ([0-9]|1[0-5])\\.[0-9]+ ms average, [0-9.]+ ms worst; wall [0-9.]+ ms average, [0-9.]+ ms worst, [0-9]+ over 33\\.3 ms; DLSS 5 [0-9]+\\.[0-9]+ ms"
+            LABELS ${api}
+            RUN_SERIAL TRUE
+            TIMEOUT 300)
+    endforeach()
     # the other qualities DLSS-RR has (2 by default, 0 above, 5 in rtx_sharp), and the one it hasn't
     add_tslang_example_test(golden_line SUFFIX rtx_balanced ARGS -rtx -rtxQuality 1)
     add_tslang_example_test(golden_line SUFFIX rtx_ultra_performance ARGS -rtx -rtxQuality 3)
