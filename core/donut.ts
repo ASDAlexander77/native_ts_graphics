@@ -3091,7 +3091,7 @@ export class RtPipelineDesc {
         Donut_RtPipelineSetAllowOpacityMicromaps(this.handle, allow);
     }
 
-    // Whether the pipeline's rays may hit cluster BLASes (examples/clustered_geometry/clas.cpp; D3D12's preview, off by default).
+    // Whether the pipeline's rays may hit cluster BLASes (core/clas.cpp; D3D12's preview, off by default).
     setAllowClusteredGeometry(allow: boolean): void {
         Donut_RtPipelineSetAllowClusteredGeometry(this.handle, allow);
     }
@@ -3840,6 +3840,20 @@ export class SceneAccelStructs {
     // the shader table's hit groups its hits run.
     addInstanceWithHitGroup(bottomLevelAS: AccelStructHandle, instanceMask: int, instanceID: int, hitGroupIndex: int, flags: int, transform: Ref<f32>): void {
         Donut_AddTopLevelASInstanceWithHitGroup(this.handle, bottomLevelAS, instanceMask, instanceID, hitGroupIndex, flags, transform);
+    }
+
+    // An instance whose BLAS address is the 8 bytes at byte addressOffset of `addresses` when the TLAS is built (a
+    // cluster BLAS's, which a GPU operation wrote): only for Donut_BuildTopLevelASFromBuffer, which copies them into the
+    // instance. `addresses` is held for the TLAS's next 8 builds. transform and flags as
+    // Donut_AddTopLevelASInstanceWithTransform's.
+    addTopLevelASInstanceFromAddress(addresses: BufferHandle, addressOffset: int, instanceMask: int, instanceID: int, flags: int, transform: Ref<f32>): void {
+        Donut_AddTopLevelASInstanceFromAddress(this.handle, addresses, addressOffset, instanceMask, instanceID, flags, transform);
+    }
+
+    // Keeps `buffer` alive for the TLAS's next 8 builds, as the BLASes of its instances: the app may free it at once (a
+    // streamed-out cluster BLAS's storage, which TLASes reach by address).
+    holdTopLevelASBuffer(buffer: BufferHandle): void {
+        Donut_HoldTopLevelASBuffer(this.handle, buffer);
     }
 }
 

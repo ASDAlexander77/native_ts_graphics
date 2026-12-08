@@ -289,6 +289,7 @@ RWStructuredBuffer<uint> u_rtxCounters : register(u1);
 static const float RTX_TREE_NEAR = 190;     // MID_SWITCH1: the raster draws real geometry to here
 static const float RTX_TREE_FAR = 960;      // the cascades' caster reach (cull_cs)
 static const uint RTX_MASK_TREES = 4;       // golden_line_rtx.ts's
+static const uint RTX_ID_TREE = 1u << 20;   // golden_line_rtx.ts's instance ID kind (RTX_KIND_TREE << RTX_ID_KIND_SHIFT)
 static const uint RTX_INSTANCE_NO_CULL = 1; // nvrhi::rt::InstanceFlags::TriangleCullDisable
 
 // The trees' part of the buffer made inactive (a 0 BLAS address), before rtx_trees_cs fills it.
@@ -347,7 +348,7 @@ void rtx_trees_cs(uint id : SV_DispatchThreadID)
     u_instances.Store4(at + 16, asuint(float4(0, sy, 0, inst.base.y)));
     u_instances.Store4(at + 32, asuint(float4(-s * sx, 0, c * sx, inst.base.z)));
     uint2 address = t_rtxBlas[inst.proto + far * PROTOS];
-    u_instances.Store4(at + 48, uint4((inst.proto | far << 4) | RTX_MASK_TREES << 24, RTX_INSTANCE_NO_CULL << 24, address.x, address.y));
+    u_instances.Store4(at + 48, uint4((RTX_ID_TREE | inst.proto | far << 4) | RTX_MASK_TREES << 24, RTX_INSTANCE_NO_CULL << 24, address.x, address.y));
 }
 
 #else

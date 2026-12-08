@@ -1434,7 +1434,25 @@ namespace
         // before may still trace it (Donut's frames in flight, one per swap chain buffer on D3D12),
         // so a BLAS released by the app after its last build stays alive here until no frame can.
         static constexpr size_t kHeldBuilds = 8;
-        std::deque<std::vector<nvrhi::rt::AccelStructHandle>> held;
+        // So are buffers the app frees while TLASes may still reach them by address (Donut_HoldTopLevelASBuffer:
+        // cluster BLASes and their CLASes' storage), and the address buffers of Donut_AddTopLevelASInstanceFromAddress.
+        struct Held
+        {
+            std::vector<nvrhi::rt::AccelStructHandle> blases;
+            std::vector<nvrhi::BufferHandle> buffers;
+        };
+        std::deque<Held> held;
+        // Buffers for the next build to hold.
+        std::vector<nvrhi::BufferHandle> pendingHeldBuffers;
+        // Pending instances whose BLAS address a buffer holds (Donut_AddTopLevelASInstanceFromAddress): the instance's
+        // index in pendingInstances, the buffer, the address's byte offset in it.
+        struct AddressSource
+        {
+            size_t instance = 0;
+            nvrhi::BufferHandle buffer;
+            uint64_t offset = 0;
+        };
+        std::vector<AddressSource> pendingAddressSources;
         std::unordered_map<std::shared_ptr<donut::engine::MeshInfo>, nvrhi::rt::AccelStructHandle> meshes;
         nvrhi::rt::AccelStructHandle topLevel;
         // Instances for the next Donut_BuildTopLevelAS (Donut_CreateTopLevelAS ones).
@@ -2891,7 +2909,7 @@ extern "C"
         // EnableCoreFeatures).
         if ((options & AppOption_RayTracing) != 0)
             params.optionalVulkanDeviceExtensions.push_back(VK_NV_PARTITIONED_ACCELERATION_STRUCTURE_EXTENSION_NAME);
-        // Clustered geometry (examples/clustered_geometry/clas.cpp; Donut chains its feature).
+        // Clustered geometry (core/clas.cpp; Donut chains its feature).
         if ((options & AppOption_RayTracing) != 0)
             params.optionalVulkanDeviceExtensions.push_back(VK_NV_CLUSTER_ACCELERATION_STRUCTURE_EXTENSION_NAME);
         // Advanced blend operations (Donut_GetAdvancedBlendOperations).
@@ -8891,19 +8909,48 @@ extern "C"
             static_cast<uint32_t>(hitGroupIndex);
     }
 
-    // A build's BLASes held for SceneAccelStructs::kHeldBuilds builds (see there).
+    // An instance whose BLAS address is the 8 bytes at byte addressOffset of `addresses` when the TLAS is built (a
+    // cluster BLAS's, which a GPU operation wrote): only for Donut_BuildTopLevelASFromBuffer, which copies them into the
+    // instance. `addresses` is held as Donut_HoldTopLevelASBuffer holds. transform and flags as
+    // Donut_AddTopLevelASInstanceWithTransform's.
+    DONUT_API void Donut_AddTopLevelASInstanceFromAddress(SceneAccelStructs* sceneAccelStructs, nvrhi::IBuffer* addresses, int addressOffset,
+        int instanceMask, int instanceID, int flags, const float* transform)
+    {
+        Donut_AddTopLevelASInstanceWithTransform(sceneAccelStructs, nullptr, instanceMask, instanceID, flags, transform);
+        SceneAccelStructs::AddressSource source;
+        source.instance = sceneAccelStructs->pendingInstances.size() - 1;
+        source.buffer = addresses;
+        source.offset = uint64_t(addressOffset);
+        sceneAccelStructs->pendingAddressSources.push_back(source);
+    }
+
+    // Keeps `buffer` alive for the TLAS's next SceneAccelStructs::kHeldBuilds builds, as the BLASes of its instances:
+    // the app may free it at once (a streamed-out chunk's cluster BLAS and CLASes, which TLASes reach by address).
+    DONUT_API void Donut_HoldTopLevelASBuffer(SceneAccelStructs* sceneAccelStructs, nvrhi::IBuffer* buffer)
+    {
+        sceneAccelStructs->pendingHeldBuffers.push_back(buffer);
+    }
+
+    // A build's BLASes held for SceneAccelStructs::kHeldBuilds builds (see there), with the buffers to hold.
     static void HoldBuild(SceneAccelStructs* accelStructs)
     {
-        std::vector<nvrhi::rt::AccelStructHandle> blases;
-        blases.reserve(accelStructs->pendingInstances.size());
+        SceneAccelStructs::Held build;
+        build.blases.reserve(accelStructs->pendingInstances.size());
         for (const nvrhi::rt::InstanceDesc& instance : accelStructs->pendingInstances)
         {
             if (instance.bottomLevelAS)
             {
-                blases.push_back(instance.bottomLevelAS);
+                build.blases.push_back(instance.bottomLevelAS);
             }
         }
-        accelStructs->held.push_back(std::move(blases));
+        build.buffers = std::move(accelStructs->pendingHeldBuffers);
+        accelStructs->pendingHeldBuffers.clear();
+        for (const SceneAccelStructs::AddressSource& source : accelStructs->pendingAddressSources)
+        {
+            build.buffers.push_back(source.buffer);
+        }
+        accelStructs->pendingAddressSources.clear();
+        accelStructs->held.push_back(std::move(build));
         while (accelStructs->held.size() > SceneAccelStructs::kHeldBuilds)
         {
             accelStructs->held.pop_front();
@@ -8918,6 +8965,15 @@ extern "C"
         // The flags it was created with (NVRHI adds AllowUpdate itself): an update must use the
         // same ones as the build it refits.
         const nvrhi::rt::AccelStructBuildFlags buildFlags = accelStructs->topLevel->getDesc().buildFlags;
+        if (!accelStructs->pendingAddressSources.empty())
+        {
+            donut::log::error("Donut_BuildTopLevelAS: instances from addresses (Donut_AddTopLevelASInstanceFromAddress) need "
+                "Donut_BuildTopLevelASFromBuffer; they are left out");
+            for (auto it = accelStructs->pendingAddressSources.rbegin(); it != accelStructs->pendingAddressSources.rend(); ++it)
+            {
+                accelStructs->pendingInstances.erase(accelStructs->pendingInstances.begin() + ptrdiff_t(it->instance));
+            }
+        }
         cl->beginMarker("TLAS Update");
         cl->buildTopLevelAccelStruct(accelStructs->topLevel, accelStructs->pendingInstances.data(),
             accelStructs->pendingInstances.size(), buildFlags);
@@ -8947,6 +9003,19 @@ extern "C"
                 instance.blasDeviceAddress = blas ? blas->getDeviceAddress() : 0;
             }
             cl->writeBuffer(instanceBuffer, written.data(), written.size() * sizeof(nvrhi::rt::InstanceDesc), 0);
+            // (the addresses GPU operations wrote: into their instances' BLAS address, after the write, which wrote 0 to the
+            // same bytes: copy writes after copy writes get no barrier of NVRHI's, so the buffer passes through CopySource,
+            // ordering the write before the copies)
+            if (!accelStructs->pendingAddressSources.empty())
+            {
+                cl->setBufferState(instanceBuffer, nvrhi::ResourceStates::CopySource);
+                cl->commitBarriers();
+            }
+            for (const SceneAccelStructs::AddressSource& source : accelStructs->pendingAddressSources)
+            {
+                cl->copyBuffer(instanceBuffer, source.instance * sizeof(nvrhi::rt::InstanceDesc)
+                    + offsetof(nvrhi::rt::InstanceDesc, blasDeviceAddress), source.buffer, source.offset, sizeof(uint64_t));
+            }
         }
         // (the BLASes the added instances read, as built: buildTopLevelAccelStruct puts them in that state itself, the
         // buffer build doesn't, and a BLAS built earlier in this command list needs the barrier)

@@ -72,6 +72,11 @@ SamplerState s_rtxFoliage : register(s1, space1);
 #define RTX_MASK_TRAIN 2
 #define RTX_MASK_TREES 4
 #define RTX_MASK_ALL 7
+// golden_line_rtx.ts's instance ID kinds: the ID's bits from RTX_ID_KIND_SHIFT on (the payload below them)
+#define RTX_ID_KIND_SHIFT 20
+#define RTX_KIND_SOLID 0
+#define RTX_KIND_TREE 1
+#define RTX_KIND_GRASS 2
 // the rays from the trees' own leaves and bark start this far out (m): the crown sways in the raster, not in the TLAS
 static const float RTX_TREE_TMIN = 0.35;
 // leaf_ps's cut
@@ -89,7 +94,7 @@ uint rtxHash(uint x)
 
 // Whether a tree's candidate leaf triangle (one its opacity micromap left unknown) is solid where the ray crosses it:
 // the foliage's alpha at its texture coordinates.
-bool rtxLeafSolid(uint instanceID, uint primitive, float2 barycentrics)
+bool rtxTreeLeafSolid(uint instanceID, uint primitive, float2 barycentrics)
 {
     uint proto = instanceID & 15;
     uint first = (uint)rsh.leafFirst[proto >> 2][proto & 3] + primitive * 3;
@@ -99,6 +104,18 @@ bool rtxLeafSolid(uint instanceID, uint primitive, float2 barycentrics)
     float2 uv2 = asfloat(t_rtxTreeTexCoords.Load2(v.z * 8));
     float2 uv = uv0 * (1 - barycentrics.x - barycentrics.y) + uv1 * barycentrics.x + uv2 * barycentrics.y;
     return t_rtxFoliage.SampleLevel(s_rtxFoliage, uv, 0).a >= RTX_LEAF_CUT;
+}
+
+// Whether a non-opaque candidate hit is solid, by its instance's kind: a tree's leaf where the foliage's alpha reaches
+// leaf_ps's cut; anything else is (no other kind has non-opaque geometry yet).
+bool rtxCandidateSolid(uint instanceID, uint primitive, float2 barycentrics)
+{
+    uint kind = instanceID >> RTX_ID_KIND_SHIFT;
+    if (kind == RTX_KIND_TREE)
+    {
+        return rtxTreeLeafSolid(instanceID, primitive, barycentrics);
+    }
+    return true;
 }
 
 // 1 where the sun (a disc of rsh.rtx.y radians, sampled once per pixel and frame) is in sight of `world`, 0 where
@@ -128,7 +145,7 @@ float rtxSunVisibility(float3 world, float2 pixel, uint mask, float tMin)
     while (q.Proceed())
     {
         if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE
-            && rtxLeafSolid(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics()))
+            && rtxCandidateSolid(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics()))
         {
             q.CommitNonOpaqueTriangleHit();
         }

@@ -1,10 +1,10 @@
 /// <reference path="../donut_handles.d.ts" />
-// Cluster acceleration structures (examples/clustered_geometry/clas.cpp)
+// Cluster acceleration structures (core/clas.cpp)
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class ClasHandle extends ObjectHandle { private readonly __clas: index; }
 
-// Clustered geometry (examples/clustered_geometry/clas.cpp, linked only into the examples that list it): cluster level
+// Clustered geometry (core/clas.cpp, linked only into the examples that list it): cluster level
 // acceleration structures (CLASes) built from clusters of triangles, cluster templates instantiated from
 // new vertex positions, cluster BLASes built from CLASes - batches of operations reading their arguments
 // from buffers (D3D12's preview: Donut_EnableD3D12RaytracingPreview before the app; Vulkan's
@@ -20,7 +20,7 @@
 @nodrops declare function Donut_ReleaseClasBuffer(clas: ClasHandle, buffer: BufferHandle): void;
 // Stores the GPU address of byte `offset` of `buffer` at dst[0] (low 32 bits) and dst[1] (high).
 @nodrops declare function Donut_GetClasBufferAddress(clas: ClasHandle, buffer: BufferHandle, offset: number, dst: Ref<int>): void;
-// An operation is described by 17 ints (examples/clustered_geometry/clas.cpp's ClasParam, D3D12's enumeration values): type (0
+// An operation is described by 17 ints (core/clas.cpp's ClasParam, D3D12's enumeration values): type (0
 // move, 1 cluster BLASes from CLASes, 2 CLASes from triangles, 3 templates from triangles, 4 CLASes
 // instantiated from templates), mode (0 implicit destinations, 1 explicit, 2 sizes only), flags (4 fast
 // trace, 8 fast operation, 0x100 allow data access; moves: 0x200 no overlap), max argument count, the

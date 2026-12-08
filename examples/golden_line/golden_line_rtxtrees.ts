@@ -50,6 +50,9 @@ export class RtxTrees {
     private addresses: BufferHandle;
     private counters: BufferHandle;
     private readback: BufferHandle;
+    // the first tree instance's ID | mask << 24, flags word and BLAS address (-test's check of its kind)
+    private instanceReadback: BufferHandle;
+    private firstInstance: int[] = [0, 0, 0, 0];
     private nearBlases: TriangleBlas[] = [];
     private farBlases: TriangleBlas[] = [];
     private leafFirsts: int[] = [];
@@ -187,6 +190,7 @@ export class RtxTrees {
         this.instanceBuffer = app.createInstanceBuffer(RTX_CPU_INSTANCES + RTX_TREE_CAP, "RtxInstances");
         this.counters = app.createRWStructuredBuffer(4, 5, "RtxTreeCounters");
         this.readback = app.createReadbackBuffer(20, "RtxTreeCountersReadback");
+        this.instanceReadback = app.createReadbackBuffer(16, "RtxTreeInstanceReadback");
         const file = "golden_line_trees.hlsl";
         const clearCS = app.createShaderWithDefine(file, "rtx_trees_clear_cs", ShaderType.Compute, "TREES_RTX", "1");
         const fillCS = app.createShaderWithDefine(file, "rtx_trees_cs", ShaderType.Compute, "TREES_RTX", "1");
@@ -230,12 +234,19 @@ export class RtxTrees {
         commandList.dispatchWithPushConstants(this.clearPipeline, this.set, Ref(this.push[0]), 16, Math.floor((this.cap + 63) / 64), 1, 1);
         commandList.dispatchWithPushConstants(this.fillPipeline, this.set, Ref(this.push[0]), 16, (VEG_SLOTS * VEG_SLOT_CAP) / 64, 1, 1);
         commandList.copyBuffer(this.readback, 0, this.counters, 0, 20);
+        commandList.copyBuffer(this.instanceReadback, 0, this.instanceBuffer, base * 64 + 48, 16);
     }
 
     /** The last frame's counters (-test's checks): waits for the GPU. */
     readCounts() {
         this.app.waitForIdle();
         this.app.readBuffer(this.readback, Ref(this.counts[0]), 20);
+        this.app.readBuffer(this.instanceReadback, Ref(this.firstInstance[0]), 16);
+    }
+
+    /** readCounts's: the first tree instance's ID (its kind in the bits from RTX_ID_KIND_SHIFT on). */
+    get firstInstanceID(): int {
+        return this.firstInstance[0] & 0xFFFFFF;
     }
 
     /** readCounts's: the trees instanced near and far (the last frame), those that didn't fit (all the frames). */

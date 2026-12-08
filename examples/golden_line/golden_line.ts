@@ -27,7 +27,7 @@ import { Dlss5 } from "./golden_line_dlss5";
 import { RtxFrame } from "./golden_line_rtxframe";
 import { SceneGuides } from "./golden_line_guides";
 import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
-import { RtxScene } from "./golden_line_rtx";
+import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
 import { RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { litPixelShader } from "./golden_line_rtxshader";
 
@@ -547,7 +547,7 @@ namespace GoldenLine {
                 if (this.args.dlss5) {
                     throw new Error("-rtx: DLSS 5 over the RTX frame comes in a later stage (stage 7)");
                 }
-                const rtx = new RtxScene(app);
+                const rtx = new RtxScene(app, this.args.api == GraphicsAPI.VULKAN);
                 rtx.init();
                 this.rtx = rtx;
                 this.rtxShadows = this.args.rtxShadows;
@@ -1199,6 +1199,15 @@ namespace GoldenLine {
         }
 
         /** -rtx -test: the trees in reach are in the TLAS, every one of them (their counters read back). */
+        /** -rtx: the terrain's cluster BLASes (-test's checks; RtxScene.terrainFailure). */
+        rtxTerrainFailure(): string {
+            const rtx = this.rtx;
+            if (!rtx) {
+                return "-rtx: no ray-tracing scene";
+            }
+            return rtx.terrainFailure(this.cameraEye[2]);
+        }
+
         rtxTreesFailure(): string {
             const rtxTrees = this.trees.rtxTrees;
             if (!rtxTrees) {
@@ -1214,6 +1223,11 @@ namespace GoldenLine {
             }
             if (rtxTrees.nearCount + rtxTrees.farCount == 0) {
                 return `-rtx: the TLAS holds no trees (${rtxTrees.nearCount} near, ${rtxTrees.farCount} far)`;
+            }
+            // (their kind picks the shadow rays' leaf test: golden_line_shadow.hlsli's rtxCandidateSolid)
+            const kind = rtxTrees.firstInstanceID >> RTX_ID_KIND_SHIFT;
+            if (kind != RTX_KIND_TREE) {
+                return `-rtx: the trees' instances carry kind ${kind}, not ${RTX_KIND_TREE}`;
             }
             return "";
         }
@@ -1312,6 +1326,14 @@ namespace GoldenLine {
         }
 
         /** Stops the sound (its device and thread) before the app goes. */
+        /** -rtx: frees the ray-tracing scene's cluster operations (before the app). */
+        destroyRtx() {
+            const rtx = this.rtx;
+            if (rtx) {
+                rtx.destroy();
+            }
+        }
+
         stopSound() {
             this.sound.destroy();
         }
@@ -1890,7 +1912,7 @@ namespace GoldenLine {
             // -rtx: this frame's ray-tracing scene, in render space, before any lit pass casts into it
             const rtx = this.rtx;
             if (rtx) {
-                rtx.build(frame, originZ, this.train, this.trees.rtxTrees);
+                rtx.build(frame, originZ, this.cameraEye[2], this.train, this.trees.rtxTrees);
             }
 
             // The sun's shadow cascades, each drawn from its own camera (render/lighting.js).
@@ -2166,6 +2188,11 @@ namespace GoldenLine {
         if (args.rtx) {
             options = options | AppOptions.RayTracing;
         }
+        // (-rtx on D3D12: the raytracing preview's experimental features before the device, for the cluster operations of
+        // core/clas.cpp; the preview Agility SDK runtime loads only with Windows' Developer Mode)
+        if (args.rtx && args.api == GraphicsAPI.D3D12 && Donut_EnableD3D12RaytracingPreview() == 0) {
+            throw new Error("-rtx: the D3D12 cluster API needs the preview Agility SDK runtime and Windows' Developer Mode");
+        }
         const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 720, options);
         if (app.isNull()) {
             console.log("Cannot initialize a graphics device with the requested parameters");
@@ -2212,7 +2239,7 @@ namespace GoldenLine {
         // -rtx: the streamed-out chunks whose BLASes were freed (golden_line.rtx_director's check)
         const rtxScene = pass.rtx;
         if (rtxScene) {
-            console.log(`RTX: ${rtxScene.releasedChunks} chunk BLASes released`);
+            console.log(`RTX: ${rtxScene.releasedChunks()} chunk cluster BLASes released`);
         }
         // -rtx: DLSS-RR's frames and its history resets (a cut, a jump, a resize: golden_line.rtx_director's check)
         const rtxFrame = pass.rtxRR;
@@ -2238,6 +2265,10 @@ namespace GoldenLine {
                     failure = "-rtxShadows 0: the trees cast no cascade shadows";
                 }
             }
+            // -rtx: the terrain's chunks are cluster BLASes, those near the camera built
+            if (rtxOn && failure == "") {
+                failure = pass.rtxTerrainFailure();
+            }
             // -rtx: the trees in reach are in the TLAS, every one of them (first: too few in it fail the rest)
             if (rtxOn && failure == "") {
                 failure = pass.rtxTreesFailure();
@@ -2246,8 +2277,8 @@ namespace GoldenLine {
             const rtx = pass.rtx;
             if (rtxOn && failure == "") {
                 const trainRanges = rtx ? rtx.trainRangeCount() : 0;
-                if (!rtx || trainRanges == 0 || rtx.instanceCount() < pass.chunkCount() + trainRanges) {
-                    failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances for ${pass.chunkCount()} chunks and ${trainRanges} train ranges`;
+                if (!rtx || trainRanges == 0 || rtx.terrainChunks() != pass.chunkCount() || rtx.instanceCount() < trainRanges) {
+                    failure = `-rtx: the TLAS holds ${rtx ? rtx.instanceCount() : 0} instances (${rtx ? rtx.terrainChunks() : 0} chunks of ${pass.chunkCount()}) and ${trainRanges} train ranges`;
                 } else if (rtxView == 2) {
                     failure = checkRtxGuides(app);
                 } else if (rtxSharpCheck) {
@@ -2265,6 +2296,7 @@ namespace GoldenLine {
             }
             result = app.finishTest(failure);
         }
+        pass.destroyRtx();
         app.destroy();
         return result;
     }

@@ -131,7 +131,7 @@ MODULES = {
     "OmmBaker": ("omm_bake", "examples/opacity_micromaps/omm_bake.cpp"),
     "Ptlas": ("ptlas", "core/ptlas.cpp"),
     "WebAudio": ("web_audio", "examples/golden_line/web_audio.cpp"),
-    "Clas": ("clas", "examples/clustered_geometry/clas.cpp"),
+    "Clas": ("clas", "core/clas.cpp"),
     "FbcTexture": ("fbc_texture", "examples/fast_block_compress/fast_block_compress.cpp"),
     "TranscodedTexture": ("transcoded_texture", "core/basis_transcoder.cpp"),
     "VideoPlayer": ("video_player", "examples/video_texture/video_player.cpp"),
@@ -595,7 +595,6 @@ MODULE_DIRS = {
     "paged_images": "examples/memory_management",
     "omm_bake": "examples/opacity_micromaps",
     "web_audio": "examples/golden_line",
-    "clas": "examples/clustered_geometry",
     "fbc_texture": "examples/fast_block_compress",
     "video_player": "examples/video_texture",
 }
