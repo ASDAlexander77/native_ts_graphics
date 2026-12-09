@@ -1,11 +1,11 @@
 # The Golden Line's RTX showcase screenshots for the README: the opening take and the river under the viaduct,
-# rasterized and with -rtx, and -rtx with DLSS 5 on top, as docs/screenshots/golden_line_<shot>.jpg. Each is rendered
+# rasterized, with -rtx and with -rtx's portable path (-rtxPortable: NRD and FSR, as on AMD), and -rtx with DLSS 5 on top, as docs/screenshots/golden_line_<shot>.jpg. Each is rendered
 # headless (-test -testOutput: no window shown) at 2560x1440 without the settings window (-noui) and saved scaled to
 # 1280x720.
 #
 #   pwsh -File tools/capture_golden_line_rtx.ps1 [-Bin build-release-rtx/bin] [-Api dx12]
 #
-# Needs a build with -rtx and -dlss5 (the release-rtx preset). The -test checks are calibrated at 1280x720: their
+# Needs a build with -rtx, -dlss5 and the portable path (the release-rtx preset builds both paths). The -test checks are calibrated at 1280x720: their
 # verdict at 2560x1440 is ignored; only a missing image is an error.
 param(
     [string]$Bin = "build-release-rtx/bin",
@@ -26,6 +26,8 @@ $shots = [ordered]@{
     "raster_bridge" = @("-preset", "bridge")
     "rtx_bridge" = @("-rtx", "-preset", "bridge")
     "rtx_dlss5" = @("-rtx", "-dlss5")
+    "rtxp_opening" = @("-rtxPortable")
+    "rtxp_bridge" = @("-rtxPortable", "-preset", "bridge")
 }
 
 $jpegCodec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq "image/jpeg" }
