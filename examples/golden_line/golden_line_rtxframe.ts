@@ -6,7 +6,7 @@
 // and the motes drawn over the output test against. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
 //
 // On -rtx's portable path (fsr; docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md) AMD FSR upscales the
-// scene instead (core/fsr.cpp), with no denoiser: the guide targets are still written (the views of -rtxView show them),
+// scene instead (core/fsr.cpp), and NRD (core/nrd.cpp) denoises the sun's shadow: the guide targets are still written (the views of -rtxView show them),
 // the jitter's sequence is FSR's length, and the rest (the render size, the output, the depth brought up) is the same.
 //
 // Imported with `import { RtxFrame } from "./golden_line_rtxframe";` (from examples/golden_line/).
@@ -14,6 +14,7 @@
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Dlss, DlssNeuralRendering, DlssRayReconstruction, Frame, GraphicsPipelineDesc }
     from "../../core/donut";
 import { Fsr } from "../../core/fsr";
+import { Nrd } from "../../core/nrd";
 
 // the jitter's sequence: Halton (2, 3), this many phases
 const JITTER_PHASES: int = 32;
@@ -38,6 +39,9 @@ function halton(index: int, base: int): number {
 
 /** DLSS Ray Reconstruction over the RTX scene: its guides, its jitter and its output. */
 @final
+// NRD's denoisers, by their bits in core/nrd's masks
+const NRD_SIGMA_SHADOW: int = 1;
+
 export class RtxFrame {
     private app: App;
     private dlss: Dlss = new Dlss(null);
@@ -62,6 +66,8 @@ export class RtxFrame {
     // on Vulkan (before init: FSR's DLLs' names in its errors)
     vulkan = false;
     private upscaler: Fsr = new Fsr(null);
+    // (the portable path) NRD's SIGMA, which denoises the sun's shadow: made with the targets, at the render size
+    private denoiser: Nrd = new Nrd(null);
     private fsrVersionIndex: int = -1;
     private jitterPhases: int = JITTER_PHASES;
 
@@ -186,6 +192,10 @@ export class RtxFrame {
 
     /** Frees FSR's loader and context (before the app; nothing for DLSS-RR, which the app's NGX frees). */
     destroy() {
+        if (!this.denoiser.isNull()) {
+            this.denoiser.destroy();
+            this.denoiser = new Nrd(null);
+        }
         if (!this.upscaler.isNull()) {
             this.upscaler.destroy();
             this.upscaler = new Fsr(null);
@@ -244,6 +254,7 @@ export class RtxFrame {
         this.albedoSet = app.createBindingSetForLayout(setDesc, this.albedoLayout);
         if (this.fsr) {
             this.createFsrContext(w, h, width, height);
+            this.createDenoiser(w, h);
         } else if (this.rayReconstruction.init(w, h, width, height, this.quality, RR_PRESET) == 0) {
             throw new Error(`-rtx: DLSS Ray Reconstruction can't be made for ${w}x${h} into ${width}x${height}`);
         }
@@ -265,6 +276,21 @@ export class RtxFrame {
         }
         this.jitterPhases = Math.max(upscaler.getJitterPhaseCount(w, width), 1);
         console.log(`RTX: FSR upscaler ${this.upscalerName()} ${w}x${h} -> ${width}x${height}, ${this.jitterPhases} jitter phases (offered: ${this.versionNames()})`);
+    }
+
+    /** NRD's SIGMA at w x h (made the first time, its textures made again after): throws where NRD can't be made. */
+    private createDenoiser(w: int, h: int) {
+        if (this.denoiser.isNull()) {
+            const denoiser = Nrd.create(this.app.getNvrhiDevice(), NRD_SIGMA_SHADOW, w, h);
+            if (denoiser.isNull()) {
+                const api = this.vulkan ? "spirv" : "dxil";
+                throw new Error(`-rtx: NRD isn't available (shaders/nrd/${api} beside the executable; see the log's NRD line)`);
+            }
+            this.denoiser = denoiser;
+        } else if (this.denoiser.resize(w, h) == 0) {
+            throw new Error(`-rtx: NRD's textures can't be made for ${w}x${h}`);
+        }
+        console.log(`RTX: NRD ${this.denoiser.getVersion()} SIGMA ${w}x${h}`);
     }
 
     /** Whether DLSS-RR has a quality (NGX's values): all but ultra quality (4), which NGX gives no render size for. */

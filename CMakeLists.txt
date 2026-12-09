@@ -828,6 +828,57 @@ if (WITH_FSR_SDK AND WIN32)
     endif()
 endif()
 
+# NVIDIA's Real-Time Denoisers (github.com/NVIDIA-RTX/NRD), fetched on their own: golden_line -rtx's portable path
+# denoises with them (core/nrd.cpp; SIGMA for the sun's shadow). Built as the RTXCR port builds its checkout's: a
+# static library without its shaders embedded, the shaders compiled to bin/shaders/nrd/<dxil|spirv> with the register
+# shifts NRD's Vulkan bindings are made for. NRD is under the NVIDIA RTX SDKs license: fetched at configure time,
+# never committed, and off by default (on in the release-rtx presets), so it stays out of the public release packages.
+# The RTXCR and RTXPT ports build their checkouts' NRD under the same target name: one NRD to a build.
+option(WITH_NRD_SDK "Fetch NVIDIA's NRD for golden_line -rtx's portable path" OFF)
+set(NRD_SDK_FOUND FALSE)
+if (WITH_NRD_SDK AND NOT ANDROID)
+    if (RTXCR_DIR OR RTXPT_DIR)
+        message(FATAL_ERROR "WITH_NRD_SDK and RTXCR_DIR / RTXPT_DIR each build an NRD target: use one per build")
+    endif()
+    message(STATUS "Fetching NRD (v4.18.0)")
+    set(NRD_NORMAL_ENCODING "2" CACHE STRING "Normal encoding variant (0-4, matches nrd::NormalEncoding)")
+    set(NRD_ROUGHNESS_ENCODING "1" CACHE STRING "Roughness encoding variant (0-2, matches nrd::RoughnessEncoding)")
+    set(NRD_EMBEDS_SPIRV_SHADERS OFF CACHE BOOL "NRD embeds SPIRV shaders" FORCE)
+    set(NRD_EMBEDS_DXIL_SHADERS OFF CACHE BOOL "NRD embeds DXIL shaders" FORCE)
+    set(NRD_EMBEDS_DXBC_SHADERS OFF CACHE BOOL "NRD embeds DXBC shaders" FORCE)
+    # (quad intrinsics need VK_KHR_compute_shader_derivatives on Vulkan, which the portable path can't count on)
+    set(NRD_SUPPORTS_QUAD_INTRINSICS OFF CACHE BOOL "Enable 'quad' intrinsics" FORCE)
+    # A static library: under tslang's JIT donut_interop_shared.dll is loaded without its folder in the DLL search
+    # path, so an NRD.dll beside it would not be found.
+    set(NRD_STATIC_LIBRARY ON CACHE BOOL "Build static library" FORCE)
+    include(FetchContent)
+    FetchContent_Declare(nrd_sdk
+        URL "https://github.com/NVIDIA-RTX/NRD/archive/refs/tags/v4.18.0.zip"
+        URL_HASH SHA256=d9cb9476c11a8773bfe32d99d26e7038bac0ef3e09957f63e35c3b0fe9f29790
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(nrd_sdk)
+    set(NRD_SDK_SHADERS_DIR "${nrd_sdk_SOURCE_DIR}/Shaders")
+    file(GLOB_RECURSE NRD_SDK_SHADER_SOURCES CONFIGURE_DEPENDS "${NRD_SDK_SHADERS_DIR}/*.hlsl" "${NRD_SDK_SHADERS_DIR}/*.hlsli")
+    get_target_property(NRD_SDK_MATHLIB_DIR MathLib SOURCE_DIR)
+    set(NRD_SDK_SHADERMAKE_GENERAL "--flatten --stripReflection --WX --allResourcesBound -D NRD_INTERNAL")
+    donut_compile_shaders(
+        TARGET nrd_shaders
+        PROJECT_NAME "NRD"
+        CONFIG ${NRD_SDK_SHADERS_DIR}/Shaders.cfg
+        SOURCES ${NRD_SDK_SHADER_SOURCES}
+        INCLUDES ${NRD_SDK_MATHLIB_DIR} ${NRD_SDK_SHADERS_DIR}
+        DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/nrd/dxil
+        SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/nrd/spirv
+        SHADERMAKE_OPTIONS_DXIL ${NRD_SDK_SHADERMAKE_GENERAL}
+        SHADERMAKE_OPTIONS_SPIRV "${NRD_SDK_SHADERMAKE_GENERAL} --sRegShift 0 --bRegShift 2 --uRegShift 3 --tRegShift 20"
+    )
+    set_source_files_properties(core/nrd.cpp PROPERTIES
+        COMPILE_DEFINITIONS DONUT_WITH_NRD_SDK=1
+        INCLUDE_DIRECTORIES "${nrd_sdk_SOURCE_DIR}/Include")
+    set(NRD_SDK_LIBRARIES NRD)
+    set(NRD_SDK_FOUND TRUE)
+endif()
+
 # end of Donut
 
 # Flat C API over Donut, shared by the TypeScript examples.
@@ -929,6 +980,7 @@ set(JIT_MODULE_SOURCES
     core/clas.cpp
     core/fsr.cpp
     core/fsr_vk.cpp
+    core/nrd.cpp
     examples/raytracing_mini_engine/msvc_fast_math.cpp
     examples/golden_line/web_audio.cpp)
 if (WIN32)
@@ -972,7 +1024,10 @@ if (NOT ANDROID)
     add_library(donut_interop_shared SHARED core/donut_interop.cpp ${JIT_MODULE_SOURCES})
     configure_donut_interop(donut_interop_shared)
     target_compile_definitions(donut_interop_shared PRIVATE DONUT_INTEROP_SHARED)
-    target_link_libraries(donut_interop_shared PRIVATE basisu_transcoder ${OMM_SDK_LIBRARIES} ${WEB_AUDIO_LIBRARIES})
+    target_link_libraries(donut_interop_shared PRIVATE basisu_transcoder ${OMM_SDK_LIBRARIES} ${WEB_AUDIO_LIBRARIES} ${NRD_SDK_LIBRARIES})
+    if (NRD_SDK_FOUND)
+        add_dependencies(donut_interop_shared nrd_shaders)
+    endif()
     if (RTXMG_DIR)
         target_link_libraries(donut_interop_shared PRIVATE rtxmg)
     endif()
@@ -3874,8 +3929,11 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
     examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxterrain.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxgrass.ts examples/golden_line/golden_line_rtxstructures.ts examples/golden_line/golden_line_profile.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp
-    examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/clas.ts core/clas.cpp core/fsr.ts core/fsr.cpp core/fsr_vk.cpp core/ptlas.cpp ${GOLDEN_LINE_AGILITY_SDK})
-target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES} ${OMM_SDK_LIBRARIES})
+    examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/clas.ts core/clas.cpp core/fsr.ts core/fsr.cpp core/fsr_vk.cpp core/nrd.ts core/nrd.cpp core/ptlas.cpp ${GOLDEN_LINE_AGILITY_SDK})
+target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES} ${OMM_SDK_LIBRARIES} ${NRD_SDK_LIBRARIES})
+if (NRD_SDK_FOUND)
+    add_dependencies(golden_line nrd_shaders)
+endif()
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
 add_tslang_example_test(golden_line SUFFIX seat ARGS -shot seat)
@@ -4032,6 +4090,12 @@ endif()
 # -rtxPortable): triangle BLASes for the terrain, no grass in the TLAS, AMD FSR upscaling (the FSR SDK's DLLs beside
 # the executable). See docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md.
 if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
+    # NRD (WITH_NRD_SDK): the portable path's denoiser, made with the FSR context at the render size
+    if (NRD_SDK_FOUND)
+        add_tslang_example_test(golden_line SUFFIX rtxp_nrd ARGS -rtxPortable)
+        set_tests_properties(golden_line.rtxp_nrd.dx12 golden_line.rtxp_nrd.vk PROPERTIES
+            PASS_REGULAR_EXPRESSION "RTX: NRD 4[.]18[.]0 SIGMA [0-9]+x[0-9]+[^\r\n]*(.|[\r\n])*Test PASSED")
+    endif()
     # DLSS 5 is NVIDIA's: an error on the portable path
     add_test(NAME golden_line.rtxp_dlss5
         COMMAND golden_line -dx12 -rtxPortable -dlss5 -test

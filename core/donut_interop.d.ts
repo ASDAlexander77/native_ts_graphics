@@ -26,6 +26,7 @@
 /// <reference path="interop/ptlas.d.ts" />
 /// <reference path="interop/clas.d.ts" />
 /// <reference path="interop/fsr.d.ts" />
+/// <reference path="interop/nrd.d.ts" />
 /// <reference path="interop/denoised_rtao.d.ts" />
 /// <reference path="interop/rtxpt.d.ts" />
 /// <reference path="interop/rtxmg.d.ts" />
