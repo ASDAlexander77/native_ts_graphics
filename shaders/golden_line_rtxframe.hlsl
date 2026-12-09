@@ -93,7 +93,12 @@ float4 view_ps(float4 position : SV_Position) : SV_Target
 {
     float4 guide = t_guide.Load(int3(position.xy * pc.mode.yz, 0));
     float3 v = guide.rgb;
-    if (pc.mode.x > 3.5)
+    if (pc.mode.x > 4.5)
+    {
+        // the portable path: the sun's shadow the composite put the direct light back with (its alpha), white lit
+        v = guide.a;
+    }
+    else if (pc.mode.x > 3.5)
     {
         // the lighting rays' sky visibility (written in the albedo guide's place, its alpha 0.2: golden_line_rtxlight.hlsli's
         // RTX_LIGHT_VIEW_MARK): white the sky, black hidden; mid grey where nothing traced

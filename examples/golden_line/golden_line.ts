@@ -29,11 +29,11 @@ import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "./golden_line_sound";
 import { Dlss5 } from "./golden_line_dlss5";
 import { RtxFrame } from "./golden_line_rtxframe";
 import { SceneGuides } from "./golden_line_guides";
-import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
+import { litMirrorShader, maskGuides, setRtxSplit } from "./golden_line_rtxshader";
 import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
 import { RTX_TREE_BAND_CAP, RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { RTX_GRASS_CAP, RTX_GRASS_MAX_RADIUS, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
-import { GpuProfile, PROFILE_DLSS5, PROFILE_FRAME, PROFILE_UPSCALE } from "./golden_line_profile";
+import { GpuProfile, PROFILE_DENOISE, PROFILE_DLSS5, PROFILE_FRAME, PROFILE_UPSCALE } from "./golden_line_profile";
 import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -308,6 +308,37 @@ namespace GoldenLine {
     // without, both APIs)
     const RTX_BOUNCE_MIN_PORTABLE = 0.137;
 
+    // -rtx -test of the opening take on the portable path, -rtxView 5 (the sun's shadow the composite used, white where
+    // lit): its speckle, the mean |v(x-1) - 2 v(x) + v(x+1)| over the frame (0 to 1), at most RTX_SHADOW_NOISE_MAX with
+    // SIGMA's shadow; the rays' raw visibility (-rtxSigma 0) is over it: 0.0450-0.0453 with SIGMA, 0.0735-0.0737 raw
+    // (both APIs, 853x480 into 1280x720; the dappled tree and wheat shadows' speckle smoothed, the edges kept)
+    const RTX_SHADOW_NOISE_MAX = 0.059;
+
+    function checkRtxShadowNoise(app: App, sigma: boolean) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        let sum = 0.0;
+        let count = 0;
+        for (let y = 0; y < check.height; y++) {
+            for (let x = 1; x < check.width - 1; x++) {
+                const a = (check.rgb(x - 1, y) >> 8) & 0xFF;
+                const b = (check.rgb(x, y) >> 8) & 0xFF;
+                const c = (check.rgb(x + 1, y) >> 8) & 0xFF;
+                sum += Math.abs(a - 2 * b + c);
+                count++;
+            }
+        }
+        const noise = sum / count / 255.0;
+        if (!sigma) {
+            console.log(`RTX shadow noise: ${noise} (raw visibility, over ${RTX_SHADOW_NOISE_MAX})`);
+            return noise > RTX_SHADOW_NOISE_MAX ? "" : `-rtx: the rays' raw shadow isn't noisier than the limit SIGMA's must keep (${noise}, over ${RTX_SHADOW_NOISE_MAX})`;
+        }
+        console.log(`RTX shadow noise: ${noise} (at most ${RTX_SHADOW_NOISE_MAX})`);
+        return noise <= RTX_SHADOW_NOISE_MAX ? "" : `-rtx: SIGMA left the sun's shadow noisy (${noise}, at most ${RTX_SHADOW_NOISE_MAX})`;
+    }
+
     function checkRtxBounce(app: App, portable: boolean) {
         const least = portable ? RTX_BOUNCE_MIN_PORTABLE : RTX_BOUNCE_MIN;
         const check = new TestCheck(app);
@@ -515,8 +546,9 @@ namespace GoldenLine {
         rtxLightingAt: int = -1;
         rtxLightingAtValue = false;
         rtxShadows = true;
-        // -rtxView <0|1|2|3|4>: the frame (0), or a DLSS-RR guide shown in its place: the albedo (1), the normal (2), the
-        // roughness (3); or the lighting rays' sky visibility (4, grey: written in the albedo guide's place)
+        // -rtxView <0|1|2|3|4|5>: the frame (0), or a DLSS-RR guide shown in its place: the albedo (1), the normal (2), the
+        // roughness (3); or the lighting rays' sky visibility (4, grey: written in the albedo guide's place); or, on the
+        // portable path, the sun's shadow the composite used (5: SIGMA's, or with -rtxSigma 0 the rays' raw visibility)
         rtxView: int = 0;
         // -rtxQuality <0..5>: DLSS-RR's quality (NGX's: 0 performance, 1 balanced, 2 quality, 3 ultra performance,
         // 4 ultra quality, 5 DLAA), the scene's render size
@@ -537,6 +569,9 @@ namespace GoldenLine {
         // -rtxFsr <3|4> (-rtx's portable path): that FSR upscaler (the newest of it the FSR SDK offers here); throws
         // where it hasn't one. By default the newest, falling back to FSR 3 where it can't run (FSR 4 is AMD's only).
         rtxFsr: int = 0;
+        // -rtxSigma 0 (-rtx's portable path): the composite puts the sun's direct light back times the rays' raw
+        // visibility, not SIGMA's denoised shadow (the frame of stage 1, which had no denoiser)
+        rtxSigma: int = 1;
         // -rtxGrassRadius <m>: the grass, wheat and reeds within it are in the TLAS (0 .. RTX_GRASS_MAX_RADIUS; 0: none)
         rtxGrassRadius = RTX_GRASS_RADIUS;
         // -rtxGrassCap <n> (-test): the ray-traced grass may take only n clumps (golden_line.rtx_grass_overflow)
@@ -612,6 +647,9 @@ namespace GoldenLine {
                     i += 2;
                 } else if (arg == "-rtxTreeCap" && i + 1 < this.argc) {
                     this.rtxTreeCap = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-rtxSigma" && i + 1 < this.argc) {
+                    this.rtxSigma = parseInt(this[i + 1]);
                     i++;
                 } else if (arg == "-rtxFsr" && i + 1 < this.argc) {
                     this.rtxFsr = parseInt(this[i + 1]);
@@ -841,6 +879,8 @@ namespace GoldenLine {
                 if (this.args.dlss5 && (this.args.rtxView != 0 || this.args.rtxSharpCheck)) {
                     throw new Error("-dlss5 can't be combined with -rtxView or -rtxSharpCheck (they check the scene before DLSS 5)");
                 }
+                // (the portable path: the lit shaders split the sun's direct light from the rest, for the composite)
+                setRtxSplit(this.args.rtxPortable);
                 const rtx = new RtxScene(app, this.args.api == GraphicsAPI.VULKAN, !this.args.rtxPortable);
                 rtx.init();
                 this.rtx = rtx;
@@ -855,6 +895,7 @@ namespace GoldenLine {
                 // (-rtxSharpCheck: at DLAA, the scene the output's size)
                 rr.quality = this.args.rtxSharpCheck ? 5 : this.args.rtxQuality;
                 rr.fsr = this.args.rtxPortable;
+                rr.sigma = this.args.rtxSigma != 0;
                 rr.vulkan = this.args.api == GraphicsAPI.VULKAN;
                 rr.fsrVersion = this.args.rtxFsr;
                 rr.init();
@@ -1287,7 +1328,10 @@ namespace GoldenLine {
             }
             // (-rtx: with DLSS-RR's guide targets, the albedo and the normal, which the lit materials write)
             const guideTargets = rr ? rr.guideTargets() : [];
-            const hdrFramebuffer = rr ? app.createFramebufferWithThreeTargets(scene, guideTargets[0], guideTargets[1], depth)
+            // (the portable path: and the sun's direct light and its ray, which the composite reads)
+            const hdrFramebuffer = rr ? (guideTargets.length == 4
+                ? app.createFramebufferWithFiveTargets(scene, guideTargets[0], guideTargets[1], guideTargets[2], guideTargets[3], depth)
+                : app.createFramebufferWithThreeTargets(scene, guideTargets[0], guideTargets[1], depth))
                 : app.createFramebuffer(scene, depth);
             const ldrFramebuffer = app.createFramebuffer(ldr, null);
             this.hdr = hdr;
@@ -1382,7 +1426,9 @@ namespace GoldenLine {
                 this.rtxViewPipeline = app.createGraphicsPipelineFromDesc(viewDesc, ldrFramebuffer);
                 const viewSet = BindingSetDesc.create();
                 viewSet.bindPushConstants(1, 16);
-                viewSet.bindTextureSRV(0, guideTargets[this.args.rtxView == 1 || this.args.rtxView == 4 ? 0 : 1]);
+                // (5: the portable path's composite, the shadow in its alpha)
+                viewSet.bindTextureSRV(0, this.args.rtxView == 5 ? rr.compositeTexture()
+                    : guideTargets[this.args.rtxView == 1 || this.args.rtxView == 4 ? 0 : 1]);
                 this.rtxViewSet = app.createBindingSetForLayout(viewSet, this.rtxViewLayout);
             }
         }
@@ -2152,6 +2198,11 @@ namespace GoldenLine {
             // (-rtx: the rays' constants, every frame: the set's volatile buffer)
             this.shadows.updateRtx(commandList, this.rtxShadows && !this.args.noShadows, light, this.rtxFrame, this.rtx != null && this.rtxReflections,
                 this.rtx != null && this.rtxLighting, this.args.rtxView == 4);
+            // (the portable path: SIGMA's light)
+            const sunFrame = this.rtxRR;
+            if (sunFrame) {
+                sunFrame.setSun(light);
+            }
             this.rtxFrame++;
         }
 
@@ -2451,6 +2502,17 @@ namespace GoldenLine {
                 const evaluator = this.rtxRR;
                 if (guideDepth && guideMotion && evaluator) {
                     const profile = this.profile;
+                    // (the portable path: the sun's direct light put back times its shadow, SIGMA's, before FSR)
+                    if (evaluator.fsr) {
+                        if (profile) {
+                            profile.begin(commandList, PROFILE_DENOISE);
+                        }
+                        evaluator.denoise(commandList, hdr, guideDepth, guideMotion, this.rtxWorldToView, this.rtxViewToClip, jitterX, jitterY,
+                            reset, frame, Z_FAR);
+                        if (profile) {
+                            profile.end(commandList, PROFILE_DENOISE);
+                        }
+                    }
                     if (profile) {
                         profile.begin(commandList, PROFILE_UPSCALE);
                     }
@@ -2746,6 +2808,12 @@ namespace GoldenLine {
         if (args.rtxFsr != 0 && !args.rtxPortable) {
             throw new Error("-rtxFsr needs -rtx's portable path (-rtxPortable, or a GPU that isn't NVIDIA's)");
         }
+        if (args.rtxView == 5 && !args.rtxPortable) {
+            throw new Error("-rtxView 5 (the sun's shadow the composite used) needs -rtx's portable path");
+        }
+        if (args.rtxSigma != 1 && !args.rtxPortable) {
+            throw new Error("-rtxSigma needs -rtx's portable path (-rtxPortable, or a GPU that isn't NVIDIA's)");
+        }
 
         console.log(`Renderer: ${app.getRendererString()}`);
 
@@ -2763,6 +2831,7 @@ namespace GoldenLine {
         const rtxQualityAtValue = args.rtxQualityAtValue;
         const rtxGrassRadius = args.rtxGrassRadius;
         const rtxPortable = args.rtxPortable;
+        const rtxSigma = args.rtxSigma != 0;
         const rtxQuality = args.rtxQuality;
         const bridgePreset = args.ride.preset == "bridge";
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
@@ -2799,6 +2868,13 @@ namespace GoldenLine {
         const rtxFrame = pass.rtxRR;
         if (rtxFrame) {
             console.log(`RTX: ${rtxFrame.upscalerName()} ${rtxFrame.evaluations} frames, ${rtxFrame.resets} resets (${pass.cameraman.cuts} cuts)`);
+            // (the portable path: the composites that put the sun's direct light back)
+            if (rtxFrame.fsr) {
+                console.log(`RTX: sun split, ${rtxFrame.sigma ? "SIGMA" : "raw visibility"}, ${rtxFrame.composites} composites`);
+                if (rtxFrame.denoises > 0) {
+                    console.log(`RTX: ${rtxFrame.nrdName()} SIGMA ${rtxFrame.denoises} frames, ${rtxFrame.denoiseResets} resets`);
+                }
+            }
         }
         // -rtx: the far trees' band over the ride (golden_line.rtx_director's check: none over its room)
         if (rtxScene) {
@@ -2869,6 +2945,8 @@ namespace GoldenLine {
                     }
                 } else if (rtxView == 4 && droneOpening) {
                     failure = checkRtxSkyVisibility(app, pass.rtxLighting);
+                } else if (rtxView == 5 && droneOpening) {
+                    failure = checkRtxShadowNoise(app, rtxSigma);
                 } else if (rtxSharpCheck) {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
                 } else if (rtxView == 0 && pass.rtxShadows && droneOpening && !dlss5) {

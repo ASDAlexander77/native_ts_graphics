@@ -237,6 +237,11 @@ export class App {
         return Donut_CreateFramebufferWithThreeTargets(this.handle, colorTexture0, colorTexture1, colorTexture2, depthTexture);
     }
 
+    // Same, with five color targets (SV_Target0 to SV_Target4).
+    createFramebufferWithFiveTargets(colorTexture0: TextureHandle, colorTexture1: TextureHandle, colorTexture2: TextureHandle, colorTexture3: TextureHandle, colorTexture4: TextureHandle, depthTexture: TextureHandle | null): FramebufferHandle {
+        return Donut_CreateFramebufferWithFiveTargets(this.handle, colorTexture0, colorTexture1, colorTexture2, colorTexture3, colorTexture4, depthTexture);
+    }
+
     // One level of a color target, to draw into while sampling another (Donut_BindTextureSRVMip).
     createFramebufferForMip(colorTexture: TextureHandle, mipLevel: int): FramebufferHandle {
         return Donut_CreateFramebufferForMip(this.handle, colorTexture, mipLevel);

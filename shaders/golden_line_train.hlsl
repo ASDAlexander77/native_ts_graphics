@@ -752,6 +752,22 @@ float4 contact_ps(ContactVaryings i) : SV_Target
     return float4(lerp(1.0, float3(0.09, 0.098, 0.122), dark), 1);
 }
 
+// -rtx's portable path: the same multiplier on the sun's direct light (golden_line_guides.hlsli's SplitTargets'
+// target 3), which the composite adds back, so the contact shadow darkens it as it does the rest.
+struct ContactSplit
+{
+    float4 color : SV_Target0;
+    float4 direct : SV_Target3;
+};
+
+ContactSplit contact_rtxp_ps(ContactVaryings i)
+{
+    ContactSplit o;
+    o.color = contact_ps(i);
+    o.direct = o.color;
+    return o;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Window light on the ballast after dark (spill.js): one additive sheet per coach.
 
@@ -809,6 +825,7 @@ float4 spill_ps(SpillVaryings i) : SV_Target
 // -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
 #if GL_RTX
 GL_RTX_ENTRIES(paint, PaintVaryings)
+GL_RTXP_ENTRIES(paint, PaintVaryings)
 // (the panes and the lenses write no guides: their colour alone, with the rays)
 GL_RTX_COLOR_ENTRY(glass, PaintVaryings)
 GL_RTX_COLOR_ENTRY(lens, PaintVaryings)

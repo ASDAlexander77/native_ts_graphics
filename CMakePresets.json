@@ -289,7 +289,8 @@
         "DONUT_WITH_DLSS": "ON",
         "DONUT_WITH_DLSS_NR": "ON",
         "NVRHI_D3D12_WITH_DXRCLUSTER": "ON",
-        "WITH_FSR_SDK": "ON"
+        "WITH_FSR_SDK": "ON",
+        "WITH_NRD_SDK": "ON"
       }
     },
     {
@@ -299,7 +300,8 @@
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-rtx-portable",
       "cacheVariables": {
-        "WITH_FSR_SDK": "ON"
+        "WITH_FSR_SDK": "ON",
+        "WITH_NRD_SDK": "ON"
       }
     },
     {

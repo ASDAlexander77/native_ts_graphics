@@ -172,6 +172,12 @@ float3 rtxSampleGGXVNDF(float3 Ve, float alpha, float2 u)
 // importance-sampled by GGX's visible normals, from tMin on; its light finite and at most RTX_REFLECT_MAX.
 float3 rtxReflect(float3 world, float3 V, float3 N, float roughness, float2 pixel, float tMin)
 {
+    // (the split's second pass: the first's ray)
+    int slot = glRaySlot();
+    if (gl_sunPass == 2 && slot < GL_RAY_CACHE)
+    {
+        return gl_rayCache[slot].rgb;
+    }
     uint seed = rtxHash((uint(pixel.x) + uint(pixel.y) * 4099U + uint(rsh.sun.w) * 6151U) ^ 0x9E3779B9U);
     float2 u = float2(seed & 0xFFFF, seed >> 16) / 65536.0;
     float3 t = normalize(abs(N.y) < 0.99 ? cross(N, float3(0, 1, 0)) : cross(N, float3(1, 0, 0)));
@@ -192,7 +198,12 @@ float3 rtxReflect(float3 world, float3 V, float3 N, float roughness, float2 pixe
     {
         c = 0;
     }
-    return min(c, RTX_REFLECT_MAX);
+    c = min(c, RTX_REFLECT_MAX);
+    if (gl_sunPass == 1 && slot < GL_RAY_CACHE)
+    {
+        gl_rayCache[slot] = float4(c, 0);
+    }
+    return c;
 }
 #endif
 

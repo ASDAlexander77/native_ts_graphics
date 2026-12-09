@@ -17,7 +17,7 @@ export { ShadowFit, SH_CASCADES, SH_SIZE } from "./golden_line_shadowfit";
 // (rtx, sun, then per tree prototype its leaves' first index, as floats: golden_line_shadow.hlsli's leafFirst)
 // then the lighting rays' (light: on, reach, tMin, the visibility shown)
 const RTX_SH_FLOATS: int = 24;
-const RTX_SUN_RADIUS = 0.0047;
+export const RTX_SUN_RADIUS = 0.0047;
 const RTX_T_MIN = 0.02;
 // the lighting rays' reach and tMin (metres: golden_line_rtxlight.hlsli)
 const RTX_LIGHT_REACH = 120.0;

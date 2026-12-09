@@ -7,12 +7,37 @@
 
 import { App, GraphicsPipelineDesc } from "../../core/donut";
 
+// -rtx's portable path: the lit shaders' <entry>_rtxp_ps (the sun's direct light split from the rest, two targets more:
+// golden_line_guides.hlsli), set once before the pipelines are made
+let rtxSplit = false;
+
+/** -rtx's portable path splits the sun's direct light (the lit shaders' rtxp entries; five targets). */
+export function setRtxSplit(split: boolean) {
+    rtxSplit = split;
+}
+
 /** A lit pixel shader of file (e.g. "golden_line_grass.hlsl", "grass_ps"): its GL_RTX entry (grass_rtx_ps) when rtx. */
 export function litPixelShader(app: App, file: string, entry: string, rtx: boolean): ShaderHandle {
     if (!rtx) {
         return app.createShader(file, entry, ShaderType.Pixel);
     }
-    return app.createShaderWithDefine(file, entry.substring(0, entry.length - 3) + "_rtx_ps", ShaderType.Pixel, "GL_RTX", "1");
+    const suffix = rtxSplit ? "_rtxp_ps" : "_rtx_ps";
+    return app.createShaderWithDefine(file, entry.substring(0, entry.length - 3) + suffix, ShaderType.Pixel, "GL_RTX", "1");
+}
+
+/**
+ * -rtx's portable path: a lit pipeline that blends (the water) keeps target 4 (the sun ray's distance and the surface's
+ * depth) unblended: the composite reads its values as they were written. Nothing otherwise.
+ */
+/** -rtx: whether the portable path's split targets are on (the sun's direct light in target 3). */
+export function rtxSplitOn(rtx: boolean): boolean {
+    return rtx && rtxSplit;
+}
+
+export function unblendSunTarget(desc: GraphicsPipelineDesc, rtx: boolean) {
+    if (rtx && rtxSplit) {
+        desc.setTargetBlendEnable(4, false);
+    }
 }
 
 /** -rtx: a lit pixel shader's entry for the water's mirror image (e.g. "leaf_ps": leaf_rtx_mirror_ps): rays, no guides. */
@@ -28,5 +53,11 @@ export function maskGuides(desc: GraphicsPipelineDesc, rtx: boolean) {
     if (rtx) {
         desc.setTargetColorWriteMask(1, ColorMask.None);
         desc.setTargetColorWriteMask(2, ColorMask.None);
+        // (the portable path: the direct light and the sun target too; the composite leaves out the light of a surface
+        // something drawn later is in front of)
+        if (rtxSplit) {
+            desc.setTargetColorWriteMask(3, ColorMask.None);
+            desc.setTargetColorWriteMask(4, ColorMask.None);
+        }
     }
 }

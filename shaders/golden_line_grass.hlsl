@@ -1095,6 +1095,9 @@ void rtx_grass_instances_cs(uint slot : SV_DispatchThreadID)
 // -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
 #if GL_RTX
 GL_RTX_ENTRIES(grass, GrassVaryings)
+GL_RTXP_ENTRIES(grass, GrassVaryings)
 GL_RTX_ENTRIES(grass_alpha, GrassVaryings)
+GL_RTXP_ENTRIES(grass_alpha, GrassVaryings)
 GL_RTX_ENTRIES(reed, ReedVaryings)
+GL_RTXP_ENTRIES(reed, ReedVaryings)
 #endif

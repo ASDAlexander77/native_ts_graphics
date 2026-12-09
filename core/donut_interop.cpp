@@ -6708,6 +6708,23 @@ extern "C"
         return a->Own(a->device()->createFramebuffer(desc));
     }
 
+    // Framebuffer of five color targets (the first five SV_Target outputs) and an optional depth target.
+    DONUT_API nvrhi::IFramebuffer* Donut_CreateFramebufferWithFiveTargets(App* app, nvrhi::ITexture* colorTexture0, nvrhi::ITexture* colorTexture1,
+        nvrhi::ITexture* colorTexture2, nvrhi::ITexture* colorTexture3, nvrhi::ITexture* colorTexture4, nvrhi::ITexture* depthTexture)
+    {
+        auto desc = nvrhi::FramebufferDesc()
+            .addColorAttachment(colorTexture0)
+            .addColorAttachment(colorTexture1)
+            .addColorAttachment(colorTexture2)
+            .addColorAttachment(colorTexture3)
+            .addColorAttachment(colorTexture4);
+        if (depthTexture)
+            desc.setDepthAttachment(depthTexture);
+
+        App* a = app;
+        return a->Own(a->device()->createFramebuffer(desc));
+    }
+
     // Framebuffer of one level of a color target (e.g. of Donut_CreateTiledTexture), to draw into
     // while sampling another level (Donut_BindTextureSRVMip). Returns null on failure.
     DONUT_API nvrhi::IFramebuffer* Donut_CreateFramebufferForMip(App* app, nvrhi::ITexture* colorTexture, int mipLevel)

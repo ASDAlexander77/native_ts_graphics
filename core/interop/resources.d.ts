@@ -182,6 +182,9 @@ enum CommonSampler {
 // Same, with three color targets (SV_Target0 to SV_Target2).
 @nodrops declare function Donut_CreateFramebufferWithThreeTargets(app: AppHandle, colorTexture0: TextureHandle, colorTexture1: TextureHandle,
     colorTexture2: TextureHandle, depthTexture: TextureHandle | null): FramebufferHandle;
+// Same, with five color targets (SV_Target0 to SV_Target4).
+@nodrops declare function Donut_CreateFramebufferWithFiveTargets(app: AppHandle, colorTexture0: TextureHandle, colorTexture1: TextureHandle,
+    colorTexture2: TextureHandle, colorTexture3: TextureHandle, colorTexture4: TextureHandle, depthTexture: TextureHandle | null): FramebufferHandle;
 // One level of a color target, to draw into while sampling another (Donut_BindTextureSRVMip).
 @nodrops declare function Donut_CreateFramebufferForMip(app: AppHandle, colorTexture: TextureHandle, mipLevel: int): FramebufferHandle;
 // A DDS file's texture (path relative to the executable's directory, all its levels; sRGB != 0

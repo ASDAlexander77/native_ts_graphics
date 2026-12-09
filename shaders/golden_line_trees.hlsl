@@ -988,6 +988,9 @@ CaptureTargets capture_wood_ps(CaptureVaryings i)
 // -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
 #if GL_RTX
 GL_RTX_ENTRIES(leaf, TreeVaryings)
+GL_RTXP_ENTRIES(leaf, TreeVaryings)
 GL_RTX_ENTRIES(bark, TreeVaryings)
+GL_RTXP_ENTRIES(bark, TreeVaryings)
 GL_RTX_ENTRIES(impostor, ImpostorVaryings)
+GL_RTXP_ENTRIES(impostor, ImpostorVaryings)
 #endif
