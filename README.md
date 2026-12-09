@@ -251,8 +251,10 @@ On a GPU that isn't NVIDIA's (the target is an AMD Radeon RX 7900 XTX), `-rtx` t
 TLAS and shaders, without NVIDIA's pieces. The terrain's chunks are plain triangle BLASes (each chunk's clusters its
 geometries, built on the same per-frame budget), the grass isn't in the TLAS (it casts no shadow, as without `-rtx`),
 the trees' leaves use opacity micromaps where the GPU has them and are alpha-tested by the rays where it hasn't, and
-AMD FSR upscales the scene in DLSS-RR's place. There is no denoiser yet (later stages add NVIDIA's NRD), so the rays'
-noise shows; DLSS 5 isn't available (`-dlss5` with it is an error). Built with the `release-rtx-portable` preset (the
+AMD FSR upscales the scene in DLSS-RR's place. The sun's shadow is denoised by NVIDIA's NRD SIGMA: the lit shaders
+write the sun's direct light apart from the rest, with the shadow ray's hit distance, and a composite puts it back
+times SIGMA's shadow before FSR; the rest of the rays' noise (the reflections, the sky light) still shows. DLSS 5 isn't
+available (`-dlss5` with it is an error). Built with the `release-rtx-portable` preset (the
 retail Agility SDK, no DLSS), D3D12 needs no Developer Mode; `release-rtx` builds it too, beside the NVIDIA path, on
 the preview Agility SDK.
 
@@ -260,7 +262,8 @@ The FSR SDK (v2.4.0, `WITH_FSR_SDK`, on in the `release-rtx` and `release-rtx-po
 fetched at configure time; its signed loader and
 upscaler DLLs (`amd_fidelityfx_*.dll`, with its license) are copied beside the executables, never committed. The
 loader offers the upscalers the GPU can run: FSR 4's ML upscaler on AMD's RDNA GPUs, FSR 3.1 anywhere (on an RTX GPU
-it offers 3.1.6 and 2.3.4); the newest is used.
+it offers 3.1.6 and 2.3.4); the newest is used. NRD (v4.18.0, `WITH_NRD_SDK`, on in the same two presets) is fetched
+the same way and linked statically; its shaders (`shaders/nrd`) are compiled beside the example's, never committed.
 
 - `-rtxPortable` (implies `-rtx`) forces the portable path on an NVIDIA GPU, which is how it's developed and tested.
 - `-rtxQuality` keeps its numbers, mapped onto FSR's modes: 0 Performance (2x), 1 Balanced (1.7x), 2 Quality (1.5x,
@@ -268,6 +271,9 @@ it offers 3.1.6 and 2.3.4); the newest is used.
 - `-rtxFsr <3|4>` asks for that FSR upscaler (the newest of it offered); it throws, naming the ones offered, where it
   isn't. Without it, where the newest can't be made, FSR 3 is used and the log says so.
 - `-rtxNoOmm` (with the portable path) leaves the micromaps out even where the GPU has them.
+- `-rtxSigma 0` (with the portable path) composites the rays' raw shadow instead of SIGMA's; `-rtxView 5` shows the
+  shadow the composite used (white lit).
+- `-profile` adds the composite's time, SIGMA's with it, as `denoise` beside `upscale`.
 - `tools/package_golden_line_rtx_amd.ps1 -BuildDir build-release-rtx-portable` makes a zip that runs the example on
   another machine (only the GPU driver and the Vulkan runtime needed there: the Visual C++ runtime the FSR DLLs need
   goes in app-local), with a README.txt of the commands to run. It refuses a build with the preview Agility runtime.
@@ -276,7 +282,9 @@ it offers 3.1.6 and 2.3.4); the newest is used.
   reflections, the bounce), without micromaps (`rtxp_no_omm`), the river (`rtxp_river`), the lighting rays' sky
   visibility (`rtxp_sky_visibility`), FSR's quality change, sharpness and FSR 3 (`rtxp_quality_switch`, `rtxp_sharp`,
   `rtxp_fsr3`), the errors (`rtxp_dlss5`, `rtxp_fsr_unknown`), a minute of the director's ride freeing chunks and
-  resetting FSR at the cuts (`rtxp_director`) and the ride's profile line (`rtxp_profile`).
+  resetting FSR and SIGMA at the cuts (`rtxp_director`), the ride's profile line (`rtxp_profile`), NRD made
+  (`rtxp_nrd`), the sun split from the rest (`rtxp_split`) and SIGMA's shadow less speckled than the rays' raw one
+  (`rtxp_sigma_noise`, `rtxp_sigma_noise_off`).
 
 ### DLSS 5 off and on
 

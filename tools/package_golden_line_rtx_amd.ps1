@@ -4,7 +4,7 @@ Packs golden_line from a release build into a zip that runs on another Windows m
 path (-rtx on an AMD GPU; docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md).
 
 .DESCRIPTION
-Collects golden_line.exe, the DLLs it loads at run time (the Agility SDK's D3D12 folder, AMD FSR's signed loader and
+Collects golden_line.exe, NRD's shaders, the DLLs it loads at run time (the Agility SDK's D3D12 folder, AMD FSR's signed loader and
 upscaler DLLs and their license, and the Visual C++ runtime DLLs those import, app-local), the shaders it and Donut's
 framework use, its media and fonts, and a README.txt of the commands to run there. The executable links the C runtime
 statically, so the machine needs only its GPU driver and the Vulkan runtime (the driver installs it). The build must
@@ -65,11 +65,14 @@ foreach ($dll in @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")) {
 # its shaders and Donut's (ImGui, the blits), its media and the HUD's font
 Copy-Needed "shaders/golden_line"
 Copy-Needed "shaders/framework"
+# NRD's shaders (SIGMA denoises the sun's shadow; WITH_NRD_SDK, on in the release-rtx-portable preset)
+Copy-Needed "shaders/nrd"
 Copy-Needed "media/golden_line"
 Copy-Needed "media/fonts/OpenSans"
 
 $readme = @'
-golden_line: the Golden Line's RTX showcase on a GPU that isn't NVIDIA's (the portable path)
+golden_line: the Golden Line's RTX showcase on a GPU that isn't NVIDIA's (the portable path; the sun's shadows
+denoised by NVIDIA's NRD SIGMA, the frame upscaled by AMD FSR)
 ==========================================================================================
 
 Needs: Windows 10/11, the GPU's current driver (it installs the Vulkan runtime). Nothing else.
