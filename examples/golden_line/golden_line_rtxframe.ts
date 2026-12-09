@@ -61,6 +61,8 @@ const NRD_REBLUR_DIFFUSE_SPECULAR: int = 2;
 const REBLUR_HIT_A = 3.0;
 const REBLUR_HIT_B = 0.1;
 const REBLUR_HIT_C = 20.0;
+// ReBLUR's history by default (-rtxReblurFrames), NRD's own default
+export const REBLUR_FRAMES: int = 30;
 
 export class RtxFrame {
     private app: App;
@@ -123,6 +125,9 @@ export class RtxFrame {
     // ReBLUR's history length instead
     indirectView = false;
     historyView = false;
+    // ReBLUR's budget (-rtxReblurFrames, -rtxNrdPrepass)
+    reblurFrames: int = REBLUR_FRAMES;
+    reblurPrepass = true;
     // NRD's denoises (SIGMA's, ReBLUR's or both) and their history's restarts, for the log
     denoises: int = 0;
     denoiseResets: int = 0;
@@ -453,6 +458,7 @@ export class RtxFrame {
             throw new Error(`-rtx: NRD's textures can't be made for ${w}x${h}`);
         }
         this.denoiser.setReblur(REBLUR_HIT_A, REBLUR_HIT_B, REBLUR_HIT_C);
+        this.denoiser.setReblurBudget(this.reblurFrames, this.reblurPrepass ? 1 : 0);
         // (the guides' motion carries the view Z's change: golden_line_dlss5.hlsl)
         this.denoiser.setMotionViewZ(1);
         this.nrdOriginZ = NaN;

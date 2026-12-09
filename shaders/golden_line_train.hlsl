@@ -147,10 +147,10 @@ float4 paint_ps(PaintVaryings i) : SV_Target
     float coatRough = 0.085 + streak.r * 0.09 + endFace * 0.22;
     float specIntensity = lerp(lerp(skyward * 0.3 + 0.1, 1, saturate(metal * 2 + line_.x)), 0.3, flatFace);
     // -rtx with the reflections on: one ray a pixel where the paint is glossy enough (its roughness at most
-    // RTX_REFLECT_MAX_ROUGHNESS), in place of the environment's reflections and of the fakes of the reflected scene
+    // rsh.budget.x: -rtxReflectRoughness, 0.6 by default), in place of the environment's reflections and of the fakes of the reflected scene
     // (the horizon band in the gloss, a polished face's tree line)
 #if GL_RTX_SHADOWS
-    bool rayReflect = rsh.rtx.w > 0.5 && roughness <= RTX_REFLECT_MAX_ROUGHNESS;
+    bool rayReflect = rsh.rtx.w > 0.5 && roughness <= rsh.budget.x;
 #else
     bool rayReflect = false;
 #endif

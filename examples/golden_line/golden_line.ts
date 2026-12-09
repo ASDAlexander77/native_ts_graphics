@@ -17,7 +17,7 @@ import { WaterRenderer } from "./golden_line_water";
 import { GrassRenderer } from "./golden_line_grass";
 import { TrainRenderer, TRN_CAMERA_COACH } from "./golden_line_train";
 import { StructuresRenderer } from "./golden_line_structures";
-import { SunShadows, SH_CASCADES } from "./golden_line_shadows";
+import { SunShadows, SH_CASCADES, RTX_LIGHT_REACH, RTX_REFLECT_MAX_ROUGHNESS } from "./golden_line_shadows";
 import { Steam, SteamLight } from "./golden_line_steam";
 import { Motes } from "./golden_line_motes";
 import { Bloom } from "./golden_line_bloom";
@@ -27,7 +27,7 @@ import { Birds } from "./golden_line_birds";
 import { Hud, HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "./golden_line_hud";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "./golden_line_sound";
 import { Dlss5 } from "./golden_line_dlss5";
-import { RtxFrame } from "./golden_line_rtxframe";
+import { RtxFrame, REBLUR_FRAMES } from "./golden_line_rtxframe";
 import { SceneGuides } from "./golden_line_guides";
 import { litMirrorShader, maskGuides, setRtxSplit } from "./golden_line_rtxshader";
 import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
@@ -216,7 +216,12 @@ namespace GoldenLine {
     // the window keeps its numbers, 0.52 and 0.46 sky only)
     const RTX_TENDER_PANEL_LIT_MAX = 0.02;
 
-    function checkRtxTrainReflections(app: App, lighting: boolean) {
+    // (-rtxReflectRoughness under the paint's roughness: the tender's panel keeps the raster's environment terms, no
+    // rays: at least RTX_PANEL_NO_RAYS_MIN of the ballast with the gate at 0: 0.0723-0.0726, against 0.0109-0.0110 with
+    // its rays, on the portable path, both APIs)
+    const RTX_PANEL_NO_RAYS_MIN = 0.042;
+
+    function checkRtxTrainReflections(app: App, lighting: boolean, gate: number) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -228,6 +233,10 @@ namespace GoldenLine {
         console.log(`RTX train reflections: window ${pane} (at most ${RTX_COACH_WINDOW_MAX}), panel ${panel} (at most ${panelMax}) of the ballast`);
         if (pane > RTX_COACH_WINDOW_MAX) {
             return `-rtx: the coach's windows don't reflect the scene (${pane}, at most ${RTX_COACH_WINDOW_MAX})`;
+        }
+        if (gate < RTX_REFLECT_MAX_ROUGHNESS) {
+            console.log(`RTX train reflections: roughness gate ${gate}, panel ${panel} (at least ${RTX_PANEL_NO_RAYS_MIN}, no rays)`);
+            return panel >= RTX_PANEL_NO_RAYS_MIN ? "" : `-rtxReflectRoughness: the tender's paint still reflects by rays (${panel}, at least ${RTX_PANEL_NO_RAYS_MIN})`;
         }
         return panel <= panelMax ? "" : `-rtx: the tender's paint doesn't reflect the scene (${panel}, at most ${panelMax})`;
     }
@@ -262,7 +271,12 @@ namespace GoldenLine {
         return [traced > 0 ? sky / traced : 0.0, traced / (box[2] * box[3])];
     }
 
-    function checkRtxSkyVisibility(app: App, lighting: boolean) {
+    // (-rtxLightReach under the default: the open ballast sees more sky, its rays stopping short of the hills and the
+    // trees; at least RTX_SKY_SHORT_MIN with a 2 m reach: 0.893-0.896, against 0.815-0.820 at the default reach, on the
+    // portable path, both APIs)
+    const RTX_SKY_SHORT_MIN = 0.856;
+
+    function checkRtxSkyVisibility(app: App, lighting: boolean, reach: number) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -272,6 +286,10 @@ namespace GoldenLine {
         console.log(`RTX sky visibility: under the engine ${under[0]} (traced ${under[1]}), open ${open[0]} (traced ${open[1]}), lighting ${lighting ? 1 : 0}`);
         if (!lighting) {
             return open[1] < RTX_TRACED_MIN ? "" : `-rtxLighting 0: the open ballast still traces (${open[1]})`;
+        }
+        if (reach < RTX_LIGHT_REACH) {
+            console.log(`RTX sky visibility: reach ${reach} m, open ${open[0]} (at least ${RTX_SKY_SHORT_MIN})`);
+            return open[0] >= RTX_SKY_SHORT_MIN ? "" : `-rtxLightReach: the open ballast's rays don't stop short (${open[0]}, at least ${RTX_SKY_SHORT_MIN})`;
         }
         if (under[1] < RTX_TRACED_MIN || open[1] < RTX_TRACED_MIN) {
             return `-rtx: the ballast doesn't trace its sky (traced ${under[1]} and ${open[1]}, at least ${RTX_TRACED_MIN})`;
@@ -364,7 +382,7 @@ namespace GoldenLine {
     // raw 0.267-0.269, both APIs)
     const RTX_INDIRECT_NOISE_MAX = 0.234;
 
-    function checkRtxIndirectNoise(app: App, reblur: boolean) {
+    function checkRtxIndirectNoise(app: App, reblur: boolean, prepass: boolean) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -388,6 +406,11 @@ namespace GoldenLine {
             }
         }
         const noise = sum / Math.max(total, 1.0);
+        if (reblur && !prepass) {
+            // (-rtxNrdPrepass 0: a lever whose cost and speckle are measured, not held to ReBLUR's limit)
+            console.log(`RTX indirect noise: ${noise} (ReBLUR without its pre-pass, not checked)`);
+            return "";
+        }
         if (!reblur) {
             console.log(`RTX indirect noise: ${noise} (raw, over ${RTX_INDIRECT_NOISE_MAX})`);
             return noise > RTX_INDIRECT_NOISE_MAX ? "" : `-rtx: the rays' raw light isn't noisier than the limit ReBLUR's must keep (${noise}, over ${RTX_INDIRECT_NOISE_MAX})`;
@@ -405,7 +428,7 @@ namespace GoldenLine {
     const RTX_REBLUR_HISTORY_MIN = 8.0;
     const RTX_BALLAST_BAND: int[] = [250, 540, 200, 20];
 
-    function checkRtxReblurHistory(app: App, originSteps: int) {
+    function checkRtxReblurHistory(app: App, originSteps: int, cap: int) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -426,6 +449,13 @@ namespace GoldenLine {
         const ballast = frames(RTX_BALLAST_BAND);
         // (the floating origin's steps passed to NRD on the way: -base just short of one keeps the history over it)
         console.log(`RTX ReBLUR history: coach ${coach}, ballast ${ballast} frames, ${originSteps} origin steps (the coach at least ${RTX_REBLUR_HISTORY_MIN})`);
+        if (cap != REBLUR_FRAMES) {
+            // (-rtxReblurFrames: the history held to the cap, and still kept on the train)
+            const least = Math.min(RTX_REBLUR_HISTORY_MIN, cap / 2.0);
+            const most = cap + 0.5;
+            console.log(`RTX ReBLUR history cap: ${cap} frames, coach ${coach} (at least ${least}, at most ${most})`);
+            return coach >= least && coach <= most ? "" : `-rtxReblurFrames: ReBLUR's history isn't held to ${cap} frames (${coach}, ${least} to ${most})`;
+        }
         return coach >= RTX_REBLUR_HISTORY_MIN ? "" : `-rtx: ReBLUR's history restarts on the train (${coach} frames, at least ${RTX_REBLUR_HISTORY_MIN})`;
     }
 
@@ -658,6 +688,14 @@ namespace GoldenLine {
         // -rtxNoOmm (-rtx's portable path, -test): no opacity micromaps even where the GPU has them (the leaves alpha-tested
         // by the rays, as where it hasn't)
         rtxNoOmm = false;
+        // The Performance plan's levers (docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md), each at the
+        // default the image was made with: -rtxLightReach <m> the lighting rays' reach (any -rtx); -rtxReflectRoughness
+        // <0..1> the roughest paint the reflection rays reflect from (any -rtx); -rtxReblurFrames <1..63> ReBLUR's
+        // history and -rtxNrdPrepass <0|1> its pre-pass blur (the portable path with ReBLUR)
+        rtxLightReach = RTX_LIGHT_REACH;
+        rtxReflectRoughness = RTX_REFLECT_MAX_ROUGHNESS;
+        rtxReblurFrames: int = REBLUR_FRAMES;
+        rtxNrdPrepass: int = 1;
         // -rtxFsr <3|4> (-rtx's portable path): that FSR upscaler (the newest of it the FSR SDK offers here); throws
         // where it hasn't one. By default the newest, falling back to FSR 3 where it can't run (FSR 4 is AMD's only).
         rtxFsr: int = 0;
@@ -751,6 +789,18 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-rtxFsr" && i + 1 < this.argc) {
                     this.rtxFsr = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-rtxLightReach" && i + 1 < this.argc) {
+                    this.rtxLightReach = parseFloat(this[i + 1]);
+                    i++;
+                } else if (arg == "-rtxReflectRoughness" && i + 1 < this.argc) {
+                    this.rtxReflectRoughness = parseFloat(this[i + 1]);
+                    i++;
+                } else if (arg == "-rtxReblurFrames" && i + 1 < this.argc) {
+                    this.rtxReblurFrames = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-rtxNrdPrepass" && i + 1 < this.argc) {
+                    this.rtxNrdPrepass = parseInt(this[i + 1]);
                     i++;
                 } else if (arg == "-rtxNoOmm") {
                     this.rtxNoOmm = true;
@@ -997,6 +1047,8 @@ namespace GoldenLine {
                 rr.reblur = this.args.rtxReblur != 0;
                 rr.indirectView = this.args.rtxView == 6 || this.args.rtxView == 7;
                 rr.historyView = this.args.rtxView == 7;
+                rr.reblurFrames = this.args.rtxReblurFrames;
+                rr.reblurPrepass = this.args.rtxNrdPrepass != 0;
                 rr.vulkan = this.args.api == GraphicsAPI.VULKAN;
                 rr.fsrVersion = this.args.rtxFsr;
                 rr.init();
@@ -2300,7 +2352,7 @@ namespace GoldenLine {
                 !this.args.noShadows);
             // (-rtx: the rays' constants, every frame: the set's volatile buffer)
             this.shadows.updateRtx(commandList, this.rtxShadows && !this.args.noShadows, light, this.rtxFrame, this.rtx != null && this.rtxReflections,
-                this.rtx != null && this.rtxLighting, this.args.rtxView == 4);
+                this.rtx != null && this.rtxLighting, this.args.rtxView == 4, this.args.rtxLightReach, this.args.rtxReflectRoughness);
             // (the portable path: SIGMA's light)
             const sunFrame = this.rtxRR;
             if (sunFrame) {
@@ -2935,6 +2987,22 @@ namespace GoldenLine {
         if (args.rtxSigma != 1 && !args.rtxPortable) {
             throw new Error("-rtxSigma needs -rtx's portable path (-rtxPortable, or a GPU that isn't NVIDIA's)");
         }
+        // (the levers: their ranges, then ReBLUR's where ReBLUR runs)
+        if (!(args.rtxLightReach > 0.0)) {
+            throw new Error(`-rtxLightReach must be over 0 (metres; ${RTX_LIGHT_REACH} by default)`);
+        }
+        if (!(args.rtxReflectRoughness >= 0.0 && args.rtxReflectRoughness <= 1.0)) {
+            throw new Error(`-rtxReflectRoughness must be in 0..1 (${RTX_REFLECT_MAX_ROUGHNESS} by default)`);
+        }
+        if (args.rtxReblurFrames < 1 || args.rtxReblurFrames > 63) {
+            throw new Error(`-rtxReblurFrames must be in 1..63 (${REBLUR_FRAMES} by default)`);
+        }
+        if (args.rtxNrdPrepass != 0 && args.rtxNrdPrepass != 1) {
+            throw new Error("-rtxNrdPrepass must be 0 or 1");
+        }
+        if ((args.rtxReblurFrames != REBLUR_FRAMES || args.rtxNrdPrepass != 1) && (!args.rtxPortable || args.rtxReblur == 0)) {
+            throw new Error("-rtxReblurFrames and -rtxNrdPrepass need ReBLUR (-rtx's portable path, without -rtxReblur 0)");
+        }
 
         console.log(`Renderer: ${app.getRendererString()}`);
 
@@ -2994,7 +3062,9 @@ namespace GoldenLine {
             if (rtxFrame.fsr) {
                 console.log(`RTX: sun split, ${rtxFrame.sigma ? "SIGMA" : "raw visibility"}, lighting and reflections ${rtxFrame.reblur ? "REBLUR" : "raw"}, ${rtxFrame.composites} composites`);
                 if (rtxFrame.denoises > 0) {
-                    console.log(`RTX: ${rtxFrame.nrdName()} ${rtxFrame.nrdDenoisers()} ${rtxFrame.denoises} frames, ${rtxFrame.denoiseResets} resets`);
+                    // (-rtxReblurFrames: ReBLUR's history, where it isn't the default)
+                    const historyNote = rtxFrame.reblur && rtxFrame.reblurFrames != REBLUR_FRAMES ? `, ReBLUR history ${rtxFrame.reblurFrames} frames` : "";
+                    console.log(`RTX: ${rtxFrame.nrdName()} ${rtxFrame.nrdDenoisers()} ${rtxFrame.denoises} frames, ${rtxFrame.denoiseResets} resets${historyNote}`);
                 }
             }
         }
@@ -3066,15 +3136,15 @@ namespace GoldenLine {
                         failure = checkRtxRiver(app, pass.rtxReflections, pass.mirrorPasses);
                     }
                 } else if (rtxView == 4 && droneOpening) {
-                    failure = checkRtxSkyVisibility(app, pass.rtxLighting);
+                    failure = checkRtxSkyVisibility(app, pass.rtxLighting, args.rtxLightReach);
                 } else if (rtxView == 5 && droneOpening) {
                     failure = checkRtxShadowNoise(app, rtxSigma);
                 } else if (rtxView == 7 && droneOpening) {
-                    failure = checkRtxReblurHistory(app, pass.rtxRR ? pass.rtxRR.originSteps : 0);
+                    failure = checkRtxReblurHistory(app, pass.rtxRR ? pass.rtxRR.originSteps : 0, args.rtxReblurFrames);
                 } else if (rtxView == 6 && droneOpening) {
                     failure = checkRtxIndirect(app);
                     if (failure == "") {
-                        failure = checkRtxIndirectNoise(app, rtxReblur);
+                        failure = checkRtxIndirectNoise(app, rtxReblur, args.rtxNrdPrepass != 0);
                     }
                 } else if (rtxSharpCheck) {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
@@ -3089,7 +3159,7 @@ namespace GoldenLine {
                         failure = checkRtxGrass(app);
                     }
                     if (failure == "" && pass.rtxReflections) {
-                        failure = checkRtxTrainReflections(app, pass.rtxLighting);
+                        failure = checkRtxTrainReflections(app, pass.rtxLighting, args.rtxReflectRoughness);
                     }
                     if (failure == "" && pass.rtxLighting && rtxQuality == 2 && rtxQualityAt < 0) {
                         failure = checkRtxBounce(app, rtxPortable, rtxReblur);

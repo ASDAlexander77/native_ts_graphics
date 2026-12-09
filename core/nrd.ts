@@ -66,6 +66,11 @@ export class Nrd {
         Donut_SetNrdMotionViewZ(this.handle, on);
     }
 
+    // ReBLUR's budget: its history at most maxFrames frames (1..63) and its pre-pass blur (prepass 0: none).
+    setReblurBudget(maxFrames: int, prepass: int): void {
+        Donut_SetNrdReblurBudget(this.handle, maxFrames, prepass);
+    }
+
     // The world's origin moved by (x, y, z) since the last Donut_SetNrdCommon (a floating origin's step): the previous view
     // is put in the new coordinates, so the history carries on.
     shiftOrigin(x: number, y: number, z: number): void {

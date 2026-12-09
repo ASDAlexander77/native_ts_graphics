@@ -395,6 +395,16 @@ extern "C"
         n->reblur.hitDistanceParameters.C = float(hitC);
     }
 
+    // ReBLUR's budget: its history at most maxFrames frames (the fast history one less, at most 6) and its pre-pass blur
+    // (diffuse 30, specular 50 pixels; prepass 0: none).
+    DONUT_API void Donut_SetNrdReblurBudget(Nrd* n, int maxFrames, int prepass)
+    {
+        n->reblur.maxAccumulatedFrameNum = uint32_t(maxFrames);
+        n->reblur.maxFastAccumulatedFrameNum = uint32_t(maxFrames - 1 < 6 ? maxFrames - 1 : 6);
+        n->reblur.diffusePrepassBlurRadius = prepass ? 30.0f : 0.0f;
+        n->reblur.specularPrepassBlurRadius = prepass ? 50.0f : 0.0f;
+    }
+
     // IN_MV's third component is the view Z's change, previous minus current (NRD's 2.5D motion: moving surfaces keep
     // their history), with on != 0; else NRD takes the motion as 2D.
     DONUT_API void Donut_SetNrdMotionViewZ(Nrd* n, int on)
@@ -518,6 +528,7 @@ extern "C"
     DONUT_API void Donut_SetNrdReblur(Nrd* n, double hitA, double hitB, double hitC) {}
     DONUT_API void Donut_ShiftNrdOrigin(Nrd* n, double x, double y, double z) {}
     DONUT_API void Donut_SetNrdMotionViewZ(Nrd* n, int on) {}
+    DONUT_API void Donut_SetNrdReblurBudget(Nrd* n, int maxFrames, int prepass) {}
     DONUT_API void Donut_SetNrdResource(Nrd* n, int resourceType, nvrhi::ITexture* texture) {}
     DONUT_API int Donut_DenoiseNrd(Nrd* n, nvrhi::ICommandList* commandList, int denoisers) { return 0; }
 }

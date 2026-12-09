@@ -4253,6 +4253,72 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
             LABELS ${api}
             TIMEOUT 300)
     endforeach()
+    # The Performance plan's levers (stage 4: docs/superpowers/plans/2026-12-09-golden-line-rtx-amd-stage4.md): a bad
+    # value names its range; the lighting rays' reach and the reflection rays' roughness gate change what they should
+    foreach(lever reach roughness frames prepass)
+        if (lever STREQUAL "reach")
+            set(GL_LEVER_ARGS -rtxLightReach 0)
+            set(GL_LEVER_MESSAGE "-rtxLightReach must be over 0")
+        elseif (lever STREQUAL "roughness")
+            set(GL_LEVER_ARGS -rtxReflectRoughness 1.5)
+            set(GL_LEVER_MESSAGE "-rtxReflectRoughness must be in 0[.][.]1")
+        elseif (lever STREQUAL "frames")
+            set(GL_LEVER_ARGS -rtxReblurFrames 64)
+            set(GL_LEVER_MESSAGE "-rtxReblurFrames must be in 1[.][.]63")
+        else()
+            set(GL_LEVER_ARGS -rtxNrdPrepass 2)
+            set(GL_LEVER_MESSAGE "-rtxNrdPrepass must be 0 or 1")
+        endif()
+        add_test(NAME golden_line.rtxp_lever_range_${lever}
+            COMMAND golden_line -dx12 -rtxPortable ${GL_RTXP_SIGMA} ${GL_LEVER_ARGS} -test
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtxp_lever_range_${lever} PROPERTIES
+            PASS_REGULAR_EXPRESSION "${GL_LEVER_MESSAGE}"
+            FAIL_REGULAR_EXPRESSION "Test PASSED"
+            LABELS dx12
+            TIMEOUT 300)
+    endforeach()
+    add_tslang_example_test(golden_line SUFFIX rtxp_light_reach ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxView 4 -rtxLightReach 2)
+    set_tests_properties(golden_line.rtxp_light_reach.dx12 golden_line.rtxp_light_reach.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX sky visibility: reach 2 m, open [0-9.]+ [(]at least [0-9.]+[)][\r\n]+Test PASSED"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    add_tslang_example_test(golden_line SUFFIX rtxp_reflect_roughness ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxReflectRoughness 0)
+    set_tests_properties(golden_line.rtxp_reflect_roughness.dx12 golden_line.rtxp_reflect_roughness.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX train reflections: roughness gate 0, panel [0-9.]+ [(]at least [0-9.]+, no rays[)](.|[\r\n])*Test PASSED"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    if (NRD_SDK_FOUND)
+        # ReBLUR's levers: they need ReBLUR; its history held to the cap; its pre-pass off; a short history over the
+        # director's cuts and the chunks' streaming
+        add_test(NAME golden_line.rtxp_lever_nrd_off
+            COMMAND golden_line -dx12 -rtxPortable -rtxReblur 0 -rtxNrdPrepass 0 -test
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        add_test(NAME golden_line.rtxp_lever_nrd_nvidia
+            COMMAND golden_line -dx12 -rtx -rtxReblurFrames 8 -test
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtxp_lever_nrd_off golden_line.rtxp_lever_nrd_nvidia PROPERTIES
+            PASS_REGULAR_EXPRESSION "need ReBLUR"
+            FAIL_REGULAR_EXPRESSION "Test PASSED"
+            LABELS dx12
+            TIMEOUT 300)
+        add_tslang_example_test(golden_line SUFFIX rtxp_reblur_frames ARGS -rtxPortable -rtxView 7 -rtxReblurFrames 8)
+        set_tests_properties(golden_line.rtxp_reblur_frames.dx12 golden_line.rtxp_reblur_frames.vk PROPERTIES
+            PASS_REGULAR_EXPRESSION "RTX ReBLUR history cap: 8 frames, coach [0-9.]+ [(]at least [0-9.]+, at most 8[.]5[)][\r\n]+Test PASSED"
+            FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+        add_tslang_example_test(golden_line SUFFIX rtxp_nrd_prepass ARGS -rtxPortable -rtxView 6 -rtxNrdPrepass 0)
+        set_tests_properties(golden_line.rtxp_nrd_prepass.dx12 golden_line.rtxp_nrd_prepass.vk PROPERTIES
+            PASS_REGULAR_EXPRESSION "RTX indirect noise: [0-9.]+ [(]ReBLUR without its pre-pass, not checked[)][\r\n]+Test PASSED"
+            FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+        foreach(api dx12 vk)
+            add_test(NAME golden_line.rtxp_lever_director.${api}
+                COMMAND golden_line -${api} -debug -rtxPortable -rtxReblurFrames 4 -director -hiddenWindow 2400
+                WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+            set_tests_properties(golden_line.rtxp_lever_director.${api} PROPERTIES
+                FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
+                PASS_REGULAR_EXPRESSION "RTX: NRD [0-9.]+ SIGMA[+]REBLUR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets, ReBLUR history 4 frames"
+                LABELS ${api}
+                TIMEOUT 300)
+        endforeach()
+    endif()
 endif()
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,
