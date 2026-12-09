@@ -17,7 +17,7 @@ ByteAddressBuffer t_rtxTrainHit : register(t12, space1);
 ByteAddressBuffer t_rtxStructureHit : register(t13, space1);
 
 // what reflection rays may hit (golden_line_rtx.ts's RTX_MASK_REFLECT): not the grass (the mirror never showed it)
-#define RTX_MASK_REFLECT (RTX_MASK_TERRAIN | RTX_MASK_TRAIN | RTX_MASK_TREES | RTX_MASK_STRUCTURES)
+#define RTX_MASK_REFLECT (RTX_MASK_TERRAIN | RTX_MASK_TRAIN | RTX_MASK_TREES | RTX_MASK_STRUCTURES | RTX_MASK_TREES_FAR)
 // the trees' bark, and their far casters (the whole crown), in the rays' hits
 static const float3 RTX_BARK_ALBEDO = float3(0.18, 0.13, 0.09);
 static const float3 RTX_FAR_TREE_ALBEDO = float3(0.09, 0.1, 0.04);
@@ -124,14 +124,14 @@ RtxHit rtxTrace(float3 origin, float3 dir, float tMin, float tMax, uint mask)
 }
 
 // The light a hit h sends back (unfogged): the hit material lit by the sun through its own shadow ray (the solid
-// casters') and by the hemisphere.
+// casters'; none with -noShadows, sh.params.x 0, as the frame's own surfaces then cast none) and by the hemisphere.
 float3 rtxHitShade(RtxHit h, float2 pixel)
 {
     float3 n = h.surface.normal;
     float3 L = normalize(g.sunDir.xyz);
     float3 sun = g.sunColor.rgb * g.sunColor.w * g.lightDir.w;
     float lit = max(dot(n, L), 0);
-    if (lit > 0)
+    if (lit > 0 && sh.params.x > 0.5)
     {
         lit *= rtxSunVisibility(h.world + n * 0.05, pixel, RTX_MASK_TERRAIN | RTX_MASK_TRAIN | RTX_MASK_TREES | RTX_MASK_STRUCTURES, 0.02);
     }
