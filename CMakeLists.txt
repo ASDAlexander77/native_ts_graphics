@@ -4026,6 +4026,19 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
         LABELS dx12
         TIMEOUT 300)
 endif()
+# The RTX showcase's portable path (-rtx on a GPU without NVIDIA's clusters and DLSS, the RX 7900 XTX; forced here by
+# -rtxPortable): triangle BLASes for the terrain, no grass in the TLAS, AMD FSR upscaling (the FSR SDK's DLLs beside
+# the executable). See docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md.
+if (FSR_SDK_FOUND AND DONUT_WITH_DLSS AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
+    # DLSS 5 is NVIDIA's: an error on the portable path
+    add_test(NAME golden_line.rtxp_dlss5
+        COMMAND golden_line -dx12 -rtxPortable -dlss5 -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtxp_dlss5 PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtxPortable can't be combined with -dlss5"
+        LABELS dx12
+        TIMEOUT 300)
+endif()
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,
 # sampled with a level of detail bias set in the UI. It reads fragment_shading_rate's copy of the

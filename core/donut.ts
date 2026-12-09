@@ -806,6 +806,12 @@ export class App {
         return Donut_GetAdapterLuid(this.handle, dst);
     }
 
+    // The PCI vendor ID of the adapter the device was made on (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel); 0 if the API
+    // doesn't give it.
+    getDeviceVendorId(): int {
+        return Donut_GetDeviceVendorId(this.handle);
+    }
+
     // Asks for another color space of the back buffers, from the next frame on (as a resize: back
     // buffer resizing callbacks run). 0 (nothing changes) if the swap chain can't present it.
     setSwapChainColorSpace(colorSpace: SwapChainColorSpace): boolean {
@@ -2669,6 +2675,11 @@ export class AdapterList {
 
     getMemoryMB(index: int): int {
         return Donut_GetAdapterMemoryMB(this.handle, index);
+    }
+
+    // The adapter's PCI vendor ID (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel).
+    getVendorId(index: int): int {
+        return Donut_GetAdapterVendorId(this.handle, index);
     }
 
     destroy(): void {

@@ -491,6 +491,11 @@ namespace GoldenLine {
         // the terrain and the train. Throws where ray tracing can't run. -rtxShadows <0|1>: the ray-traced shadows
         // (on by default; off: the cascades, as without -rtx).
         rtx = false;
+        // -rtxPortable: -rtx's portable path (docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md): no
+        // NVIDIA clusters or DLSS (the terrain as triangle BLASes, no grass in the TLAS, AMD FSR upscaling). -rtx takes it
+        // by itself on a GPU that isn't NVIDIA's; -rtxPortable (which implies -rtx) forces it. Not with -dlss5.
+        rtxPortable = false;
+        rtxPortableForced = false;
         // -rtxReflections <0|1> (-rtx): the water's and the train's reflections by rays (on by default; off: the planar
         // mirror and the raster's environment terms). -rtxReflectionsAt <frame> <0|1> (-test): turned so at that frame.
         // Without -rtx either throws.
@@ -560,6 +565,10 @@ namespace GoldenLine {
                     this.dlss5 = true;
                 } else if (arg == "-rtx") {
                     this.rtx = true;
+                } else if (arg == "-rtxPortable") {
+                    this.rtx = true;
+                    this.rtxPortable = true;
+                    this.rtxPortableForced = true;
                 } else if (arg == "-rtxReflections" && i + 1 < this.argc) {
                     this.rtxReflections = parseInt(this[i + 1]) != 0;
                     this.rtxReflectionsGiven = true;
@@ -2623,6 +2632,9 @@ namespace GoldenLine {
         }
     }
 
+    // the PCI vendor ID of NVIDIA's GPUs (-rtx's NVIDIA path: clusters, DLSS-RR, DLSS 5)
+    const NVIDIA_VENDOR_ID: int = 0x10DE;
+
     export function main(argc: int, argv: Ref<string>) {
         // Under the JIT the shaders can't be found from the executable's name (see Donut_SetAppName).
         Program.setAppName("golden_line");
@@ -2639,15 +2651,41 @@ namespace GoldenLine {
         if (args.rtx) {
             options = options | AppOptions.RayTracing;
         }
+        if (args.rtxPortable && args.dlss5) {
+            throw new Error("-rtxPortable can't be combined with -dlss5 (DLSS 5 is NVIDIA's)");
+        }
         // (-rtx on D3D12: the raytracing preview's experimental features before the device, for the cluster operations of
-        // core/clas.cpp; the preview Agility SDK runtime loads only with Windows' Developer Mode)
-        if (args.rtx && args.api == GraphicsAPI.D3D12 && Donut_EnableD3D12RaytracingPreview() == 0) {
-            throw new Error("-rtx: the D3D12 cluster API needs the preview Agility SDK runtime and Windows' Developer Mode");
+        // core/clas.cpp; the preview Agility SDK runtime loads only with Windows' Developer Mode. Not for the portable
+        // path: forced, or a first adapter that isn't NVIDIA's, the one Donut's D3D12 device is made on)
+        if (args.rtx && !args.rtxPortable && args.api == GraphicsAPI.D3D12) {
+            const adapters = AdapterList.enumerate(args.api);
+            const nvidia = !adapters.isNull() && adapters.getCount() > 0 && adapters.getVendorId(0) == NVIDIA_VENDOR_ID;
+            if (!adapters.isNull()) {
+                adapters.destroy();
+            }
+            if (nvidia && Donut_EnableD3D12RaytracingPreview() == 0) {
+                throw new Error("-rtx: the D3D12 cluster API needs the preview Agility SDK runtime and Windows' Developer Mode");
+            }
         }
         const app = App.createWithOptions(args.api, WINDOW_TITLE, args.windowWidth, args.windowHeight, options);
         if (app.isNull()) {
             console.log("Cannot initialize a graphics device with the requested parameters");
             return 1;
+        }
+        // -rtx: the portable path on a device that isn't NVIDIA's (or -rtxPortable)
+        if (args.rtx) {
+            const vendor = app.getDeviceVendorId();
+            if (vendor != NVIDIA_VENDOR_ID) {
+                args.rtxPortable = true;
+            }
+            if (args.rtxPortable) {
+                console.log(`RTX: portable path (adapter vendor 0x${vendor.toString(16)}, ${args.rtxPortableForced ? "forced" : "auto"})`);
+            } else {
+                console.log(`RTX: NVIDIA path (adapter vendor 0x${vendor.toString(16)})`);
+            }
+            if (args.rtxPortable && args.dlss5) {
+                throw new Error("-dlss5 needs an NVIDIA GPU (-rtx takes its portable path here)");
+            }
         }
 
         console.log(`Renderer: ${app.getRendererString()}`);

@@ -209,6 +209,8 @@ enum CursorMode {
 @nodrops declare function Donut_GetAdapterCount(adapterList: AdapterListHandle): int;
 @nodrops declare function Donut_GetAdapterName(adapterList: AdapterListHandle, index: int): string;
 @nodrops declare function Donut_GetAdapterMemoryMB(adapterList: AdapterListHandle, index: int): int;
+// The adapter's PCI vendor ID (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel).
+@nodrops declare function Donut_GetAdapterVendorId(adapterList: AdapterListHandle, index: int): int;
 @nodrops declare function Donut_DestroyAdapterList(adapterList: AdapterListHandle): void;
 // Blocks until the window is closed; in test mode renders the test's frames and returns.
 declare function Donut_RunApp(app: AppHandle): void;
@@ -300,6 +302,9 @@ declare function Donut_RunApp(app: AppHandle): void;
 // The LUID of the device's adapter into dst (Ref of a `let` int array of 2: low, high part), e.g. to
 // make another API's device on the same GPU. 0 if the API doesn't give it.
 @nodrops declare function Donut_GetAdapterLuid(app: AppHandle, dst: Ref<int>): int;
+// The PCI vendor ID of the adapter the device was made on (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel); 0 if the API
+// doesn't give it.
+@nodrops declare function Donut_GetDeviceVendorId(app: AppHandle): int;
 // Asks for another color space of the back buffers, from the next frame on (as a resize: back
 // buffer resizing callbacks run). 0 (nothing changes) if the swap chain can't present it.
 @nodrops declare function Donut_SetSwapChainColorSpace(app: AppHandle, colorSpace: SwapChainColorSpace): int;
