@@ -282,13 +282,24 @@
     {
       "name": "release-rtx",
       "displayName": "Release with RTX",
-      "description": "Release, golden_line's RTX showcase (-rtx): DLSS, DLSS-NR and the D3D12 cluster API (preview Agility SDK, Developer Mode).",
+      "description": "Release, golden_line's RTX showcase (-rtx): DLSS, DLSS-NR and the D3D12 cluster API (preview Agility SDK, Developer Mode), and AMD FSR for its portable path (-rtxPortable).",
       "inherits": "release",
       "binaryDir": "${sourceDir}/build-release-rtx",
       "cacheVariables": {
         "DONUT_WITH_DLSS": "ON",
         "DONUT_WITH_DLSS_NR": "ON",
-        "NVRHI_D3D12_WITH_DXRCLUSTER": "ON"
+        "NVRHI_D3D12_WITH_DXRCLUSTER": "ON",
+        "WITH_FSR_SDK": "ON"
+      }
+    },
+    {
+      "name": "release-rtx-portable",
+      "displayName": "Release with RTX, portable path",
+      "description": "Release, golden_line's RTX showcase on its portable path only (-rtx on a GPU that isn't NVIDIA's): AMD FSR, the retail Agility SDK (no Developer Mode), no DLSS. The build tools/package_golden_line_rtx_amd.ps1 packs.",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-release-rtx-portable",
+      "cacheVariables": {
+        "WITH_FSR_SDK": "ON"
       }
     },
     {
@@ -401,6 +412,10 @@
     {
       "name": "release-rtx",
       "configurePreset": "release-rtx"
+    },
+    {
+      "name": "release-rtx-portable",
+      "configurePreset": "release-rtx-portable"
     },
     {
       "name": "default-rtxcr",

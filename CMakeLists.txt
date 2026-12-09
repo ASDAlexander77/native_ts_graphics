@@ -785,6 +785,49 @@ if (WITH_OMM_SDK AND WIN32 AND NVRHI_WITH_DX12)
     set(OMM_SDK_LIBRARIES omm-lib omm-gpu-nvrhi)
 endif()
 
+# AMD's FSR SDK (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, formerly the FidelityFX SDK): the upscaler of
+# golden_line -rtx's portable path (core/fsr.cpp, which loads it at run time). Its ffx-api headers, and its prebuilt,
+# signed loader and upscaler DLLs, which are copied beside the executables (never committed). Fetched at configure
+# time into the build folder (FSR_SDK_FETCH_DIR to share one, ~250 MB). Off by default, on in the release-rtx presets:
+# the DLLs stay out of other builds and so out of the public release packages.
+option(WITH_FSR_SDK "Fetch AMD's FSR SDK for golden_line -rtx's portable path" OFF)
+set(FSR_SDK_FETCH_DIR "" CACHE STRING "Directory to fetch the FSR SDK to, empty uses build directory default")
+set(FSR_SDK_FOUND FALSE)
+if (WITH_FSR_SDK AND WIN32)
+    if (FSR_SDK_FETCH_DIR)
+        set(FSR_SDK_SOURCE_DIR_OPTION SOURCE_DIR "${FSR_SDK_FETCH_DIR}")
+    endif()
+    message(STATUS "Fetching the FSR SDK (v2.4.0, ~200 MiB the first time)")
+    include(FetchContent)
+    FetchContent_Declare(fsr_sdk
+        URL "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/archive/refs/tags/v2.4.0.zip"
+        URL_HASH SHA256=27120e3bbe0d0b30213825ad40f19077563f04f04572e252109a392d5fb522cb
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        ${FSR_SDK_SOURCE_DIR_OPTION})
+    FetchContent_MakeAvailable(fsr_sdk)
+    # The signed DLLs sit in Kits/FidelityFX/signedbin. docs/license.md lets the binaries be redistributed (no reverse
+    # engineering; the notice kept with them), so it is copied beside them too.
+    set(FSR_SDK_BIN_DIR "${fsr_sdk_SOURCE_DIR}/Kits/FidelityFX/signedbin")
+    set(FSR_SDK_INCLUDE_DIRS "${fsr_sdk_SOURCE_DIR}/Kits/FidelityFX/api/include" "${fsr_sdk_SOURCE_DIR}/Kits/FidelityFX/upscalers/include")
+    set(FSR_SDK_DLLS amd_fidelityfx_loader_dx12.dll amd_fidelityfx_upscaler_dx12.dll amd_fidelityfx_loader_vk.dll
+        amd_fidelityfx_upscaler_vk.dll)
+    set(FSR_SDK_FOUND TRUE)
+    foreach(dll IN LISTS FSR_SDK_DLLS)
+        if (EXISTS "${FSR_SDK_BIN_DIR}/${dll}")
+            file(COPY "${FSR_SDK_BIN_DIR}/${dll}" DESTINATION "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/")
+        else()
+            message(WARNING "The FSR SDK has no ${dll}: golden_line -rtx's portable path left out")
+            set(FSR_SDK_FOUND FALSE)
+        endif()
+    endforeach()
+    if (FSR_SDK_FOUND)
+        file(COPY_FILE "${fsr_sdk_SOURCE_DIR}/docs/license.md" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/amd_fidelityfx_license.md")
+        set_source_files_properties(core/fsr.cpp core/fsr_vk.cpp PROPERTIES
+            COMPILE_DEFINITIONS DONUT_WITH_FSR_SDK=1
+            INCLUDE_DIRECTORIES "${FSR_SDK_INCLUDE_DIRS}")
+    endif()
+endif()
+
 # end of Donut
 
 # Flat C API over Donut, shared by the TypeScript examples.
@@ -884,6 +927,8 @@ set(JIT_MODULE_SOURCES
     examples/opacity_micromaps/omm_bake.cpp
     core/ptlas.cpp
     core/clas.cpp
+    core/fsr.cpp
+    core/fsr_vk.cpp
     examples/raytracing_mini_engine/msvc_fast_math.cpp
     examples/golden_line/web_audio.cpp)
 if (WIN32)
@@ -3829,7 +3874,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
     examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxterrain.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxgrass.ts examples/golden_line/golden_line_rtxstructures.ts examples/golden_line/golden_line_profile.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio.cpp
-    examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/clas.ts core/clas.cpp core/ptlas.cpp ${GOLDEN_LINE_AGILITY_SDK})
+    examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/clas.ts core/clas.cpp core/fsr.ts core/fsr.cpp core/fsr_vk.cpp core/ptlas.cpp ${GOLDEN_LINE_AGILITY_SDK})
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES} ${OMM_SDK_LIBRARIES})
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
@@ -3982,6 +4027,76 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
         PASS_REGULAR_EXPRESSION "-rtxQuality: DLSS Ray Reconstruction has no quality 4"
         LABELS dx12
         TIMEOUT 300)
+endif()
+# The RTX showcase's portable path (-rtx on a GPU without NVIDIA's clusters and DLSS, the RX 7900 XTX; forced here by
+# -rtxPortable): triangle BLASes for the terrain, no grass in the TLAS, AMD FSR upscaling (the FSR SDK's DLLs beside
+# the executable). See docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md.
+if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
+    # DLSS 5 is NVIDIA's: an error on the portable path
+    add_test(NAME golden_line.rtxp_dlss5
+        COMMAND golden_line -dx12 -rtxPortable -dlss5 -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtxp_dlss5 PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtxPortable can't be combined with -dlss5"
+        LABELS dx12
+        TIMEOUT 300)
+    # the opening take: the terrain's chunks as triangle BLASes (the portable path's; the probe's rays hit and shade
+    # them), the trees in the TLAS, no grass in it, and the shadow, tree and train-reflection checks of the RTX path;
+    # then without micromaps (the leaves alpha-tested by the rays, as where the GPU has none). (One wildcard across
+    # lines per pattern: CMake's regex backtracks without end on two over the -test log.)
+    set(GOLDEN_LINE_RTXP_TERRAIN "RTX: terrain [1-9][0-9]* chunks as triangle BLASes[^\r\n]*[\r\n]+RTX terrain probe: 18 of 18 rays hit the terrain[\r\n]+RTX terrain hits: 18 of 18 shaded[\r\n]+")
+    set(GOLDEN_LINE_RTXP_CHECKS "[\r\n]+RTX: grass not in the TLAS [(]portable path[)][\r\n]+RTX shadow: [^\r\n]*[\r\n]+RTX tree shadow: [^\r\n]*[\r\n]+RTX crown: [^\r\n]*[\r\n]+RTX train reflections: [^\r\n]*(.|[\r\n])*Test PASSED")
+    add_tslang_example_test(golden_line SUFFIX rtxp ARGS -rtxPortable)
+    set_tests_properties(golden_line.rtxp.dx12 golden_line.rtxp.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room${GOLDEN_LINE_RTXP_CHECKS}")
+    add_tslang_example_test(golden_line SUFFIX rtxp_no_omm ARGS -rtxPortable -rtxNoOmm)
+    set_tests_properties(golden_line.rtxp_no_omm.dx12 golden_line.rtxp_no_omm.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room; leaves alpha-tested, no micromaps${GOLDEN_LINE_RTXP_CHECKS}")
+    # the river reflects by rays (no mirror pass); the lighting rays' sky visibility
+    add_tslang_example_test(golden_line SUFFIX rtxp_river ARGS -rtxPortable -preset bridge)
+    set_tests_properties(golden_line.rtxp_river.dx12 golden_line.rtxp_river.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX river: bank [0-9.]+ [^\r\n]*, viaduct [0-9.]+ [^\r\n]*, mirror passes 0[\r\n]+Test PASSED")
+    add_tslang_example_test(golden_line SUFFIX rtxp_sky_visibility ARGS -rtxPortable -rtxView 4)
+    set_tests_properties(golden_line.rtxp_sky_visibility.dx12 golden_line.rtxp_sky_visibility.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX sky visibility: [^\r\n]*lighting 1[\r\n]+RTX sky visibility: canopy [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
+    # FSR: its quality changed while running (its context made again); its output as sharp as the scene it was given (a
+    # wrong jitter, motion or depth convention blurs it); FSR 3 asked for; a version it hasn't; the ride's cost
+    add_tslang_example_test(golden_line SUFFIX rtxp_quality_switch ARGS -rtxPortable -rtxQualityAt 10 0)
+    add_tslang_example_test(golden_line SUFFIX rtxp_sharp ARGS -rtxPortable -rtxSharpCheck)
+    add_tslang_example_test(golden_line SUFFIX rtxp_fsr3 ARGS -rtxPortable -rtxFsr 3)
+    set_tests_properties(golden_line.rtxp_fsr3.dx12 golden_line.rtxp_fsr3.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX: FSR 3\.[0-9.]+ 30 frames")
+    add_test(NAME golden_line.rtxp_fsr_unknown
+        COMMAND golden_line -dx12 -rtxPortable -rtxFsr 9 -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtxp_fsr_unknown PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtxFsr: no FSR 9 upscaler here [(]offered: "
+        LABELS dx12
+        TIMEOUT 300)
+    # -profile's ride over a stretch of the director's ride (no -debug: the numbers are the point; 60 fps is measured
+    # on the RX 7900 XTX, so only the line's shape here), FSR's history reset at the cuts
+    foreach(api dx12 vk)
+        add_test(NAME golden_line.rtxp_profile.${api}
+            COMMAND golden_line -${api} -rtxPortable -director -profile -hiddenWindow 2400
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtxp_profile.${api} PROPERTIES
+            FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
+            PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+(.|[\r\n])*Profile ride 1280x720: 2280 frames, GPU frame [0-9.]+ ms average[^\r\n]*, upscale [0-9.]+ ms"
+            LABELS ${api}
+            RUN_SERIAL TRUE
+            TIMEOUT 300)
+    endforeach()
+    # a minute of the director's ride: streamed-out chunks' triangle BLASes freed past the frames in flight
+    foreach(api dx12 vk)
+        add_test(NAME golden_line.rtxp_director.${api}
+            COMMAND golden_line -${api} -debug -rtxPortable -director -hiddenWindow 3600
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtxp_director.${api} PROPERTIES
+            FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
+            LABELS ${api}
+            TIMEOUT 300)
+    endforeach()
 endif()
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,

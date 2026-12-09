@@ -50,6 +50,9 @@ export class RtxTrees {
     cap: int = RTX_TREE_CAP;
     // the band's (RTX_TREE_BAND_CAP, or less: -rtxTreeBand; 0 leaves the far trees out)
     bandCap: int = RTX_TREE_BAND_CAP;
+    // the leaves cut out by opacity micromaps (before init); false: the leaves are non-opaque geometry the rays
+    // alpha-test whole (-rtx's portable path where the GPU has no micromaps, or -rtxNoOmm)
+    micromaps = true;
     // the TLAS's instance buffer: the CPU's instances, then the trees'
     instanceBuffer: BufferHandle;
     private positions: BufferHandle;
@@ -87,12 +90,12 @@ export class RtxTrees {
      * prototypes, core's ranges into them), on command lists of its own, waited for (with no other open: the baker opens
      * its own); the pass reads the trees (treeBuffer, slotBuffer:
      * TreeRenderer's), the culling's constants (globals) and the prototypes (protoBuffer). The leaves' micromaps are baked
-     * from foliage (uploaded, the GPU idle) first. Throws where opacity micromaps can't be made.
+     * from foliage (uploaded, the GPU idle) first (unless micromaps is false). Throws where opacity micromaps can't be made.
      */
     init(meshes: TreeMeshes, core: TreeCore, treeBuffer: BufferHandle, slotBuffer: BufferHandle,
         globals: BufferHandle, protoBuffer: BufferHandle, foliage: TextureHandle) {
         const app = this.app;
-        if (!app.isFeatureSupported(Feature.RayTracingOpacityMicromap)) {
+        if (this.micromaps && !app.isFeatureSupported(Feature.RayTracingOpacityMicromap)) {
             throw new Error("-rtx: opacity micromaps aren't available here (D3D12 raytracing tier 1.2, Vulkan VK_EXT_opacity_micromap)");
         }
         const vertices = meshes.vertices;
@@ -124,8 +127,9 @@ export class RtxTrees {
         app.waitForIdle();
 
         // the leaves' micromaps, per prototype (the baker's buffers are only the builds' inputs: it goes once they ran)
-        const baker = OmmBaker.create(app.getNvrhiDevice());
-        if (baker.isNull()) {
+        const micromaps = this.micromaps;
+        const baker = micromaps ? OmmBaker.create(app.getNvrhiDevice()) : new OmmBaker(null);
+        if (micromaps && baker.isNull()) {
             throw new Error("-rtx: the trees' opacity micromaps need the Opacity Micro-Map SDK (a WITH_OMM_SDK build)");
         }
         let range: int[] = [0, 0];
@@ -140,6 +144,9 @@ export class RtxTrees {
         for (let p = 0; p < PROTO_COUNT; p++) {
             core.rtxRange(RANGE_LEAF, p, range);
             this.leafFirsts.push(range[0]);
+            if (!micromaps) {
+                continue;
+            }
             const bake = baker.bake(foliage, OMM_ALPHA_CHANNEL, OMM_ALPHA_CUTOFF, this.texCoords, this.indices, range[0], range[1],
                 OMM_MAX_SUBDIVISION, true, OMM_SUBDIVISION_SCALE);
             if (bake < 0) {
@@ -157,22 +164,24 @@ export class RtxTrees {
             near.addGeometry(this.indices, range[0] * 4, range[1], this.positions, 0, vertexCount, 12, null);
             core.rtxRange(RANGE_LEAF, p, range);
             near.addGeometry(this.indices, range[0] * 4, range[1], this.positions, 0, vertexCount, 12, null);
-            const bake = bakes[p];
-            const histogramCount = baker.getArrayHistogram(bake, Ref(histogram[0]), OMM_MAX_USAGE);
-            const usageCount = baker.getIndexHistogram(bake, Ref(usage[0]), OMM_MAX_USAGE);
-            const omm = histogramCount > 0 && histogramCount <= OMM_MAX_USAGE && usageCount <= OMM_MAX_USAGE
-                ? app.createOpacityMicromap(commandList, baker.getArrayBuffer(bake), 0, baker.getDescBuffer(bake), 0, Ref(histogram[0]),
-                    histogramCount, OMM_BUILD_FAST_TRACE, "RtxTreeLeaves")
-                : null;
-            if (!omm) {
-                baker.destroy();
-                throw new Error(`-rtx: tree prototype ${p}'s opacity micromaps can't be made`);
-            }
             near.setGeometryFlags(1, GEOMETRY_FLAG_NONE);
-            near.setGeometryOpacityMicromap(1, omm as OpacityMicromapHandle, baker.getIndexBuffer(bake), 0, baker.getIndexFormat(bake),
-                Ref(usage[0]), usageCount);
-            this.unknownMicroTriangles += baker.getStat(bake, 4);
-            this.microTriangles += baker.getStat(bake, 2) + baker.getStat(bake, 3) + baker.getStat(bake, 4);
+            if (micromaps) {
+                const bake = bakes[p];
+                const histogramCount = baker.getArrayHistogram(bake, Ref(histogram[0]), OMM_MAX_USAGE);
+                const usageCount = baker.getIndexHistogram(bake, Ref(usage[0]), OMM_MAX_USAGE);
+                const omm = histogramCount > 0 && histogramCount <= OMM_MAX_USAGE && usageCount <= OMM_MAX_USAGE
+                    ? app.createOpacityMicromap(commandList, baker.getArrayBuffer(bake), 0, baker.getDescBuffer(bake), 0, Ref(histogram[0]),
+                        histogramCount, OMM_BUILD_FAST_TRACE, "RtxTreeLeaves")
+                    : null;
+                if (!omm) {
+                    baker.destroy();
+                    throw new Error(`-rtx: tree prototype ${p}'s opacity micromaps can't be made`);
+                }
+                near.setGeometryOpacityMicromap(1, omm as OpacityMicromapHandle, baker.getIndexBuffer(bake), 0, baker.getIndexFormat(bake),
+                    Ref(usage[0]), usageCount);
+                this.unknownMicroTriangles += baker.getStat(bake, 4);
+                this.microTriangles += baker.getStat(bake, 2) + baker.getStat(bake, 3) + baker.getStat(bake, 4);
+            }
             if (near.build(app, commandList, AccelStructBuildFlags.PreferFastTrace) == 0) {
                 throw new Error(`-rtx: tree prototype ${p}'s acceleration structure can't be built`);
             }
@@ -191,9 +200,13 @@ export class RtxTrees {
         commandList.close();
         app.executeCommandList(commandList);
         app.waitForIdle();
-        baker.destroy();
+        if (micromaps) {
+            baker.destroy();
+            console.log(`RTX: tree micromaps baked (${this.unknownMicroTriangles} unknown of ${this.microTriangles} micro-triangles)`);
+        } else {
+            console.log("RTX: trees' leaves alpha-tested, no micromaps");
+        }
         app.releaseResource(commandList.handle);
-        console.log(`RTX: tree micromaps baked (${this.unknownMicroTriangles} unknown of ${this.microTriangles} micro-triangles)`);
 
         // the pass
         this.instanceBuffer = app.createInstanceBuffer(RTX_CPU_INSTANCES + RTX_GRASS_TILES + RTX_TREE_ROOM, "RtxInstances");

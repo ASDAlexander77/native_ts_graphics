@@ -5,15 +5,23 @@
 // display-size output the bloom and the tone map read, and the scene's depth at that size, which the steam, the birds
 // and the motes drawn over the output test against. See docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
 //
+// On -rtx's portable path (fsr; docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md) AMD FSR upscales the
+// scene instead (core/fsr.cpp), with no denoiser: the guide targets are still written (the views of -rtxView show them),
+// the jitter's sequence is FSR's length, and the rest (the render size, the output, the depth brought up) is the same.
+//
 // Imported with `import { RtxFrame } from "./golden_line_rtxframe";` (from examples/golden_line/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Dlss, DlssNeuralRendering, DlssRayReconstruction, Frame, GraphicsPipelineDesc }
     from "../../core/donut";
+import { Fsr } from "../../core/fsr";
 
 // the jitter's sequence: Halton (2, 3), this many phases
 const JITTER_PHASES: int = 32;
 // DLSS-RR's render preset: NGX's default for the quality
 const RR_PRESET: int = 0;
+// FSR's quality modes for NGX's qualities (index): 0 performance, 1 balanced, 2 quality, 3 ultra performance, 4 (none),
+// 5 DLAA as native AA
+const FSR_MODES: int[] = [3, 2, 1, 4, -1, 0];
 
 // The radical inverse of index in base: the Halton sequence's index-th value (index from 1).
 function halton(index: int, base: int): number {
@@ -47,6 +55,15 @@ export class RtxFrame {
     // -test's checks: the frames it ran, and the times its history was reset
     evaluations: int = 0;
     resets: int = 0;
+    // AMD FSR in DLSS-RR's place (before init; -rtx's portable path), and the FSR version asked for (-rtxFsr <n>: the
+    // newest offered whose name is "FSR <n>..."; 0: the loader's default, falling back to FSR 3 where it can't run)
+    fsr = false;
+    fsrVersion: int = 0;
+    // on Vulkan (before init: FSR's DLLs' names in its errors)
+    vulkan = false;
+    private upscaler: Fsr = new Fsr(null);
+    private fsrVersionIndex: int = -1;
+    private jitterPhases: int = JITTER_PHASES;
 
     private albedoCS: ShaderHandle | null = null;
     private albedoLayout: BindingLayoutHandle | null = null;
@@ -74,18 +91,16 @@ export class RtxFrame {
         this.app = app;
     }
 
-    /** The NGX objects and the albedo pass. Throws where DLSS-RR can't run (-rtx needs it), or has no such quality. */
+    /**
+     * The upscaler (DLSS-RR's NGX objects, or FSR) and the albedo and depth passes. Throws where it can't run (-rtx needs
+     * it), or has no such quality.
+     */
     init() {
         const app = this.app;
-        if (!RtxFrame.hasQuality(this.quality)) {
-            throw new Error(`-rtxQuality: DLSS Ray Reconstruction has no quality ${this.quality} (0 performance, 1 balanced, 2 quality, 3 ultra performance, 5 DLAA)`);
-        }
-        this.dlss = app.createDlss();
-        if (!this.dlss.isNull()) {
-            this.rayReconstruction = app.createDlssRayReconstruction(this.dlss);
-        }
-        if (this.dlss.isNull() || this.rayReconstruction.isNull()) {
-            throw new Error("-rtx: DLSS Ray Reconstruction isn't available (a DLSS build, an RTX GPU, nvngx_dlssd.dll beside the executable)");
+        if (this.fsr) {
+            this.initFsr();
+        } else {
+            this.initDlss();
         }
         this.albedoCS = app.createShader("golden_line_rtxframe.hlsl", "albedo_cs", ShaderType.Compute);
         const desc = BindingLayoutDesc.create();
@@ -104,6 +119,79 @@ export class RtxFrame {
         this.depthLayout = app.createBindingLayout(depthDesc, ShaderType.All);
     }
 
+    /** The NGX objects. Throws where DLSS-RR can't run (-rtx needs it), or has no such quality. */
+    private initDlss() {
+        const app = this.app;
+        if (!RtxFrame.hasQuality(this.quality)) {
+            throw new Error(`-rtxQuality: DLSS Ray Reconstruction has no quality ${this.quality} (0 performance, 1 balanced, 2 quality, 3 ultra performance, 5 DLAA)`);
+        }
+        this.dlss = app.createDlss();
+        if (!this.dlss.isNull()) {
+            this.rayReconstruction = app.createDlssRayReconstruction(this.dlss);
+        }
+        if (this.dlss.isNull() || this.rayReconstruction.isNull()) {
+            throw new Error("-rtx: DLSS Ray Reconstruction isn't available (a DLSS build, an RTX GPU, nvngx_dlssd.dll beside the executable)");
+        }
+    }
+
+    /** FSR's loader and the version asked for. Throws where FSR can't run, or hasn't the version or the quality. */
+    private initFsr() {
+        if (!RtxFrame.hasQuality(this.quality)) {
+            throw new Error(`-rtxQuality: FSR has no quality ${this.quality} (0 performance, 1 balanced, 2 quality, 3 ultra performance, 5 native AA)`);
+        }
+        const upscaler = Fsr.create(this.app.getNvrhiDevice());
+        if (upscaler.isNull()) {
+            const api = this.vulkan ? "vk" : "dx12";
+            throw new Error(`-rtx: AMD FSR isn't available: amd_fidelityfx_loader_${api}.dll and amd_fidelityfx_upscaler_${api}.dll beside the executable, with the Visual C++ runtime (see the log's FSR warning)`);
+        }
+        this.upscaler = upscaler;
+        if (this.fsrVersion > 0) {
+            this.fsrVersionIndex = this.versionIndex(this.fsrVersion);
+            if (this.fsrVersionIndex < 0) {
+                throw new Error(`-rtxFsr: no FSR ${this.fsrVersion} upscaler here (offered: ${this.versionNames()})`);
+            }
+        }
+    }
+
+    /** The first (newest) version offered whose number is <major>.x ("3.1.6", or "FSR 3.1.6"), or -1. */
+    private versionIndex(major: int): int {
+        const count = this.upscaler.getVersionCount();
+        for (let i = 0; i < count; i++) {
+            const name = this.upscaler.getVersionName(i);
+            if (name.startsWith(`${major}.`) || name.startsWith(`FSR ${major}.`)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** The versions offered, for the errors. */
+    private versionNames(): string {
+        let names = "";
+        const count = this.upscaler.getVersionCount();
+        for (let i = 0; i < count; i++) {
+            names = names + (i > 0 ? ", " : "") + this.upscaler.getVersionName(i);
+        }
+        return names;
+    }
+
+    /** The upscaler, for the log: "DLSS-RR", or the FSR version running ("FSR 3.1.6"). */
+    upscalerName(): string {
+        if (!this.fsr) {
+            return "DLSS-RR";
+        }
+        const name = this.upscaler.getActiveVersion();
+        return name.startsWith("FSR") ? name : `FSR ${name}`;
+    }
+
+    /** Frees FSR's loader and context (before the app; nothing for DLSS-RR, which the app's NGX frees). */
+    destroy() {
+        if (!this.upscaler.isNull()) {
+            this.upscaler.destroy();
+            this.upscaler = new Fsr(null);
+        }
+    }
+
     /** DLSS 5 (-dlss5) from this NGX instance, as rtxpt shares one: null where it isn't to be had. */
     createNeuralRendering(): DlssNeuralRendering {
         return this.app.createDlssNeuralRendering(this.dlss);
@@ -117,8 +205,9 @@ export class RtxFrame {
         const app = this.app;
         this.outputWidth = width;
         this.outputHeight = height;
-        // (NGX's render size for the quality: width | height << 16; the output's where it has none)
-        const size = app.getDlssOptimalRenderSize(this.dlss, width, height, this.quality);
+        // (NGX's or FSR's render size for the quality: width | height << 16; the output's where it has none)
+        const size = this.fsr ? this.upscaler.getRenderSize(width, height, FSR_MODES[this.quality])
+            : app.getDlssOptimalRenderSize(this.dlss, width, height, this.quality);
         const renderWidth: int = size % 65536;
         const renderHeight: int = (size - renderWidth) / 65536;
         this.renderWidth = renderWidth > 0 && renderHeight > 0 ? renderWidth : width;
@@ -153,9 +242,29 @@ export class RtxFrame {
         setDesc.bindTextureUAV(0, diffuseAlbedo);
         setDesc.bindTextureUAV(1, specularAlbedo);
         this.albedoSet = app.createBindingSetForLayout(setDesc, this.albedoLayout);
-        if (this.rayReconstruction.init(w, h, width, height, this.quality, RR_PRESET) == 0) {
+        if (this.fsr) {
+            this.createFsrContext(w, h, width, height);
+        } else if (this.rayReconstruction.init(w, h, width, height, this.quality, RR_PRESET) == 0) {
             throw new Error(`-rtx: DLSS Ray Reconstruction can't be made for ${w}x${h} into ${width}x${height}`);
         }
+    }
+
+    /**
+     * FSR's context for w x h into width x height: the version asked for, else the loader's default; where that can't be
+     * made, FSR 3 (FSR 4's ML upscaler runs on AMD's GPUs only), said in the log. Throws if none can. Its jitter's length.
+     */
+    private createFsrContext(w: int, h: int, width: int, height: int) {
+        const upscaler = this.upscaler;
+        if (upscaler.createContext(w, h, width, height, this.fsrVersionIndex) == 0) {
+            const fsr3 = this.versionIndex(3);
+            if (this.fsrVersion > 0 || fsr3 < 0 || upscaler.createContext(w, h, width, height, fsr3) == 0) {
+                throw new Error(`-rtx: FSR can't be made for ${w}x${h} into ${width}x${height} (offered: ${this.versionNames()})`);
+            }
+            console.log("RTX: FSR 4 can't run here, FSR 3 instead");
+            this.fsrVersionIndex = fsr3;
+        }
+        this.jitterPhases = Math.max(upscaler.getJitterPhaseCount(w, width), 1);
+        console.log(`RTX: FSR upscaler ${this.upscalerName()} ${w}x${h} -> ${width}x${height}, ${this.jitterPhases} jitter phases (offered: ${this.versionNames()})`);
     }
 
     /** Whether DLSS-RR has a quality (NGX's values): all but ultra quality (4), which NGX gives no render size for. */
@@ -188,9 +297,12 @@ export class RtxFrame {
         this.outputTexture = null;
     }
 
-    /** Frame frame's jitter into jitterX and jitterY, in render pixels (-0.5..0.5): Halton (2, 3) over JITTER_PHASES phases. */
+    /**
+     * Frame frame's jitter into jitterX and jitterY, in render pixels (-0.5..0.5): Halton (2, 3) over JITTER_PHASES phases
+     * (FSR's: the length it asks for).
+     */
     jitter(frame: int) {
-        const index = frame % JITTER_PHASES + 1;
+        const index = frame % this.jitterPhases + 1;
         this.jitterX = halton(index, 2) - 0.5;
         this.jitterY = halton(index, 3) - 0.5;
     }
@@ -253,10 +365,27 @@ export class RtxFrame {
     /**
      * Denoises, anti-aliases and upscales color (the scene's HDR image) into output(), guided by depth (reversed) and
      * motion (pixels, previous minus current, unjittered), the view's worldToView and unjittered viewToClip (Donut's
-     * row-vector matrices, 16 floats each), and the jitter the scene was drawn with. reset: no history.
+     * row-vector matrices, 16 floats each), and the jitter the scene was drawn with. reset: no history. FSR's: the camera's
+     * near and far planes, its vertical field of view (radians) and the frame's time (ms).
      */
     evaluate(commandList: CommandList, color: TextureHandle, depth: TextureHandle, motion: TextureHandle, worldToView: f32[],
-        viewToClip: f32[], jitterX: number, jitterY: number, reset: boolean) {
+        viewToClip: f32[], jitterX: number, jitterY: number, reset: boolean, cameraNear: number, cameraFar: number, fovY: number,
+        frameMs: number) {
+        if (this.fsr) {
+            const output = this.outputTexture;
+            if (!output) {
+                return;
+            }
+            if (this.upscaler.dispatch(commandList.handle, color, depth, motion, output, jitterX, jitterY, this.renderWidth,
+                this.renderHeight, frameMs, cameraNear, cameraFar, fovY, reset ? 1 : 0) == 0) {
+                throw new Error("-rtx: FSR's dispatch failed");
+            }
+            this.evaluations++;
+            if (reset) {
+                this.resets++;
+            }
+            return;
+        }
         const albedoPipeline = this.albedoPipeline;
         const normalRoughness = this.normalRoughness;
         const diffuseAlbedo = this.diffuseAlbedo;

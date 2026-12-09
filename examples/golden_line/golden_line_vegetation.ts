@@ -41,6 +41,8 @@ export class TreeRenderer {
     rtxTrees: RtxTrees | null = null;
     rtxTreeCap: int = RTX_TREE_CAP;
     rtxTreeBand: int = RTX_TREE_BAND_CAP;
+    /** -rtx (before init): the leaves cut out by opacity micromaps (RtxTrees.micromaps). */
+    rtxMicromaps = true;
     /** The caster batches drawn into the cascades since the last cull (-test: none while the rays cast the shadows). */
     casterBatches: int = 0;
 
@@ -214,6 +216,7 @@ export class TreeRenderer {
             const rtxTrees = new RtxTrees(app);
             rtxTrees.cap = Math.max(0, Math.min(this.rtxTreeCap, RTX_TREE_CAP));
             rtxTrees.bandCap = Math.max(0, Math.min(this.rtxTreeBand, RTX_TREE_BAND_CAP));
+            rtxTrees.micromaps = this.rtxMicromaps;
             rtxTrees.init(meshes, this.core, this.treeBuffer, this.slotBuffer, this.globalsBuffer, this.protoBuffer, this.foliage);
             this.rtxTrees = rtxTrees;
         }

@@ -3575,6 +3575,12 @@ extern "C"
         return static_cast<int>(list->adapters[index].dedicatedVideoMemory / (1024 * 1024));
     }
 
+    // The adapter's PCI vendor ID (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel).
+    DONUT_API int Donut_GetAdapterVendorId(AdapterList* list, int index)
+    {
+        return static_cast<int>(list->adapters[index].vendorID);
+    }
+
     // Names returned by Donut_GetAdapterName are invalid afterwards.
     DONUT_API void Donut_DestroyAdapterList(AdapterList* list)
     {
@@ -12141,6 +12147,31 @@ extern "C"
         dst[1] = static_cast<int>(luid.HighPart);
         return found ? 1 : 0;
     }
+
+    // The PCI vendor ID of the adapter the device was made on (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel); 0 if the API
+    // doesn't give it.
+    DONUT_API int Donut_GetDeviceVendorId(App* app)
+    {
+        nvrhi::IDevice* device = app->device();
+#if DONUT_WITH_VULKAN
+        if (device->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN)
+        {
+            auto* vulkanDeviceManager = static_cast<DeviceManager_VK*>(app->deviceManager.get());
+            return static_cast<int>(DeviceManagerVKAccess::PhysicalDevice(vulkanDeviceManager).getProperties().vendorID);
+        }
+#endif
+        int luid[2] = { 0, 0 };
+        if (!Donut_GetAdapterLuid(app, luid))
+            return 0;
+        Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+        DXGI_ADAPTER_DESC1 desc;
+        LUID adapterLuid = { static_cast<DWORD>(luid[0]), static_cast<LONG>(luid[1]) };
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) || FAILED(factory->EnumAdapterByLuid(adapterLuid, IID_PPV_ARGS(&adapter)))
+            || FAILED(adapter->GetDesc1(&desc)))
+            return 0;
+        return static_cast<int>(desc.VendorId);
+    }
 #else
     // Shared textures and adapter LUIDs are Windows-only; the wrappers in donut.ts call these on
     // every platform, so elsewhere they exist and report that there is none.
@@ -12168,6 +12199,19 @@ extern "C"
         (void)app;
         dst[0] = 0;
         dst[1] = 0;
+        return 0;
+    }
+
+    DONUT_API int Donut_GetDeviceVendorId(App* app)
+    {
+#if DONUT_WITH_VULKAN
+        if (app->device()->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN)
+        {
+            auto* vulkanDeviceManager = static_cast<DeviceManager_VK*>(app->deviceManager.get());
+            return static_cast<int>(DeviceManagerVKAccess::PhysicalDevice(vulkanDeviceManager).getProperties().vendorID);
+        }
+#endif
+        (void)app;
         return 0;
     }
 #endif

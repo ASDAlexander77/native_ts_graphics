@@ -48,9 +48,10 @@ export class SunShadows {
     /**
      * The maps, constants, layout and set; with -rtx, the TLAS the GL_RTX shaders trace (rtxScene) and the trees' meshes
      * and foliage their rays alpha-test the leaves with (rtxTrees), and the grass' template UVs and atlas (rtxGrass) too.
+     * rtxGrassInTlas false (-rtx's portable path: no grass in the TLAS): rtxGrass null, placeholders bound in its place.
      */
     init(rtxScene: AccelStructHandle | null, rtxTrees: RtxTrees | null, rtxGrass: RtxGrass | null, rtxTerrainHit: BufferHandle | null,
-        rtxTrainHit: BufferHandle | null, rtxStructureHit: BufferHandle | null): void {
+        rtxTrainHit: BufferHandle | null, rtxStructureHit: BufferHandle | null, rtxGrassInTlas: boolean): void {
         const app = this.app;
         for (let i = 0; i < SH_CASCADES; i++) {
             const t = app.createDepthTexture(SH_SIZE, SH_SIZE, Format.D32, 1.0, `SunShadow${i}`);
@@ -108,13 +109,20 @@ export class SunShadows {
             setDesc.bindRawBufferSRV(6, rtxTrees.texCoordBuffer());
             setDesc.bindTextureSRV(7, rtxTrees.foliageTexture());
             setDesc.bindSampler(1, this.app.createSamplerWithDesc(1, 1, 1, SamplerAddressMode.Clamp, 0.0, 0.0, 1000.0, 1.0));
-            if (!rtxGrass) {
+            if (rtxGrass) {
+                // (the grass' atlas through s1 too: clamped, linear)
+                setDesc.bindRawBufferSRV(8, rtxGrass.templateTable());
+                setDesc.bindRawBufferSRV(9, rtxGrass.uvTable());
+                setDesc.bindTextureSRV(10, rtxGrass.atlasTexture());
+            } else if (rtxGrassInTlas) {
                 throw new Error("-rtx: the shadow rays need the grass' templates");
+            } else {
+                // (no grass instance for a ray to hit, so never read)
+                const none = app.createRawBuffer(16, "RtxNoGrass");
+                setDesc.bindRawBufferSRV(8, none);
+                setDesc.bindRawBufferSRV(9, none);
+                setDesc.bindTextureSRV(10, rtxTrees.foliageTexture());
             }
-            // (the grass' atlas through s1 too: clamped, linear)
-            setDesc.bindRawBufferSRV(8, rtxGrass.templateTable());
-            setDesc.bindRawBufferSRV(9, rtxGrass.uvTable());
-            setDesc.bindTextureSRV(10, rtxGrass.atlasTexture());
             if (!rtxTerrainHit || !rtxTrainHit || !rtxStructureHit) {
                 throw new Error("-rtx: the reflection rays need the terrain's, the train's and the structures' hit records");
             }

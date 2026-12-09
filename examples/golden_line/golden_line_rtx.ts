@@ -91,9 +91,14 @@ export class RtxScene {
     private probeReadback: BufferHandle | null = null;
     private probeResults: int[] = [];
 
-    constructor(app: App, vulkan: boolean) {
+    // cluster BLASes for the terrain and the grass (RTX Mega Geometry); false: -rtx's portable path (the terrain's chunks
+    // as triangle BLASes, no grass)
+    private useClusters: boolean;
+
+    constructor(app: App, vulkan: boolean, useClusters: boolean) {
         this.app = app;
-        this.terrain = new RtxTerrain(vulkan);
+        this.useClusters = useClusters;
+        this.terrain = new RtxTerrain(app, vulkan, useClusters);
         for (let i = 0; i < 12; i++) {
             this.transform.push(<f32>0.0);
         }
@@ -101,17 +106,20 @@ export class RtxScene {
 
     /**
      * The TLAS and the cluster operations. Throws where ray tracing can't run (-rtx asked for it): no ray queries,
-     * D3D11; no cluster acceleration structures (on D3D12, main enables the raytracing preview before the device).
+     * D3D11; no cluster acceleration structures (on D3D12, main enables the raytracing preview before the device; the
+     * portable path makes none).
      */
     init() {
         if (!this.app.isFeatureSupported(Feature.RayQuery)) {
-            throw new Error("-rtx: ray tracing isn't available here (ray queries: an RTX GPU on D3D12 or Vulkan)");
+            throw new Error("-rtx: ray tracing isn't available here (ray queries: a ray-tracing GPU on D3D12 or Vulkan)");
         }
-        const clas = Clas.create(this.app.getNvrhiDevice());
-        if (clas.isNull()) {
-            throw new Error("-rtx: cluster acceleration structures aren't available here (D3D12 preview ClustersAndPTLASSupported, Vulkan VK_NV_cluster_acceleration_structure)");
+        if (this.useClusters) {
+            const clas = Clas.create(this.app.getNvrhiDevice());
+            if (clas.isNull()) {
+                throw new Error("-rtx: cluster acceleration structures aren't available here (D3D12 preview ClustersAndPTLASSupported, Vulkan VK_NV_cluster_acceleration_structure)");
+            }
+            this.clas = clas;
         }
-        this.clas = clas;
         this.tlas = this.app.createTopLevelAS(RTX_MAX_INSTANCES + RTX_GRASS_TILES + RTX_TREE_ROOM);
         if (this.tlas.isNull()) {
             throw new Error("-rtx: the top-level acceleration structure can't be made");
@@ -244,6 +252,11 @@ export class RtxScene {
     /** The streamed-out chunks freed so far (-rtx's long-ride test). */
     releasedChunks(): int {
         return this.terrain.released;
+    }
+
+    /** The terrain's chunks' kind of BLAS, for the log: "cluster" or "triangle". */
+    terrainBlasKind(): string {
+        return this.useClusters ? "cluster" : "triangle";
     }
 
     /**
@@ -400,9 +413,13 @@ export class RtxScene {
      */
     terrainFailure(cameraZ: number): string {
         const terrain = this.terrain;
-        console.log(`RTX: terrain ${terrain.instanceCount()} chunks as cluster BLASes, ${terrain.clusters} clusters, at most ${terrain.mostBuilds} built in a frame`);
+        if (terrain.useClusters) {
+            console.log(`RTX: terrain ${terrain.instanceCount()} chunks as cluster BLASes, ${terrain.clusters} clusters, at most ${terrain.mostBuilds} built in a frame`);
+        } else {
+            console.log(`RTX: terrain ${terrain.instanceCount()} chunks as triangle BLASes, ${terrain.clusters} clusters as geometries, at most ${terrain.mostBuilds} built in a frame`);
+        }
         if (terrain.built == 0) {
-            return "-rtx: no chunk is a cluster BLAS";
+            return "-rtx: no chunk is in a BLAS";
         }
         // (rays must hit it: the TLAS may hold a chunk they miss)
         const hits = this.probeHits(false);
