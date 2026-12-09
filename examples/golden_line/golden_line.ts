@@ -527,6 +527,9 @@ namespace GoldenLine {
         rtxTreeCap: int = RTX_TREE_CAP;
         // -rtxTreeBand <n>: the far trees' band (past 960 m) may take n instances (0 .. RTX_TREE_BAND_CAP; 0: none)
         rtxTreeBand: int = RTX_TREE_BAND_CAP;
+        // -rtxNoOmm (-rtx's portable path, -test): no opacity micromaps even where the GPU has them (the leaves alpha-tested
+        // by the rays, as where it hasn't)
+        rtxNoOmm = false;
         // -rtxGrassRadius <m>: the grass, wheat and reeds within it are in the TLAS (0 .. RTX_GRASS_MAX_RADIUS; 0: none)
         rtxGrassRadius = RTX_GRASS_RADIUS;
         // -rtxGrassCap <n> (-test): the ray-traced grass may take only n clumps (golden_line.rtx_grass_overflow)
@@ -603,6 +606,8 @@ namespace GoldenLine {
                 } else if (arg == "-rtxTreeCap" && i + 1 < this.argc) {
                     this.rtxTreeCap = parseInt(this[i + 1]);
                     i++;
+                } else if (arg == "-rtxNoOmm") {
+                    this.rtxNoOmm = true;
                 } else if (arg == "-rtxTreeBand" && i + 1 < this.argc) {
                     this.rtxTreeBand = parseInt(this[i + 1]);
                     i++;
@@ -826,7 +831,7 @@ namespace GoldenLine {
                 if (this.args.dlss5 && (this.args.rtxView != 0 || this.args.rtxSharpCheck)) {
                     throw new Error("-dlss5 can't be combined with -rtxView or -rtxSharpCheck (they check the scene before DLSS 5)");
                 }
-                const rtx = new RtxScene(app, this.args.api == GraphicsAPI.VULKAN);
+                const rtx = new RtxScene(app, this.args.api == GraphicsAPI.VULKAN, !this.args.rtxPortable);
                 rtx.init();
                 this.rtx = rtx;
                 // (the structures placed alone go into the reflection rays' scene as they stream)
@@ -953,6 +958,10 @@ namespace GoldenLine {
             this.trees.rtx = this.args.rtx;
             this.trees.rtxTreeCap = this.args.rtxTreeCap;
             this.trees.rtxTreeBand = this.args.rtxTreeBand;
+            // (the portable path: micromaps where the GPU has them, else the leaves alpha-tested by the rays)
+            this.trees.rtxMicromaps = !this.args.rtxPortable
+                || (!this.args.rtxNoOmm && app.isFeatureSupported(Feature.RayTracingOpacityMicromap));
+            this.grass.rtxCasters = !this.args.rtxPortable;
             this.grass.rtx = this.args.rtx;
             this.grass.rtxVulkan = this.args.api == GraphicsAPI.VULKAN;
             this.grass.rtxGrassRadius = this.args.rtxGrassRadius;
@@ -1016,7 +1025,7 @@ namespace GoldenLine {
             const rtxStructures = this.structures.rtxScene;
             this.shadows.init(rtxScene ? rtxScene.topLevelAS() : null, this.trees.rtxTrees, this.grass.rtxGrass,
                 rtxScene ? rtxScene.terrainHitBuffer() : null, rtxScene ? rtxScene.trainHitBuffer() : null,
-                rtxStructures ? rtxStructures.hitBuffer() : null);
+                rtxStructures ? rtxStructures.hitBuffer() : null, !this.args.rtxPortable);
             const shadowLayout = this.shadows.layout as BindingLayoutHandle;
             const shadowSet = this.shadows.set.handle;
             this.trees.setShadows(shadowLayout, shadowSet);
@@ -1569,6 +1578,10 @@ namespace GoldenLine {
          * some are there on the default opening with the rays on (rays false: none).
          */
         rtxGrassFailure(expectGrass: boolean): string {
+            if (this.args.rtxPortable) {
+                console.log("RTX: grass not in the TLAS (portable path)");
+                return "";
+            }
             const grass = this.grass.rtxGrass;
             if (!grass) {
                 return "-rtx: the grass isn't in the ray-tracing scene";
@@ -1610,7 +1623,7 @@ namespace GoldenLine {
                 return "-rtx: the trees aren't in the ray-tracing scene";
             }
             rtxTrees.readCounts();
-            console.log(`RTX: trees ${rtxTrees.nearCount} near, ${rtxTrees.farCount} far, ${rtxTrees.overflow} over the ${rtxTrees.cap} room; band ${rtxTrees.bandCount} (at most ${rtxTrees.bandPeak}), ${rtxTrees.bandDropped} over its room`);
+            console.log(`RTX: trees ${rtxTrees.nearCount} near, ${rtxTrees.farCount} far, ${rtxTrees.overflow} over the ${rtxTrees.cap} room; band ${rtxTrees.bandCount} (at most ${rtxTrees.bandPeak}), ${rtxTrees.bandDropped} over its room${rtxTrees.micromaps ? "" : "; leaves alpha-tested, no micromaps"}`);
             if (rtxTrees.overflow > 0) {
                 return `-rtx: ${rtxTrees.overflow} trees didn't fit the TLAS's ${rtxTrees.cap}`;
             }
@@ -2703,6 +2716,7 @@ namespace GoldenLine {
         const rtxQualityAt = args.rtxQualityAt;
         const rtxQualityAtValue = args.rtxQualityAtValue;
         const rtxGrassRadius = args.rtxGrassRadius;
+        const rtxPortable = args.rtxPortable;
         const rtxQuality = args.rtxQuality;
         const bridgePreset = args.ride.preset == "bridge";
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
@@ -2731,7 +2745,7 @@ namespace GoldenLine {
         // -rtx: the streamed-out chunks whose BLASes were freed (golden_line.rtx_director's check)
         const rtxScene = pass.rtx;
         if (rtxScene) {
-            console.log(`RTX: ${rtxScene.releasedChunks()} chunk cluster BLASes released`);
+            console.log(`RTX: ${rtxScene.releasedChunks()} chunk ${rtxScene.terrainBlasKind()} BLASes released`);
             console.log(`RTX: ${rtxScene.slotsReusedEarly()} terrain hit slots reused early`);
             console.log(pass.rtxStructuresLine());
         }
@@ -2817,7 +2831,8 @@ namespace GoldenLine {
                         failure = checkRtxTrees(app);
                     }
                     // (the boxes are the default radius')
-                    if (failure == "" && rtxGrassRadius == RTX_GRASS_RADIUS) {
+                    // (none on the portable path: no grass in the TLAS)
+                    if (failure == "" && rtxGrassRadius == RTX_GRASS_RADIUS && !rtxPortable) {
                         failure = checkRtxGrass(app);
                     }
                     if (failure == "" && pass.rtxReflections) {

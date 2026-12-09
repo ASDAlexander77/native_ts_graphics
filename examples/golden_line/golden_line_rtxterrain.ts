@@ -6,9 +6,14 @@
 // need now, else one queued chunk a frame (the nearest first), so streaming ahead never builds more than one at once. See
 // docs/superpowers/specs/2026-12-07-golden-line-rtx-showcase-design.md.
 //
+// Without clusters (-rtx's portable path, docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md) the same
+// clusters become the geometries of one plain triangle BLAS per chunk, built on the same budget: a hit's geometry index is
+// then its cluster and its primitive index the cluster's triangle, as the cluster BLASes give them, so the hit records and
+// the shaders are the same.
+//
 // Imported with `import { RtxTerrain } from "./golden_line_rtxterrain";` (from examples/golden_line/).
 
-import { CommandList, SceneAccelStructs } from "../../core/donut";
+import { AccelStructBuildFlags, App, CommandList, SceneAccelStructs, TriangleBlas } from "../../core/donut";
 import { Clas } from "../../core/clas";
 import { toInt32 } from "./golden_line_world";
 
@@ -174,17 +179,22 @@ class RtxTerrainChunk {
     // the CLAS-from-triangles and cluster-BLAS operations, for this chunk's counts
     clasOp: int[] = [];
     blasOp: int[] = [];
+    // without clusters: its triangle BLAS (the buffers below but the vertices and indices null)
+    blas: TriangleBlas = new TriangleBlas(null);
     constructor(public index: int, public z0: number, public clusters: int, public vertexBuffer: BufferHandle,
-        public indexBuffer: BufferHandle, public clasArgs: BufferHandle, public clasAddresses: BufferHandle,
-        public clasStorage: BufferHandle, public blasArgs: BufferHandle, public blasStorage: BufferHandle,
-        public blasAddress: BufferHandle) {
+        public indexBuffer: BufferHandle, public clasArgs: BufferHandle | null, public clasAddresses: BufferHandle | null,
+        public clasStorage: BufferHandle | null, public blasArgs: BufferHandle | null, public blasStorage: BufferHandle | null,
+        public blasAddress: BufferHandle | null) {
     }
 }
 
-/** The terrain chunks as cluster BLASes. */
+/** The terrain chunks as cluster BLASes (or triangle BLASes, without clusters). */
 @final
 export class RtxTerrain {
+    private app: App;
     private vulkan: boolean;
+    // cluster BLASes (RTX Mega Geometry); false: a triangle BLAS per chunk, a geometry per cluster
+    readonly useClusters: boolean;
     private chunks: RtxTerrainChunk[] = [];
     // the scratch the builds share, grown to the largest chunk's (the old one held by the TLAS for frames in flight)
     private scratch: BufferHandle | null = null;
@@ -207,8 +217,10 @@ export class RtxTerrain {
     private builds: int = 0;
     slotsReusedEarly: int = 0;
 
-    constructor(vulkan: boolean) {
+    constructor(app: App, vulkan: boolean, useClusters: boolean) {
+        this.app = app;
         this.vulkan = vulkan;
+        this.useClusters = useClusters;
     }
 
     /** An operation's result storage and scratch sizes (this.sizes), from the CPU's query; throws if it gives none. */
@@ -279,7 +291,8 @@ export class RtxTerrain {
     /**
      * A streamed chunk's ground: its positions (3 floats a vertex, chunk-local: z from z0) and indices cut into clusters,
      * their vertices, indices and arguments uploaded into commandList, the chunk queued for its builds; its hit records
-     * (from its vertices' normals, colours and extras: TerrainMesh's) into a slot of the pool.
+     * (from its vertices' normals, colours and extras: TerrainMesh's) into a slot of the pool. Without clusters, clas is
+     * the null one: the clusters' vertices and indices become a triangle BLAS's geometries.
      */
     addChunk(commandList: CommandList, tlas: SceneAccelStructs, clas: Clas, index: int, z0: number, positions: f32[], indices: int[],
         normals: f32[], colors: f32[], extras: f32[]) {
@@ -433,6 +446,10 @@ export class RtxTerrain {
         commandList.writeBufferAt(pool, slotAt, Ref(hitClusters[0]), hitClusters.length * 4);
         commandList.writeBufferAt(pool, slotAt + HIT_TRIANGLES_AT, Ref(hitTriangles[0]), hitTriangles.length * 4);
         commandList.writeBufferAt(pool, slotAt + HIT_VERTICES_AT, Ref(hitVertices[0]), hitVertices.length * 4);
+        if (!this.useClusters) {
+            this.addTriangleChunk(commandList, index, z0, slot, meta, clusterVertices, clusterIndices);
+            return;
+        }
 
         // the buffers, and the arguments pointing into them
         const vertexBuffer = clas.createBuffer(clusterVertices.length * 4, "RtxTerrainVertices");
@@ -546,13 +563,62 @@ export class RtxTerrain {
         }
     }
 
+    /**
+     * addChunk without clusters: the clusters (meta: per cluster its triangles, vertices, first vertex float and first
+     * index byte) as the geometries of one triangle BLAS, their 8-bit local indices widened to 32 bits, each cluster's
+     * 16-byte aligned; queued for its build.
+     */
+    private addTriangleChunk(commandList: CommandList, index: int, z0: number, slot: int, meta: int[], clusterVertices: f32[],
+        clusterIndices: int[]) {
+        const app = this.app;
+        const clusters = meta.length / 4;
+        const indices32: int[] = [];
+        const firsts: int[] = [];
+        for (let c = 0; c < clusters; c++) {
+            firsts.push(indices32.length);
+            const count = meta[c * 4] * 3;
+            const at = meta[c * 4 + 3];
+            for (let k = 0; k < count; k++) {
+                const byte = at + k;
+                indices32.push((clusterIndices[byte >> 2] >> ((byte & 3) * 8)) & 0xFF);
+            }
+            while ((indices32.length % 4) != 0) {
+                indices32.push(0);
+            }
+        }
+        const vertexBuffer = app.createAccelStructInputBuffer(clusterVertices.length * 4, "RtxTerrainVertices");
+        const indexBuffer = app.createAccelStructInputBuffer(indices32.length * 4, "RtxTerrainIndices");
+        commandList.writeBuffer(vertexBuffer, Ref(clusterVertices[0]), clusterVertices.length * 4);
+        commandList.writeBuffer(indexBuffer, Ref(indices32[0]), indices32.length * 4);
+        const blas = app.createEmptyTriangleBlas("RtxTerrainChunk");
+        for (let c = 0; c < clusters; c++) {
+            // (the cluster's vertices from its first; its triangles' indices local to them)
+            blas.addGeometry(indexBuffer, firsts[c] * 4, meta[c * 4] * 3, vertexBuffer, meta[c * 4 + 2] * 4, meta[c * 4 + 1], 12, null);
+        }
+        const chunk = new RtxTerrainChunk(index, z0, clusters, vertexBuffer, indexBuffer, null, null, null, null, null, null);
+        chunk.blas = blas;
+        chunk.slot = slot;
+        this.chunks.push(chunk);
+    }
+
     private buildChunk(commandList: CommandList, clas: Clas, chunk: RtxTerrainChunk) {
+        if (!this.useClusters) {
+            if (chunk.blas.build(this.app, commandList, AccelStructBuildFlags.PreferFastTrace) == 0) {
+                throw new Error(`-rtx: terrain chunk ${chunk.index}'s acceleration structure can't be built`);
+            }
+            chunk.built = true;
+            this.built++;
+            this.clusters += chunk.clusters;
+            return;
+        }
         const argInts = this.vulkan ? VK_CLAS_ARGS_INTS : CLAS_ARGS_INTS;
         const scratch = this.scratch as BufferHandle;
-        clas.executeOperation(commandList.handle, Ref(chunk.clasOp[0]), chunk.clasArgs, 0.0, argInts * 4, null, chunk.clasStorage,
-            scratch, chunk.clasAddresses, 0.0, null, 0.0, chunk.vertexBuffer, chunk.indexBuffer);
-        clas.executeOperation(commandList.handle, Ref(chunk.blasOp[0]), chunk.blasArgs, 0.0, BLAS_ARGS_INTS * 4, null, chunk.blasStorage,
-            scratch, chunk.blasAddress, 0.0, null, 0.0, chunk.clasAddresses, chunk.clasStorage);
+        clas.executeOperation(commandList.handle, Ref(chunk.clasOp[0]), chunk.clasArgs as BufferHandle, 0.0, argInts * 4, null,
+            chunk.clasStorage as BufferHandle, scratch, chunk.clasAddresses as BufferHandle, 0.0, null, 0.0, chunk.vertexBuffer,
+            chunk.indexBuffer);
+        clas.executeOperation(commandList.handle, Ref(chunk.blasOp[0]), chunk.blasArgs as BufferHandle, 0.0, BLAS_ARGS_INTS * 4, null,
+            chunk.blasStorage as BufferHandle, scratch, chunk.blasAddress as BufferHandle, 0.0, null, 0.0, chunk.clasAddresses as BufferHandle,
+            chunk.clasStorage as BufferHandle);
         chunk.built = true;
         this.built++;
         this.clusters += chunk.clusters;
@@ -566,11 +632,23 @@ export class RtxTerrain {
         for (let k = 0; k < this.chunks.length; k++) {
             const chunk = this.chunks[k];
             if (chunk.index == index) {
-                const buffers: BufferHandle[] = [chunk.vertexBuffer, chunk.indexBuffer, chunk.clasArgs, chunk.clasAddresses,
-                    chunk.clasStorage, chunk.blasArgs, chunk.blasStorage, chunk.blasAddress];
-                for (const buffer of buffers) {
-                    tlas.holdTopLevelASBuffer(buffer);
-                    clas.releaseBuffer(buffer);
+                if (this.useClusters) {
+                    const buffers: BufferHandle[] = [chunk.vertexBuffer, chunk.indexBuffer, chunk.clasArgs as BufferHandle,
+                        chunk.clasAddresses as BufferHandle, chunk.clasStorage as BufferHandle, chunk.blasArgs as BufferHandle,
+                        chunk.blasStorage as BufferHandle, chunk.blasAddress as BufferHandle];
+                    for (const buffer of buffers) {
+                        tlas.holdTopLevelASBuffer(buffer);
+                        clas.releaseBuffer(buffer);
+                    }
+                } else {
+                    // (the TLAS holds the BLAS itself for the frames in flight, and its input buffers by holdTopLevelASBuffer)
+                    tlas.holdTopLevelASBuffer(chunk.vertexBuffer);
+                    tlas.holdTopLevelASBuffer(chunk.indexBuffer);
+                    this.app.releaseResource(chunk.vertexBuffer);
+                    this.app.releaseResource(chunk.indexBuffer);
+                    if (!chunk.blas.isNull()) {
+                        this.app.releaseObject(chunk.blas.handle);
+                    }
                 }
                 if (chunk.built) {
                     this.released++;
@@ -604,7 +682,11 @@ export class RtxTerrain {
             t[10] = <f32>1.0;
             t[11] = <f32>(chunk.z0 - originZ);
             // (its ID: kind 0, its hit records' slot)
-            tlas.addTopLevelASInstanceFromAddress(chunk.blasAddress, 0, mask, chunk.slot, flags, Ref(t[0]));
+            if (this.useClusters) {
+                tlas.addTopLevelASInstanceFromAddress(chunk.blasAddress as BufferHandle, 0, mask, chunk.slot, flags, Ref(t[0]));
+            } else {
+                tlas.addInstanceWithTransform(chunk.blas.getAccelStruct(), mask, chunk.slot, flags, Ref(t[0]));
+            }
         }
     }
 

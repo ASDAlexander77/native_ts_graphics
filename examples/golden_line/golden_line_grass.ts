@@ -42,6 +42,9 @@ export class GrassRenderer {
     /** -rtx (before init): the ray-traced grass' radius (m) and the most clumps it may take (-rtxGrassRadius, -rtxGrassCap). */
     rtxGrassRadius = RTX_GRASS_RADIUS;
     rtxGrassCap: int = RTX_GRASS_CAP;
+    /** -rtx (before init): the grass in the ray-tracing scene, casting the sun's shadows by rays (false: -rtx's portable
+     * path, no clusters to build it from; the grass casts no shadow then, as without -rtx). */
+    rtxCasters = true;
     /** -rtx: the grass near the camera in the ray-tracing scene (golden_line_rtxgrass.ts), made by init. */
     rtxGrass: RtxGrass | null = null;
 
@@ -146,7 +149,7 @@ export class GrassRenderer {
         this.counterBuffer = app.createRWStructuredBuffer(4, GRASS_BUCKETS, "GrassCounters");
         this.globalsBuffer = app.createVolatileConstantBuffer(GRASS_GLOBAL_FLOATS * 4, "GrassGlobals");
         this.reedBuffer = app.createStructuredBuffer(16, REED_CAPACITY * 2, "Reeds");
-        if (this.rtx) {
+        if (this.rtx && this.rtxCasters) {
             const rtxGrass = new RtxGrass(app, this.rtxVulkan);
             rtxGrass.radius = this.rtxGrassRadius;
             rtxGrass.cap = Math.max(0, Math.min(this.rtxGrassCap, RTX_GRASS_CAP));

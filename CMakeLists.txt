@@ -4038,6 +4038,36 @@ if (FSR_SDK_FOUND AND DONUT_WITH_DLSS AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR 
         PASS_REGULAR_EXPRESSION "-rtxPortable can't be combined with -dlss5"
         LABELS dx12
         TIMEOUT 300)
+    # the opening take: the terrain's chunks as triangle BLASes (the portable path's; the probe's rays hit and shade
+    # them), the trees in the TLAS, no grass in it, and the shadow, tree and train-reflection checks of the RTX path;
+    # then without micromaps (the leaves alpha-tested by the rays, as where the GPU has none). (One wildcard across
+    # lines per pattern: CMake's regex backtracks without end on two over the -test log.)
+    set(GOLDEN_LINE_RTXP_TERRAIN "RTX: terrain [1-9][0-9]* chunks as triangle BLASes[^\r\n]*[\r\n]+RTX terrain probe: 18 of 18 rays hit the terrain[\r\n]+RTX terrain hits: 18 of 18 shaded[\r\n]+")
+    set(GOLDEN_LINE_RTXP_CHECKS "[\r\n]+RTX: grass not in the TLAS [(]portable path[)][\r\n]+RTX shadow: [^\r\n]*[\r\n]+RTX tree shadow: [^\r\n]*[\r\n]+RTX crown: [^\r\n]*[\r\n]+RTX train reflections: [^\r\n]*(.|[\r\n])*Test PASSED")
+    add_tslang_example_test(golden_line SUFFIX rtxp ARGS -rtxPortable)
+    set_tests_properties(golden_line.rtxp.dx12 golden_line.rtxp.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room${GOLDEN_LINE_RTXP_CHECKS}")
+    add_tslang_example_test(golden_line SUFFIX rtxp_no_omm ARGS -rtxPortable -rtxNoOmm)
+    set_tests_properties(golden_line.rtxp_no_omm.dx12 golden_line.rtxp_no_omm.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room; leaves alpha-tested, no micromaps${GOLDEN_LINE_RTXP_CHECKS}")
+    # the river reflects by rays (no mirror pass); the lighting rays' sky visibility
+    add_tslang_example_test(golden_line SUFFIX rtxp_river ARGS -rtxPortable -preset bridge)
+    set_tests_properties(golden_line.rtxp_river.dx12 golden_line.rtxp_river.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX river: bank [0-9.]+ [^\r\n]*, viaduct [0-9.]+ [^\r\n]*, mirror passes 0[\r\n]+Test PASSED")
+    add_tslang_example_test(golden_line SUFFIX rtxp_sky_visibility ARGS -rtxPortable -rtxView 4)
+    set_tests_properties(golden_line.rtxp_sky_visibility.dx12 golden_line.rtxp_sky_visibility.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX sky visibility: [^\r\n]*lighting 1[\r\n]+RTX sky visibility: canopy [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
+    # a minute of the director's ride: streamed-out chunks' triangle BLASes freed past the frames in flight
+    foreach(api dx12 vk)
+        add_test(NAME golden_line.rtxp_director.${api}
+            COMMAND golden_line -${api} -debug -rtxPortable -director -hiddenWindow 3600
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtxp_director.${api} PROPERTIES
+            FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: [^\r\n]* frames, [0-9]+ resets[^\r\n]*[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
+            LABELS ${api}
+            TIMEOUT 300)
+    endforeach()
 endif()
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,
