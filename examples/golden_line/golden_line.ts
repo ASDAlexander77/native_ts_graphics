@@ -6,12 +6,10 @@ import { Args } from "../../core/args";
 import { TestCheck } from "../../core/test_check";
 import {
     World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, linearFromHex,
-    lerp, smoothstep, deg, TerrainBuilder, TerrainMesh,
+    lerp, smoothstep, deg, TerrainMesh,
 } from "./golden_line_world";
-import { TreeBuilder } from "./golden_line_trees";
-import { GroundStrip, GroundStripBuilder } from "./golden_line_grasscore";
 import { WATER_SEG_BEHIND, WATER_SEG_AHEAD } from "./golden_line_watercore";
-import { SkGround, skBuildGround } from "./golden_line_structkit";
+import { ChunkJob, JUMP_BEHIND, JUMP_AHEAD, STREAM_BUDGET_MS, STREAM_TRAVEL_BUDGET_MS } from "./golden_line_stream";
 import { CLOUD_AMOUNT, COLORS, C_CLOUD_LIT, C_CLOUD_SHADE, C_FOG_AWAY, C_FOG_SUN, C_GLOW, C_HEMI_GROUND, C_HEMI_SKY, C_HORIZON_AWAY, C_HORIZON_SUN, C_MID, C_SUN, C_ZENITH, EXPOSURE, FOG_DENSITY, GLOW, GROUND_FILL, G_BOUNCE, G_CAMERA_FORWARD, G_CAMERA_POS, G_CAMERA_RIGHT, G_CAMERA_UP, G_CLOUD_LIT, G_CLOUD_SHADE, G_CLOUD_SHIFT, G_FLOATS, G_FOG_AWAY, G_FOG_SUN, G_GLOW, G_GROUND_BOUNCE, G_HEAD_DIR, G_HEAD_POS, G_HEMI_GROUND, G_HEMI_SKY, G_HORIZON_AWAY, G_HORIZON_SUN, G_LIGHT_DIR, G_MID, G_MIRROR, G_RIDGE_SHIFT, G_SUN_COLOR, G_SUN_DIR, G_TONE, G_VALLEY, G_ZENITH, HEMI_INTENSITY, KEYS, KEY_COLORS, KEY_COUNT, KEY_NUMBERS, LAMPS, PACE_SECONDS, PACE_TO, RIDGE_AT, RIDGE_DRIFT, RIDGE_TILE, STARS, SUN_ELEVATION, SUN_INTENSITY, TimeOfDay, VALLEY_DENSITY, VERTEX_FLOATS } from "./golden_line_sky";
 import { TreeRenderer } from "./golden_line_vegetation";
 import { VEG_CLEAR_NONE, VEG_CLEAR_BRIDGE, VEG_CLEAR_TRACKSIDE, VEG_CLEAR_DRONE } from "./golden_line_treecore";
@@ -462,10 +460,6 @@ namespace GoldenLine {
     const BEHIND = 1100.0;
     const AHEAD = 2500.0;
     const KEEP_MARGIN = 220.0;
-    // what the director waits for about the place it sends the train to (RideCore.stepShot's streamedAround):
-    // built at once after the jump if it is still missing there, the rest streamed on
-    const JUMP_BEHIND = 420.0;
-    const JUMP_AHEAD = 1000.0;
 
     // The original's camera: 0.5 m to 14 km.
     const Z_NEAR = 0.5;
@@ -626,68 +620,6 @@ namespace GoldenLine {
             public indexCount: int, public castStart: int, public castCount: int) {
         }
     }
-
-    // A streamed chunk's CPU work, a piece a step, so that it can be spread over frames: its terrain mesh, its
-    // trees, its track's ground; what is left (the uploads, the planting and the lineside plan) is done at once
-    // when it goes in (GroundAndSkyPass.commitChunk).
-    @final
-    class ChunkJob {
-        private stage = 0;
-        private terrain: TerrainBuilder | null;
-        readonly trees: TreeBuilder;
-        private strip: GroundStripBuilder;
-        mesh: Shared<TerrainMesh> | null = null;
-        ground: SkGround | null = null;
-
-        constructor(world: Shared<World>, public readonly index: int) {
-            this.terrain = world.value.chunkBuilder(index);
-            this.trees = new TreeBuilder(world, index);
-            this.strip = new GroundStripBuilder(index);
-        }
-
-        /** Only the commit is left. */
-        get ready(): boolean {
-            return this.stage >= 4;
-        }
-
-        /** The grass's ground strip, given up. */
-        takeStrip(): GroundStrip {
-            return this.strip.takeStrip();
-        }
-
-        /** One piece; true once only the commit is left. */
-        step(world: World): boolean {
-            if (this.stage == 0) {
-                const terrain = this.terrain;
-                if (terrain && terrain.step(world.terrain)) {
-                    this.mesh = new Shared(terrain.takeMesh());
-                    this.terrain = null;
-                    this.stage++;
-                }
-            } else if (this.stage == 1) {
-                if (this.trees.step()) {
-                    this.stage++;
-                }
-            } else if (this.stage == 2) {
-                const mesh = this.mesh;
-                if (mesh) {
-                    this.ground = skBuildGround(world.terrain, mesh.value, this.index);
-                }
-                this.stage++;
-            } else if (this.stage == 3) {
-                const mesh = this.mesh;
-                if (!mesh || this.strip.step(world, mesh.value)) {
-                    this.stage++;
-                }
-            }
-            return this.ready;
-        }
-    }
-
-    // A frame's time for building the world ahead (ms: the chunks, the water and the structures between them), and
-    // while the director's cut waits for it.
-    const STREAM_BUDGET_MS = 5.0;
-    const STREAM_TRAVEL_BUDGET_MS = 10.0;
 
     @final
     class GroundAndSkyPass extends RideCore {
@@ -1757,7 +1689,7 @@ namespace GoldenLine {
                 rtx.addChunk(commandList, index, mesh.z0, mesh.position, indices, mesh.normal, mesh.color, mesh.extra);
             }
             this.trees.addChunkBuilt(commandList, index, mesh, job.trees.out);
-            this.grass.addChunkStrip(index, shared, job.takeStrip());
+            this.grass.addChunkFrom(index, shared, job.strip);
             // (its farm, if it has one, sited by the tree planting on the trees before any were cleared)
             this.structures.addChunkGround(commandList, index, shared, this.trees.farmSite(), ground);
             this.train.addChunk(index, shared);

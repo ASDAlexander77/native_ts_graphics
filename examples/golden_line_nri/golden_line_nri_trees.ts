@@ -12,6 +12,7 @@ import {
     NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriTexture, NriTextureLevels,
 } from "../../core/nri";
 import { World, TerrainMesh } from "../golden_line/golden_line_world";
+import { TreeChunk } from "../golden_line/golden_line_trees";
 import { PROTO_COUNT } from "../golden_line/golden_line_treegen";
 import { LsFarmSite } from "../golden_line/golden_line_lineside";
 import { MipLevel, barkChain, foliageChain } from "../golden_line/golden_line_textures";
@@ -529,6 +530,15 @@ export class NriTrees {
     // Plants chunk `index`'s trees (TreeCore.plant) into its slot of the trees buffer.
     addChunk(index: int, mesh: TerrainMesh) {
         const planted = this.core.plant(index, mesh);
+        const treeBuffer = this.treeBuffer;
+        if (planted && planted.count > 0 && treeBuffer) {
+            treeBuffer.write(planted.slot * VEG_SLOT_CAP * 32, Ref(planted.data[0]), planted.count * 32);
+        }
+    }
+
+    // addChunk's, with the chunk's trees already worked out (TreeBuilder, a piece at a time).
+    addChunkBuilt(index: int, mesh: TerrainMesh, trees: TreeChunk) {
+        const planted = this.core.plantBuilt(index, mesh, trees);
         const treeBuffer = this.treeBuffer;
         if (planted && planted.count > 0 && treeBuffer) {
             treeBuffer.write(planted.slot * VEG_SLOT_CAP * 32, Ref(planted.data[0]), planted.count * 32);

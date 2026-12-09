@@ -19,6 +19,7 @@ import { TN_STRIDE } from "../golden_line/golden_line_tunnel";
 import { SG_ATLAS_W, SG_ATLAS_H, SG_ATLAS_LEVELS, SG_FLOATS } from "../golden_line/golden_line_signs";
 import { surfaceLayer, surfaceChain, SURF_LAYERS } from "../golden_line/golden_line_surfaces";
 import { LsFarmSite } from "../golden_line/golden_line_lineside";
+import { SkGround } from "../golden_line/golden_line_structkit";
 import {
     StructureCore, ST_BUILT_FLOATS, ST_TRACK_FLOATS, ST_WIRE_CAP, ST_LEAF_FLOATS, ST_BANK_FLOATS, ST_IVY_SIZE, ST_IVY_LEVELS,
     ST_PLAIN_FLOATS, ST_TOWN_SLOTS, ST_GLOBAL_FLOATS, SP_TRACK, SP_TRACK_MIRROR, SP_BUILT, SP_BUILT_MIRROR, SP_TWO, SP_MASONRY,
@@ -628,8 +629,22 @@ export class NriStructures {
         this.core.addChunk(index, shared, farm);
     }
 
+    /** addChunk's, with the chunk's ground (skBuildGround) already worked out. */
+    addChunkGround(index: int, shared: Shared<TerrainMesh>, farm: LsFarmSite, ground: SkGround) {
+        this.core.addChunkGround(index, shared, farm, ground);
+    }
+
     removeChunk(index: int) {
         this.core.removeChunk(index);
+    }
+
+    /**
+     * Where the director is about to send the train (true z; NaN: nowhere), whose structures are built ahead
+     * too, and when the frame's time for a build step runs out (Date.now()'s; NaN: never): StructureCore's.
+     */
+    setElsewhere(z: number, deadline: number): void {
+        this.core.elsewhereZ = z;
+        this.core.streamDeadline = deadline;
     }
 
     /** How far a camera (true world position) is inside a bore, 0..1 (StructureCore.tunnelFactor). */

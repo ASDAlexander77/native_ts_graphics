@@ -703,6 +703,11 @@ export class GrassCore {
         this.chunks.push(chunk);
     }
 
+    // addChunkStrip's, the strip taken from its finished builder.
+    addChunkFrom(index: int, mesh: Shared<TerrainMesh>, builder: GroundStripBuilder) {
+        this.addChunkStrip(index, mesh, builder.takeStrip());
+    }
+
     removeChunk(index: int) {
         // The other chunks stay, in order, compacted in place.
         const chunks = this.chunks;

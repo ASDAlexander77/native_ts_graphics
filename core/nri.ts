@@ -3398,7 +3398,8 @@ export class NriSample {
     // it's closed. Returns 0, or 1 if the command line or the initialization failed.
     // The command line is NRIFramework's (--api=D3D12, --debugAPI, --frameNum=<n>, --help, ...), with
     // the examples' options translated to it: -dx11, -dx12, -vk (--api), -debug (--debugAPI
-    // --debugNRI), -test (renders testFrames frames, unfocused too, see Nri_IsTest), -testOutput <file>
+    // --debugNRI), -test (renders testFrames frames, unfocused too, see Nri_IsTest), -hiddenWindow <n> (n
+    // frames at the clock's pace in a window never shown), -windowSize <w> <h>, -testOutput <file>
     // (Nri_ReadBufferRGBA8 saves the frame it reads there, as PNG). V-sync is on.
     // (Nri_RunSample)
     run(argc: int, argv: Ref<string>, title: string, testFrames: int): int {
