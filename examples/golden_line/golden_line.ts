@@ -33,7 +33,7 @@ import { litMirrorShader, maskGuides, setRtxSplit } from "./golden_line_rtxshade
 import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
 import { RTX_TREE_BAND_CAP, RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { RTX_GRASS_CAP, RTX_GRASS_MAX_RADIUS, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
-import { GpuProfile, PROFILE_DENOISE, PROFILE_DLSS5, PROFILE_FRAME, PROFILE_UPSCALE } from "./golden_line_profile";
+import { GpuProfile, PROFILE_DENOISE, PROFILE_DLSS5, PROFILE_FRAME, PROFILE_SCENE, PROFILE_UPSCALE } from "./golden_line_profile";
 import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -2571,9 +2571,18 @@ namespace GoldenLine {
             if (guided) {
                 guided.clearGuides(commandList);
             }
+            // (-profile: the lit scene's span)
+            const sceneProfile = this.profile;
+            if (sceneProfile) {
+                sceneProfile.begin(commandList, PROFILE_SCENE);
+            }
             this.drawWorld(frame, hdrFramebuffer, originZ, true);
             // The water over the lit bed, after the sky (three draws transparent things last).
             this.water.draw(commandList, frame, hdrFramebuffer, originZ, this.shadows.set);
+            const sceneProfileEnd = this.profile;
+            if (sceneProfileEnd) {
+                sceneProfileEnd.end(commandList, PROFILE_SCENE);
+            }
             // The birds (before the steam, which may pass in front), the plume's shadow on the land, then the
             // steam over everything (none of them in the mirror).
             // (-rtx: after DLSS-RR, over its output)
@@ -2611,7 +2620,7 @@ namespace GoldenLine {
                             profile.begin(commandList, PROFILE_DENOISE);
                         }
                         evaluator.denoise(commandList, hdr, guideDepth, guideMotion, this.rtxWorldToView, this.rtxViewToClip, jitterX, jitterY,
-                            reset, frame, Z_FAR, originZ);
+                            reset, frame, Z_FAR, originZ, profile);
                         if (profile) {
                             profile.end(commandList, PROFILE_DENOISE);
                         }

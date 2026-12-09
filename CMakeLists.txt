@@ -4023,7 +4023,7 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
                 WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
             set_tests_properties(golden_line.rtx_profile.${api} PROPERTIES
                 FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
-                PASS_REGULAR_EXPRESSION "DLSS 5 ran [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[\r\n]+Profile ride 1280x720: 2280 frames, GPU frame ([0-9]|1[0-5])\\.[0-9]+ ms average, [0-9.]+ ms worst; wall [0-9.]+ ms average, [0-9.]+ ms worst, [0-9]+ over 33\\.3 ms; DLSS 5 [0-9]+\\.[0-9]+ ms"
+                PASS_REGULAR_EXPRESSION "DLSS 5 ran [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[\r\n]+Profile ride 1280x720: 2280 frames, GPU frame ([0-9]|1[0-5])\\.[0-9]+ ms average, [0-9.]+ ms worst. wall [0-9.]+ ms average, [0-9.]+ ms worst, [0-9]+ over 33\\.3 ms. DLSS 5 [0-9]+\\.[0-9]+ ms, upscale [0-9.]+ ms, denoise - ms, scene [0-9.]+ ms, NRD - ms, terrain [0-9.]+ ms"
                 LABELS ${api}
                 RUN_SERIAL TRUE
                 TIMEOUT 300)
@@ -4105,9 +4105,12 @@ endif()
 if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     # (a build with FSR but without NRD: the tests take the rays' raw shadow, as -rtx's default would throw there)
     set(GL_RTXP_SIGMA "")
+    # (-profile's NRD span: timed where NRD runs, "-" where it doesn't)
+    set(GL_RTXP_NRD_MS "[0-9.]+")
     set(GL_RTXP_SPLIT "SIGMA, lighting and reflections REBLUR, [1-9][0-9]* composites[\r\n]+RTX: NRD [0-9.]+ SIGMA[+]REBLUR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets")
     if (NOT NRD_SDK_FOUND)
         set(GL_RTXP_SIGMA -rtxSigma 0 -rtxReblur 0)
+        set(GL_RTXP_NRD_MS "-")
         set(GL_RTXP_SPLIT "raw visibility, lighting and reflections raw, [1-9][0-9]* composites")
     endif()
     # NRD (WITH_NRD_SDK): the portable path's denoiser, made with the FSR context at the render size
@@ -4204,7 +4207,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
         PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room${GOLDEN_LINE_RTXP_CHECKS}")
     add_tslang_example_test(golden_line SUFFIX rtxp_no_omm ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxNoOmm)
     set_tests_properties(golden_line.rtxp_no_omm.dx12 golden_line.rtxp_no_omm.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room; leaves alpha-tested, no micromaps${GOLDEN_LINE_RTXP_CHECKS}")
+        PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room. leaves alpha-tested, no micromaps${GOLDEN_LINE_RTXP_CHECKS}")
     # the river reflects by rays (no mirror pass); the lighting rays' sky visibility
     add_tslang_example_test(golden_line SUFFIX rtxp_river ARGS -rtxPortable ${GL_RTXP_SIGMA} -preset bridge)
     set_tests_properties(golden_line.rtxp_river.dx12 golden_line.rtxp_river.vk PROPERTIES
@@ -4234,7 +4237,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtxp_profile.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
-            PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+(.|[\r\n])*Profile ride 1280x720: 2280 frames, GPU frame [0-9.]+ ms average[^\r\n]*, upscale [0-9.]+ ms, denoise [0-9.]+ ms"
+            PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+(.|[\r\n])*Profile ride 1280x720: 2280 frames, GPU frame [0-9.]+ ms average[^\r\n]*, upscale [0-9.]+ ms, denoise [0-9.]+ ms, scene [0-9.]+ ms, NRD ${GL_RTXP_NRD_MS} ms, terrain [0-9.]+ ms"
             LABELS ${api}
             RUN_SERIAL TRUE
             TIMEOUT 300)
