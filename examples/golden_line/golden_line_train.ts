@@ -7,7 +7,7 @@
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
-import { litMirrorShader, litPixelShader, maskGuides, rtxSplitOn, unblendSunTarget } from "./golden_line_rtxshader";
+import { fadeSignals, litMirrorShader, litPixelShader, maskGuides, rtxSplitOn, unblendSunTarget } from "./golden_line_rtxshader";
 import { octEncode, packRgb8 } from "./golden_line_rtxterrain";
 import {
     TrainCore, TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS, TRN_CONTACT_TEXELS,
@@ -168,9 +168,10 @@ export class TrainRenderer {
         this.cabPS = app.createShader(inside, "cab_ps", ShaderType.Pixel);
         this.saloonVS = app.createShader(inside, "saloon_vs", ShaderType.Vertex);
         this.saloonPS = app.createShader(inside, "saloon_ps", ShaderType.Pixel);
-        this.crystalPS = app.createShader(inside, "crystal_ps", ShaderType.Pixel);
+        // (the portable path: the panes and the glassware fade the signals behind them too)
+        this.crystalPS = app.createShader(inside, rtxSplitOn(this.rtx) ? "crystal_rtxp_ps" : "crystal_ps", ShaderType.Pixel);
         this.clearVS = app.createShader(inside, "clear_vs", ShaderType.Vertex);
-        this.clearPS = app.createShader(inside, "clear_ps", ShaderType.Pixel);
+        this.clearPS = app.createShader(inside, rtxSplitOn(this.rtx) ? "clear_rtxp_ps" : "clear_ps", ShaderType.Pixel);
         if (!this.paintVS || !this.paintPS || !this.glassVS || !this.glassPS || !this.lensVS || !this.lensPS || !this.haloVS
             || !this.haloPS || !this.contactVS || !this.contactPS || !this.spillVS || !this.spillPS || !this.cabVS || !this.cabPS
             || !this.saloonVS || !this.saloonPS || !this.crystalPS || !this.clearVS || !this.clearPS) {
@@ -370,6 +371,7 @@ export class TrainRenderer {
         crystal.setRasterState(CullMode.Back, FillMode.Solid, 1);
         crystal.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
         maskGuides(crystal, this.rtx);
+        fadeSignals(crystal, this.rtx);
         this.crystalPipeline = app.createGraphicsPipelineFromDesc(crystal, framebuffer);
         const clear = GraphicsPipelineDesc.create(this.clearVS, this.clearPS);
         clear.setInputLayout(this.clearLayout);
@@ -379,6 +381,7 @@ export class TrainRenderer {
         clear.setRasterState(CullMode.None, FillMode.Solid, 1);
         clear.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
         maskGuides(clear, this.rtx);
+        fadeSignals(clear, this.rtx);
         this.clearPipeline = app.createGraphicsPipelineFromDesc(clear, framebuffer);
         const glass = GraphicsPipelineDesc.create(this.glassVS, this.glassPS);
         glass.setInputLayout(this.glassLayout);
@@ -424,6 +427,8 @@ export class TrainRenderer {
         maskGuides(contact, this.rtx);
         if (split) {
             contact.setTargetColorWriteMask(3, ColorMask.All);
+            contact.setTargetColorWriteMask(5, ColorMask.All);
+            contact.setTargetColorWriteMask(6, ColorMask.All);
             unblendSunTarget(contact, this.rtx);
         }
         this.contactPipeline = app.createGraphicsPipelineFromDesc(contact, framebuffer);

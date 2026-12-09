@@ -50,15 +50,19 @@ SamplerComparisonState s_shadow : SHADOW_SAMPLER;
 // The trees' leaves are cut out by their opacity micromaps, and the micro-triangles those leave unknown by the
 // foliage's alpha; the grass' blades by its atlas' alpha. D3D11 has no ray tracing (-rtx throws there).
 
-// -rtx's portable path splits the sun's direct light from the rest (golden_line_guides.hlsli's <base>_rtxp_ps runs a
-// material twice): gl_sunPass 0 is the whole material (the rays' shadow in it), 1 the sun unshadowed by the rays (its
-// shadow ray traced once, its distance in gl_sunHitT, for the composite and NRD's SIGMA), 2 no sun. The other rays
-// (reflections, lighting) are traced in pass 1 and their results reused in pass 2 (gl_rayCache, by the order of the
-// calls): the passes differ in the sun alone, and the second traces nothing.
+// -rtx's portable path splits the rays' signals from the rest (golden_line_guides.hlsli's <base>_rtxp_ps runs a
+// material four times): gl_sunPass 0 is the whole material (the rays' shadow in it), 1 the sun unshadowed by the rays
+// (its shadow ray traced once, its distance in gl_sunHitT, for the composite and NRD's SIGMA), 2 no sun, 3 no sun and
+// no lighting rays' light (rtxAmbient: neither the sky they see nor the bounce), 4 nor the reflection rays' light
+// (rtxReflect). Every ray is traced in pass 1 and its result reused in the later passes (gl_rayCache, by the order of
+// the calls): the passes differ in the signals alone, and only the first traces.
 static int gl_sunPass = 0;
 // the sun ray's hit distance (pass 1), RTX_SUN_MISS where it reached the sun or wasn't traced
 #define RTX_SUN_MISS 65504.0
 static float gl_sunHitT = RTX_SUN_MISS;
+// the last lighting and reflection rays' hit distances (pass 1), RTX_SUN_MISS where none was traced or it missed
+static float gl_diffHitT = RTX_SUN_MISS;
+static float gl_specHitT = RTX_SUN_MISS;
 #define GL_RAY_CACHE 4
 static int gl_rayCall = 0;
 static float4 gl_rayCache[GL_RAY_CACHE];
@@ -298,8 +302,8 @@ float cascadesShadow(float3 world, float2 pixel)
 // Same as sunShadow, the rays hitting only `mask` (RTX_MASK_*) from tMin on (the trees' own surfaces).
 float sunShadowRays(float3 world, float2 pixel, uint mask, float tMin)
 {
-    // (the split's passes: 2 no sun; 1 the cascades alone, the ray's distance kept for the composite)
-    if (gl_sunPass == 2)
+    // (the split's passes: 2 on no sun; 1 the cascades alone, the ray's distance kept for the composite)
+    if (gl_sunPass >= 2)
     {
         return 0;
     }

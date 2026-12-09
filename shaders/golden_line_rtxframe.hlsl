@@ -93,7 +93,13 @@ float4 view_ps(float4 position : SV_Position) : SV_Target
 {
     float4 guide = t_guide.Load(int3(position.xy * pc.mode.yz, 0));
     float3 v = guide.rgb;
-    if (pc.mode.x > 4.5)
+    if (pc.mode.x > 5.5)
+    {
+        // the portable path: the lighting and reflection rays' light the composite put back (its colour, -rtxView 6), or
+        // ReBLUR's history length (-rtxView 7: the shorter of the diffuse and specular, 30 frames white)
+        v = guide.rgb;
+    }
+    else if (pc.mode.x > 4.5)
     {
         // the portable path: the sun's shadow the composite put the direct light back with (its alpha), white lit
         v = guide.a;

@@ -305,6 +305,11 @@ float4 paint_ps(PaintVaryings i) : SV_Target
     if (rayReflect)
     {
         traced = rtxReflect(i.world + n * 0.02, V, n, coatRay ? ccR : r, i.position.xy, 0.02);
+        // (the portable path: ReBLUR keys its specular on the roughness guide, so it's the lobe the ray sampled)
+        if (coatRay && gl_sunPass == 1)
+        {
+            gl_guideNormal.w = saturate(ccR);
+        }
         if (!coatRay)
         {
             radiance = traced;
@@ -752,12 +757,15 @@ float4 contact_ps(ContactVaryings i) : SV_Target
     return float4(lerp(1.0, float3(0.09, 0.098, 0.122), dark), 1);
 }
 
-// -rtx's portable path: the same multiplier on the sun's direct light (golden_line_guides.hlsli's SplitTargets'
-// target 3), which the composite adds back, so the contact shadow darkens it as it does the rest.
+// -rtx's portable path: the same multiplier on the signals (golden_line_guides.hlsli's SplitTargets' targets 3, 5 and
+// 6: the sun's direct light, the lighting and the reflection rays' light), which the composite adds back, so the
+// contact shadow darkens them as it does the rest.
 struct ContactSplit
 {
     float4 color : SV_Target0;
     float4 direct : SV_Target3;
+    float4 diffuse : SV_Target5;
+    float4 specular : SV_Target6;
 };
 
 ContactSplit contact_rtxp_ps(ContactVaryings i)
@@ -765,6 +773,8 @@ ContactSplit contact_rtxp_ps(ContactVaryings i)
     ContactSplit o;
     o.color = contact_ps(i);
     o.direct = o.color;
+    o.diffuse = o.color;
+    o.specular = o.color;
     return o;
 }
 

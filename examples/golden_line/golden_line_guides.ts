@@ -36,6 +36,8 @@ export class SceneGuides {
     private previous: f32[] = [];
     private previousOriginZ = 0.0;
     private hasPrevious = false;
+    // (-rtx's portable path) the motion with its view Z change, NRD's 2.5D motion (RGBA16F; else DLSS's RG16F)
+    viewZMotion = false;
 
     constructor(app: App, shaderFile: string) {
         this.app = app;
@@ -64,7 +66,10 @@ export class SceneGuides {
     createTargets(sceneGlobals: BufferHandle, sceneDepth: TextureHandle, width: int, height: int, train: TrainRenderer) {
         const app = this.app;
         const depth = app.createRenderTargetTexture(width, height, Format.R32_FLOAT, "GuideDepth");
-        const motion = app.createRenderTargetTexture(width, height, Format.RG16_FLOAT, "GuideMotion");
+        // (a UAV too: NRD's ReBLUR binds its motion input, IN_MV, as a read-write texture in its temporal stabilization,
+        // though it only reads it)
+        const motion = app.createRenderTargetUAVTexture(width, height, this.viewZMotion ? Format.RGBA16_FLOAT : Format.RG16_FLOAT,
+            "GuideMotion");
         this.depthTexture = depth;
         this.motionTexture = motion;
         this.framebuffer = app.createFramebufferWithTwoTargets(depth, motion, null);

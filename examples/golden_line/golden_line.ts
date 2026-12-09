@@ -304,9 +304,13 @@ namespace GoldenLine {
     // check runs at the default quality only)
     const RTX_BOUNCE_BOX: int[] = [0, 340, 120, 80];
     const RTX_BOUNCE_MIN = 0.143;
-    // (the portable path, FSR 3.1.6 at its quality 1.5x with no denoiser: 0.1418-0.1423 with the bounce, 0.1328-0.1332
-    // without, both APIs)
+    // (the portable path, FSR 3.1.6 at its quality 1.5x with no denoiser, -rtxReblur 0: 0.1418-0.1423 with the bounce,
+    // 0.1328-0.1332 without, both APIs)
     const RTX_BOUNCE_MIN_PORTABLE = 0.137;
+    // (the portable path with ReBLUR: 0.1337-0.1340 with the bounce, 0.1268-0.1273 without, both APIs. ReBLUR keeps the
+    // frame's light (its whole indirect light within 0.4% of the raw light's) but moves some of it: the coach's side
+    // loses about 13% of its indirect light to its surroundings, bounce or not)
+    const RTX_BOUNCE_MIN_REBLUR = 0.130;
 
     // -rtx -test of the opening take on the portable path, -rtxView 5 (the sun's shadow the composite used, white where
     // lit): its speckle, the mean |v(x-1) - 2 v(x) + v(x+1)| over the frame (0 to 1), at most RTX_SHADOW_NOISE_MAX with
@@ -339,8 +343,94 @@ namespace GoldenLine {
         return noise <= RTX_SHADOW_NOISE_MAX ? "" : `-rtx: SIGMA left the sun's shadow noisy (${noise}, at most ${RTX_SHADOW_NOISE_MAX})`;
     }
 
-    function checkRtxBounce(app: App, portable: boolean) {
-        const least = portable ? RTX_BOUNCE_MIN_PORTABLE : RTX_BOUNCE_MIN;
+    // -rtx -test of the opening take on the portable path, -rtxView 6 (the lighting and reflection rays' light the
+    // composite put back, alone): the frame's mean luminance at least RTX_INDIRECT_MIN, so the signals reach it
+    // (MEASURED)
+    const RTX_INDIRECT_MIN = 1.0;
+
+    function checkRtxIndirect(app: App) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const mean = meanLuminance(check, [0, 0, 1280, 720]);
+        console.log(`RTX indirect: ${mean} (at least ${RTX_INDIRECT_MIN})`);
+        return mean >= RTX_INDIRECT_MIN ? "" : `-rtx: the lighting and reflection rays' light doesn't reach the composite (${mean}, at least ${RTX_INDIRECT_MIN})`;
+    }
+
+    // -rtx -test of the opening take on the portable path, -rtxView 6: the speckle of the lighting and reflection rays'
+    // light the composite put back, the mean |l(x-1) - 2 l(x) + l(x+1)| of the luminance over the frame's mean, at
+    // most RTX_INDIRECT_NOISE_MAX with ReBLUR's light; their raw light (-rtxReblur 0) is over it (ReBLUR 0.200-0.201,
+    // raw 0.267-0.269, both APIs)
+    const RTX_INDIRECT_NOISE_MAX = 0.234;
+
+    function checkRtxIndirectNoise(app: App, reblur: boolean) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        let sum = 0.0;
+        let total = 0.0;
+        let count = 0;
+        for (let y = 0; y < check.height; y++) {
+            let a = check.rgb(0, y);
+            let b = check.rgb(1, y);
+            let la = 0.2126 * ((a >> 16) & 0xFF) + 0.7152 * ((a >> 8) & 0xFF) + 0.0722 * (a & 0xFF);
+            let lb = 0.2126 * ((b >> 16) & 0xFF) + 0.7152 * ((b >> 8) & 0xFF) + 0.0722 * (b & 0xFF);
+            for (let x = 1; x < check.width - 1; x++) {
+                const c = check.rgb(x + 1, y);
+                const lc = 0.2126 * ((c >> 16) & 0xFF) + 0.7152 * ((c >> 8) & 0xFF) + 0.0722 * (c & 0xFF);
+                sum += Math.abs(la - 2.0 * lb + lc);
+                total += lb;
+                count++;
+                la = lb;
+                lb = lc;
+            }
+        }
+        const noise = sum / Math.max(total, 1.0);
+        if (!reblur) {
+            console.log(`RTX indirect noise: ${noise} (raw, over ${RTX_INDIRECT_NOISE_MAX})`);
+            return noise > RTX_INDIRECT_NOISE_MAX ? "" : `-rtx: the rays' raw light isn't noisier than the limit ReBLUR's must keep (${noise}, over ${RTX_INDIRECT_NOISE_MAX})`;
+        }
+        console.log(`RTX indirect noise: ${noise} (at most ${RTX_INDIRECT_NOISE_MAX})`);
+        return noise <= RTX_INDIRECT_NOISE_MAX ? "" : `-rtx: ReBLUR left the lighting and reflections noisy (${noise}, at most ${RTX_INDIRECT_NOISE_MAX})`;
+    }
+
+    // -rtx -test of the opening take on the portable path, -rtxView 7 (ReBLUR's history length, the shorter of the
+    // diffuse and specular, 30 frames white): the coach's shaded side (RTX_BOUNCE_BOX: the train, riding with the chase
+    // camera) keeps a history of at least RTX_REBLUR_HISTORY_MIN frames: 16.8-16.9 with the motion's view Z change (under
+    // 0.1 with 2D motion, its history restarting every frame), 16.9-17.0 over a floating origin's step late in the run
+    // (-base 2040: 3.0-3.1 without the rebase passed to NRD), both APIs; the ballast beside the line (RTX_BALLAST_BAND,
+    // static, about 19-20) for the log
+    const RTX_REBLUR_HISTORY_MIN = 8.0;
+    const RTX_BALLAST_BAND: int[] = [250, 540, 200, 20];
+
+    function checkRtxReblurHistory(app: App, originSteps: int) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        // (the view writes the value as the byte: times 30 frames)
+        const frames = (box: int[]): number => {
+            let sum = 0.0;
+            let count = 0;
+            for (let y = box[1]; y < box[1] + box[3]; y++) {
+                for (let x = box[0]; x < box[0] + box[2]; x++) {
+                    sum += ((check.rgb(Math.floor(x * check.width / 1280), Math.floor(y * check.height / 720)) >> 8) & 0xFF) / 255.0 * 30.0;
+                    count++;
+                }
+            }
+            return sum / count;
+        };
+        const coach = frames(RTX_BOUNCE_BOX);
+        const ballast = frames(RTX_BALLAST_BAND);
+        // (the floating origin's steps passed to NRD on the way: -base just short of one keeps the history over it)
+        console.log(`RTX ReBLUR history: coach ${coach}, ballast ${ballast} frames, ${originSteps} origin steps (the coach at least ${RTX_REBLUR_HISTORY_MIN})`);
+        return coach >= RTX_REBLUR_HISTORY_MIN ? "" : `-rtx: ReBLUR's history restarts on the train (${coach} frames, at least ${RTX_REBLUR_HISTORY_MIN})`;
+    }
+
+    function checkRtxBounce(app: App, portable: boolean, reblur: boolean) {
+        const least = !portable ? RTX_BOUNCE_MIN : reblur ? RTX_BOUNCE_MIN_REBLUR : RTX_BOUNCE_MIN_PORTABLE;
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -546,9 +636,11 @@ namespace GoldenLine {
         rtxLightingAt: int = -1;
         rtxLightingAtValue = false;
         rtxShadows = true;
-        // -rtxView <0|1|2|3|4|5>: the frame (0), or a DLSS-RR guide shown in its place: the albedo (1), the normal (2), the
+        // -rtxView <0..6>: the frame (0), or a DLSS-RR guide shown in its place: the albedo (1), the normal (2), the
         // roughness (3); or the lighting rays' sky visibility (4, grey: written in the albedo guide's place); or, on the
-        // portable path, the sun's shadow the composite used (5: SIGMA's, or with -rtxSigma 0 the rays' raw visibility)
+        // portable path, the sun's shadow the composite used (5: SIGMA's, or with -rtxSigma 0 the rays' raw visibility),
+        // or the lighting and reflection rays' light it put back (6: ReBLUR's, or with -rtxReblur 0 the raw light), or
+        // ReBLUR's history length (7: the shorter of the diffuse and specular, 30 frames white)
         rtxView: int = 0;
         // -rtxQuality <0..5>: DLSS-RR's quality (NGX's: 0 performance, 1 balanced, 2 quality, 3 ultra performance,
         // 4 ultra quality, 5 DLAA), the scene's render size
@@ -572,6 +664,9 @@ namespace GoldenLine {
         // -rtxSigma 0 (-rtx's portable path): the composite puts the sun's direct light back times the rays' raw
         // visibility, not SIGMA's denoised shadow (the frame of stage 1, which had no denoiser)
         rtxSigma: int = 1;
+        // -rtxReblur 0 (-rtx's portable path): the composite puts the lighting and reflection rays' raw light back, not
+        // ReBLUR's denoised light
+        rtxReblur: int = 1;
         // -rtxGrassRadius <m>: the grass, wheat and reeds within it are in the TLAS (0 .. RTX_GRASS_MAX_RADIUS; 0: none)
         rtxGrassRadius = RTX_GRASS_RADIUS;
         // -rtxGrassCap <n> (-test): the ray-traced grass may take only n clumps (golden_line.rtx_grass_overflow)
@@ -647,6 +742,9 @@ namespace GoldenLine {
                     i += 2;
                 } else if (arg == "-rtxTreeCap" && i + 1 < this.argc) {
                     this.rtxTreeCap = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-rtxReblur" && i + 1 < this.argc) {
+                    this.rtxReblur = parseInt(this[i + 1]);
                     i++;
                 } else if (arg == "-rtxSigma" && i + 1 < this.argc) {
                     this.rtxSigma = parseInt(this[i + 1]);
@@ -896,11 +994,15 @@ namespace GoldenLine {
                 rr.quality = this.args.rtxSharpCheck ? 5 : this.args.rtxQuality;
                 rr.fsr = this.args.rtxPortable;
                 rr.sigma = this.args.rtxSigma != 0;
+                rr.reblur = this.args.rtxReblur != 0;
+                rr.indirectView = this.args.rtxView == 6 || this.args.rtxView == 7;
+                rr.historyView = this.args.rtxView == 7;
                 rr.vulkan = this.args.api == GraphicsAPI.VULKAN;
                 rr.fsrVersion = this.args.rtxFsr;
                 rr.init();
                 this.rtxRR = rr;
                 const guides = new SceneGuides(app, "golden_line_dlss5.hlsl");
+                guides.viewZMotion = rr.fsr;
                 guides.init(false);
                 this.rtxGuides = guides;
                 if (this.args.rtxView != 0) {
@@ -1328,9 +1430,10 @@ namespace GoldenLine {
             }
             // (-rtx: with DLSS-RR's guide targets, the albedo and the normal, which the lit materials write)
             const guideTargets = rr ? rr.guideTargets() : [];
-            // (the portable path: and the sun's direct light and its ray, which the composite reads)
-            const hdrFramebuffer = rr ? (guideTargets.length == 4
-                ? app.createFramebufferWithFiveTargets(scene, guideTargets[0], guideTargets[1], guideTargets[2], guideTargets[3], depth)
+            // (the portable path: and the rays' signals and their distances, which the composite reads)
+            const hdrFramebuffer = rr ? (guideTargets.length == 6
+                ? app.createFramebufferWithSevenTargets(scene, guideTargets[0], guideTargets[1], guideTargets[2], guideTargets[3],
+                    guideTargets[4], guideTargets[5], depth)
                 : app.createFramebufferWithThreeTargets(scene, guideTargets[0], guideTargets[1], depth))
                 : app.createFramebuffer(scene, depth);
             const ldrFramebuffer = app.createFramebuffer(ldr, null);
@@ -1427,7 +1530,7 @@ namespace GoldenLine {
                 const viewSet = BindingSetDesc.create();
                 viewSet.bindPushConstants(1, 16);
                 // (5: the portable path's composite, the shadow in its alpha)
-                viewSet.bindTextureSRV(0, this.args.rtxView == 5 ? rr.compositeTexture()
+                viewSet.bindTextureSRV(0, this.args.rtxView >= 5 ? rr.compositeTexture()
                     : guideTargets[this.args.rtxView == 1 || this.args.rtxView == 4 ? 0 : 1]);
                 this.rtxViewSet = app.createBindingSetForLayout(viewSet, this.rtxViewLayout);
             }
@@ -2508,7 +2611,7 @@ namespace GoldenLine {
                             profile.begin(commandList, PROFILE_DENOISE);
                         }
                         evaluator.denoise(commandList, hdr, guideDepth, guideMotion, this.rtxWorldToView, this.rtxViewToClip, jitterX, jitterY,
-                            reset, frame, Z_FAR);
+                            reset, frame, Z_FAR, originZ);
                         if (profile) {
                             profile.end(commandList, PROFILE_DENOISE);
                         }
@@ -2811,6 +2914,15 @@ namespace GoldenLine {
         if (args.rtxView == 5 && !args.rtxPortable) {
             throw new Error("-rtxView 5 (the sun's shadow the composite used) needs -rtx's portable path");
         }
+        if (args.rtxView == 6 && !args.rtxPortable) {
+            throw new Error("-rtxView 6 (the lighting and reflection rays' light the composite put back) needs -rtx's portable path");
+        }
+        if (args.rtxView == 7 && (!args.rtxPortable || args.rtxReblur == 0)) {
+            throw new Error("-rtxView 7 (ReBLUR's history) needs -rtx's portable path with ReBLUR");
+        }
+        if (args.rtxReblur != 1 && !args.rtxPortable) {
+            throw new Error("-rtxReblur needs -rtx's portable path (-rtxPortable, or a GPU that isn't NVIDIA's)");
+        }
         if (args.rtxSigma != 1 && !args.rtxPortable) {
             throw new Error("-rtxSigma needs -rtx's portable path (-rtxPortable, or a GPU that isn't NVIDIA's)");
         }
@@ -2832,6 +2944,7 @@ namespace GoldenLine {
         const rtxGrassRadius = args.rtxGrassRadius;
         const rtxPortable = args.rtxPortable;
         const rtxSigma = args.rtxSigma != 0;
+        const rtxReblur = args.rtxReblur != 0;
         const rtxQuality = args.rtxQuality;
         const bridgePreset = args.ride.preset == "bridge";
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
@@ -2870,9 +2983,9 @@ namespace GoldenLine {
             console.log(`RTX: ${rtxFrame.upscalerName()} ${rtxFrame.evaluations} frames, ${rtxFrame.resets} resets (${pass.cameraman.cuts} cuts)`);
             // (the portable path: the composites that put the sun's direct light back)
             if (rtxFrame.fsr) {
-                console.log(`RTX: sun split, ${rtxFrame.sigma ? "SIGMA" : "raw visibility"}, ${rtxFrame.composites} composites`);
+                console.log(`RTX: sun split, ${rtxFrame.sigma ? "SIGMA" : "raw visibility"}, lighting and reflections ${rtxFrame.reblur ? "REBLUR" : "raw"}, ${rtxFrame.composites} composites`);
                 if (rtxFrame.denoises > 0) {
-                    console.log(`RTX: ${rtxFrame.nrdName()} SIGMA ${rtxFrame.denoises} frames, ${rtxFrame.denoiseResets} resets`);
+                    console.log(`RTX: ${rtxFrame.nrdName()} ${rtxFrame.nrdDenoisers()} ${rtxFrame.denoises} frames, ${rtxFrame.denoiseResets} resets`);
                 }
             }
         }
@@ -2947,6 +3060,13 @@ namespace GoldenLine {
                     failure = checkRtxSkyVisibility(app, pass.rtxLighting);
                 } else if (rtxView == 5 && droneOpening) {
                     failure = checkRtxShadowNoise(app, rtxSigma);
+                } else if (rtxView == 7 && droneOpening) {
+                    failure = checkRtxReblurHistory(app, pass.rtxRR ? pass.rtxRR.originSteps : 0);
+                } else if (rtxView == 6 && droneOpening) {
+                    failure = checkRtxIndirect(app);
+                    if (failure == "") {
+                        failure = checkRtxIndirectNoise(app, rtxReblur);
+                    }
                 } else if (rtxSharpCheck) {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
                 } else if (rtxView == 0 && pass.rtxShadows && droneOpening && !dlss5) {
@@ -2963,7 +3083,7 @@ namespace GoldenLine {
                         failure = checkRtxTrainReflections(app, pass.rtxLighting);
                     }
                     if (failure == "" && pass.rtxLighting && rtxQuality == 2 && rtxQualityAt < 0) {
-                        failure = checkRtxBounce(app, rtxPortable);
+                        failure = checkRtxBounce(app, rtxPortable, rtxReblur);
                     }
                 }
             }

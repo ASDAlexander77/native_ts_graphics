@@ -21,6 +21,15 @@
     jitterY: number, width: int, height: int, frameIndex: int, reset: int, denoisingRange: number): void;
 // SIGMA's light: the direction to the sun (world).
 @nodrops declare function Donut_SetNrdSigma(nrd: NrdHandle, lightX: number, lightY: number, lightZ: number): void;
+// ReBLUR's hit distance normalization (ReblurSettings::hitDistanceParameters A, B, C), the same the caller's
+// REBLUR_FrontEnd_GetNormHitDist uses. Its outputs' .w is then the history length in frames.
+@nodrops declare function Donut_SetNrdReblur(nrd: NrdHandle, hitA: number, hitB: number, hitC: number): void;
+// IN_MV's third component is the view Z's change, previous minus current (NRD's 2.5D motion: moving surfaces keep their
+// history), with on != 0; else the motion is 2D.
+@nodrops declare function Donut_SetNrdMotionViewZ(nrd: NrdHandle, on: int): void;
+// The world's origin moved by (x, y, z) since the last Donut_SetNrdCommon (a floating origin's step): the previous view
+// is put in the new coordinates, so the history carries on.
+@nodrops declare function Donut_ShiftNrdOrigin(nrd: NrdHandle, x: number, y: number, z: number): void;
 // The texture in one of NRD's slots (an nrd::ResourceType value of NRD's Include/NRDDescs.h).
 @nodrops declare function Donut_SetNrdResource(nrd: NrdHandle, resourceType: int, texture: TextureHandle): void;
 // Records the denoisers of the mask with the view and slots set. 1 if recorded, 0 (the slot in the log) if a slot a

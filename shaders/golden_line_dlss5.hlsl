@@ -2,7 +2,9 @@
 // the scene's depth single sampled (its first sample when multisampled, as the steam reads it) and the camera's
 // motion vectors, from that depth and the previous frame's worldToClip. In pixels, previous minus current, as
 // DLSS takes them: unjittered (the pixel's centre less the jitter the projection was drawn with, -rtx). Then (TRAIN_MOTION) the train drawn over them where it is what the depth holds, each vertex
-// from its object's previous transform as well as its current one: the train's own motion.
+// from its object's previous transform as well as its current one: the train's own motion. The motion's third
+// component is the view depth's change (previous minus current, the depth positive in front: NRD's 2.5D motion in its
+// left-handed view space, -rtx's portable path), which a two channel target (DLSS's) drops.
 
 #include "golden_line_common.hlsli"
 
@@ -29,7 +31,7 @@ void guides_vs(uint id : SV_VertexID, out float4 position : SV_Position)
     position = float4(uv.x * 2 - 1, 1 - uv.y * 2, 0, 1);
 }
 
-void guides_ps(float4 position : SV_Position, out float depth : SV_Target0, out float2 motion : SV_Target1)
+void guides_ps(float4 position : SV_Position, out float depth : SV_Target0, out float4 motion : SV_Target1)
 {
     int2 pixel = int2(position.xy);
 #if MSAA
@@ -46,9 +48,11 @@ void guides_ps(float4 position : SV_Position, out float depth : SV_Target0, out 
     float3 ray = g.cameraForward.xyz + ndc.x * g.cameraRight.xyz + ndc.y * g.cameraUp.xyz;
     // The point seen, in the previous frame's render space; the sky's, a direction (w 0: the camera's turn alone).
     float4 seen;
+    // (the ray's forward component is 1: the distance along it is the view Z)
+    float distance = 0;
     if (d > 0)
     {
-        float distance = pc.params.y / (d + pc.params.x);
+        distance = pc.params.y / (d + pc.params.x);
         seen = float4(g.cameraPos.xyz + ray * distance + float3(0, 0, pc.shift.z), 1);
     }
     else
@@ -60,12 +64,13 @@ void guides_ps(float4 position : SV_Position, out float depth : SV_Target0, out 
     if (clip.w <= 0)
     {
         // behind the previous camera: no history to point at
-        motion = float2(0, 0);
+        motion = float4(0, 0, 0, 0);
         return;
     }
     float2 previousNdc = clip.xy / clip.w;
     float2 previousPixel = float2((previousNdc.x * 0.5 + 0.5) * size.x, (0.5 - previousNdc.y * 0.5) * size.y);
-    motion = previousPixel - current;
+    // (a clip's w is its depth; the sky's change none)
+    motion = float4(previousPixel - current, d > 0 ? clip.w - distance : 0, 0);
 }
 #else
 
@@ -91,14 +96,17 @@ float3 objectPoint(StructuredBuffer<float4> objects, float3 p)
     return float3(dot(objects[b], q), dot(objects[b + 1], q), dot(objects[b + 2], q));
 }
 
-void motion_vs(float3 p : POSITION, out float4 position : SV_Position, out float4 previousClip : PREVIOUS)
+void motion_vs(float3 p : POSITION, out float4 position : SV_Position, out float4 previousClip : PREVIOUS,
+    out float currentW : CURRENT_W)
 {
     position = mul(g.worldToClip, float4(objectPoint(t_objects, p), 1));
+    // (SV_Position's w isn't the clip's w on Vulkan, where it is its reciprocal)
+    currentW = position.w;
     float4 q = float4(objectPoint(t_previousObjects, p), 1);
     previousClip = float4(dot(pc.previous[0], q), dot(pc.previous[1], q), dot(pc.previous[2], q), dot(pc.previous[3], q));
 }
 
-float2 motion_ps(float4 position : SV_Position, float4 previousClip : PREVIOUS) : SV_Target
+float4 motion_ps(float4 position : SV_Position, float4 previousClip : PREVIOUS, float currentW : CURRENT_W) : SV_Target
 {
     // only where the train is what the depth holds (its first sample under MSAA: a little off the pixel's centre)
     float d = t_depth.Load(int3(int2(position.xy), 0));
@@ -109,6 +117,7 @@ float2 motion_ps(float4 position : SV_Position, float4 previousClip : PREVIOUS) 
     float2 size = g.tone.yz;
     float2 previousNdc = previousClip.xy / previousClip.w;
     float2 previousPixel = float2((previousNdc.x * 0.5 + 0.5) * size.x, (0.5 - previousNdc.y * 0.5) * size.y);
-    return previousPixel - (position.xy - pc.object.yz);
+    // (a clip's w is its depth)
+    return float4(previousPixel - (position.xy - pc.object.yz), previousClip.w - currentW, 0);
 }
 #endif

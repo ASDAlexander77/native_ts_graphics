@@ -852,3 +852,7 @@ float4 clear_ps(InteriorVaryings i) : SV_Target
     float alpha = fromOutside ? rim * 0.86 + 0.13 : total;
     return float4(applyFog(colour, i.world), alpha);
 }
+
+// -rtx's portable path: the glassware and the clear panes fade the signals behind them (golden_line_guides.hlsli)
+GL_RTXP_FADE_ENTRY(crystal, InteriorVaryings)
+GL_RTXP_FADE_ENTRY(clear, InteriorVaryings)

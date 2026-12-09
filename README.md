@@ -253,7 +253,10 @@ geometries, built on the same per-frame budget), the grass isn't in the TLAS (it
 the trees' leaves use opacity micromaps where the GPU has them and are alpha-tested by the rays where it hasn't, and
 AMD FSR upscales the scene in DLSS-RR's place. The sun's shadow is denoised by NVIDIA's NRD SIGMA: the lit shaders
 write the sun's direct light apart from the rest, with the shadow ray's hit distance, and a composite puts it back
-times SIGMA's shadow before FSR; the rest of the rays' noise (the reflections, the sky light) still shows. DLSS 5 isn't
+times SIGMA's shadow before FSR. The lighting rays' light (the sky's and the bounce) and the reflection rays' light are
+written apart the same way, with their rays' hit distances, and NRD ReBLUR denoises them (demodulated by the diffuse and
+specular albedo) before the composite puts them back; the guides' motion carries the view depth's change (NRD's 2.5D
+motion), so the train riding with the camera keeps its history. DLSS 5 isn't
 available (`-dlss5` with it is an error). Built with the `release-rtx-portable` preset (the
 retail Agility SDK, no DLSS), D3D12 needs no Developer Mode; `release-rtx` builds it too, beside the NVIDIA path, on
 the preview Agility SDK.
@@ -273,7 +276,10 @@ the same way and linked statically; its shaders (`shaders/nrd`) are compiled bes
 - `-rtxNoOmm` (with the portable path) leaves the micromaps out even where the GPU has them.
 - `-rtxSigma 0` (with the portable path) composites the rays' raw shadow instead of SIGMA's; `-rtxView 5` shows the
   shadow the composite used (white lit).
-- `-profile` adds the composite's time, SIGMA's with it, as `denoise` beside `upscale`.
+- `-rtxReblur 0` (with the portable path) puts back the rays' raw lighting and reflections instead of ReBLUR's;
+  `-rtxView 6` shows the lighting and reflection rays' light the composite put back, `-rtxView 7` ReBLUR's history
+  length (the shorter of the diffuse and specular, 30 frames white).
+- `-profile` adds the composite's time, SIGMA's and ReBLUR's with it, as `denoise` beside `upscale`.
 - `tools/package_golden_line_rtx_amd.ps1 -BuildDir build-release-rtx-portable` makes a zip that runs the example on
   another machine (only the GPU driver and the Vulkan runtime needed there: the Visual C++ runtime the FSR DLLs need
   goes in app-local), with a README.txt of the commands to run. It refuses a build with the preview Agility runtime.
@@ -283,8 +289,11 @@ the same way and linked statically; its shaders (`shaders/nrd`) are compiled bes
   visibility (`rtxp_sky_visibility`), FSR's quality change, sharpness and FSR 3 (`rtxp_quality_switch`, `rtxp_sharp`,
   `rtxp_fsr3`), the errors (`rtxp_dlss5`, `rtxp_fsr_unknown`), a minute of the director's ride freeing chunks and
   resetting FSR and SIGMA at the cuts (`rtxp_director`), the ride's profile line (`rtxp_profile`), NRD made
-  (`rtxp_nrd`), the sun split from the rest (`rtxp_split`) and SIGMA's shadow less speckled than the rays' raw one
-  (`rtxp_sigma_noise`, `rtxp_sigma_noise_off`).
+  (`rtxp_nrd`), the sun split from the rest (`rtxp_split`), SIGMA's shadow less speckled than the rays' raw one
+  (`rtxp_sigma_noise`, `rtxp_sigma_noise_off`), the lighting and reflections taken out and shown apart
+  (`rtxp_lighting_off`, `rtxp_reflections_off`, `rtxp_indirect_view`), ReBLUR's light less speckled than the raw
+  light (`rtxp_reblur_noise`, `rtxp_reblur_noise_off`) and its history kept on the moving train
+  (`rtxp_reblur_history`).
 
 ### DLSS 5 off and on
 

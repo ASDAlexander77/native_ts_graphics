@@ -39,6 +39,9 @@ namespace
     static_assert(int(nrd::ResourceType::IN_MV) == 0 && int(nrd::ResourceType::IN_NORMAL_ROUGHNESS) == 1
         && int(nrd::ResourceType::IN_VIEWZ) == 2 && int(nrd::ResourceType::IN_PENUMBRA) == 15
         && int(nrd::ResourceType::OUT_SHADOW_TRANSLUCENCY) == 27, "NRD's resource slots moved: update the callers' constants");
+    static_assert(int(nrd::ResourceType::IN_DIFF_RADIANCE_HITDIST) == 6 && int(nrd::ResourceType::IN_SPEC_RADIANCE_HITDIST) == 7
+        && int(nrd::ResourceType::OUT_DIFF_RADIANCE_HITDIST) == 18 && int(nrd::ResourceType::OUT_SPEC_RADIANCE_HITDIST) == 19,
+        "NRD's resource slots moved: update the callers' constants");
 
     nvrhi::Format nrdFormatToNvrhi(nrd::Format format)
     {
@@ -138,6 +141,8 @@ struct Nrd
     float viewToClipPrev[16] = {};
     float jitterPrev[2] = {};
     bool hasPrevious = false;
+    // IN_MV's z: the view Z's change (previous minus current) scaled by this (2.5D motion), 0 for 2D motion
+    float motionViewZ = 0.0f;
 
     ~Nrd()
     {
@@ -354,7 +359,7 @@ extern "C"
         c.cameraJitterPrev[1] = previous ? n->jitterPrev[1] : float(jitterY);
         c.motionVectorScale[0] = 1.0f / float(width);
         c.motionVectorScale[1] = 1.0f / float(height);
-        c.motionVectorScale[2] = 0.0f;
+        c.motionVectorScale[2] = n->motionViewZ;
         const uint16_t w = uint16_t(width);
         const uint16_t h = uint16_t(height);
         c.resourceSize[0] = c.resourceSizePrev[0] = c.rectSize[0] = c.rectSizePrev[0] = w;
@@ -378,6 +383,34 @@ extern "C"
         n->sigma.lightDirection[0] = float(lightX);
         n->sigma.lightDirection[1] = float(lightY);
         n->sigma.lightDirection[2] = float(lightZ);
+    }
+
+    // ReBLUR's hit distance normalization (ReblurSettings::hitDistanceParameters A, B, C), which the caller's
+    // REBLUR_FrontEnd_GetNormHitDist must use too. Its outputs' .w is the history length in frames (not the occlusion).
+    DONUT_API void Donut_SetNrdReblur(Nrd* n, double hitA, double hitB, double hitC)
+    {
+        n->reblur.returnHistoryLengthInsteadOfOcclusion = true;
+        n->reblur.hitDistanceParameters.A = float(hitA);
+        n->reblur.hitDistanceParameters.B = float(hitB);
+        n->reblur.hitDistanceParameters.C = float(hitC);
+    }
+
+    // IN_MV's third component is the view Z's change, previous minus current (NRD's 2.5D motion: moving surfaces keep
+    // their history), with on != 0; else NRD takes the motion as 2D.
+    DONUT_API void Donut_SetNrdMotionViewZ(Nrd* n, int on)
+    {
+        n->motionViewZ = on ? 1.0f : 0.0f;
+    }
+
+    // The world's origin moved by (x, y, z) since the last Donut_SetNrdCommon (a floating origin's step): the previous
+    // view is put in the new coordinates (a point's new coordinates are its old ones minus the step), so the history
+    // carries on.
+    DONUT_API void Donut_ShiftNrdOrigin(Nrd* n, double x, double y, double z)
+    {
+        // (row vectors: [p + step, 1] M = [p, 1] M + step's rows 0..2 into row 3)
+        float* m = n->worldToViewPrev;
+        for (int j = 0; j < 4; ++j)
+            m[12 + j] += float(x) * m[j] + float(y) * m[4 + j] + float(z) * m[8 + j];
     }
 
     // The texture of one of NRD's slots (an nrd::ResourceType: IN_MV, IN_NORMAL_ROUGHNESS, IN_VIEWZ, IN_PENUMBRA,
@@ -482,6 +515,9 @@ extern "C"
     DONUT_API int Donut_ResizeNrd(Nrd* n, int width, int height) { return 0; }
     DONUT_API void Donut_SetNrdCommon(Nrd* n, float* worldToView, float* viewToClip, double jitterX, double jitterY, int width, int height, int frameIndex, int reset, double denoisingRange) {}
     DONUT_API void Donut_SetNrdSigma(Nrd* n, double lightX, double lightY, double lightZ) {}
+    DONUT_API void Donut_SetNrdReblur(Nrd* n, double hitA, double hitB, double hitC) {}
+    DONUT_API void Donut_ShiftNrdOrigin(Nrd* n, double x, double y, double z) {}
+    DONUT_API void Donut_SetNrdMotionViewZ(Nrd* n, int on) {}
     DONUT_API void Donut_SetNrdResource(Nrd* n, int resourceType, nvrhi::ITexture* texture) {}
     DONUT_API int Donut_DenoiseNrd(Nrd* n, nvrhi::ICommandList* commandList, int denoisers) { return 0; }
 }
