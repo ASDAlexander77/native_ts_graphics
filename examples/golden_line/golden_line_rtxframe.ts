@@ -50,6 +50,16 @@ const NRD_IN_NORMAL_ROUGHNESS: int = 1;
 const NRD_IN_VIEWZ: int = 2;
 const NRD_IN_PENUMBRA: int = 15;
 const NRD_OUT_SHADOW_TRANSLUCENCY: int = 27;
+const NRD_IN_DIFF_RADIANCE_HITDIST: int = 6;
+const NRD_IN_SPEC_RADIANCE_HITDIST: int = 7;
+const NRD_OUT_DIFF_RADIANCE_HITDIST: int = 18;
+const NRD_OUT_SPEC_RADIANCE_HITDIST: int = 19;
+const NRD_REBLUR_DIFFUSE_SPECULAR: int = 2;
+// ReBLUR's hit distance normalization (NRD's ReblurHitDistanceParameters defaults: A, B, C), set on NRD and used by the
+// prep's REBLUR_FrontEnd_GetNormHitDist alike
+const REBLUR_HIT_A = 3.0;
+const REBLUR_HIT_B = 0.1;
+const REBLUR_HIT_C = 20.0;
 
 export class RtxFrame {
     private app: App;
@@ -108,9 +118,11 @@ export class RtxFrame {
     sigma = true;
     // (the portable path) ReBLUR denoises the lighting and the reflection rays' light (-rtxReblur 0: their raw light)
     reblur = true;
-    // (the portable path, -rtxView 6) the composite writes the lighting and reflection rays' light alone
+    // (the portable path, -rtxView 6) the composite writes the lighting and reflection rays' light alone; (-rtxView 7)
+    // ReBLUR's history length instead
     indirectView = false;
-    // SIGMA's denoises and its history's restarts, for the log
+    historyView = false;
+    // NRD's denoises (SIGMA's, ReBLUR's or both) and their history's restarts, for the log
     denoises: int = 0;
     denoiseResets: int = 0;
     // the direction to the sun this frame (setSun), SIGMA's light
@@ -124,11 +136,21 @@ export class RtxFrame {
     private prepLayout: BindingLayoutHandle | null = null;
     private prepSet: BindingSet = new BindingSet(null);
     private prepPipeline: ComputePipelineHandle | null = null;
-    private prepPush: f32[] = [<f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0];
+    private prepPush: f32[] = [<f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0,
+        <f32>0.0, <f32>0.0];
     private sigmaCompositeCS: ShaderHandle | null = null;
     private sigmaCompositeLayout: BindingLayoutHandle | null = null;
     private sigmaCompositeSet: BindingSet = new BindingSet(null);
     private sigmaCompositePipeline: ComputePipelineHandle | null = null;
+    // ReBLUR's inputs (the lighting and reflection rays' light, demodulated, with their hit distances) and outputs
+    private nrdDiffuseIn: TextureHandle | null = null;
+    private nrdSpecularIn: TextureHandle | null = null;
+    private nrdDiffuseOut: TextureHandle | null = null;
+    private nrdSpecularOut: TextureHandle | null = null;
+    // the composite's: SIGMA's shadow, ReBLUR's light (1) or the raw ones (0)
+    private compositePush: f32[] = [<f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0];
+    // the floating origin's z NRD's previous view was in (NaN: none yet)
+    private nrdOriginZ = NaN;
     // the output's depth (reversed, cleared by the upsampling) and the framebuffer of the two
     private displayDepthTexture: TextureHandle | null = null;
     private display: FramebufferHandle | null = null;
@@ -171,7 +193,7 @@ export class RtxFrame {
             compositeDesc.layoutTextureUAV(0);
             this.compositeLayout = app.createBindingLayout(compositeDesc, ShaderType.Compute);
             this.compositePipeline = app.createComputePipelineWithLayout(this.compositeCS as ShaderHandle, this.compositeLayout as BindingLayoutHandle);
-            if (this.sigma) {
+            if (this.sigma || this.reblur) {
                 this.initSigma();
             }
         }
@@ -304,7 +326,11 @@ export class RtxFrame {
             this.diffuseSignal = app.createRenderTargetTexture(w, h, Format.RGBA16_FLOAT, "RtxDiffuse");
             this.specularSignal = app.createRenderTargetTexture(w, h, Format.RGBA16_FLOAT, "RtxSpecular");
             this.compositeTarget = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "RtxComposite");
-            if (this.sigma) {
+            if (this.sigma || this.reblur) {
+                this.nrdDiffuseIn = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "NrdDiffuseIn");
+                this.nrdSpecularIn = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "NrdSpecularIn");
+                this.nrdDiffuseOut = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "NrdDiffuseOut");
+                this.nrdSpecularOut = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "NrdSpecularOut");
                 this.nrdNormalRoughness = app.createUAVTextureWithFormat(w, h, Format.R10G10B10A2_UNORM, "NrdNormalRoughness");
                 this.nrdViewZ = app.createUAVTextureWithFormat(w, h, Format.R32_FLOAT, "NrdViewZ");
                 this.nrdPenumbra = app.createUAVTextureWithFormat(w, h, Format.R16_FLOAT, "NrdPenumbra");
@@ -334,7 +360,7 @@ export class RtxFrame {
         this.albedoSet = app.createBindingSetForLayout(setDesc, this.albedoLayout);
         if (this.fsr) {
             this.createFsrContext(w, h, width, height);
-            if (this.sigma) {
+            if (this.sigma || this.reblur) {
                 this.createDenoiser(w, h);
             }
         } else if (this.rayReconstruction.init(w, h, width, height, this.quality, RR_PRESET) == 0) {
@@ -360,7 +386,10 @@ export class RtxFrame {
         console.log(`RTX: FSR upscaler ${this.upscalerName()} ${w}x${h} -> ${width}x${height}, ${this.jitterPhases} jitter phases (offered: ${this.versionNames()})`);
     }
 
-    /** SIGMA's passes: the prep that packs NRD's inputs, and the composite with its shadow (golden_line_nrd.hlsl). */
+    /**
+     * NRD's passes: the prep that packs its inputs (SIGMA's and ReBLUR's), and the composite with their signals
+     * (golden_line_nrd.hlsl).
+     */
     private initSigma() {
         const app = this.app;
         this.prepCS = app.createShaderWithDefine("golden_line_nrd.hlsl", "nrd_prep_cs", ShaderType.Compute, "NRD_PREP", "1");
@@ -371,17 +400,18 @@ export class RtxFrame {
             throw new Error("-rtx: golden_line_nrd.hlsl's shaders aren't in shaders/golden_line (a build without WITH_NRD_SDK?)");
         }
         const prepDesc = BindingLayoutDesc.create();
-        prepDesc.layoutPushConstants(0, 32);
-        prepDesc.layoutTextureSRV(2);
-        prepDesc.layoutTextureSRV(3);
-        prepDesc.layoutTextureSRV(4);
-        prepDesc.layoutTextureUAV(1);
-        prepDesc.layoutTextureUAV(2);
-        prepDesc.layoutTextureUAV(3);
+        prepDesc.layoutPushConstants(0, 48);
+        for (let t = 2; t <= 8; t++) {
+            prepDesc.layoutTextureSRV(t);
+        }
+        for (let u = 1; u <= 5; u++) {
+            prepDesc.layoutTextureUAV(u);
+        }
         this.prepLayout = app.createBindingLayout(prepDesc, ShaderType.Compute);
         this.prepPipeline = app.createComputePipelineWithLayout(this.prepCS as ShaderHandle, this.prepLayout as BindingLayoutHandle);
         const compositeDesc = BindingLayoutDesc.create();
-        for (let t = 0; t < 7; t++) {
+        compositeDesc.layoutPushConstants(0, 16);
+        for (let t = 0; t <= 10; t++) {
             compositeDesc.layoutTextureSRV(t);
         }
         compositeDesc.layoutTextureUAV(0);
@@ -397,10 +427,20 @@ export class RtxFrame {
         }
     }
 
-    /** NRD's SIGMA at w x h (made the first time, its textures made again after): throws where NRD can't be made. */
+    /** NRD's denoisers this run, their bits in core/nrd's masks. */
+    private nrdMask(): int {
+        return (this.sigma ? NRD_SIGMA_SHADOW : 0) + (this.reblur ? NRD_REBLUR_DIFFUSE_SPECULAR : 0);
+    }
+
+    /** NRD's denoisers this run, for the log: "SIGMA", "REBLUR" or "SIGMA+REBLUR". */
+    nrdDenoisers(): string {
+        return this.sigma && this.reblur ? "SIGMA+REBLUR" : this.sigma ? "SIGMA" : "REBLUR";
+    }
+
+    /** NRD at w x h (made the first time, its textures made again after): throws where NRD can't be made. */
     private createDenoiser(w: int, h: int) {
         if (this.denoiser.isNull()) {
-            const denoiser = Nrd.create(this.app.getNvrhiDevice(), NRD_SIGMA_SHADOW, w, h);
+            const denoiser = Nrd.create(this.app.getNvrhiDevice(), this.nrdMask(), w, h);
             if (denoiser.isNull()) {
                 const api = this.vulkan ? "spirv" : "dxil";
                 throw new Error(`-rtx: NRD isn't available (shaders/nrd/${api} beside the executable; see the log's NRD line)`);
@@ -409,7 +449,11 @@ export class RtxFrame {
         } else if (this.denoiser.resize(w, h) == 0) {
             throw new Error(`-rtx: NRD's textures can't be made for ${w}x${h}`);
         }
-        console.log(`RTX: NRD ${this.denoiser.getVersion()} SIGMA ${w}x${h}`);
+        this.denoiser.setReblur(REBLUR_HIT_A, REBLUR_HIT_B, REBLUR_HIT_C);
+        // (the guides' motion carries the view Z's change: golden_line_dlss5.hlsl)
+        this.denoiser.setMotionViewZ(1);
+        this.nrdOriginZ = NaN;
+        console.log(`RTX: NRD ${this.denoiser.getVersion()} ${this.nrdDenoisers()} ${w}x${h}`);
     }
 
     /** Whether DLSS-RR has a quality (NGX's values): all but ultra quality (4), which NGX gives no render size for. */
@@ -430,7 +474,8 @@ export class RtxFrame {
         this.app.releaseBindingSets([this.albedoSet, this.depthSet, this.compositeSet, this.prepSet, this.sigmaCompositeSet]);
         this.app.releaseResources([this.depthPipeline, this.display, this.displayDepthTexture, this.albedoMetal, this.normalRoughness,
             this.diffuseAlbedo, this.specularAlbedo, this.outputTexture, this.directTexture, this.sunTexture, this.compositeTarget,
-            this.diffuseSignal, this.specularSignal, this.nrdNormalRoughness, this.nrdViewZ, this.nrdPenumbra, this.nrdShadow]);
+            this.diffuseSignal, this.specularSignal, this.nrdDiffuseIn, this.nrdSpecularIn, this.nrdDiffuseOut, this.nrdSpecularOut,
+            this.nrdNormalRoughness, this.nrdViewZ, this.nrdPenumbra, this.nrdShadow]);
         this.compositeSet = new BindingSet(null);
         this.prepSet = new BindingSet(null);
         this.sigmaCompositeSet = new BindingSet(null);
@@ -438,6 +483,10 @@ export class RtxFrame {
         this.nrdViewZ = null;
         this.nrdPenumbra = null;
         this.nrdShadow = null;
+        this.nrdDiffuseIn = null;
+        this.nrdSpecularIn = null;
+        this.nrdDiffuseOut = null;
+        this.nrdSpecularOut = null;
         this.directTexture = null;
         this.sunTexture = null;
         this.diffuseSignal = null;
@@ -539,15 +588,16 @@ export class RtxFrame {
     }
 
     /**
-     * The portable path, before evaluate: the sun's direct light put back into color (the scene's HDR image, without it)
-     * times its shadow, into the composite FSR reads. SIGMA's (-rtxSigma 0: the rays' raw visibility) from the scene's
-     * depth (reversed) and motion (render pixels, previous minus current, unjittered), the view (Donut's row-vector
-     * worldToView and unjittered viewToClip), the jitter and reset (no history), the frame's index; denoisingRange: past it
-     * nothing is denoised (the camera's far plane). color and depth are the same textures every frame until the targets
-     * are made again. Throws if SIGMA's inputs aren't all there.
+     * The portable path, before evaluate: the rays' signals put back into color (the scene's HDR image without them),
+     * into the composite FSR reads: the sun's direct light times its shadow (SIGMA's, or with -rtxSigma 0 the rays' raw
+     * visibility) and the lighting and reflection rays' light (ReBLUR's, or with -rtxReblur 0 the raw light). From the
+     * scene's depth (reversed) and motion (render pixels, previous minus current, unjittered), the view (Donut's
+     * row-vector worldToView and unjittered viewToClip, about the floating origin at originZ), the jitter and reset (no
+     * history), the frame's index; denoisingRange: past it nothing is denoised (the camera's far plane). color and
+     * depth are the same textures every frame until the targets are made again. Throws if NRD can't run.
      */
     denoise(commandList: CommandList, color: TextureHandle, depth: TextureHandle, motion: TextureHandle, worldToView: f32[],
-        viewToClip: f32[], jitterX: number, jitterY: number, reset: boolean, frame: int, denoisingRange: number) {
+        viewToClip: f32[], jitterX: number, jitterY: number, reset: boolean, frame: int, denoisingRange: number, originZ: number) {
         const app = this.app;
         const composite = this.compositeTarget;
         const direct = this.directTexture;
@@ -560,33 +610,60 @@ export class RtxFrame {
         const groupsX: int = Math.floor((this.renderWidth + 7) / 8);
         const groupsY: int = Math.floor((this.renderHeight + 7) / 8);
         const prepPipeline = this.prepPipeline;
-        const sigmaPipeline = this.sigmaCompositePipeline;
+        const nrdPipeline = this.sigmaCompositePipeline;
+        const albedoPipeline = this.albedoPipeline;
         const normalRoughness = this.nrdNormalRoughness;
         const viewZ = this.nrdViewZ;
         const penumbra = this.nrdPenumbra;
         const shadow = this.nrdShadow;
-        if (this.sigma && prepPipeline && sigmaPipeline && normalRoughness && viewZ && penumbra && shadow) {
-            // NRD's inputs from the guides
+        const diffuseIn = this.nrdDiffuseIn;
+        const specularIn = this.nrdSpecularIn;
+        const diffuseOut = this.nrdDiffuseOut;
+        const specularOut = this.nrdSpecularOut;
+        const diffuseAlbedo = this.diffuseAlbedo;
+        const specularAlbedo = this.specularAlbedo;
+        if ((this.sigma || this.reblur) && prepPipeline && nrdPipeline && albedoPipeline && normalRoughness && viewZ && penumbra
+            && shadow && diffuseIn && specularIn && diffuseOut && specularOut && diffuseAlbedo && specularAlbedo) {
+            // the diffuse and specular albedo from the guides (ReBLUR's light is demodulated by them)
+            commandList.dispatch(albedoPipeline, this.albedoSet, groupsX, groupsY, 1);
+            // NRD's inputs from the guides and the signals
             if (this.prepSet.isNull()) {
                 const setDesc = BindingSetDesc.create();
-                setDesc.bindPushConstants(0, 32);
+                setDesc.bindPushConstants(0, 48);
                 setDesc.bindTextureSRV(2, sun);
                 setDesc.bindTextureSRV(3, depth);
                 setDesc.bindTextureSRV(4, this.normalRoughness as TextureHandle);
+                setDesc.bindTextureSRV(5, diffuse);
+                setDesc.bindTextureSRV(6, specular);
+                setDesc.bindTextureSRV(7, diffuseAlbedo);
+                setDesc.bindTextureSRV(8, specularAlbedo);
                 setDesc.bindTextureUAV(1, normalRoughness);
                 setDesc.bindTextureUAV(2, viewZ);
                 setDesc.bindTextureUAV(3, penumbra);
+                setDesc.bindTextureUAV(4, diffuseIn);
+                setDesc.bindTextureUAV(5, specularIn);
                 this.prepSet = app.createBindingSetForLayout(setDesc, this.prepLayout);
             }
-            // (viewToClip's [2][2], [2][3], [3][2], [3][3]: the view's z from the depth)
-            this.prepPush[0] = viewToClip[10];
-            this.prepPush[1] = viewToClip[11];
-            this.prepPush[2] = viewToClip[14];
-            this.prepPush[3] = viewToClip[15];
-            this.prepPush[4] = <f32>Math.tan(RTX_SUN_RADIUS);
-            commandList.dispatchWithPushConstants(prepPipeline, this.prepSet, Ref(this.prepPush[0]), 32, groupsX, groupsY, 1);
-            // SIGMA
+            // (viewToClip's [2][2], [2][3], [3][2], [3][3]: the view's z from the depth; a z past the range where
+            // there's nothing to denoise; ReBLUR's hit distance normalization, as core/nrd's)
+            const push = this.prepPush;
+            push[0] = viewToClip[10];
+            push[1] = viewToClip[11];
+            push[2] = viewToClip[14];
+            push[3] = viewToClip[15];
+            push[4] = <f32>Math.tan(RTX_SUN_RADIUS);
+            push[5] = <f32>(denoisingRange * 2.0);
+            push[8] = <f32>REBLUR_HIT_A;
+            push[9] = <f32>REBLUR_HIT_B;
+            push[10] = <f32>REBLUR_HIT_C;
+            commandList.dispatchWithPushConstants(prepPipeline, this.prepSet, Ref(push[0]), 48, groupsX, groupsY, 1);
+            // SIGMA and ReBLUR (the previous view moved with the floating origin's step)
             const denoiser = this.denoiser;
+            const lastOriginZ = this.nrdOriginZ;
+            if (!reset && lastOriginZ == lastOriginZ && originZ != lastOriginZ) {
+                denoiser.shiftOrigin(0.0, 0.0, originZ - lastOriginZ);
+            }
+            this.nrdOriginZ = originZ;
             denoiser.setCommon(Ref(worldToView[0]), Ref(viewToClip[0]), jitterX, jitterY, this.renderWidth, this.renderHeight, frame,
                 reset ? 1 : 0, denoisingRange);
             denoiser.setSigma(this.sun[0], this.sun[1], this.sun[2]);
@@ -595,16 +672,21 @@ export class RtxFrame {
             denoiser.setResource(NRD_IN_VIEWZ, viewZ);
             denoiser.setResource(NRD_IN_PENUMBRA, penumbra);
             denoiser.setResource(NRD_OUT_SHADOW_TRANSLUCENCY, shadow);
-            if (denoiser.denoise(commandList.handle, NRD_SIGMA_SHADOW) == 0) {
-                throw new Error("-rtx: NRD's SIGMA couldn't run (see the log's NRD line)");
+            denoiser.setResource(NRD_IN_DIFF_RADIANCE_HITDIST, diffuseIn);
+            denoiser.setResource(NRD_IN_SPEC_RADIANCE_HITDIST, specularIn);
+            denoiser.setResource(NRD_OUT_DIFF_RADIANCE_HITDIST, diffuseOut);
+            denoiser.setResource(NRD_OUT_SPEC_RADIANCE_HITDIST, specularOut);
+            if (denoiser.denoise(commandList.handle, this.nrdMask()) == 0) {
+                throw new Error(`-rtx: NRD's ${this.nrdDenoisers()} couldn't run (see the log's NRD line)`);
             }
             this.denoises++;
             if (reset) {
                 this.denoiseResets++;
             }
-            // the composite with SIGMA's shadow
+            // the composite with their signals
             if (this.sigmaCompositeSet.isNull()) {
                 const setDesc = BindingSetDesc.create();
+                setDesc.bindPushConstants(0, 16);
                 setDesc.bindTextureSRV(0, color);
                 setDesc.bindTextureSRV(1, direct);
                 setDesc.bindTextureSRV(2, sun);
@@ -612,10 +694,17 @@ export class RtxFrame {
                 setDesc.bindTextureSRV(4, shadow);
                 setDesc.bindTextureSRV(5, diffuse);
                 setDesc.bindTextureSRV(6, specular);
+                setDesc.bindTextureSRV(7, diffuseAlbedo);
+                setDesc.bindTextureSRV(8, specularAlbedo);
+                setDesc.bindTextureSRV(9, diffuseOut);
+                setDesc.bindTextureSRV(10, specularOut);
                 setDesc.bindTextureUAV(0, composite);
                 this.sigmaCompositeSet = app.createBindingSetForLayout(setDesc, this.sigmaCompositeLayout);
             }
-            commandList.dispatch(sigmaPipeline, this.sigmaCompositeSet, groupsX, groupsY, 1);
+            this.compositePush[0] = <f32>(this.sigma ? 1.0 : 0.0);
+            this.compositePush[1] = <f32>(this.reblur ? 1.0 : 0.0);
+            this.compositePush[2] = <f32>(this.historyView ? 1.0 : 0.0);
+            commandList.dispatchWithPushConstants(nrdPipeline, this.sigmaCompositeSet, Ref(this.compositePush[0]), 16, groupsX, groupsY, 1);
         } else {
             const compositePipeline = this.compositePipeline;
             if (!compositePipeline) {

@@ -54,6 +54,24 @@ export class Nrd {
         Donut_SetNrdSigma(this.handle, lightX, lightY, lightZ);
     }
 
+    // ReBLUR's hit distance normalization (ReblurSettings::hitDistanceParameters A, B, C), the same the caller's
+    // REBLUR_FrontEnd_GetNormHitDist uses. Its outputs' .w is then the history length in frames.
+    setReblur(hitA: number, hitB: number, hitC: number): void {
+        Donut_SetNrdReblur(this.handle, hitA, hitB, hitC);
+    }
+
+    // IN_MV's third component is the view Z's change, previous minus current (NRD's 2.5D motion: moving surfaces keep their
+    // history), with on != 0; else the motion is 2D.
+    setMotionViewZ(on: int): void {
+        Donut_SetNrdMotionViewZ(this.handle, on);
+    }
+
+    // The world's origin moved by (x, y, z) since the last Donut_SetNrdCommon (a floating origin's step): the previous view
+    // is put in the new coordinates, so the history carries on.
+    shiftOrigin(x: number, y: number, z: number): void {
+        Donut_ShiftNrdOrigin(this.handle, x, y, z);
+    }
+
     // The texture in one of NRD's slots (an nrd::ResourceType value of NRD's Include/NRDDescs.h).
     setResource(resourceType: int, texture: TextureHandle): void {
         Donut_SetNrdResource(this.handle, resourceType, texture);
