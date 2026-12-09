@@ -11,6 +11,7 @@
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
 import { LsFarmSite } from "./golden_line_lineside";
+import { TreeChunk } from "./golden_line_trees";
 import { PROTO_COUNT } from "./golden_line_treegen";
 import { litMirrorShader, litPixelShader } from "./golden_line_rtxshader";
 import { MipLevel, barkChain, foliageChain } from "./golden_line_textures";
@@ -449,6 +450,14 @@ export class TreeRenderer {
     // Plants chunk `index`'s trees (trees.js's addChunk) on its terrain mesh.
     addChunk(commandList: CommandList, index: int, mesh: TerrainMesh) {
         const planted = this.core.plant(index, mesh);
+        if (planted && planted.count > 0) {
+            commandList.writeBufferAt(this.treeBuffer, planted.slot * VEG_SLOT_CAP * 32, Ref(planted.data[0]), planted.count * 32);
+        }
+    }
+
+    // addChunk's, with the chunk's trees already built (a TreeBuilder spread over frames).
+    addChunkBuilt(commandList: CommandList, index: int, mesh: TerrainMesh, trees: TreeChunk) {
+        const planted = this.core.plantBuilt(index, mesh, trees);
         if (planted && planted.count > 0) {
             commandList.writeBufferAt(this.treeBuffer, planted.slot * VEG_SLOT_CAP * 32, Ref(planted.data[0]), planted.count * 32);
         }

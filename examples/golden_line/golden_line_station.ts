@@ -239,27 +239,64 @@ class SnCtx {
 
 /** Builds segment segIndex's station and town (the segment must be a town). */
 export function buildTown(world: Shared<World>, segIndex: int): TownBuild {
-    const b = new TownBuild();
-    const c = new SnCtx(world, segIndex);
-    b.name = c.name;
-    b.zRef = c.zRef;
-    b.focusZ = c.zc;
-    b.focusX = c.X(c.zc);
-    c.horizon = c.horizonTan(c.X(c.zc), c.Y(c.zc) + 4.0, c.zc);
-    snPlatform(c, b.stationPlatform);
-    snFurniture(c, b.stationFurniture);
-    snBoards(c, b.stationFurniture, b.signs);
-    snStationHouse(c, b.stationHouse);
-    snYard(c, b.stationYard);
-    for (let v = 0; v < 6; v++) {
-        snHouseItems(c, b.houses(v), v);
+    const builder = new TownBuilder(world, segIndex);
+    while (!builder.step()) {
     }
-    snChurch(c, b.church);
-    snChurchyard(c, b.churchyard);
-    snGardens(c, b.gardens);
-    snStreetLamps(c, b.streetLamps);
-    snPools(c, b.pools);
-    return b;
+    return builder.take();
+}
+
+/** buildTown's town a part a step (in its order), to spread it over frames. */
+@final
+export class TownBuilder {
+    private b = new TownBuild();
+    private c: SnCtx;
+    private part = 0;
+
+    constructor(world: Shared<World>, segIndex: int) {
+        this.c = new SnCtx(world, segIndex);
+    }
+
+    /** One part; true once the town is complete. */
+    step(): boolean {
+        const b = this.b;
+        const c = this.c;
+        const part = this.part;
+        if (part == 0) {
+            b.name = c.name;
+            b.zRef = c.zRef;
+            b.focusZ = c.zc;
+            b.focusX = c.X(c.zc);
+            c.horizon = c.horizonTan(c.X(c.zc), c.Y(c.zc) + 4.0, c.zc);
+            snPlatform(c, b.stationPlatform);
+        } else if (part == 1) {
+            snFurniture(c, b.stationFurniture);
+            snBoards(c, b.stationFurniture, b.signs);
+        } else if (part == 2) {
+            snStationHouse(c, b.stationHouse);
+        } else if (part == 3) {
+            snYard(c, b.stationYard);
+        } else if (part < 10) {
+            snHouseItems(c, b.houses(part - 4), part - 4);
+        } else if (part == 10) {
+            snChurch(c, b.church);
+        } else if (part == 11) {
+            snChurchyard(c, b.churchyard);
+        } else if (part == 12) {
+            snGardens(c, b.gardens);
+        } else if (part == 13) {
+            snStreetLamps(c, b.streetLamps);
+            snPools(c, b.pools);
+        }
+        this.part++;
+        return this.part >= 14;
+    }
+
+    /** The finished town, given up. */
+    take(): TownBuild {
+        let b = new TownBuild();
+        [b, this.b] = [this.b, b];
+        return b;
+    }
 }
 
 // ---------------------------------------------------------------- station.js

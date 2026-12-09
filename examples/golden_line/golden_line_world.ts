@@ -1927,193 +1927,311 @@ function rowsFor(terrain: Terrain, z0: number, z1: number): MeshRow[] {
 
 // The terrain mesh of the chunk from z0 to z1.
 export function buildTerrain(terrain: Terrain, z0: number, z1: number): TerrainMesh {
-    const track = terrain.track;
-    const columns = terrainColumns();
-    const rows = rowsFor(terrain, z0, z1);
-    const nc = columns.length;
-    const nr = rows.length;
-    // One ghost row on each side keeps normals continuous across chunk borders.
-    const all: MeshRow[] = [new MeshRow(z0 - ROW_STEP, 0, z0 - ROW_STEP, false)];
-    for (const r of rows) {
-        all.push(r);
+    const builder = new TerrainBuilder(z0, z1);
+    while (!builder.step(terrain)) {
     }
-    all.push(new MeshRow(z1 + ROW_STEP, 0, z1 + ROW_STEP, false));
-    const pts: number[] = [];
-    for (let j = 0; j < all.length; j++) {
-        const row = all[j];
-        const z = row.z;
-        const cx = track.X(z);
-        for (let i = 0; i < nc; i++) {
-            const x = cx + columns[i];
-            pts.push(x);
-            pts.push(terrain.height(x, row.sample, true));
-            pts.push(z);
+    return builder.takeMesh();
+}
+
+// Rows of the mesh a TerrainBuilder step works through, by stage.
+const TB_HEIGHT_ROWS: int = 8;
+const TB_VERTEX_ROWS: int = 8;
+const TB_HORIZON_ROWS: int = 2;
+
+// Builds the terrain mesh of the chunk from z0 to z1 a piece a step (buildTerrain's work, in its order), so
+// that a streamed chunk can be spread over frames: the heights, the vertices and the skyline a few rows at a
+// time.
+@final
+export class TerrainBuilder {
+    private mesh = new TerrainMesh();
+    private stage = 0;
+    private row: int = 0;
+    private columns: number[] = [];
+    private rows: MeshRow[] = [];
+    private all: MeshRow[] = [];
+    private pts: number[] = [];
+    private biomeRows: Biome[] = [];
+    private out = new GroundSample();
+    private latRows: int[] = [];
+    private horizon: f32[] = [];
+
+    constructor(private z0: number, private z1: number) {
+    }
+
+    get done(): boolean {
+        return this.stage >= 5;
+    }
+
+    /** The finished mesh, given up (the builder is left an empty one). */
+    takeMesh(): TerrainMesh {
+        let mesh = new TerrainMesh();
+        [mesh, this.mesh] = [this.mesh, mesh];
+        return mesh;
+    }
+
+    // One piece; true once the mesh is complete.
+    step(terrain: Terrain): boolean {
+        switch (this.stage) {
+        case 0:
+            this.begin(terrain);
+            break;
+        case 1:
+            this.heights(terrain);
+            break;
+        case 2:
+            this.vertices(terrain);
+            break;
+        case 3:
+            this.skyline(terrain);
+            break;
+        case 4:
+            this.finish();
+            break;
+        }
+        return this.done;
+    }
+
+    private next() {
+        this.stage++;
+        this.row = 0;
+    }
+
+    private begin(terrain: Terrain) {
+        const z0 = this.z0;
+        const z1 = this.z1;
+        terrain.layout.ensure(z1 + 900.0);
+        this.columns = terrainColumns();
+        this.rows = rowsFor(terrain, z0, z1);
+        // One ghost row on each side keeps normals continuous across chunk borders.
+        this.all.push(new MeshRow(z0 - ROW_STEP, 0, z0 - ROW_STEP, false));
+        for (const r of this.rows) {
+            this.all.push(r);
+        }
+        this.all.push(new MeshRow(z1 + ROW_STEP, 0, z1 + ROW_STEP, false));
+        const mesh = this.mesh;
+        mesh.z0 = z0;
+        mesh.vertexCount = this.rows.length * this.columns.length;
+        for (const r of this.rows) {
+            mesh.rowZ.push(r.z);
+        }
+        for (const r of this.rows) {
+            this.biomeRows.push(terrain.biomeAt(r.z));
+        }
+        this.next();
+    }
+
+    private heights(terrain: Terrain) {
+        const track = terrain.track;
+        const columns = this.columns;
+        const nc = columns.length;
+        const end = imin(this.all.length, this.row + TB_HEIGHT_ROWS);
+        for (let j = this.row; j < end; j++) {
+            const row = this.all[j];
+            const z = row.z;
+            const cx = track.X(z);
+            for (let i = 0; i < nc; i++) {
+                const x = cx + columns[i];
+                this.pts.push(x);
+                this.pts.push(terrain.height(x, row.sample, true));
+                this.pts.push(z);
+            }
+        }
+        this.row = end;
+        if (end >= this.all.length) {
+            this.next();
         }
     }
 
-    const mesh = new TerrainMesh();
-    mesh.z0 = z0;
-    mesh.vertexCount = nr * nc;
-    for (const r of rows) {
-        mesh.rowZ.push(r.z);
-    }
-    const biomeRows: Biome[] = [];
-    for (const r of rows) {
-        biomeRows.push(terrain.biomeAt(r.z));
-    }
-    const out = new GroundSample();
-    for (let j = 0; j < nr; j++) {
-        const g = j + 1;
-        // Never difference across a tunnel face.
-        let jm = g - 1;
-        let jp = g + 1;
-        if (all[g].cut != 0) {
-            if (all[g].portalPair) {
-                jm = g;
-            } else {
-                jp = g;
+    private vertices(terrain: Terrain) {
+        const columns = this.columns;
+        const all = this.all;
+        const pts = this.pts;
+        const mesh = this.mesh;
+        const out = this.out;
+        const z0 = this.z0;
+        const nc = columns.length;
+        const nr = this.rows.length;
+        const end = imin(nr, this.row + TB_VERTEX_ROWS);
+        for (let j = this.row; j < end; j++) {
+            const g = j + 1;
+            // Never difference across a tunnel face.
+            let jm = g - 1;
+            let jp = g + 1;
+            if (all[g].cut != 0) {
+                if (all[g].portalPair) {
+                    jm = g;
+                } else {
+                    jp = g;
+                }
+            }
+            for (let i = 0; i < nc; i++) {
+                const k = (g * nc + i) * 3;
+                const x = pts[k];
+                const y = pts[k + 1];
+                const z = pts[k + 2];
+                mesh.position.push(<f32>x);
+                mesh.position.push(<f32>y);
+                mesh.position.push(<f32>(z - z0));
+                if (y < mesh.minY) {
+                    mesh.minY = y;
+                }
+                if (y > mesh.maxY) {
+                    mesh.maxY = y;
+                }
+
+                const il = (g * nc + imax(0, i - 1)) * 3;
+                const ir = (g * nc + imin(nc - 1, i + 1)) * 3;
+                const rm = (jm * nc + i) * 3;
+                const rp = (jp * nc + i) * 3;
+                const ax = pts[rp] - pts[rm];
+                const ay = pts[rp + 1] - pts[rm + 1];
+                const az = pts[rp + 2] - pts[rm + 2];
+                const bx = pts[ir] - pts[il];
+                const by = pts[ir + 1] - pts[il + 1];
+                const bz = pts[ir + 2] - pts[il + 2];
+                let nx = ay * bz - az * by;
+                let ny = az * bx - ax * bz;
+                let nz = ax * by - ay * bx;
+                let len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                if (len == 0.0) {
+                    len = 1.0;
+                }
+                nx /= len;
+                ny /= len;
+                nz /= len;
+                mesh.normal.push(<f32>nx);
+                mesh.normal.push(<f32>ny);
+                mesh.normal.push(<f32>nz);
+
+                terrain.materialAt(x, z, y, Math.max(0.05, ny), columns[i], this.biomeRows[j], out);
+                for (let c = 0; c < 3; c++) {
+                    mesh.color.push(<f32>out.color[c]);
+                }
+                for (let c = 0; c < 4; c++) {
+                    mesh.weights.push(<f32>out.w[c]);
+                }
+                for (let c = 0; c < 3; c++) {
+                    mesh.extra.push(<f32>out.e[c]);
+                }
+                mesh.extra.push(<f32>0.0);
+                mesh.furrows.push(<f32>out.f[0]);
+                mesh.furrows.push(<f32>out.f[1]);
             }
         }
-        for (let i = 0; i < nc; i++) {
-            const k = (g * nc + i) * 3;
-            const x = pts[k];
-            const y = pts[k + 1];
-            const z = pts[k + 2];
-            mesh.position.push(<f32>x);
-            mesh.position.push(<f32>y);
-            mesh.position.push(<f32>(z - z0));
-            if (y < mesh.minY) {
-                mesh.minY = y;
+        this.row = end;
+        if (end >= nr) {
+            // the skyline's rows (the next stage): every other one, and the last
+            for (let j = 0; j < nr; j += 2) {
+                this.latRows.push(j);
             }
-            if (y > mesh.maxY) {
-                mesh.maxY = y;
+            if (this.latRows[this.latRows.length - 1] != nr - 1) {
+                this.latRows.push(nr - 1);
             }
-
-            const il = (g * nc + imax(0, i - 1)) * 3;
-            const ir = (g * nc + imin(nc - 1, i + 1)) * 3;
-            const rm = (jm * nc + i) * 3;
-            const rp = (jp * nc + i) * 3;
-            const ax = pts[rp] - pts[rm];
-            const ay = pts[rp + 1] - pts[rm + 1];
-            const az = pts[rp + 2] - pts[rm + 2];
-            const bx = pts[ir] - pts[il];
-            const by = pts[ir + 1] - pts[il + 1];
-            const bz = pts[ir + 2] - pts[il + 2];
-            let nx = ay * bz - az * by;
-            let ny = az * bx - ax * bz;
-            let nz = ax * by - ay * bx;
-            let len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-            if (len == 0.0) {
-                len = 1.0;
-            }
-            nx /= len;
-            ny /= len;
-            nz /= len;
-            mesh.normal.push(<f32>nx);
-            mesh.normal.push(<f32>ny);
-            mesh.normal.push(<f32>nz);
-
-            terrain.materialAt(x, z, y, Math.max(0.05, ny), columns[i], biomeRows[j], out);
-            for (let c = 0; c < 3; c++) {
-                mesh.color.push(<f32>out.color[c]);
-            }
-            for (let c = 0; c < 4; c++) {
-                mesh.weights.push(<f32>out.w[c]);
-            }
-            for (let c = 0; c < 3; c++) {
-                mesh.extra.push(<f32>out.e[c]);
-            }
-            mesh.extra.push(<f32>0.0);
-            mesh.furrows.push(<f32>out.f[0]);
-            mesh.furrows.push(<f32>out.f[1]);
+            this.next();
         }
     }
 
     // Horizon toward the sun: the tangent of the highest skyline angle. The shader compares it with
     // the sun's elevation, which gives kilometre-long hill shadows that lengthen as the sun sets.
-    const latRows: int[] = [];
-    for (let j = 0; j < nr; j += 2) {
-        latRows.push(j);
-    }
-    if (latRows[latRows.length - 1] != nr - 1) {
-        latRows.push(nr - 1);
-    }
-    const horizon: f32[] = [];
-    for (const j of latRows) {
-        for (let i = 0; i < nc; i++) {
-            const v = j * nc + i;
-            const x: number = mesh.position[v * 3];
-            const y: number = mesh.position[v * 3 + 1];
-            const z: number = mesh.position[v * 3 + 2];
-            const zz = z + z0;
-            let best = -0.2;
-            for (const t of HORIZON_STEPS) {
-                const h = terrain.naturalRaw(x + SUN_DIR_X * t, zz + SUN_DIR_Z * t, false);
-                const slope = (h - y - 2.2) / t;
-                if (slope > best) {
-                    best = slope;
-                }
-            }
-            horizon.push(<f32>best);
-        }
-    }
-    for (let a = 0; a < latRows.length - 1; a++) {
-        const j0 = latRows[a];
-        const j1 = latRows[a + 1];
-        for (let j = j0; j <= j1; j++) {
-            const t = (j - j0) / (j1 - j0 == 0 ? 1.0 : <number>(j1 - j0));
+    private skyline(terrain: Terrain) {
+        const mesh = this.mesh;
+        const nc = this.columns.length;
+        const z0 = this.z0;
+        const end = imin(this.latRows.length, this.row + TB_HORIZON_ROWS);
+        for (let a = this.row; a < end; a++) {
+            const j = this.latRows[a];
             for (let i = 0; i < nc; i++) {
-                const h0: number = horizon[a * nc + i];
-                const h1: number = horizon[(a + 1) * nc + i];
-                mesh.extra[(j * nc + i) * 4 + 3] = <f32>lerp(h0, h1, t);
+                const v = j * nc + i;
+                const x: number = mesh.position[v * 3];
+                const y: number = mesh.position[v * 3 + 1];
+                const z: number = mesh.position[v * 3 + 2];
+                const zz = z + z0;
+                let best = -0.2;
+                for (const t of HORIZON_STEPS) {
+                    const h = terrain.naturalRaw(x + SUN_DIR_X * t, zz + SUN_DIR_Z * t, false);
+                    const slope = (h - y - 2.2) / t;
+                    if (slope > best) {
+                        best = slope;
+                    }
+                }
+                this.horizon.push(<f32>best);
             }
+        }
+        this.row = end;
+        if (end >= this.latRows.length) {
+            this.next();
         }
     }
 
-    // Three index ranges: far left wing, the near strip (which casts shadows), far right wing.
-    let nearA = 0;
-    while (columns[nearA] < -NEAR_STRIP) {
-        nearA++;
-    }
-    let nearB = nc - 1;
-    while (columns[nearB] > NEAR_STRIP) {
-        nearB--;
-    }
-    const from: int[] = [0, nearA, nearB];
-    const to: int[] = [nearA, nearB, nc - 1];
-    for (let p = 0; p < 3; p++) {
-        const part = new TerrainPart();
-        for (let j = 0; j < nr - 1; j++) {
-            const isFace = rows[j + 1].portalPair;
-            for (let i = from[p]; i < to[p]; i++) {
-                if (isFace && columns[i] >= -PORTAL_HALF_W - 0.01 && columns[i + 1] <= PORTAL_HALF_W + 0.01) {
-                    continue;
-                }
-                const a = j * nc + i;
-                const b = a + nc;
-                const c = a + 1;
-                const d = b + 1;
-                part.indices.push(a);
-                part.indices.push(b);
-                part.indices.push(c);
-                part.indices.push(c);
-                part.indices.push(b);
-                part.indices.push(d);
-            }
-        }
-        for (let j = 0; j < nr; j++) {
-            for (let i = from[p]; i <= to[p]; i++) {
-                const k = (j * nc + i) * 3;
-                for (let axis = 0; axis < 3; axis++) {
-                    const v: number = mesh.position[k + axis];
-                    part.box[axis] = Math.min(part.box[axis], v);
-                    part.box[axis + 3] = Math.max(part.box[axis + 3], v);
+    private finish() {
+        const mesh = this.mesh;
+        const columns = this.columns;
+        const rows = this.rows;
+        const latRows = this.latRows;
+        const horizon = this.horizon;
+        const nc = columns.length;
+        const nr = rows.length;
+        for (let a = 0; a < latRows.length - 1; a++) {
+            const j0 = latRows[a];
+            const j1 = latRows[a + 1];
+            for (let j = j0; j <= j1; j++) {
+                const t = (j - j0) / (j1 - j0 == 0 ? 1.0 : <number>(j1 - j0));
+                for (let i = 0; i < nc; i++) {
+                    const h0: number = horizon[a * nc + i];
+                    const h1: number = horizon[(a + 1) * nc + i];
+                    mesh.extra[(j * nc + i) * 4 + 3] = <f32>lerp(h0, h1, t);
                 }
             }
         }
-        mesh.parts.push(part);
+
+        // Three index ranges: far left wing, the near strip (which casts shadows), far right wing.
+        let nearA = 0;
+        while (columns[nearA] < -NEAR_STRIP) {
+            nearA++;
+        }
+        let nearB = nc - 1;
+        while (columns[nearB] > NEAR_STRIP) {
+            nearB--;
+        }
+        const from: int[] = [0, nearA, nearB];
+        const to: int[] = [nearA, nearB, nc - 1];
+        for (let p = 0; p < 3; p++) {
+            const part = new TerrainPart();
+            for (let j = 0; j < nr - 1; j++) {
+                const isFace = rows[j + 1].portalPair;
+                for (let i = from[p]; i < to[p]; i++) {
+                    if (isFace && columns[i] >= -PORTAL_HALF_W - 0.01 && columns[i + 1] <= PORTAL_HALF_W + 0.01) {
+                        continue;
+                    }
+                    const a = j * nc + i;
+                    const b = a + nc;
+                    const c = a + 1;
+                    const d = b + 1;
+                    part.indices.push(a);
+                    part.indices.push(b);
+                    part.indices.push(c);
+                    part.indices.push(c);
+                    part.indices.push(b);
+                    part.indices.push(d);
+                }
+            }
+            for (let j = 0; j < nr; j++) {
+                for (let i = from[p]; i <= to[p]; i++) {
+                    const k = (j * nc + i) * 3;
+                    for (let axis = 0; axis < 3; axis++) {
+                        const v: number = mesh.position[k + axis];
+                        part.box[axis] = Math.min(part.box[axis], v);
+                        part.box[axis + 3] = Math.max(part.box[axis + 3], v);
+                    }
+                }
+            }
+            mesh.parts.push(part);
+        }
+        // (the working arrays go before the builder does)
+        this.pts = [];
+        this.horizon = [];
+        this.next();
     }
-    return mesh;
 }
 
 // The deterministic world description: noise, the line's set pieces, the track and the ground.
@@ -2146,6 +2264,12 @@ export class World {
         const z1 = z0 + CHUNK_LEN;
         this.layout.ensure(z1 + 900.0);
         return buildTerrain(this.terrain, z0, z1);
+    }
+
+    /** Chunk `index`'s terrain mesh a piece a step (buildChunk's, to be spread over frames; step it with `terrain`). */
+    chunkBuilder(index: int): TerrainBuilder {
+        const z0 = index * CHUNK_LEN;
+        return new TerrainBuilder(z0, z0 + CHUNK_LEN);
     }
 }
 

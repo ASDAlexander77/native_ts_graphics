@@ -14,6 +14,7 @@ import { SG_ATLAS_W, SG_ATLAS_H, SG_ATLAS_LEVELS } from "./golden_line_signs";
 import { surfaceLayer, surfaceChain, SURF_SIZE, SURF_LAYERS } from "./golden_line_surfaces";
 import { MipLevel } from "./golden_line_textures";
 import { LsFarmSite } from "./golden_line_lineside";
+import { SkGround } from "./golden_line_structkit";
 import {
     StructureCore, StDrawList, ST_BUILT_FLOATS, ST_TRACK_FLOATS, ST_WIRE_CAP, ST_LEAF_FLOATS, ST_BANK_FLOATS, ST_IVY_SIZE,
     ST_IVY_LEVELS, ST_PLAIN_FLOATS, ST_TOWN_SLOTS, SP_TRACK, SP_TRACK_MIRROR, SP_BUILT, SP_BUILT_MIRROR, SP_TWO, SP_MASONRY,
@@ -624,6 +625,12 @@ export class StructuresRenderer {
         this.drain(commandList);
     }
 
+    /** addChunk's, with the chunk's ground (skBuildGround) already worked out. */
+    addChunkGround(commandList: CommandList, index: int, shared: Shared<TerrainMesh>, farm: LsFarmSite, ground: SkGround) {
+        this.core.addChunkGround(index, shared, farm, ground);
+        this.drain(commandList);
+    }
+
     removeChunk(index: int) {
         this.core.removeChunk(index);
         for (const id of this.core.takeFreed()) {
@@ -678,6 +685,15 @@ export class StructuresRenderer {
      * A composed camera take can ask for a stretch of the pole line [z0, z1] to be left out of its frame
      * (an empty list: none). A change re-packs the pools on the spot, where the cut hides it.
      */
+    /**
+     * StructureCore.elsewhereZ: where the director is about to send the train (NaN: nowhere); and
+     * StructureCore.streamDeadline: when the frame's time for building ahead runs out (Date.now()'s).
+     */
+    setElsewhere(z: number, deadline: number): void {
+        this.core.elsewhereZ = z;
+        this.core.streamDeadline = deadline;
+    }
+
     setClearPoles(range: number[]): void {
         this.core.setClearPoles(range);
     }

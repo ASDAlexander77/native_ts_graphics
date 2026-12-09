@@ -6,8 +6,12 @@ import { Args } from "../../core/args";
 import { TestCheck } from "../../core/test_check";
 import {
     World, NoiseTextures, NOISE_SIZE, SEED, CHUNK_LEN, ORIGIN_STEP, START_Z, SUN_AZIMUTH, linearFromHex,
-    lerp, smoothstep, deg,
+    lerp, smoothstep, deg, TerrainBuilder, TerrainMesh,
 } from "./golden_line_world";
+import { TreeBuilder } from "./golden_line_trees";
+import { GroundStrip, GroundStripBuilder } from "./golden_line_grasscore";
+import { WATER_SEG_BEHIND, WATER_SEG_AHEAD } from "./golden_line_watercore";
+import { SkGround, skBuildGround } from "./golden_line_structkit";
 import { CLOUD_AMOUNT, COLORS, C_CLOUD_LIT, C_CLOUD_SHADE, C_FOG_AWAY, C_FOG_SUN, C_GLOW, C_HEMI_GROUND, C_HEMI_SKY, C_HORIZON_AWAY, C_HORIZON_SUN, C_MID, C_SUN, C_ZENITH, EXPOSURE, FOG_DENSITY, GLOW, GROUND_FILL, G_BOUNCE, G_CAMERA_FORWARD, G_CAMERA_POS, G_CAMERA_RIGHT, G_CAMERA_UP, G_CLOUD_LIT, G_CLOUD_SHADE, G_CLOUD_SHIFT, G_FLOATS, G_FOG_AWAY, G_FOG_SUN, G_GLOW, G_GROUND_BOUNCE, G_HEAD_DIR, G_HEAD_POS, G_HEMI_GROUND, G_HEMI_SKY, G_HORIZON_AWAY, G_HORIZON_SUN, G_LIGHT_DIR, G_MID, G_MIRROR, G_RIDGE_SHIFT, G_SUN_COLOR, G_SUN_DIR, G_TONE, G_VALLEY, G_ZENITH, HEMI_INTENSITY, KEYS, KEY_COLORS, KEY_COUNT, KEY_NUMBERS, LAMPS, PACE_SECONDS, PACE_TO, RIDGE_AT, RIDGE_DRIFT, RIDGE_TILE, STARS, SUN_ELEVATION, SUN_INTENSITY, TimeOfDay, VALLEY_DENSITY, VERTEX_FLOATS } from "./golden_line_sky";
 import { TreeRenderer } from "./golden_line_vegetation";
 import { VEG_CLEAR_NONE, VEG_CLEAR_BRIDGE, VEG_CLEAR_TRACKSIDE, VEG_CLEAR_DRONE } from "./golden_line_treecore";
@@ -458,8 +462,10 @@ namespace GoldenLine {
     const BEHIND = 1100.0;
     const AHEAD = 2500.0;
     const KEEP_MARGIN = 220.0;
-    // seconds between the pieces built of the place the train is about to be sent to
-    const ELSEWHERE_INTERVAL = 0.25;
+    // what the director waits for about the place it sends the train to (RideCore.stepShot's streamedAround):
+    // built at once after the jump if it is still missing there, the rest streamed on
+    const JUMP_BEHIND = 420.0;
+    const JUMP_AHEAD = 1000.0;
 
     // The original's camera: 0.5 m to 14 km.
     const Z_NEAR = 0.5;
@@ -621,6 +627,68 @@ namespace GoldenLine {
         }
     }
 
+    // A streamed chunk's CPU work, a piece a step, so that it can be spread over frames: its terrain mesh, its
+    // trees, its track's ground; what is left (the uploads, the planting and the lineside plan) is done at once
+    // when it goes in (GroundAndSkyPass.commitChunk).
+    @final
+    class ChunkJob {
+        private stage = 0;
+        private terrain: TerrainBuilder | null;
+        readonly trees: TreeBuilder;
+        private strip: GroundStripBuilder;
+        mesh: Shared<TerrainMesh> | null = null;
+        ground: SkGround | null = null;
+
+        constructor(world: Shared<World>, public readonly index: int) {
+            this.terrain = world.value.chunkBuilder(index);
+            this.trees = new TreeBuilder(world, index);
+            this.strip = new GroundStripBuilder(index);
+        }
+
+        /** Only the commit is left. */
+        get ready(): boolean {
+            return this.stage >= 4;
+        }
+
+        /** The grass's ground strip, given up. */
+        takeStrip(): GroundStrip {
+            return this.strip.takeStrip();
+        }
+
+        /** One piece; true once only the commit is left. */
+        step(world: World): boolean {
+            if (this.stage == 0) {
+                const terrain = this.terrain;
+                if (terrain && terrain.step(world.terrain)) {
+                    this.mesh = new Shared(terrain.takeMesh());
+                    this.terrain = null;
+                    this.stage++;
+                }
+            } else if (this.stage == 1) {
+                if (this.trees.step()) {
+                    this.stage++;
+                }
+            } else if (this.stage == 2) {
+                const mesh = this.mesh;
+                if (mesh) {
+                    this.ground = skBuildGround(world.terrain, mesh.value, this.index);
+                }
+                this.stage++;
+            } else if (this.stage == 3) {
+                const mesh = this.mesh;
+                if (!mesh || this.strip.step(world, mesh.value)) {
+                    this.stage++;
+                }
+            }
+            return this.ready;
+        }
+    }
+
+    // A frame's time for building the world ahead (ms: the chunks, the water and the structures between them), and
+    // while the director's cut waits for it.
+    const STREAM_BUDGET_MS = 5.0;
+    const STREAM_TRAVEL_BUDGET_MS = 10.0;
+
     @final
     class GroundAndSkyPass extends RideCore {
         private app: App;
@@ -671,6 +739,8 @@ namespace GoldenLine {
         private tonemapPipeline: GraphicsPipelineHandle | null = null;
 
         private chunks: ChunkMesh[] = [];
+        // the chunk being built a piece a frame (streamChunks)
+        private chunkJob: ChunkJob | null = null;
         private trees: TreeRenderer;
         private water: WaterRenderer;
         private grass: GrassRenderer;
@@ -701,8 +771,6 @@ namespace GoldenLine {
         // the throttle held: 1 W, -1 S
         private throttleUp = false;
         private throttleDown = false;
-        // when a piece of the place the director is about to send the train to was last built
-        private elsewhereBuiltAt = -1e9;
         // the cameraman's cut count as of the last frame drawn
         private renderedCuts: int = -1;
         // the mouse: dragging to look
@@ -1394,10 +1462,12 @@ namespace GoldenLine {
         }
 
         // Keeps the chunks about the camera on the GPU, and about elsewhereZ (NaN: none; the place the director
-        // is about to send the train to, streamer.js's second focus): all of them about the camera at once at the
-        // start, then at most one new chunk a frame, those about the camera first; one about elsewhereZ only
-        // when `elsewhereNow`. Says whether it built one there.
-        streamChunks(commandList: CommandList, cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, all: boolean): boolean {
+        // is about to send the train to, streamer.js's second focus): those within [cameraZ - nowBehind,
+        // cameraZ + nowAhead] at once (all of them at the start and for a test still; after a jump what the
+        // director waited for), the rest a piece at a time until `deadline` (Date.now()'s), nearest first, those
+        // about the camera before those about elsewhereZ.
+        streamChunks(commandList: CommandList, cameraZ: number, elsewhereZ: number, nowBehind: number, nowAhead: number,
+            deadline: number) {
             const two = elsewhereZ == elsewhereZ;
             // Drop the chunks well out of reach of both.
             // (compacted in place: kept chunks are swapped down, the rest popped off the end)
@@ -1428,40 +1498,87 @@ namespace GoldenLine {
             while (this.chunks.length > kept) {
                 this.chunks.pop();
             }
-            // Build the missing ones, nearest first: about the camera (all at once when `all`), then about
-            // elsewhereZ.
-            let built = 0;
-            for (let f = 0; f < (two && !all && elsewhereNow ? 2 : 1); f++) {
-                const focus = f == 0 ? cameraZ : elsewhereZ;
-                const first: int = Math.floor((focus - BEHIND) / CHUNK_LEN);
-                const last: int = Math.floor((focus + AHEAD) / CHUNK_LEN);
+            // (a chunk being built that neither wants any more is given up)
+            const pending = this.chunkJob;
+            if (pending && !this.wantsChunk(pending.index, cameraZ) && !(two && this.wantsChunk(pending.index, elsewhereZ))) {
+                this.chunkJob = null;
+            }
+            // Those needed now, nearest first.
+            if (nowAhead >= 0.0) {
                 for (;;) {
-                    let best = -1;
-                    let bestDistance = 1e30;
-                    for (let index = first; index <= last; index++) {
-                        if (this.hasChunk(index)) {
-                            continue;
-                        }
-                        const distance = Math.abs((index + 0.5) * CHUNK_LEN - focus);
-                        if (distance < bestDistance) {
-                            bestDistance = distance;
-                            best = index;
-                        }
-                    }
-                    if (best < 0 || (!all && built >= 1)) {
+                    const best = this.missingChunk(cameraZ, nowBehind, nowAhead);
+                    if (best < 0) {
                         break;
                     }
                     this.buildChunk(commandList, best);
-                    built++;
-                    if (f == 1) {
-                        return true;
-                    }
                 }
-                if (!all && built >= 1) {
-                    return false;
+                // (all of them: nothing else that frame, as before)
+                if (nowBehind >= BEHIND && nowAhead >= AHEAD) {
+                    return;
                 }
             }
-            return false;
+            // The rest a piece at a time.
+            for (;;) {
+                if (Date.now() >= deadline) {
+                    break;
+                }
+                if (!this.chunkJob) {
+                    let best = this.missingChunk(cameraZ, BEHIND, AHEAD);
+                    if (best < 0 && two) {
+                        best = this.missingChunk(elsewhereZ, BEHIND, AHEAD);
+                    }
+                    if (best < 0) {
+                        break;
+                    }
+                    this.chunkJob = new ChunkJob(this.world, best);
+                }
+                if (this.stepChunkJob()) {
+                    let job: ChunkJob | null = null;
+                    [job, this.chunkJob] = [this.chunkJob, job];
+                    if (job) {
+                        this.commitChunk(commandList, job);
+                    }
+                    // (one chunk goes in a frame: its uploads are the frame's largest piece)
+                    break;
+                }
+            }
+        }
+
+        // A piece of the chunk being built; true once only its commit is left.
+        stepChunkJob(): boolean {
+            // (taken out of its place for the step, and put back)
+            let job: ChunkJob | null = null;
+            [job, this.chunkJob] = [this.chunkJob, job];
+            if (!job) {
+                return false;
+            }
+            const ready = job.step(this.world.value);
+            this.chunkJob = job;
+            return ready;
+        }
+
+        // Whether chunk `index` is within the streamed range about z.
+        wantsChunk(index: int, z: number): boolean {
+            return index >= Math.floor((z - BEHIND) / CHUNK_LEN) && index <= Math.floor((z + AHEAD) / CHUNK_LEN);
+        }
+
+        // The missing chunk within [z - behind, z + ahead] nearest to z (-1: none).
+        missingChunk(z: number, behind: number, ahead: number): int {
+            const first: int = Math.floor((z - behind) / CHUNK_LEN);
+            const last: int = Math.floor((z + ahead) / CHUNK_LEN);
+            let best = -1;
+            let bestDistance = 1e30;
+            for (let index = first; index <= last; index++) {
+                if (this.hasChunk(index)) {
+                    continue;
+                }
+                const distance = Math.abs((index + 0.5) * CHUNK_LEN - z);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = index;
+                }
+            }
+            return best;
         }
 
         /** -profile's ride summary (golden_line_profile.ts), or "" without -profile. */
@@ -1577,8 +1694,30 @@ namespace GoldenLine {
             return false;
         }
 
+        // Builds chunk `index` at once (the one being built a piece at a time, if it is that one).
         buildChunk(commandList: CommandList, index: int) {
-            const shared = new Shared(this.world.value.buildChunk(index));
+            let job: ChunkJob | null = null;
+            const pending = this.chunkJob;
+            if (pending && pending.index == index) {
+                [job, this.chunkJob] = [this.chunkJob, job];
+            }
+            if (!job) {
+                job = new ChunkJob(this.world, index);
+            }
+            while (!job.step(this.world.value)) {
+            }
+            this.commitChunk(commandList, job);
+        }
+
+        // A built chunk goes in: its mesh uploaded (and into the ray-tracing scene), its trees planted, its grass,
+        // its track and lineside plan, the train's view of it.
+        commitChunk(commandList: CommandList, job: ChunkJob) {
+            const index = job.index;
+            const shared = job.mesh;
+            const ground = job.ground;
+            if (!shared || !ground) {
+                return;
+            }
             const mesh = shared.value;
             const vertices: f32[] = [];
             for (let v = 0; v < mesh.vertexCount; v++) {
@@ -1617,10 +1756,10 @@ namespace GoldenLine {
             if (rtx) {
                 rtx.addChunk(commandList, index, mesh.z0, mesh.position, indices, mesh.normal, mesh.color, mesh.extra);
             }
-            this.trees.addChunk(commandList, index, mesh);
-            this.grass.addChunk(index, shared);
+            this.trees.addChunkBuilt(commandList, index, mesh, job.trees.out);
+            this.grass.addChunkStrip(index, shared, job.takeStrip());
             // (its farm, if it has one, sited by the tree planting on the trees before any were cleared)
-            this.structures.addChunk(commandList, index, shared, this.trees.farmSite());
+            this.structures.addChunkGround(commandList, index, shared, this.trees.farmSite(), ground);
             this.train.addChunk(index, shared);
         }
 
@@ -2186,18 +2325,19 @@ namespace GoldenLine {
             // The floating origin follows the ride in 1024 m steps.
             const focusZ = this.focusZ();
             const originZ = Math.floor(focusZ / ORIGIN_STEP) * ORIGIN_STEP;
-            // (the place the director is about to send the train to: a piece built every quarter second, as
-            // each costs its frame some time, or every frame once the cut waits for it)
+            // The world about the camera, and about the place the director is about to send the train to: all at
+            // once at the start and for a still; after a jump what the director waited for there; the rest a
+            // piece at a time, in a few milliseconds a frame (more while the cut waits for it) shared by the
+            // chunks, the water and the structures, in that order.
             const elsewhere = this.inspect ? NaN : this.cameraman.elsewhere;
             const elsewhereZ = elsewhere == elsewhere ? this.world.value.track.zOfS(elsewhere) : NaN;
-            let elsewhereNow = this.cameraman.travelling || this.time - this.elsewhereBuiltAt >= ELSEWHERE_INTERVAL;
-            if (this.streamChunks(commandList, this.cameraEye[2], elsewhereZ, elsewhereNow, urgent)) {
-                this.elsewhereBuiltAt = this.time;
-                elsewhereNow = this.cameraman.travelling;
-            }
-            if (this.water.stream(commandList, this.cameraEye[2], elsewhereZ, elsewhereNow, urgent)) {
-                this.elsewhereBuiltAt = this.time;
-            }
+            const allNow = firstFrame || this.args.test;
+            const nowBehind = allNow ? BEHIND : jumped ? JUMP_BEHIND : 0.0;
+            const nowAhead = allNow ? AHEAD : jumped ? JUMP_AHEAD : -1.0;
+            const streamDeadline = Date.now() + (this.cameraman.travelling ? STREAM_TRAVEL_BUDGET_MS : STREAM_BUDGET_MS);
+            this.streamChunks(commandList, this.cameraEye[2], elsewhereZ, nowBehind, nowAhead, streamDeadline);
+            this.water.streamFor(commandList, this.cameraEye[2], elsewhereZ, true, allNow ? WATER_SEG_BEHIND : nowBehind,
+                allNow ? WATER_SEG_AHEAD : nowAhead, Math.max(0.0, streamDeadline - Date.now()));
             // The reeds grow along the shallows of the water bodies streamed in.
             for (const src of this.water.takeFresh()) {
                 this.grass.addWater(src);
@@ -2242,6 +2382,7 @@ namespace GoldenLine {
                 this.train.vehiclePoint(0, 0.0, 0.0, 0.0)[2], this.tod.numbers[LAMPS]);
             this.structures.dazzle = this.dazzle;
             this.structures.setClearPoles(this.inspect ? [] : this.cameraman.clearPoles());
+            this.structures.setElsewhere(elsewhereZ, streamDeadline);
             this.structures.update(commandList, originZ, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
                 this.cameraTarget[2] - this.cameraEye[2], this.view != VIEW_OUTSIDE, urgent);
 

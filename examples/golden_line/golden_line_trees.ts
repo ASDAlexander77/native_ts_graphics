@@ -190,6 +190,15 @@ class Planter {
 
     // Woodland and scattered trees on jittered grids that get coarser with distance from the line.
     woodland(chunkIndex: int) {
+        for (let bi = 0; bi < 3; bi++) {
+            for (let sign = -1; sign <= 1; sign += 2) {
+                this.woodlandBand(chunkIndex, bi, sign);
+            }
+        }
+    }
+
+    // One band (0 near .. 2 far) of the woodland on one side (sign -1 or 1).
+    woodlandBand(chunkIndex: int, bi: int, sign: int) {
         const terrain = this.world.value.terrain;
         const track = this.world.value.track;
         const noise = this.world.value.noise;
@@ -199,9 +208,9 @@ class Planter {
         const bandMax: number[] = [330.0, 1000.0, 2150.0];
         const bandStep: number[] = [6.4, 11.0, 19.0];
         const bandBoost: number[] = [1.0, 1.28, 1.75];
-        for (let bi = 0; bi < 3; bi++) {
+        {
             const step = bandStep[bi];
-            for (let sign = -1; sign <= 1; sign += 2) {
+            {
                 const nz: int = Math.ceil(CHUNK_LEN / step);
                 const nd: int = Math.ceil((bandMax[bi] - bandMin[bi]) / step);
                 for (let iz = 0; iz < nz; iz++) {
@@ -522,79 +531,186 @@ class Planter {
 
 // The trees of chunk `index` (chunk.js's buildTrees).
 export function buildTrees(world: Shared<World>, index: int): TreeChunk {
-    const z0 = index * CHUNK_LEN;
-    const z1 = z0 + CHUNK_LEN;
-    world.value.layout.ensure(z1 + 900.0);
-    const planter = new Planter(world, z0, z1);
-    const chunkIndex: int = Math.round(z0 / CHUNK_LEN);
-    planter.woodland(chunkIndex);
-    planter.scrub();
-    planter.hedgerows();
-    planter.opening();
-    planter.lineside();
-    planter.bankScrub();
-    planter.waterside();
-    planter.gardens();
+    const builder = new TreeBuilder(world, index);
+    while (!builder.step()) {
+    }
+    return builder.takeTrees();
+}
+
+// The cells a TreeBuilder step writes out.
+const TB_CELLS: int = 24;
+
+// Plants chunk `index`'s trees a piece a step (buildTrees's work, in its order), so that a streamed chunk can
+// be spread over frames: the woodland a band and side at a time, the other plantings, then the cells.
+@final
+export class TreeBuilder {
+    out = new TreeChunk();
+    private stage = 0;
+    private planter: Planter;
+    private z0: number;
+    private chunkIndex: int;
+    // the grouping: cells in the order they are first met, each cell's trees of each species in list order
+    // (a counting sort by cell and species)
+    private order: int[] = [];
+    private starts: int[] = [];
+    private sorted: int[] = [];
+    private cell: int = 0;
+    private written: int = 0;
+
+    constructor(world: Shared<World>, index: int) {
+        const z0 = index * CHUNK_LEN;
+        const z1 = z0 + CHUNK_LEN;
+        world.value.layout.ensure(z1 + 900.0);
+        this.z0 = z0;
+        this.planter = new Planter(world, z0, z1);
+        this.chunkIndex = Math.round(z0 / CHUNK_LEN);
+    }
+
+    get done(): boolean {
+        return this.stage >= 11;
+    }
+
+    /** The finished trees, given up (the builder is left none). */
+    takeTrees(): TreeChunk {
+        let trees = new TreeChunk();
+        [trees, this.out] = [this.out, trees];
+        return trees;
+    }
+
+    // One piece; true once the trees are complete.
+    step(): boolean {
+        const planter = this.planter;
+        const stage = this.stage;
+        if (stage < 6) {
+            // (bands near to far, the left side first)
+            planter.woodlandBand(this.chunkIndex, stage >> 1, (stage & 1) == 0 ? -1 : 1);
+            this.stage++;
+        } else if (stage == 6) {
+            planter.scrub();
+            this.stage++;
+        } else if (stage == 7) {
+            planter.hedgerows();
+            this.stage++;
+        } else if (stage == 8) {
+            planter.opening();
+            planter.lineside();
+            planter.bankScrub();
+            planter.waterside();
+            planter.gardens();
+            this.stage++;
+        } else if (stage == 9) {
+            this.group();
+            this.stage++;
+        } else if (stage == 10) {
+            this.writeCells();
+        }
+        return this.done;
+    }
 
     // Group by cell and species, cells in the order they are first met.
-    const list = planter.list;
-    const cellOf: int[] = [];
-    for (let i = 0; i < CELLS_ACROSS * CELLS_ALONG; i++) {
-        cellOf.push(-1);
-    }
-    const order: int[] = [];
-    const cellOfTree: int[] = [];
-    for (const t of list) {
-        const cx: int = Math.floor((t.d + TERRAIN_HALF_W) / TREE_CELL_SIZE);
-        const cz: int = Math.floor((t.z - z0) / TREE_CELL_SIZE) + 2;
-        const key = cx * CELLS_ALONG + cz;
-        if (cellOf[key] < 0) {
-            cellOf[key] = order.length;
-            order.push(key);
+    private group() {
+        const list = this.planter.list;
+        const z0 = this.z0;
+        const cellOf: int[] = [];
+        for (let i = 0; i < CELLS_ACROSS * CELLS_ALONG; i++) {
+            cellOf.push(-1);
         }
-        cellOfTree.push(cellOf[key]);
-    }
-    const out = new TreeChunk();
-    let w = 0;
-    for (let c = 0; c < order.length; c++) {
-        let minX = 1e9;
-        let minY = 1e9;
-        let minZ = 1e9;
-        let maxX = -1e9;
-        let maxY = -1e9;
-        let maxZ = -1e9;
-        for (let type = 0; type < TREE_TYPES; type++) {
-            const first = w;
-            for (let i = 0; i < list.length; i++) {
-                const t = list[i];
-                if (cellOfTree[i] != c || t.type != type) {
-                    continue;
-                }
-                out.data.push(toF32(t.x));
-                out.data.push(toF32(t.y));
-                out.data.push(toF32(t.z - z0));
-                out.data.push(toF32(t.scale));
-                out.data.push(toF32(t.yaw));
-                out.data.push(toF32(t.tint));
-                out.data.push(toF32(t.seed));
-                out.data.push(toF32(planter.crownHorizon(t)));
-                w++;
-                minX = Math.min(minX, t.x);
-                minY = Math.min(minY, t.y);
-                minZ = Math.min(minZ, t.z - z0);
-                maxX = Math.max(maxX, t.x);
-                maxY = Math.max(maxY, t.y);
-                maxZ = Math.max(maxZ, t.z - z0);
+        const order = this.order;
+        const cellOfTree: int[] = [];
+        for (const t of list) {
+            const cx: int = Math.floor((t.d + TERRAIN_HALF_W) / TREE_CELL_SIZE);
+            const cz: int = Math.floor((t.z - z0) / TREE_CELL_SIZE) + 2;
+            const key = cx * CELLS_ALONG + cz;
+            if (cellOf[key] < 0) {
+                cellOf[key] = order.length;
+                order.push(key);
             }
-            out.ranges.push(first);
-            out.ranges.push(w - first);
+            cellOfTree.push(cellOf[key]);
         }
-        out.boxes.push(minX);
-        out.boxes.push(minY);
-        out.boxes.push(minZ);
-        out.boxes.push(maxX);
-        out.boxes.push(maxY);
-        out.boxes.push(maxZ);
+        const buckets = order.length * TREE_TYPES;
+        const starts = this.starts;
+        for (let b = 0; b <= buckets; b++) {
+            starts.push(0);
+        }
+        for (let i = 0; i < list.length; i++) {
+            const type = list[i].type;
+            if (type >= 0 && type < TREE_TYPES) {
+                starts[cellOfTree[i] * TREE_TYPES + type + 1]++;
+            }
+        }
+        for (let b = 0; b < buckets; b++) {
+            starts[b + 1] += starts[b];
+        }
+        const sorted = this.sorted;
+        for (let k = 0; k < starts[buckets]; k++) {
+            sorted.push(0);
+        }
+        const fill: int[] = [];
+        for (let b = 0; b < buckets; b++) {
+            fill.push(starts[b]);
+        }
+        for (let i = 0; i < list.length; i++) {
+            const type = list[i].type;
+            if (type >= 0 && type < TREE_TYPES) {
+                const b = cellOfTree[i] * TREE_TYPES + type;
+                sorted[fill[b]] = i;
+                fill[b]++;
+            }
+        }
     }
-    return out;
+
+    // The next cells' trees, by species, with their boxes.
+    private writeCells() {
+        const planter = this.planter;
+        const list = planter.list;
+        const out = this.out;
+        const z0 = this.z0;
+        const starts = this.starts;
+        const sorted = this.sorted;
+        let w = this.written;
+        const end: int = this.cell + TB_CELLS < this.order.length ? this.cell + TB_CELLS : this.order.length;
+        for (let c = this.cell; c < end; c++) {
+            let minX = 1e9;
+            let minY = 1e9;
+            let minZ = 1e9;
+            let maxX = -1e9;
+            let maxY = -1e9;
+            let maxZ = -1e9;
+            for (let type = 0; type < TREE_TYPES; type++) {
+                const first = w;
+                const b = c * TREE_TYPES + type;
+                for (let k = starts[b]; k < starts[b + 1]; k++) {
+                    const t = list[sorted[k]];
+                    out.data.push(toF32(t.x));
+                    out.data.push(toF32(t.y));
+                    out.data.push(toF32(t.z - z0));
+                    out.data.push(toF32(t.scale));
+                    out.data.push(toF32(t.yaw));
+                    out.data.push(toF32(t.tint));
+                    out.data.push(toF32(t.seed));
+                    out.data.push(toF32(planter.crownHorizon(t)));
+                    w++;
+                    minX = Math.min(minX, t.x);
+                    minY = Math.min(minY, t.y);
+                    minZ = Math.min(minZ, t.z - z0);
+                    maxX = Math.max(maxX, t.x);
+                    maxY = Math.max(maxY, t.y);
+                    maxZ = Math.max(maxZ, t.z - z0);
+                }
+                out.ranges.push(first);
+                out.ranges.push(w - first);
+            }
+            out.boxes.push(minX);
+            out.boxes.push(minY);
+            out.boxes.push(minZ);
+            out.boxes.push(maxX);
+            out.boxes.push(maxY);
+            out.boxes.push(maxZ);
+        }
+        this.written = w;
+        this.cell = end;
+        if (end >= this.order.length) {
+            this.stage++;
+        }
+    }
 }

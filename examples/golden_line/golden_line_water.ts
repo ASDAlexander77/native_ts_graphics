@@ -10,7 +10,9 @@
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { litPixelShader } from "./golden_line_rtxshader";
 import { World } from "./golden_line_world";
-import { WaterCore, WaterSource, rippleLevels, RIPPLE_SIZE, WATER_VERTEX_FLOATS, WATER_GLOBAL_FLOATS } from "./golden_line_watercore";
+import {
+    WaterCore, WaterSource, rippleLevels, RIPPLE_SIZE, WATER_VERTEX_FLOATS, WATER_GLOBAL_FLOATS, WATER_SEG_BEHIND, WATER_SEG_AHEAD,
+} from "./golden_line_watercore";
 
 @final
 export class WaterRenderer {
@@ -137,7 +139,13 @@ export class WaterRenderer {
 
     // WaterCore.stream, then the new bodies' meshes uploaded and the dropped ones' buffers released.
     stream(commandList: CommandList, cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, all: boolean): boolean {
-        const result = this.core.stream(cameraZ, elsewhereZ, elsewhereNow, all);
+        return this.streamFor(commandList, cameraZ, elsewhereZ, elsewhereNow, all ? WATER_SEG_BEHIND : 0.0, all ? WATER_SEG_AHEAD : -1.0, -1.0);
+    }
+
+    // stream's, with WaterCore.streamFor's window of bodies built at once and time a frame for the next one.
+    streamFor(commandList: CommandList, cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, nowBehind: number, nowAhead: number,
+        budgetMs: number): boolean {
+        const result = this.core.streamFor(cameraZ, elsewhereZ, elsewhereNow, nowBehind, nowAhead, budgetMs);
         for (const slot of this.core.takeReleased()) {
             this.app.releaseResources([this.vertexBuffers[slot], this.indexBuffers[slot]]);
             this.vertexBuffers[slot] = null;

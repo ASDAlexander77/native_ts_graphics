@@ -519,8 +519,8 @@ class MeshBuilder {
 
     private latticeIndex: int[] = [];
 
-    constructor(private level: number, private zRef: number, private horizon: HorizonSampler, private lattice: Lattice,
-        private depth: number[]) {
+    constructor(private level: number, private zRef: number, private horizon: HorizonSampler, readonly lattice: Lattice,
+        readonly depth: number[]) {
         this.sampleCells = new NumberMap(10);
         for (let v = 0; v < lattice.cols * lattice.rows; v++) {
             this.latticeIndex.push(-1);
@@ -569,33 +569,37 @@ class MeshBuilder {
 }
 
 function buildWaterMesh(worldHandle: Shared<World>, seg: Segment, src: WaterSource): WaterMesh {
-    const world = worldHandle.value;
-    const level = src.level;
-    const ground = new GroundSampler(worldHandle);
-    const horizon = new HorizonSampler(worldHandle, level);
-    const isLake = src.type == WATER_LAKE;
-    const lattice = isLake ? lakeLattice(src) : riverLattice(src, ground, world);
-    const cols = lattice.cols;
-    const rows = lattice.rows;
-    const lake: Feature = world.terrain.features(seg);
+    const builder = new WaterMeshBuilder(worldHandle);
+    while (!builder.step(worldHandle, seg, src)) {
+    }
+    return builder.takeMesh();
+}
 
-    // Rendered depth at every lattice vertex that can matter.
-    const depth: number[] = [];
-    for (let v = 0; v < cols * rows; v++) {
+// Rendered depth at every lattice vertex in [v0, v1) that can matter (buildWaterMesh's), onto `depth`.
+function waterDepths(lattice: Lattice, ground: GroundSampler, src: WaterSource, v0: int, v1: int, depth: number[]) {
+    const isLake = src.type == WATER_LAKE;
+    for (let v = v0; v < v1; v++) {
         let d = -9.0;
         if (!(isLake && src.depth[v] < -1.8) && lattice.fade[v] > 0.001) {
-            d = level - ground.sample(lattice.x[v], lattice.z[v]);
+            d = src.level - ground.sample(lattice.x[v], lattice.z[v]);
         }
         depth.push(d);
     }
+}
 
-    const b = new MeshBuilder(level, src.zRef, horizon, lattice, depth);
-    // (a block: `indices` borrows b.mesh, which is taken out of the builder after it)
+// The lattice cells of rows [j0, j1) into the mesh (buildWaterMesh's): shared corners, finer cells along a shore.
+function waterCells(b: MeshBuilder, ground: GroundSampler, world: World, seg: Segment, src: WaterSource, j0: int, j1: int) {
+    const level = src.level;
+    const isLake = src.type == WATER_LAKE;
+    const lattice = b.lattice;
+    const depth = b.depth;
+    const cols = lattice.cols;
+    const lake: Feature = world.terrain.features(seg);
     {
         const indices = b.mesh.indices;
         const corners: int[] = [0, 0, 0, 0];
         const grid: int[] = [];
-        for (let j = 0; j < rows - 1; j++) {
+        for (let j = j0; j < j1; j++) {
             for (let i = 0; i < cols - 1; i++) {
                 const a = j * cols + i;
                 const bb = a + cols;
@@ -677,10 +681,86 @@ function buildWaterMesh(worldHandle: Shared<World>, seg: Segment, src: WaterSour
             }
         }
     }
-    // take the mesh out of the builder
-    let mesh = new WaterMesh();
-    [mesh, b.mesh] = [b.mesh, mesh];
-    return mesh;
+}
+
+// The vertices a WaterMeshBuilder step works out the depth of, and the lattice rows of cells it meshes.
+const WM_DEPTHS: int = 4096;
+const WM_ROWS: int = 1;
+
+// Builds a water body's drawn mesh a piece a step (buildWaterMesh's work, in its order), so that it can be
+// spread over frames: the lattice, the depths in blocks, then the cells a row at a time.
+@final
+export class WaterMeshBuilder {
+    private ground: GroundSampler;
+    private lattice: Lattice | null = null;
+    private depth: number[] = [];
+    private b: MeshBuilder | null = null;
+    private stage = 0;
+    private at: int = 0;
+
+    constructor(worldHandle: Shared<World>) {
+        this.ground = new GroundSampler(worldHandle);
+    }
+
+    get done(): boolean {
+        return this.stage >= 3;
+    }
+
+    /** The finished mesh, given up. */
+    takeMesh(): WaterMesh {
+        let mesh = new WaterMesh();
+        const b = this.b;
+        if (b) {
+            [mesh, b.mesh] = [b.mesh, mesh];
+        }
+        return mesh;
+    }
+
+    // One piece of `seg`'s body from its source; true once the mesh is complete.
+    step(worldHandle: Shared<World>, seg: Segment, src: WaterSource): boolean {
+        const world = worldHandle.value;
+        if (this.stage == 0) {
+            this.lattice = src.type == WATER_LAKE ? lakeLattice(src) : riverLattice(src, this.ground, world);
+            this.stage++;
+            this.at = 0;
+        } else if (this.stage == 1) {
+            const current = this.lattice;
+            if (!current) {
+                this.stage = 3;
+                return true;
+            }
+            const count = current.cols * current.rows;
+            const end: int = this.at + WM_DEPTHS < count ? this.at + WM_DEPTHS : count;
+            waterDepths(current, this.ground, src, this.at, end, this.depth);
+            this.at = end;
+            if (end >= count) {
+                // (the lattice and the depths go to the mesh builder)
+                let lattice: Lattice | null = null;
+                [lattice, this.lattice] = [this.lattice, lattice];
+                let depth: number[] = [];
+                [depth, this.depth] = [this.depth, depth];
+                this.b = new MeshBuilder(src.level, src.zRef, new HorizonSampler(worldHandle, src.level), lattice as Lattice, depth);
+                this.stage++;
+                this.at = 0;
+            }
+        } else if (this.stage == 2) {
+            let b: MeshBuilder | null = null;
+            [b, this.b] = [this.b, b];
+            if (!b) {
+                this.stage = 3;
+                return true;
+            }
+            const rows = b.lattice.rows;
+            const end: int = this.at + WM_ROWS < rows - 1 ? this.at + WM_ROWS : rows - 1;
+            waterCells(b, this.ground, world, seg, src, this.at, end);
+            this.at = end;
+            if (end >= rows - 1) {
+                this.stage++;
+            }
+            this.b = b;
+        }
+        return this.done;
+    }
 }
 
 // --- Ripples (ripples.js) ------------------------------------------------------------------------------
@@ -839,6 +919,9 @@ export function rippleLevels(): RippleLevel[] {
 
 const SEG_BEHIND = 1300.0;
 const SEG_AHEAD = 2700.0;
+// (the same, for a renderer asking for all of them at once: WaterCore.streamFor's window)
+export const WATER_SEG_BEHIND = SEG_BEHIND;
+export const WATER_SEG_AHEAD = SEG_AHEAD;
 const MIN_SOLID_ANGLE = 2.5e-4;
 const SIGHT_MEMORY: int = 24;
 const RAYS_PER_FRAME: int = 2;
@@ -891,6 +974,38 @@ export class WaterBody {
     }
 }
 
+// A water body being built (WaterCore.streamFor): its source, and its mesh a piece a step.
+@final
+class WaterJob {
+    private src: WaterSource | null;
+    private builder: WaterMeshBuilder;
+
+    @keeps("src")
+    constructor(world: Shared<World>, readonly segIndex: int, src: WaterSource, readonly elsewhere: boolean) {
+        this.src = src;
+        this.builder = new WaterMeshBuilder(world);
+    }
+
+    // One piece; true once the mesh is complete.
+    step(world: Shared<World>): boolean {
+        const src = this.src;
+        if (!src) {
+            return true;
+        }
+        return this.builder.step(world, world.value.layout.segments[this.segIndex], src);
+    }
+
+    takeSource(): WaterSource {
+        let src: WaterSource | null = null;
+        [src, this.src] = [this.src, src];
+        return src as WaterSource;
+    }
+
+    takeMesh(): WaterMesh {
+        return this.builder.takeMesh();
+    }
+}
+
 // What the water renderers share, with nothing of a graphics API: the bodies streamed about the camera
 // and their meshes, the mirror's choice and the frame's WaterGlobals. The Donut renderer
 // (golden_line_water.ts) and the NRI one (examples/golden_line_nri) upload each body's mesh (a body
@@ -912,6 +1027,8 @@ export class WaterCore {
 
     // The water bodies built and dropped since the reeds last took them (takeFresh, takeDropped).
     private fresh: WaterSource[] = [];
+    // the body being built a piece at a time (streamFor)
+    private pending: WaterJob | null = null;
     private dropped: int[] = [];
     // the renderer's slots of the bodies dropped since takeReleased
     private released: int[] = [];
@@ -933,6 +1050,15 @@ export class WaterCore {
     // about elsewhereZ alone only when `elsewhereNow`); all of those about the camera when `all`. Says whether
     // it built one about elsewhereZ alone.
     stream(cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, all: boolean): boolean {
+        return this.streamFor(cameraZ, elsewhereZ, elsewhereNow, all ? SEG_BEHIND : 0.0, all ? SEG_AHEAD : -1.0, -1.0);
+    }
+
+    // stream's, with those about the camera within [cameraZ - nowBehind, cameraZ + nowAhead] built at once
+    // (nowAhead < 0: none; the whole range: stream's `all`), and the next body otherwise built a piece at a time
+    // for `budgetMs` a frame (0: none this frame; < 0: the whole body in the frame, as stream). Says whether a
+    // body about elsewhereZ alone went in.
+    streamFor(cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, nowBehind: number, nowAhead: number,
+        budgetMs: number): boolean {
         const world = this.world.value;
         const two = elsewhereZ == elsewhereZ;
         world.layout.ensure(Math.max(cameraZ, two ? elsewhereZ : cameraZ) + SEG_AHEAD + 900.0);
@@ -980,12 +1106,68 @@ export class WaterCore {
         while (bodies.length > keptCount) {
             bodies.pop();
         }
-        let built = 0;
-        for (;;) {
+        // (a body being built that is no longer wanted is given up)
+        const pending = this.pending;
+        if (pending) {
+            let keep = false;
+            for (let k = 0; k < wanted.length; k++) {
+                if (wanted[k] == pending.segIndex) {
+                    keep = true;
+                }
+            }
+            if (!keep) {
+                this.pending = null;
+            }
+        }
+        // Those needed now, nearest first.
+        if (nowAhead >= 0.0) {
+            const now = world.layout.inRange(cameraZ - nowBehind, cameraZ + nowAhead);
+            for (;;) {
+                let best = -1;
+                let bestDistance = 1e30;
+                for (let k = 0; k < near; k++) {
+                    const sIndex = wanted[k];
+                    const s = world.layout.segments[sIndex];
+                    if (s.type != SEG_LAKE && s.type != SEG_RIVER && s.type != SEG_VIADUCT) {
+                        continue;
+                    }
+                    if (this.hasBody(s.index)) {
+                        continue;
+                    }
+                    let isNow = false;
+                    for (const n of now) {
+                        if (n == sIndex) {
+                            isNow = true;
+                        }
+                    }
+                    if (!isNow) {
+                        continue;
+                    }
+                    const distance = two ? Math.min(Math.abs(s.zc - cameraZ), Math.abs(s.zc - elsewhereZ)) : Math.abs(s.zc - cameraZ);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = sIndex;
+                    }
+                }
+                if (best < 0) {
+                    break;
+                }
+                this.build(world.layout.segments[best]);
+            }
+            // (all of them: nothing else that frame, as before)
+            if (nowBehind >= SEG_BEHIND && nowAhead >= SEG_AHEAD) {
+                return false;
+            }
+        }
+        // The next one, a piece at a time (none with no time left).
+        if (budgetMs == 0.0) {
+            return false;
+        }
+        if (!this.pending) {
             let best = -1;
             let bestDistance = 1e30;
             let bestElsewhere = false;
-            for (let k = 0; k < (all || !elsewhereNow ? near : wanted.length); k++) {
+            for (let k = 0; k < (!elsewhereNow ? near : wanted.length); k++) {
                 const sIndex = wanted[k];
                 const s = world.layout.segments[sIndex];
                 if (s.type != SEG_LAKE && s.type != SEG_RIVER && s.type != SEG_VIADUCT) {
@@ -1001,15 +1183,45 @@ export class WaterCore {
                     bestElsewhere = k >= near;
                 }
             }
-            if (best < 0 || (!all && built >= 1)) {
+            if (best < 0) {
                 return false;
             }
-            this.build(world.layout.segments[best]);
-            built++;
-            if (bestElsewhere) {
-                return true;
+            const seg = world.layout.segments[best];
+            const src = buildWaterSource(world, seg);
+            if (!src) {
+                this.bodies.push(new WaterBody(seg.index, -1, 0.0, 0.0));
+                return bestElsewhere;
+            }
+            this.pending = new WaterJob(this.world, seg.index, src, bestElsewhere);
+        }
+        const deadline = Date.now() + budgetMs;
+        for (;;) {
+            if (this.stepPending()) {
+                let job: WaterJob | null = null;
+                [job, this.pending] = [this.pending, job];
+                if (job) {
+                    const elsewhere = job.elsewhere;
+                    this.finishBody(job);
+                    return elsewhere;
+                }
+                return false;
+            }
+            if (budgetMs >= 0.0 && Date.now() >= deadline) {
+                return false;
             }
         }
+    }
+
+    // A piece of the body being built; true once it is complete.
+    private stepPending(): boolean {
+        let job: WaterJob | null = null;
+        [job, this.pending] = [this.pending, job];
+        if (!job) {
+            return false;
+        }
+        const done = job.step(this.world);
+        this.pending = job;
+        return done;
     }
 
     // Whether the water bodies of the segments within [z - behind, z + ahead] are all built (streamer.js's isReady).
@@ -1055,15 +1267,31 @@ export class WaterCore {
     }
 
     private build(seg: Segment) {
-        const src = buildWaterSource(this.world.value, seg);
-        const body = new WaterBody(seg.index, src ? src.type : -1, src ? src.level : 0.0, src ? src.zRef : 0.0);
-        if (!src) {
-            this.bodies.push(body);
-            return;
+        // (the one being built a piece at a time, if it is that one, finished)
+        let job: WaterJob | null = null;
+        const pending = this.pending;
+        if (pending && pending.segIndex == seg.index) {
+            [job, this.pending] = [this.pending, job];
         }
-        // (the body goes into the list, and the source into `fresh`, once filled in)
-        const mesh = buildWaterMesh(this.world, seg, src as WaterSource);
-        this.fresh.push(src as WaterSource);
+        if (!job) {
+            const src = buildWaterSource(this.world.value, seg);
+            if (!src) {
+                this.bodies.push(new WaterBody(seg.index, -1, 0.0, 0.0));
+                return;
+            }
+            job = new WaterJob(this.world, seg.index, src, false);
+        }
+        while (!job.step(this.world)) {
+        }
+        this.finishBody(job);
+    }
+
+    // A built body goes into the list, and its source into `fresh`.
+    private finishBody(job: WaterJob) {
+        const src = job.takeSource();
+        const body = new WaterBody(job.segIndex, src.type, src.level, src.zRef);
+        const mesh = job.takeMesh();
+        this.fresh.push(src);
         if (mesh.indices.length == 0) {
             this.bodies.push(body);
             return;

@@ -6,7 +6,7 @@
 // (StarKnightt)). Drawn by golden_line_vegetation.ts (Donut) and examples/golden_line_nri (NRI).
 
 import { World, TerrainMesh, terrainColumns, deg, hypot2, SEG_VIADUCT, SEG_RIVER, SEG_TUNNEL, SUN_DIR_X, SUN_DIR_Z } from "./golden_line_world";
-import { buildTrees, TREE_TYPES, TREE_STRIDE, TREE_BUSH } from "./golden_line_trees";
+import { buildTrees, TreeChunk, TREE_TYPES, TREE_STRIDE, TREE_BUSH } from "./golden_line_trees";
 import { LsFarmSite, lsSiteFarm } from "./golden_line_lineside";
 import { Geo, Prototype, buildPrototype, PROTO_COUNT } from "./golden_line_treegen";
 import { MipLevel, CoverageCell, coverageChain } from "./golden_line_textures";
@@ -690,6 +690,11 @@ export class TreeCore {
 
     // Plants chunk `index`'s trees (trees.js's addChunk) on its terrain mesh; null when no slot is free.
     plant(index: int, mesh: TerrainMesh): PlantedTrees | null {
+        return this.plantBuilt(index, mesh, buildTrees(this.world, index));
+    }
+
+    // plant's, with the chunk's trees already built (buildTrees, or a TreeBuilder spread over frames).
+    plantBuilt(index: int, mesh: TerrainMesh, trees: TreeChunk): PlantedTrees | null {
         this.removeChunk(index);
         this.farm.ok = false;
         if (this.free.length == 0) {
@@ -697,7 +702,6 @@ export class TreeCore {
         }
         const slot = this.free.pop();
         const world = this.world.value;
-        const trees = buildTrees(this.world, index);
         // the farm is sited at once, so that its yard can be cleared before anything is planted there
         const site = lsSiteFarm(world.terrain, index, mesh.z0, trees.data);
         vegCopySite(this.farm, site);
