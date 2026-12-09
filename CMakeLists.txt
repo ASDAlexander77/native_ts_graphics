@@ -3912,6 +3912,19 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_guides.hlsli
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
+# -rtx's portable path with NRD (WITH_NRD_SDK): SIGMA's inputs packed by NRD's NRD.hlsli, and the composite with its
+# shadow, beside golden_line's own shaders (D3D12 and Vulkan only: the portable path's APIs)
+if (NRD_SDK_FOUND)
+    donut_compile_shaders(
+        TARGET golden_line_nrd_shaders
+        PROJECT_NAME "Golden Line NRD"
+        CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_nrd.cfg
+        SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_nrd.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_rtxp.hlsli
+        INCLUDES ${NRD_SDK_SHADERS_DIR}
+        DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line/dxil
+        SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line/spirv
+    )
+endif()
 # -rtx: the trees' opacity micromaps baked at start-up (the OMM SDK's GPU baker, examples/opacity_micromaps/omm_bake.cpp;
 # without the SDK -rtx throws) and traced by shader model 6.9's ray queries on D3D12 (the Agility SDK runtime)
 set(GOLDEN_LINE_AGILITY_SDK "")
@@ -3932,7 +3945,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/clas.ts core/clas.cpp core/fsr.ts core/fsr.cpp core/fsr_vk.cpp core/nrd.ts core/nrd.cpp core/ptlas.cpp ${GOLDEN_LINE_AGILITY_SDK})
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES} ${OMM_SDK_LIBRARIES} ${NRD_SDK_LIBRARIES})
 if (NRD_SDK_FOUND)
-    add_dependencies(golden_line nrd_shaders)
+    add_dependencies(golden_line nrd_shaders golden_line_nrd_shaders)
 endif()
 add_tslang_example_test(golden_line)
 add_tslang_example_test(golden_line SUFFIX cab ARGS -shot cab)
@@ -4112,6 +4125,18 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     add_tslang_example_test(golden_line SUFFIX rtxp_tunnel ARGS -rtxPortable -shot tunnel)
     add_tslang_example_test(golden_line SUFFIX rtxp_lake ARGS -rtxPortable -preset lake)
     add_tslang_example_test(golden_line SUFFIX rtxp_off ARGS -rtxPortable -rtxShadows 0)
+    # SIGMA denoises the sun's shadow: the shadow the composite used (-rtxView 5) has less speckle than the limit
+    # (golden_line.ts' RTX_SHADOW_NOISE_MAX), which the rays' raw visibility is over
+    if (NRD_SDK_FOUND)
+        add_tslang_example_test(golden_line SUFFIX rtxp_sigma_noise ARGS -rtxPortable -rtxView 5)
+        set_tests_properties(golden_line.rtxp_sigma_noise.dx12 golden_line.rtxp_sigma_noise.vk PROPERTIES
+            PASS_REGULAR_EXPRESSION "RTX: NRD [0-9.]+ SIGMA [1-9][0-9]* frames, [1-9][0-9]* resets[\r\n]+(.|[\r\n])*RTX shadow noise: [0-9.]+ [(]at most [0-9.]+[)]"
+            FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+        add_tslang_example_test(golden_line SUFFIX rtxp_sigma_noise_off ARGS -rtxPortable -rtxSigma 0 -rtxView 5)
+        set_tests_properties(golden_line.rtxp_sigma_noise_off.dx12 golden_line.rtxp_sigma_noise_off.vk PROPERTIES
+            PASS_REGULAR_EXPRESSION "RTX shadow noise: [0-9.]+ [(]raw visibility, over [0-9.]+[)]"
+            FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    endif()
     # DLSS 5 is NVIDIA's: an error on the portable path
     add_test(NAME golden_line.rtxp_dlss5
         COMMAND golden_line -dx12 -rtxPortable -dlss5 -test
@@ -4161,7 +4186,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtxp_profile.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
-            PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+(.|[\r\n])*Profile ride 1280x720: 2280 frames, GPU frame [0-9.]+ ms average[^\r\n]*, upscale [0-9.]+ ms"
+            PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+(.|[\r\n])*Profile ride 1280x720: 2280 frames, GPU frame [0-9.]+ ms average[^\r\n]*, upscale [0-9.]+ ms, denoise [0-9.]+ ms"
             LABELS ${api}
             RUN_SERIAL TRUE
             TIMEOUT 300)
@@ -4173,7 +4198,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtxp_director.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
-            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+RTX: sun split, [^\r\n]* composites[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+RTX: sun split, SIGMA, [1-9][0-9]* composites[\r\n]+RTX: NRD [0-9.]+ SIGMA [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
             LABELS ${api}
             TIMEOUT 300)
     endforeach()

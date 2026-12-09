@@ -39,12 +39,13 @@ float rtxpRawShadow(uint2 p)
     return t_sun[p].x < RTXP_SUN_MISS ? 0.0 : 1.0;
 }
 
-// The frame at p with the direct light put back, times shadow.
+// The frame at p with the direct light put back, times shadow; the shadow in alpha (FSR reads the colour alone;
+// -rtxView 5 shows it).
 void rtxpComposite(uint2 p, float shadow)
 {
     float4 base = t_base[p];
     float3 direct = rtxpSunSurfaceInFront(p) ? t_direct[p].rgb * shadow : 0;
-    u_composite[p] = float4(base.rgb + direct, base.a);
+    u_composite[p] = float4(base.rgb + direct, shadow);
 }
 
 #endif

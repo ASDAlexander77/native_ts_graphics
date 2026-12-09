@@ -35,6 +35,11 @@ namespace
     constexpr int NRD_SIGMA_SHADOW = 1;
     constexpr int NRD_REBLUR_DIFFUSE_SPECULAR = 2;
 
+    // (the slots' values the TypeScript callers pass: examples/golden_line/golden_line_rtxframe.ts' NRD_* constants)
+    static_assert(int(nrd::ResourceType::IN_MV) == 0 && int(nrd::ResourceType::IN_NORMAL_ROUGHNESS) == 1
+        && int(nrd::ResourceType::IN_VIEWZ) == 2 && int(nrd::ResourceType::IN_PENUMBRA) == 15
+        && int(nrd::ResourceType::OUT_SHADOW_TRANSLUCENCY) == 27, "NRD's resource slots moved: update the callers' constants");
+
     nvrhi::Format nrdFormatToNvrhi(nrd::Format format)
     {
         switch (format)
