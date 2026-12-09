@@ -172,15 +172,16 @@ export class NriWater {
         }
     }
 
-    // WaterCore.stream, then the new bodies' meshes uploaded and the dropped ones' buffers retired.
-    // frameIndex: the frame being recorded.
-    stream(frameIndex: int, cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, all: boolean): boolean {
+    // WaterCore.streamFor (a window of bodies built at once, budgetMs a frame for the next one), then the new
+    // bodies' meshes uploaded and the dropped ones' buffers retired. frameIndex: the frame being recorded.
+    streamFor(frameIndex: int, cameraZ: number, elsewhereZ: number, elsewhereNow: boolean, nowBehind: number, nowAhead: number,
+        budgetMs: number): boolean {
         const device = this.device;
         const queue = this.queue;
         if (!device || !queue) {
             return false;
         }
-        const result = this.core.stream(cameraZ, elsewhereZ, elsewhereNow, all);
+        const result = this.core.streamFor(cameraZ, elsewhereZ, elsewhereNow, nowBehind, nowAhead, budgetMs);
         for (const slot of this.core.takeReleased()) {
             // (the slot's buffers moved out into the retired list)
             let vertexBuffer: NriBuffer | null = null;

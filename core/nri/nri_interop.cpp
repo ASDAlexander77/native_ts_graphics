@@ -1176,10 +1176,21 @@ extern "C"
     // it's closed. Returns 0, or 1 if the command line or the initialization failed.
     // The command line is NRIFramework's (--api=D3D12, --debugAPI, --frameNum=<n>, --help, ...), with
     // the examples' options translated to it: -dx11, -dx12, -vk (--api), -debug (--debugAPI
-    // --debugNRI), -test (renders testFrames frames, unfocused too, see Nri_IsTest). V-sync is on, as
-    // in the Donut examples.
+    // --debugNRI), -test (renders testFrames frames, unfocused too, see Nri_IsTest), -hiddenWindow <n> (n
+    // frames, at the clock's pace, in a window never shown: a ride measured headless), -windowSize <w> <h>.
+    // V-sync is on, as in the Donut examples.
     NRI_INTEROP_API int Nri_RunSample(TsSample* sample, int argc, const char* const* argv, const char* title, int testFrames)
     {
+        // (-windowSize first: the size goes in ahead of the rest)
+        for (int i = 1; i + 2 < argc; i++)
+        {
+            if (std::string(argv[i]) == "-windowSize")
+            {
+                sample->m_WindowWidth = std::max(64, atoi(argv[i + 1]));
+                sample->m_WindowHeight = std::max(64, atoi(argv[i + 2]));
+            }
+        }
+        bool hidden = false;
         std::vector<std::string> args = { argc > 0 ? argv[0] : "nri" , "--vsync", "--width=" + std::to_string(sample->m_WindowWidth),
             "--height=" + std::to_string(sample->m_WindowHeight) };
         for (int i = 1; i < argc; i++)
@@ -1204,6 +1215,14 @@ extern "C"
                 args.push_back("--frameNum=" + std::to_string(testFrames));
                 args.push_back("--alwaysActive");
             }
+            else if (arg == "-hiddenWindow" && i + 1 < argc)
+            {
+                hidden = true;
+                args.push_back("--frameNum=" + std::string(argv[++i]));
+                args.push_back("--alwaysActive");
+            }
+            else if (arg == "-windowSize" && i + 2 < argc)
+                i += 2;
             // a separator the JIT launchers leave in (run_jitd.bat x.ts -- -test passes -test -- -dx12),
             // which NRIFramework's parser rejects, and the example's options
             else if (arg != "--")
@@ -1224,7 +1243,7 @@ extern "C"
         // library's output isn't flushed with the executable's.
         // -test renders at the size it asked for, headless as Donut's: into the swap chain of a window
         // that's never shown.
-        if (sample->m_Test)
+        if (sample->m_Test || hidden)
         {
             sample->SetResizable(false);
             sample->SetHiddenWindow(true);

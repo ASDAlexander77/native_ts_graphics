@@ -17,7 +17,7 @@ import { WaterSource } from "./golden_line_watercore";
 import { litPixelShader } from "./golden_line_rtxshader";
 import { RtxGrass, RTX_GRASS_CAP, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
 import {
-    GrassCore, GroundStrip, GRASS_WINDOW, GRASS_ROWS, GRASS_TEXELS, GRASS_BUCKETS, GRASS_CANDIDATES, GRASS_DRAWS, GRASS_DRAW_ALPHA,
+    GrassCore, GroundStrip, GroundStripBuilder, GRASS_WINDOW, GRASS_ROWS, GRASS_TEXELS, GRASS_BUCKETS, GRASS_CANDIDATES, GRASS_DRAWS, GRASS_DRAW_ALPHA,
     REED_DRAW, REED_CAPACITY, GRASS_VERTEX_FLOATS, GRASS_GLOBAL_FLOATS,
 } from "./golden_line_grasscore";
 
@@ -262,10 +262,9 @@ export class GrassRenderer {
         this.core.addChunk(index, mesh);
     }
 
-    // addChunk's, with the chunk's ground strip already built (a GroundStripBuilder spread over frames).
-    @keeps("strip")
-    addChunkStrip(index: int, mesh: Shared<TerrainMesh>, strip: GroundStrip) {
-        this.core.addChunkStrip(index, mesh, strip);
+    // addChunk's, with the chunk's ground strip already built: taken from its finished builder.
+    addChunkFrom(index: int, mesh: Shared<TerrainMesh>, builder: GroundStripBuilder) {
+        this.core.addChunkFrom(index, mesh, builder);
     }
 
     removeChunk(index: int) {

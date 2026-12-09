@@ -15,6 +15,7 @@ import {
 import { World, TerrainMesh } from "../golden_line/golden_line_world";
 import { MipLevel } from "../golden_line/golden_line_textures";
 import { WaterSource } from "../golden_line/golden_line_watercore";
+import { GroundStripBuilder } from "../golden_line/golden_line_grasscore";
 import {
     GrassCore, GroundStrip, GRASS_WINDOW, GRASS_ROWS, GRASS_TEXELS, GRASS_BUCKETS, GRASS_CANDIDATES, GRASS_DRAWS, GRASS_DRAW_ALPHA,
     REED_DRAW, REED_CAPACITY, GRASS_VERTEX_FLOATS, GRASS_GLOBAL_FLOATS,
@@ -275,6 +276,11 @@ export class NriGrass {
     // A chunk's terrain mesh: its ground strip is built when it first enters the window.
     addChunk(index: int, mesh: Shared<TerrainMesh>) {
         this.core.addChunk(index, mesh);
+    }
+
+    // A chunk's terrain mesh with its ground strip already built: taken from its finished builder.
+    addChunkFrom(index: int, mesh: Shared<TerrainMesh>, builder: GroundStripBuilder) {
+        this.core.addChunkFrom(index, mesh, builder);
     }
 
     removeChunk(index: int) {
