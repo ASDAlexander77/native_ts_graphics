@@ -4292,14 +4292,22 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
         add_test(NAME golden_line.rtxp_lever_nrd_off
             COMMAND golden_line -dx12 -rtxPortable -rtxReblur 0 -rtxNrdPrepass 0 -test
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        add_test(NAME golden_line.rtxp_lever_nrd_nvidia
-            COMMAND golden_line -dx12 -rtx -rtxReblurFrames 8 -test
-            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        set_tests_properties(golden_line.rtxp_lever_nrd_off golden_line.rtxp_lever_nrd_nvidia PROPERTIES
+        set_tests_properties(golden_line.rtxp_lever_nrd_off PROPERTIES
             PASS_REGULAR_EXPRESSION "need ReBLUR"
             FAIL_REGULAR_EXPRESSION "Test PASSED"
             LABELS dx12
             TIMEOUT 300)
+        # (the NVIDIA path, where the build has it: a build on the retail Agility runtime can't start it at all)
+        if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER)
+            add_test(NAME golden_line.rtxp_lever_nrd_nvidia
+                COMMAND golden_line -dx12 -rtx -rtxReblurFrames 8 -test
+                WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+            set_tests_properties(golden_line.rtxp_lever_nrd_nvidia PROPERTIES
+                PASS_REGULAR_EXPRESSION "need ReBLUR"
+                FAIL_REGULAR_EXPRESSION "Test PASSED"
+                LABELS dx12
+                TIMEOUT 300)
+        endif()
         add_tslang_example_test(golden_line SUFFIX rtxp_reblur_frames ARGS -rtxPortable -rtxView 7 -rtxReblurFrames 8)
         set_tests_properties(golden_line.rtxp_reblur_frames.dx12 golden_line.rtxp_reblur_frames.vk PROPERTIES
             PASS_REGULAR_EXPRESSION "RTX ReBLUR history cap: 8 frames, coach [0-9.]+ [(]at least [0-9.]+, at most 8[.]5[)][\r\n]+Test PASSED"
