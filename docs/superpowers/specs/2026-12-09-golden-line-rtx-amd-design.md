@@ -122,8 +122,8 @@ the RTX tier was held to.
 - **Geometry without clusters.**
   - Terrain: one plain triangle BLAS per streamed chunk (as stage 1 had, commit 7ae94d0), built time-sliced on
     stream-in through the same deadline the streaming builders share, released with the existing 8-build hold.
-  - Grass, wheat, reeds: **not in the TLAS on this path**; the grass casts by the cascades, as the raster path
-    does (grass is already outside the reflections). Rebuilding thousands of grass BLASes a frame is exactly the
+  - Grass, wheat, reeds: **not in the TLAS on this path**; the grass casts no shadow, as on the raster path (which
+    has no grass casters in its cascades either; grass is already outside the reflections). Rebuilding thousands of grass BLASes a frame is exactly the
     work clusters exist to avoid; the 7900 XTX can't afford it at 60 fps. The builder may revisit with a measured
     cheap alternative (e.g. a few static clump BLASes instanced per tile).
   - Trees: as now; opacity micromaps where the device reports `Feature.RayTracingOpacityMicromap` (DXR 1.2 or

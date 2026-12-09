@@ -212,10 +212,10 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
 - `-rtxGrassRadius <m>` (0 to 56; 52 by default) is how far from the camera the grass is in the TLAS; 0 leaves it out.
 - `-rtxTreeBand <n>` (0 to 65536, the default) is how many instances the trees past 960 m may take in the TLAS (for
   the reflection and lighting rays); 0 leaves them out.
-- `-profile` logs the GPU's milliseconds every 120 frames: the frame, and with `-rtx` the terrain's cluster builds,
-  the grass' passes and the TLAS build, and with `-dlss5` DLSS 5; at exit, a `Profile ride` line sums the ride up after
-  its first 120 frames: the GPU's frame (average and worst), the wall clock's (average, worst, and how many took over
-  33.3 ms) and DLSS 5's. `-windowSize <width> <height>` sizes the window (1280x720 by default).
+- `-profile` logs the GPU's milliseconds every 120 frames: the frame, and with `-rtx` the terrain's BLAS builds,
+  the grass' passes, the TLAS build and the upscaler (DLSS-RR, or FSR on the portable path), and with `-dlss5` DLSS 5;
+  at exit, a `Profile ride` line sums the ride up after its first 120 frames: the GPU's frame (average and worst), the
+  wall clock's (average, worst, and how many took over 33.3 ms), DLSS 5's and the upscaler's. `-windowSize <width> <height>` sizes the window (1280x720 by default).
 - `-rtx -dlss5` runs DLSS 5 over DLSS-RR's output at the window's size, its depth and motion guides from the scene's
   depth brought up to it (the train's own motion drawn into them as into DLSS-RR's), one NGX instance for both.
   `-dlss5` with `-rtxView` or `-rtxSharpCheck` is an error: they check the scene before DLSS 5.
@@ -243,6 +243,36 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
   both guide sets (`rtx_dlss5`), through a quality change (`rtx_dlss5_quality_switch`), and not under a guide view
   (`rtx_dlss5_view`), and that 2400 frames of the director's ride with DLSS 5 keeps the GPU's frame within the 60 fps budget
   at 1280x720 on the RTX 5080 and resets DLSS 5 at a cut (`rtx_profile`); `golden_line.rtx_dx11` checks the error on D3D11.
+
+#### Without NVIDIA: the portable path (AMD)
+
+On a GPU that isn't NVIDIA's (the target is an AMD Radeon RX 7900 XTX), `-rtx` takes a portable path
+([design](docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md)): the same three effects from the same
+TLAS and shaders, without NVIDIA's pieces. The terrain's chunks are plain triangle BLASes (each chunk's clusters its
+geometries, built on the same per-frame budget), the grass isn't in the TLAS (it casts no shadow, as without `-rtx`),
+the trees' leaves use opacity micromaps where the GPU has them and are alpha-tested by the rays where it hasn't, and
+AMD FSR upscales the scene in DLSS-RR's place. There is no denoiser yet (later stages add NVIDIA's NRD), so the rays'
+noise shows; DLSS 5 isn't available (`-dlss5` with it is an error), and D3D12 needs no Developer Mode.
+
+The FSR SDK (v2.4.0, `WITH_FSR_SDK`, on by default on Windows) is fetched at configure time; its signed loader and
+upscaler DLLs (`amd_fidelityfx_*.dll`, with its license) are copied beside the executables, never committed. The
+loader offers the upscalers the GPU can run: FSR 4's ML upscaler on AMD's RDNA GPUs, FSR 3.1 anywhere (on an RTX GPU
+it offers 3.1.6 and 2.3.4); the newest is used.
+
+- `-rtxPortable` (implies `-rtx`) forces the portable path on an NVIDIA GPU, which is how it's developed and tested.
+- `-rtxQuality` keeps its numbers, mapped onto FSR's modes: 0 Performance (2x), 1 Balanced (1.7x), 2 Quality (1.5x,
+  the default), 3 Ultra Performance (3x), 5 Native AA; 4 is an error.
+- `-rtxFsr <3|4>` asks for that FSR upscaler (the newest of it offered); it throws, naming the ones offered, where it
+  isn't. Without it, where the newest can't be made, FSR 3 is used and the log says so.
+- `-rtxNoOmm` (with the portable path) leaves the micromaps out even where the GPU has them.
+- `tools/package_golden_line_rtx_amd.ps1 -BuildDir build-release-rtx` makes a zip that runs the example on another
+  machine (only the GPU driver and the Vulkan runtime needed there), with a README.txt of the commands to run.
+- The `golden_line.rtxp*` tests run the portable path on the RTX 5080: the opening take's checks of the RTX path (the
+  chunks as triangle BLASes the probe's rays hit, the trees in the TLAS, no grass, the shadows, the crowns, the train's
+  reflections, the bounce), without micromaps (`rtxp_no_omm`), the river (`rtxp_river`), the lighting rays' sky
+  visibility (`rtxp_sky_visibility`), FSR's quality change, sharpness and FSR 3 (`rtxp_quality_switch`, `rtxp_sharp`,
+  `rtxp_fsr3`), the errors (`rtxp_dlss5`, `rtxp_fsr_unknown`), a minute of the director's ride freeing chunks and
+  resetting FSR at the cuts (`rtxp_director`) and the ride's profile line (`rtxp_profile`).
 
 ### DLSS 5 off and on
 
