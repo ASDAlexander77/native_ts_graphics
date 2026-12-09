@@ -8,14 +8,14 @@
 import { AccelStructBuildFlags, App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Feature, Frame, SceneAccelStructs, TriangleBlas } from "../../core/donut";
 import { RtxTerrain, RTX_TERRAIN_NEAR } from "./golden_line_rtxterrain";
 import { TrainRenderer } from "./golden_line_train";
-import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
+import { RTX_TREE_ROOM, RtxTrees } from "./golden_line_rtxtrees";
 import { Clas } from "../../core/clas";
 import { RtxGrass, RTX_GRASS_TILES } from "./golden_line_rtxgrass";
 import { GpuProfile, PROFILE_GRASS, PROFILE_TERRAIN, PROFILE_TLAS } from "./golden_line_profile";
 import { StructuresRenderer } from "./golden_line_structures";
 
 // the most instances the TLAS's CPU part holds (chunks, train ranges, structures; the grass' tiles come after them, RTX_GRASS_TILES,
-// then the trees, RTX_TREE_CAP more)
+// then the trees and their far band, RTX_TREE_ROOM more)
 export const RTX_MAX_INSTANCES: int = 8192;
 // instance masks: what a ray may hit
 export const RTX_MASK_TERRAIN: int = 1;
@@ -112,7 +112,7 @@ export class RtxScene {
             throw new Error("-rtx: cluster acceleration structures aren't available here (D3D12 preview ClustersAndPTLASSupported, Vulkan VK_NV_cluster_acceleration_structure)");
         }
         this.clas = clas;
-        this.tlas = this.app.createTopLevelAS(RTX_MAX_INSTANCES + RTX_GRASS_TILES + RTX_TREE_CAP);
+        this.tlas = this.app.createTopLevelAS(RTX_MAX_INSTANCES + RTX_GRASS_TILES + RTX_TREE_ROOM);
         if (this.tlas.isNull()) {
             throw new Error("-rtx: the top-level acceleration structure can't be made");
         }
@@ -313,7 +313,7 @@ export class RtxScene {
         }
         if (trees) {
             trees.record(cl, this.instances + gpuInstances);
-            gpuInstances += trees.cap;
+            gpuInstances += trees.room();
         }
         if (profile) {
             profile.begin(cl, PROFILE_TLAS);

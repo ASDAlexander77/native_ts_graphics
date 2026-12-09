@@ -127,7 +127,8 @@ ahead. The trees (examples/golden_line/golden_line_rtxtrees.ts)
 are written into the TLAS's instance buffer each frame by a compute pass, placed as the draws place them: within
 190 m as their full mesh, their leaves cut out by opacity micromaps baked at start-up from the foliage's alpha by the
 Opacity Micro-Map SDK's GPU baker (the micro-triangles they leave unknown alpha-tested by the rays), out to 960 m as
-their solid far caster. The grass, wheat, flowers and reeds within 52 m of the camera are RTX Mega Geometry's too
+their solid far caster; past that, out to the raster's own 2900 m and thinned as its impostors are, the far casters
+again for the reflection and lighting rays (their own instance mask: the shadows don't change). The grass, wheat, flowers and reeds within 52 m of the camera are RTX Mega Geometry's too
 (examples/golden_line/golden_line_rtxgrass.ts): the clump meshes are cut once into cluster templates, and every frame
 compute passes (`GRASS_RTX` in shaders/golden_line_grass.hlsl) bin the clumps the placement put in view into 8 m tiles
 and write their vertices, swayed as the raster sways them and turned to the sun; the GPU instantiates their clusters
@@ -209,6 +210,8 @@ build-release-rtx/bin/golden_line.exe -vk -rtx
   shows the lighting rays' sky visibility (white where a pixel's ray reached the sky, black where it hit, grey where
   nothing traced).
 - `-rtxGrassRadius <m>` (0 to 56; 52 by default) is how far from the camera the grass is in the TLAS; 0 leaves it out.
+- `-rtxTreeBand <n>` (0 to 65536, the default) is how many instances the trees past 960 m may take in the TLAS (for
+  the reflection and lighting rays); 0 leaves them out.
 - `-profile` logs the GPU's milliseconds every 120 frames: the frame, and with `-rtx` the terrain's cluster builds,
   the grass' passes and the TLAS build, and with `-dlss5` DLSS 5; at exit, a `Profile ride` line sums the ride up after
   its first 120 frames: the GPU's frame (average and worst), the wall clock's (average, worst, and how many took over

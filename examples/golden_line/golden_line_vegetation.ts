@@ -19,7 +19,7 @@ import {
     TreeCore, VEG_SLOTS, VEG_SLOT_CAP, VEG_BUCKETS, VEG_DRAWS, VEG_D_SHADOW, VEG_VERTEX_FLOATS, VEG_GLOBAL_FLOATS, VEG_VIEWS,
     VEG_CAPTURE_W, VEG_CAPTURE_H, MODE_BARK, MODE_NEAR, MODE_MID,
 } from "./golden_line_treecore";
-import { RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
+import { RTX_TREE_BAND_CAP, RTX_TREE_CAP, RtxTrees } from "./golden_line_rtxtrees";
 
 @final
 export class TreeRenderer {
@@ -40,6 +40,7 @@ export class TreeRenderer {
     /** -rtx: the trees in the ray-tracing scene (made by init), and the instances they may take (before init). */
     rtxTrees: RtxTrees | null = null;
     rtxTreeCap: int = RTX_TREE_CAP;
+    rtxTreeBand: int = RTX_TREE_BAND_CAP;
     /** The caster batches drawn into the cascades since the last cull (-test: none while the rays cast the shadows). */
     casterBatches: int = 0;
 
@@ -212,6 +213,7 @@ export class TreeRenderer {
         if (this.rtx) {
             const rtxTrees = new RtxTrees(app);
             rtxTrees.cap = Math.max(0, Math.min(this.rtxTreeCap, RTX_TREE_CAP));
+            rtxTrees.bandCap = Math.max(0, Math.min(this.rtxTreeBand, RTX_TREE_BAND_CAP));
             rtxTrees.init(meshes, this.core, this.treeBuffer, this.slotBuffer, this.globalsBuffer, this.protoBuffer, this.foliage);
             this.rtxTrees = rtxTrees;
         }

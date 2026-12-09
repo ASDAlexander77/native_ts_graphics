@@ -3926,8 +3926,9 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
             FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
             # (chunks must have streamed out and been freed, and DLSS-RR's history reset at the cuts: else the ride
             # proved nothing)
-            # (and no terrain hit slot reused while a TLAS in flight might still reference it)
-            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk cluster BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: DLSS-RR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets"
+            # (and no terrain hit slot reused while a TLAS in flight might still reference it; the far trees' band in
+            # the reflections, none dropped from its room)
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk cluster BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: DLSS-RR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
             LABELS ${api}
             TIMEOUT 300)
     endforeach()

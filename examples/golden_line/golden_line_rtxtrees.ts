@@ -17,6 +17,12 @@ import { RTX_GRASS_TILES } from "./golden_line_rtxgrass";
 // the instances the trees may take in the TLAS (each frame's trees in reach, near and far; golden_line.rtx's
 // -test fails when they overflow it)
 export const RTX_TREE_CAP: int = 131072;
+// the band's instances (past the shadow rays' 960 m to the raster's 2900 m, thinned as its impostors are: the
+// reflection and lighting rays'; a 20000-frame director ride's busiest frame took 50742), after the trees' room; those that don't
+// fit are only counted (bandDropped)
+export const RTX_TREE_BAND_CAP: int = 65536;
+// the TLAS's room for the trees: theirs and the band's
+export const RTX_TREE_ROOM: int = RTX_TREE_CAP + RTX_TREE_BAND_CAP;
 // the instances the TLAS's CPU part may take (golden_line_rtx.ts's RTX_MAX_INSTANCES)
 const RTX_CPU_INSTANCES: int = 8192;
 // the leaves' micromaps: the foliage's alpha channel against leaf_ps's cut, 4-state (the unknown micro-triangles
@@ -42,6 +48,8 @@ export class RtxTrees {
     private app: App;
     // the trees' instances this frame may take (RTX_TREE_CAP, or less: -rtxTreeCap)
     cap: int = RTX_TREE_CAP;
+    // the band's (RTX_TREE_BAND_CAP, or less: -rtxTreeBand; 0 leaves the far trees out)
+    bandCap: int = RTX_TREE_BAND_CAP;
     // the TLAS's instance buffer: the CPU's instances, then the trees'
     instanceBuffer: BufferHandle;
     private positions: BufferHandle;
@@ -61,10 +69,10 @@ export class RtxTrees {
     private fillPipeline: ComputePipelineHandle;
     private set: BindingSet = new BindingSet(null);
     private push: int[] = [0, 0, 0, 0];
-    private zeros: int[] = [0, 0, 0, 0, 0];
+    private zeros: int[] = [0, 0, 0, 0, 0, 0, 0, 0];
     // the counters read back (readCounts): near, far, taken (the last frame); overflowed, near trees given the far
     // caster (all the frames: zeroed once)
-    private counts: int[] = [0, 0, 0, 0, 0];
+    private counts: int[] = [0, 0, 0, 0, 0, 0, 0, 0];
     private countersZeroed = false;
     // the bakes' micro-triangles left unknown, and all of them (the log's line)
     unknownMicroTriangles: int = 0;
@@ -188,9 +196,9 @@ export class RtxTrees {
         console.log(`RTX: tree micromaps baked (${this.unknownMicroTriangles} unknown of ${this.microTriangles} micro-triangles)`);
 
         // the pass
-        this.instanceBuffer = app.createInstanceBuffer(RTX_CPU_INSTANCES + RTX_GRASS_TILES + RTX_TREE_CAP, "RtxInstances");
-        this.counters = app.createRWStructuredBuffer(4, 5, "RtxTreeCounters");
-        this.readback = app.createReadbackBuffer(20, "RtxTreeCountersReadback");
+        this.instanceBuffer = app.createInstanceBuffer(RTX_CPU_INSTANCES + RTX_GRASS_TILES + RTX_TREE_ROOM, "RtxInstances");
+        this.counters = app.createRWStructuredBuffer(4, 8, "RtxTreeCounters");
+        this.readback = app.createReadbackBuffer(32, "RtxTreeCountersReadback");
         this.instanceReadback = app.createReadbackBuffer(16, "RtxTreeInstanceReadback");
         const file = "golden_line_trees.hlsl";
         const clearCS = app.createShaderWithDefine(file, "rtx_trees_clear_cs", ShaderType.Compute, "TREES_RTX", "1");
@@ -224,24 +232,25 @@ export class RtxTrees {
 
     /**
      * This frame's tree instances into the instance buffer from index base (after the CPU's), recorded into
-     * commandList after the trees' culling (its constants); then the TLAS is built over base + cap instances.
+     * commandList after the trees' culling (its constants); then the TLAS is built over base + room() instances.
      */
     record(commandList: CommandList, base: int) {
         this.push[0] = base;
         this.push[1] = this.cap;
+        this.push[2] = this.bandCap;
         // (this frame's counts; the run's once)
-        commandList.writeBuffer(this.counters, Ref(this.zeros[0]), this.countersZeroed ? 12 : 20);
+        commandList.writeBuffer(this.counters, Ref(this.zeros[0]), this.countersZeroed ? 16 : 32);
         this.countersZeroed = true;
-        commandList.dispatchWithPushConstants(this.clearPipeline, this.set, Ref(this.push[0]), 16, Math.floor((this.cap + 63) / 64), 1, 1);
+        commandList.dispatchWithPushConstants(this.clearPipeline, this.set, Ref(this.push[0]), 16, Math.floor((this.room() + 63) / 64), 1, 1);
         commandList.dispatchWithPushConstants(this.fillPipeline, this.set, Ref(this.push[0]), 16, (VEG_SLOTS * VEG_SLOT_CAP) / 64, 1, 1);
-        commandList.copyBuffer(this.readback, 0, this.counters, 0, 20);
+        commandList.copyBuffer(this.readback, 0, this.counters, 0, 32);
         commandList.copyBuffer(this.instanceReadback, 0, this.instanceBuffer, base * 64 + 48, 16);
     }
 
     /** The last frame's counters (-test's checks): waits for the GPU. */
     readCounts() {
         this.app.waitForIdle();
-        this.app.readBuffer(this.readback, Ref(this.counts[0]), 20);
+        this.app.readBuffer(this.readback, Ref(this.counts[0]), 32);
         this.app.readBuffer(this.instanceReadback, Ref(this.firstInstance[0]), 16);
     }
 
@@ -260,12 +269,35 @@ export class RtxTrees {
     }
 
     get overflow(): int {
-        return this.counts[3];
+        return this.counts[4];
+    }
+
+    /** readCounts's: the band's trees instanced (the last frame), those that didn't fit its room (all the frames). */
+    get bandCount(): int {
+        return Math.min(this.counts[3], this.bandCap);
+    }
+
+    get bandDropped(): int {
+        return this.counts[6];
+    }
+
+    /** readCounts's: the most band trees in reach in any frame (all the frames; RTX_TREE_BAND_CAP's sizing). */
+    get bandPeak(): int {
+        return this.counts[7];
+    }
+
+    get bandRoom(): int {
+        return this.bandCap;
+    }
+
+    /** The instances this pass writes from its base on: the trees' room, then the band's. */
+    room(): int {
+        return this.cap + this.bandCap;
     }
 
     /** readCounts's: the trees given the far caster that the raster drew as geometry (all the frames). */
     get nearAsFar(): int {
-        return this.counts[4];
+        return this.counts[5];
     }
 
     /** For the shadow rays' alpha test (stage 3's micromaps): the trees' indices and texture coordinates. */

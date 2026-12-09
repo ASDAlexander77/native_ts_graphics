@@ -31,7 +31,7 @@ import { RtxFrame } from "./golden_line_rtxframe";
 import { SceneGuides } from "./golden_line_guides";
 import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
 import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
-import { RTX_TREE_CAP } from "./golden_line_rtxtrees";
+import { RTX_TREE_BAND_CAP, RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { RTX_GRASS_CAP, RTX_GRASS_MAX_RADIUS, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
 import { GpuProfile, PROFILE_DLSS5, PROFILE_FRAME } from "./golden_line_profile";
 import { litPixelShader } from "./golden_line_rtxshader";
@@ -520,6 +520,8 @@ namespace GoldenLine {
         rtxQualityAtValue: int = 0;
         // -rtxTreeCap <n> (-test): the trees may take only n instances of the TLAS (golden_line.rtx_tree_overflow)
         rtxTreeCap: int = RTX_TREE_CAP;
+        // -rtxTreeBand <n>: the far trees' band (past 960 m) may take n instances (0 .. RTX_TREE_BAND_CAP; 0: none)
+        rtxTreeBand: int = RTX_TREE_BAND_CAP;
         // -rtxGrassRadius <m>: the grass, wheat and reeds within it are in the TLAS (0 .. RTX_GRASS_MAX_RADIUS; 0: none)
         rtxGrassRadius = RTX_GRASS_RADIUS;
         // -rtxGrassCap <n> (-test): the ray-traced grass may take only n clumps (golden_line.rtx_grass_overflow)
@@ -591,6 +593,9 @@ namespace GoldenLine {
                     i += 2;
                 } else if (arg == "-rtxTreeCap" && i + 1 < this.argc) {
                     this.rtxTreeCap = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-rtxTreeBand" && i + 1 < this.argc) {
+                    this.rtxTreeBand = parseInt(this[i + 1]);
                     i++;
                 } else if (arg == "-rtxGrassRadius" && i + 1 < this.argc) {
                     this.rtxGrassRadius = Math.min(Math.max(parseFloat(this[i + 1]), 0.0), RTX_GRASS_MAX_RADIUS);
@@ -938,6 +943,7 @@ namespace GoldenLine {
             // (-rtx: the lit pixel shaders that cast the sun's shadow rays)
             this.trees.rtx = this.args.rtx;
             this.trees.rtxTreeCap = this.args.rtxTreeCap;
+            this.trees.rtxTreeBand = this.args.rtxTreeBand;
             this.grass.rtx = this.args.rtx;
             this.grass.rtxVulkan = this.args.api == GraphicsAPI.VULKAN;
             this.grass.rtxGrassRadius = this.args.rtxGrassRadius;
@@ -1579,13 +1585,23 @@ namespace GoldenLine {
             return structs ? `RTX: structures ${structs.built} meshes built, ${structs.slotsReusedEarly} hit slots reused early` : "";
         }
 
+        /** -rtx: the far band of trees (the reflection and lighting rays') over the run (rtx_director's check: none dropped). */
+        rtxTreeBandLine(): string {
+            const rtxTrees = this.trees.rtxTrees;
+            if (!rtxTrees) {
+                return "";
+            }
+            rtxTrees.readCounts();
+            return `RTX: tree band at most ${rtxTrees.bandPeak} of ${rtxTrees.bandRoom}, ${rtxTrees.bandDropped} over its room`;
+        }
+
         rtxTreesFailure(): string {
             const rtxTrees = this.trees.rtxTrees;
             if (!rtxTrees) {
                 return "-rtx: the trees aren't in the ray-tracing scene";
             }
             rtxTrees.readCounts();
-            console.log(`RTX: trees ${rtxTrees.nearCount} near, ${rtxTrees.farCount} far, ${rtxTrees.overflow} over the ${rtxTrees.cap} room`);
+            console.log(`RTX: trees ${rtxTrees.nearCount} near, ${rtxTrees.farCount} far, ${rtxTrees.overflow} over the ${rtxTrees.cap} room; band ${rtxTrees.bandCount} (at most ${rtxTrees.bandPeak}), ${rtxTrees.bandDropped} over its room`);
             if (rtxTrees.overflow > 0) {
                 return `-rtx: ${rtxTrees.overflow} trees didn't fit the TLAS's ${rtxTrees.cap}`;
             }
@@ -2685,6 +2701,10 @@ namespace GoldenLine {
         const rtxFrame = pass.rtxRR;
         if (rtxFrame) {
             console.log(`RTX: DLSS-RR ${rtxFrame.evaluations} frames, ${rtxFrame.resets} resets (${pass.cameraman.cuts} cuts)`);
+        }
+        // -rtx: the far trees' band over the ride (golden_line.rtx_director's check: none over its room)
+        if (rtxScene) {
+            console.log(pass.rtxTreeBandLine());
         }
         // -dlss5: its frames and history resets; under -rtx, the train's motion into both guide sets
         const nrRun = pass.dlss5;

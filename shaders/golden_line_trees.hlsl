@@ -267,13 +267,15 @@ void finalize_cs(uint d : SV_DispatchThreadID)
 // scene's TLAS, written after the CPU's (the chunks, the train) in its instance buffer. Placed as the
 // draws place them (treeInstance), without the wind; within RTX_TREE_NEAR at the raster's level of detail (its
 // lodDist: the distance scaled by the lens) as their full mesh (the leaves in opacity micromaps), beyond it to
-// RTX_TREE_FAR as their solid far caster.
+// RTX_TREE_FAR as their solid far caster. Past that, out to the raster's own reach (FAR_MAX) and thinned as its
+// impostors are (cull_cs's `kept`), the band: far casters again, in a room of their own after the trees' (rp.bandCap),
+// seen by the reflection and lighting rays, not the shadow rays (RTX_MASK_TREES_FAR: theirs reach 2000 m).
 
 struct RtxTreesPush
 {
     uint base;       // the first tree instance's index in the buffer
     uint cap;        // the instances the trees may take from there
-    uint pad0;
+    uint bandCap;    // the band's, from base + cap on
     uint pad1;
 };
 
@@ -283,12 +285,14 @@ DECLARE_PUSH_CONSTANTS(RtxTreesPush, rp, 1, 0);
 StructuredBuffer<uint2> t_rtxBlas : register(t11);
 // 64 bytes an instance (D3D12_RAYTRACING_INSTANCE_DESC, VkAccelerationStructureInstanceKHR)
 RWByteAddressBuffer u_instances : register(u0);
-// near, far, taken (this frame); overflowed, near trees given the far caster (since the start: -test's checks)
+// near, far, taken, the band's taken (this frame); overflowed, near trees given the far caster, the band's trees that
+// didn't fit its room, the most the band took in a frame (since the start: -test's checks, the band's sizing)
 RWStructuredBuffer<uint> u_rtxCounters : register(u1);
 
 static const float RTX_TREE_NEAR = 190;     // MID_SWITCH1: the raster draws real geometry to here
 static const float RTX_TREE_FAR = 960;      // the cascades' caster reach (cull_cs)
 static const uint RTX_MASK_TREES = 4;       // golden_line_rtx.ts's
+static const uint RTX_MASK_TREES_FAR = 32;  // golden_line_shadow.hlsli's: the band (not the shadow rays)
 static const uint RTX_ID_TREE = 1u << 20;   // golden_line_rtx.ts's instance ID kind (RTX_KIND_TREE << RTX_ID_KIND_SHIFT)
 static const uint RTX_INSTANCE_NO_CULL = 1; // nvrhi::rt::InstanceFlags::TriangleCullDisable
 
@@ -296,7 +300,7 @@ static const uint RTX_INSTANCE_NO_CULL = 1; // nvrhi::rt::InstanceFlags::Triangl
 [numthreads(64, 1, 1)]
 void rtx_trees_clear_cs(uint k : SV_DispatchThreadID)
 {
-    if (k >= rp.cap)
+    if (k >= rp.cap + rp.bandCap)
     {
         return;
     }
@@ -306,6 +310,22 @@ void rtx_trees_clear_cs(uint k : SV_DispatchThreadID)
     {
         u_instances.Store4(at + i, uint4(0, 0, 0, 0));
     }
+}
+
+// Instance k of the trees' part: tree inst as its near (far 0) or far (1) BLAS, seen by the rays of mask.
+void writeRtxTree(Instance inst, uint k, uint far, uint mask)
+{
+    // tree_vs's placement: scaled (wider by widthJitter), turned by the yaw about y, moved to the base
+    float c = cos(inst.yaw);
+    float s = sin(inst.yaw);
+    float sx = inst.scale * inst.widthJitter;
+    float sy = inst.scale;
+    uint at = (rp.base + k) * 64;
+    u_instances.Store4(at, asuint(float4(c * sx, 0, s * sx, inst.base.x)));
+    u_instances.Store4(at + 16, asuint(float4(0, sy, 0, inst.base.y)));
+    u_instances.Store4(at + 32, asuint(float4(-s * sx, 0, c * sx, inst.base.z)));
+    uint2 address = t_rtxBlas[inst.proto + far * PROTOS];
+    u_instances.Store4(at + 48, uint4((RTX_ID_TREE | inst.proto | far << 4) | mask << 24, RTX_INSTANCE_NO_CULL << 24, address.x, address.y));
 }
 
 [numthreads(64, 1, 1)]
@@ -319,36 +339,41 @@ void rtx_trees_cs(uint id : SV_DispatchThreadID)
     Instance inst = treeInstance(id);
     float H = protoDims(inst.proto).x * inst.scale;
     float dist = length(inst.base + float3(0, H * 0.5, 0) - tg.camLod.xyz);
+    uint k;
     if (dist >= RTX_TREE_FAR)
     {
+        // the band: the trees the raster draws out there (its impostors' thinning, by the same per-tree numbers)
+        float rnd = frac(t_trees[id * 2 + 1].z);
+        bool kept = dist * tg.camLod.w < frac(rnd * 17.9) * 500 + THIN_FROM || frac(rnd * 63.3) > 0.34;
+        if (dist >= FAR_MAX || !kept || rp.bandCap == 0)
+        {
+            return;
+        }
+        InterlockedAdd(u_rtxCounters[3], 1, k);
+        InterlockedMax(u_rtxCounters[7], k + 1);
+        if (k >= rp.bandCap)
+        {
+            InterlockedAdd(u_rtxCounters[6], 1);
+            return;
+        }
+        writeRtxTree(inst, rp.cap + k, 1, RTX_MASK_TREES_FAR);
         return;
     }
     // (near at the raster's level of detail: narrow lenses keep their real geometry further out, cull_cs's lodDist)
     uint far = dist * tg.camLod.w < RTX_TREE_NEAR ? 0 : 1;
-    uint k;
     InterlockedAdd(u_rtxCounters[2], 1, k);
     if (k >= rp.cap)
     {
-        InterlockedAdd(u_rtxCounters[3], 1);
+        InterlockedAdd(u_rtxCounters[4], 1);
         return;
     }
     InterlockedAdd(u_rtxCounters[far], 1);
     // (a tree the raster draws as geometry, near or as cards, at the lens's level of detail, must be its full mesh)
     if (far == 1 && dist * tg.camLod.w < RTX_TREE_NEAR)
     {
-        InterlockedAdd(u_rtxCounters[4], 1);
+        InterlockedAdd(u_rtxCounters[5], 1);
     }
-    // tree_vs's placement: scaled (wider by widthJitter), turned by the yaw about y, moved to the base
-    float c = cos(inst.yaw);
-    float s = sin(inst.yaw);
-    float sx = inst.scale * inst.widthJitter;
-    float sy = inst.scale;
-    uint at = (rp.base + k) * 64;
-    u_instances.Store4(at, asuint(float4(c * sx, 0, s * sx, inst.base.x)));
-    u_instances.Store4(at + 16, asuint(float4(0, sy, 0, inst.base.y)));
-    u_instances.Store4(at + 32, asuint(float4(-s * sx, 0, c * sx, inst.base.z)));
-    uint2 address = t_rtxBlas[inst.proto + far * PROTOS];
-    u_instances.Store4(at + 48, uint4((RTX_ID_TREE | inst.proto | far << 4) | RTX_MASK_TREES << 24, RTX_INSTANCE_NO_CULL << 24, address.x, address.y));
+    writeRtxTree(inst, k, far, RTX_MASK_TREES);
 }
 
 #else
