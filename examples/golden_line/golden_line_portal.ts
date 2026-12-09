@@ -38,6 +38,11 @@ export function buildPortal(world: Shared<World>, segIndex: int, zp: number, out
     return b.build();
 }
 
+/** The portal buildPortal builds, a part a step (PtBuilder.step), so that it can be spread over frames. */
+export function portalBuilder(world: Shared<World>, segIndex: int, zp: number, out: number, zRef: number): PtBuilder {
+    return new PtBuilder(world, segIndex, zp, out, zRef);
+}
+
 // the lateral stations of the terrain mesh near the line (world/chunk.js)
 function ptTerrainCol(i: int): number {
     return i == 0 ? 3.1 : i == 1 ? 3.8 : i == 2 ? 4.6 : i == 3 ? 5.5 : i == 4 ? 6.6 : i == 5 ? 7.8 : i == 6 ? 9.0 : 10.15;
@@ -346,7 +351,7 @@ function ptPushGrid(buf: number[], grid: number[], i: int, j: int): void {
 }
 
 @final
-class PtBuilder {
+export class PtBuilder {
     private world: Shared<World>;
     private zp: number;
     private out: number;
@@ -519,19 +524,84 @@ class PtBuilder {
     }
 
     build(): PortalBuild {
-        const result = new PortalBuild();
-        this.buildFacade();
-        this.buildWings();
-        this.buildRelief();
-        this.buildRocks();
-        this.buildMouth();
-        this.buildFallen();
-        result.masonry = this.masonry.shift();
-        result.ivy = this.buildIvy();
-        result.turf = this.buildTurf();
-        result.scrub = this.buildScrub();
-        result.banks.push(this.buildBanks(-1.0));
-        result.banks.push(this.buildBanks(1.0));
+        while (!this.step()) {
+        }
+        return this.takeResult();
+    }
+
+    private part = 0;
+    private result = new PortalBuild();
+    // the bank being built a half at a time
+    private bankWriter = new SkWriter(4);
+
+    private takeBank(): SkWriter {
+        let w = new SkWriter(4);
+        [w, this.bankWriter] = [this.bankWriter, w];
+        return w;
+    }
+
+    /** One part of the portal, in build's order; true once it is complete. */
+    step(): boolean {
+        const result = this.result;
+        switch (this.part) {
+        case 0:
+            this.buildFacade();
+            break;
+        case 1:
+            this.buildWings();
+            break;
+        case 2:
+            this.buildRelief();
+            break;
+        case 3:
+            this.buildRocks();
+            break;
+        case 4:
+            this.buildMouth();
+            break;
+        case 5:
+        case 6:
+        case 7:
+        case 8:
+        case 9:
+        case 10:
+            // (buildFallen a side and kind at a time)
+            this.buildFallenPart(this.part < 8 ? 0 : 1, (this.part - 5) % 3);
+            break;
+        case 11:
+            result.masonry = this.masonry.shift();
+            result.ivy = this.buildIvy();
+            break;
+        case 12:
+            result.turf = this.buildTurf();
+            break;
+        case 13:
+            result.scrub = this.buildScrub();
+            break;
+        case 14:
+        case 16: {
+            // (a bank a half at a time: s = -1, then s = +1)
+            const side = this.part == 14 ? -1.0 : 1.0;
+            this.beginBanks(side);
+            this.bankRange(this.bankWriter, side, 0, (this.bankCount() >> 1));
+            break;
+        }
+        case 15:
+        case 17: {
+            const side = this.part == 15 ? -1.0 : 1.0;
+            this.bankRange(this.bankWriter, side, (this.bankCount() >> 1), this.bankCount());
+            result.banks.push(this.takeBank());
+            break;
+        }
+        }
+        this.part++;
+        return this.part >= 18;
+    }
+
+    /** The finished portal, given up. */
+    takeResult(): PortalBuild {
+        let result = new PortalBuild();
+        [result, this.result] = [this.result, result];
         return result;
     }
 
@@ -1171,11 +1241,13 @@ class PtBuilder {
     }
 
     // ---- fallen stone at the foot of the batters and along the open cutting ----
-    private buildFallen(): void {
+    // One side's (si 0: s = -1) loose stones of one kind: 0 at the portal's foot, 1 banked along the wing
+    // wall's footing, 2 along the foot of the open cutting (buildFallen's, in its order).
+    private buildFallenPart(si: int, kind: int): void {
         const zp = this.zp, out = this.out;
-        for (let si = 0; si < 2; si++) {
+        {
             const s = si == 0 ? -1.0 : 1.0;
-            for (let i = 0; i < 17; i++) {
+            for (let i = 0; i < (kind == 0 ? 17 : 0); i++) {
                 const key = i + (s > 0.0 ? 800 : 700);
                 const ww = 0.62 + Math.pow(this.rand(key, 95), 1.6) * 1.9;
                 const u = 2.95 + this.rand(key, 96) * 1.75;
@@ -1189,7 +1261,7 @@ class PtBuilder {
                 this.rock(s * u, rest + radius * 0.14, ww, radius, key * 83, 98, this.sky.at(ww));
             }
             // fallen stone banked against the footing of the wing wall, all the way along it
-            const along: int = out > 0.0 ? 66 : 30;
+            const along: int = kind != 1 ? 0 : out > 0.0 ? 66 : 30;
             for (let i = 0; i < along; i++) {
                 const key = i + (s > 0.0 ? 1800 : 1600);
                 const ww = 1.1 + ((i + this.rand(key, 121)) / along) * 17.5;
@@ -1199,7 +1271,7 @@ class PtBuilder {
                 this.rock(s * u, this.ground.at(s * u, zp + out * ww) + radius * 0.12, ww, radius, key * 91, 124, this.sky.at(ww));
             }
             // and along the foot of the open cutting beyond them, where the slope sheds its stones into the drain
-            const foot: int = out > 0.0 ? 64 : 22;
+            const foot: int = kind != 2 ? 0 : out > 0.0 ? 64 : 22;
             for (let i = 0; i < foot; i++) {
                 const key = i + (s > 0.0 ? 1400 : 1200);
                 const ww = 17.5 + this.rand(key, 111) * 29.0;
@@ -1589,9 +1661,25 @@ class PtBuilder {
      */
     private buildBanks(s: number): SkWriter {
         const w = new SkWriter(4);
-        const zp = this.zp, out = this.out;
+        this.beginBanks(s);
+        this.bankRange(w, s, 0, this.bankCount());
+        return w;
+    }
+
+    // A bank's tufts (buildBanks's, BANK on the batter then TOE at its foot).
+    private bankCount(): int {
+        return this.out > 0.0 ? 1550 + 500 : 450 + 150;
+    }
+
+    // The bank of side s's rand() sequence, from its start.
+    private beginBanks(s: number): void {
         this.seqN = 0;
-        this.seqK = (out > 0.0 ? 17 : 13) + (s > 0.0 ? 40 : 0);
+        this.seqK = (this.out > 0.0 ? 17 : 13) + (s > 0.0 ? 40 : 0);
+    }
+
+    // Tufts [from, to) of side s's bank into w (the rand() sequence carried on from the last range).
+    private bankRange(w: SkWriter, s: number, from: int, to: int): void {
+        const zp = this.zp, out = this.out;
         const root: number[] = [0.0, 0.0, 0.0, 0.0];
         const mid: number[] = [0.0, 0.0, 0.0, 0.0];
         const tip: number[] = [0.0, 0.0, 0.0, 0.0];
@@ -1601,7 +1689,7 @@ class PtBuilder {
         // The exit shot looks straight down this cutting from a few yards off, so at the way out it is thickly grown.
         const BANK: int = out > 0.0 ? 1550 : 450;
         const TOE: int = out > 0.0 ? 500 : 150;      // short stuff down to the cinders, where bare slope showed as sand
-        for (let i = 0; i < BANK + TOE; i++) {
+        for (let i = from; i < to && i < BANK + TOE; i++) {
             const toe = i >= BANK;
             const ww = toe ? 15.0 + this.next() * 33.0 : 8.0 + this.next() * 39.0;
             let u = 0.0;
@@ -1670,7 +1758,6 @@ class PtBuilder {
                 w.orientedTri(first + 3, first + 2, first + 4);
             }
         }
-        return w;
     }
 }
 

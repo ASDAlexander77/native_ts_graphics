@@ -262,6 +262,12 @@ export class GrassRenderer {
         this.core.addChunk(index, mesh);
     }
 
+    // addChunk's, with the chunk's ground strip already built (a GroundStripBuilder spread over frames).
+    @keeps("strip")
+    addChunkStrip(index: int, mesh: Shared<TerrainMesh>, strip: GroundStrip) {
+        this.core.addChunkStrip(index, mesh, strip);
+    }
+
     removeChunk(index: int) {
         this.core.removeChunk(index);
     }

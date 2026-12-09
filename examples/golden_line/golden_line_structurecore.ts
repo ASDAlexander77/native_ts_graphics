@@ -15,13 +15,13 @@
 // Imported with `import { StructureCore } from "./golden_line_structurecore";` (from examples/golden_line/).
 
 import { World, TerrainMesh, smoothstep, hypot2, CHUNK_LEN, SEG_TUNNEL, SEG_VIADUCT, SEG_RIVER, SEG_TOWN, LINE_TUNNEL } from "./golden_line_world";
-import { buildBridge } from "./golden_line_bridges";
+import { BridgeBuilder } from "./golden_line_bridges";
 import { buildLining } from "./golden_line_tunnel";
-import { buildPortal } from "./golden_line_portal";
-import { buildTown } from "./golden_line_station";
+import { PtBuilder, portalBuilder } from "./golden_line_portal";
+import { TownBuilder } from "./golden_line_station";
 import { sgLayout, SG_FLOATS } from "./golden_line_signs";
 import { hsHousePrefab, HS_HOUSE_COUNT } from "./golden_line_houses";
-import { SkWriter, skBuildGround, skComposeInto } from "./golden_line_structkit";
+import { SkWriter, SkGround, skBuildGround, skComposeInto } from "./golden_line_structkit";
 import {
     twSleeperPrefab, twFittingsPrefab, twStonePrefab, twBuildRibbon, twFillSleepers, twFillStoneCell,
     TW_SLEEPERS_PER_SLOT, TW_CELL, TW_CELLS, TW_PER_CELL,
@@ -587,12 +587,37 @@ export class StructureCore {
 
     // ---------------------------------------------------------------- streaming
 
+    /**
+     * Where the director is about to send the train (true z; NaN: nowhere): its viaducts, bridges, tunnels and
+     * towns are built ahead, a step a frame with the camera's, so that the cut finds them there.
+     */
+    elsewhereZ = NaN;
+    /** When the frame's time for a build step runs out (Date.now()'s; NaN: never): no step past it unless `all`. */
+    streamDeadline = NaN;
+
+    // the tunnel portal being built a part a step (buildTunnelStage), for that tunnel's stage
+    private portal: PtBuilder | null = null;
+    private portalSeg: int = -1;
+    private portalStage: int = -1;
+    private portalComplete = false;
+    // the bridge and the town being built a part a step (addBridge, addTown)
+    private bridgeJob: BridgeBuilder | null = null;
+    private bridgeJobSeg: int = -1;
+    private bridgeJobComplete = false;
+    private townJob: TownBuilder | null = null;
+    private townJobSeg: int = -1;
+    private townJobComplete = false;
+
     /** Build a streamed chunk's track, sleepers and lineside plan (index.js's addChunk). */
     addChunk(index: int, shared: Shared<TerrainMesh>, farm: LsFarmSite) {
+        this.addChunkGround(index, shared, farm, skBuildGround(this.world.value.terrain, shared.value, index));
+    }
+
+    /** addChunk's, with the chunk's ground (skBuildGround) already worked out. */
+    addChunkGround(index: int, shared: Shared<TerrainMesh>, farm: LsFarmSite, ground: SkGround) {
         this.planner.setFarm(farm);
         const terrain = this.world.value.terrain;
         const mesh = shared.value;
-        const ground = skBuildGround(terrain, mesh, index);
         const items = this.planner.planChunk(terrain, ground, mesh);
         const chunk = new StChunk(items);
         chunk.index = index;
@@ -641,13 +666,32 @@ export class StructureCore {
 
     /**
      * Keeps the viaducts, river bridges and tunnels of the segments about the camera (index.js's addSegment
-     * and removeSegment, at the streamer's range): at most one build step a frame, nearest first (a bridge
-     * whole, a tunnel a stage at a time); all when `all`.
+     * and removeSegment, at the streamer's range): at most one build step a frame, nearest first (a part of a
+     * bridge, a town or a tunnel's portal, then its meshes, a tunnel's lining whole), while the frame's time
+     * lasts (streamDeadline); all when `all`.
      */
     private streamSegments(camZ: number, all: boolean): void {
         const world = this.world.value;
-        world.layout.ensure(camZ + ST_SEG_AHEAD + 900.0);
+        // (and about the place the director is about to send the train to, if any: those are kept, and built
+        // a step a frame with the camera's, nearest to either first; `all` builds the camera's only)
+        const elsewhereZ = this.elsewhereZ;
+        const two = elsewhereZ == elsewhereZ;
+        world.layout.ensure((two ? Math.max(camZ, elsewhereZ) : camZ) + ST_SEG_AHEAD + 900.0);
         const wanted = world.layout.inRange(camZ - ST_SEG_BEHIND, camZ + ST_SEG_AHEAD);
+        const near = wanted.length;
+        if (two) {
+            for (const i of world.layout.inRange(elsewhereZ - ST_SEG_BEHIND, elsewhereZ + ST_SEG_AHEAD)) {
+                let has = false;
+                for (let k = 0; k < near; k++) {
+                    if (wanted[k] == i) {
+                        has = true;
+                    }
+                }
+                if (!has) {
+                    wanted.push(i);
+                }
+            }
+        }
         let kept = 0;
         for (let k = 0; k < this.bridges.length; k++) {
             let keep = false;
@@ -719,7 +763,8 @@ export class StructureCore {
         for (;;) {
             let best = -1;
             let bestDistance = 1e30;
-            for (const i of wanted) {
+            for (let k = 0; k < (all ? near : wanted.length); k++) {
+                const i = wanted[k];
                 const seg = world.layout.segments[i];
                 let have = false;
                 if (seg.type == SEG_TUNNEL) {
@@ -748,13 +793,17 @@ export class StructureCore {
                 if (have) {
                     continue;
                 }
-                const distance = Math.abs(seg.zc - camZ);
+                const distance = two && !all ? Math.min(Math.abs(seg.zc - camZ), Math.abs(seg.zc - elsewhereZ)) : Math.abs(seg.zc - camZ);
                 if (distance < bestDistance) {
                     bestDistance = distance;
                     best = i;
                 }
             }
             if (best < 0 || (!all && built >= 1)) {
+                return;
+            }
+            const deadline = this.streamDeadline;
+            if (!all && deadline == deadline && Date.now() >= deadline) {
                 return;
             }
             if (world.layout.segments[best].type == SEG_TUNNEL) {
@@ -800,7 +849,27 @@ export class StructureCore {
         } else {
             const zp = stage == 0 ? b : a;
             const out = stage == 0 ? 1.0 : -1.0;
-            const portal = buildPortal(this.world, segIndex, zp, out, zRef);
+            // (a part of the portal a step: the stage is done once the whole portal is)
+            if (!this.portal || this.portalSeg != segIndex || this.portalStage != stage) {
+                this.portalComplete = false;
+                this.portal = portalBuilder(this.world, segIndex, zp, out, zRef);
+                this.portalSeg = segIndex;
+                this.portalStage = stage;
+            }
+            let job: PtBuilder | null = null;
+            [job, this.portal] = [this.portal, job];
+            if (!job) {
+                return;
+            }
+            // (its meshes go in a step after the last part)
+            if (!this.portalComplete) {
+                this.portalComplete = job.step();
+                this.portal = job;
+                return;
+            }
+            const portal = job.takeResult();
+            this.portalSeg = -1;
+            this.portalComplete = false;
             this.addTunnelPiece(k, portal.masonry, TK_MASONRY, zp, out);
             this.addTunnelPiece(k, portal.ivy, TK_IVY, zp, out);
             this.addTunnelPiece(k, portal.turf, TK_TURF, zp, out);
@@ -827,7 +896,25 @@ export class StructureCore {
     }
 
     private addBridge(segIndex: int): void {
-        const build = buildBridge(this.world, segIndex);
+        // (a part a step, the meshes a step after the last)
+        if (!this.bridgeJob || this.bridgeJobSeg != segIndex) {
+            this.bridgeJob = new BridgeBuilder(this.world, segIndex);
+            this.bridgeJobSeg = segIndex;
+            this.bridgeJobComplete = false;
+        }
+        let job: BridgeBuilder | null = null;
+        [job, this.bridgeJob] = [this.bridgeJob, job];
+        if (!job) {
+            return;
+        }
+        if (!this.bridgeJobComplete) {
+            this.bridgeJobComplete = job.step();
+            this.bridgeJob = job;
+            return;
+        }
+        this.bridgeJobSeg = -1;
+        this.bridgeJobComplete = false;
+        const build = job.take();
         const bridge = new StBridge();
         bridge.segIndex = segIndex;
         bridge.zRef = build.zRef;
@@ -845,7 +932,25 @@ export class StructureCore {
 
     /** A town (built whole): its pieces, its name on its sign slot, and its houses into its slot's runs. */
     private addTown(segIndex: int): void {
-        const build = buildTown(this.world, segIndex);
+        // (a part a step, the meshes a step after the last)
+        if (!this.townJob || this.townJobSeg != segIndex) {
+            this.townJob = new TownBuilder(this.world, segIndex);
+            this.townJobSeg = segIndex;
+            this.townJobComplete = false;
+        }
+        let job: TownBuilder | null = null;
+        [job, this.townJob] = [this.townJob, job];
+        if (!job) {
+            return;
+        }
+        if (!this.townJobComplete) {
+            this.townJobComplete = job.step();
+            this.townJob = job;
+            return;
+        }
+        this.townJobSeg = -1;
+        this.townJobComplete = false;
+        const build = job.take();
         const town = new StTown();
         town.segIndex = segIndex;
         town.zRef = build.zRef;

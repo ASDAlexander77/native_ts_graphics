@@ -51,6 +51,39 @@ export function buildBridge(world: Shared<World>, segIndex: int): BridgeBuild {
     return new RiverBridgeBuilder(world, segIndex).build();
 }
 
+/** buildBridge's bridge a part a step (a viaduct a bay at a time; a river bridge whole), to spread it over frames. */
+@final
+export class BridgeBuilder {
+    private viaduct: ViaductBuilder | null = null;
+    private result: BridgeBuild | null = null;
+
+    constructor(world: Shared<World>, segIndex: int) {
+        const seg = world.value.layout.segments[segIndex];
+        if (seg.type == SEG_VIADUCT) {
+            this.viaduct = new ViaductBuilder(world, segIndex);
+        } else {
+            this.result = new RiverBridgeBuilder(world, segIndex).build();
+        }
+    }
+
+    /** One part; true once the bridge is complete. */
+    step(): boolean {
+        const viaduct = this.viaduct;
+        return viaduct ? viaduct.step() : true;
+    }
+
+    /** The finished bridge, given up. */
+    take(): BridgeBuild {
+        const viaduct = this.viaduct;
+        if (viaduct) {
+            return viaduct.take();
+        }
+        let result: BridgeBuild | null = null;
+        [result, this.result] = [this.result, result];
+        return result as BridgeBuild;
+    }
+}
+
 /** The finished build, moved out of its builder (which is left an empty one). */
 function bridgeTake(out: BridgeBuild): BridgeBuild {
     const r = new BridgeBuild();
@@ -135,14 +168,46 @@ class ViaductBuilder {
     }
 
     build(): BridgeBuild {
+        while (!this.step()) {
+        }
+        return this.take();
+    }
+
+    // the bays, and the next one a step writes (bays + 1: the courses and the ends)
+    private bays: int = -1;
+    private bayAt: int = 0;
+
+    /** One bay (its pier, arch and corbels) a step, then the courses, the deck and the ends; true once complete. */
+    step(): boolean {
+        const sA = this.sA, sB = this.sB;
+        if (this.bays < 0) {
+            const bays: int = Math.max(3, round((sB - sA) / VI_BAY_TARGET));
+            this.bays = bays;
+            const bay = (sB - sA) / bays;
+            const radius = (bay - VI_PIER_T) / 2.0;
+            this.spring = VI_CROWN - radius;
+        }
+        if (this.bayAt <= this.bays) {
+            this.writeBay(this.bayAt);
+        } else {
+            this.writeEnds();
+        }
+        this.bayAt++;
+        return this.bayAt > this.bays + 1;
+    }
+
+    /** The finished bridge, given up. */
+    take(): BridgeBuild {
+        return bridgeTake(this.out);
+    }
+
+    private writeBay(i: int): void {
         const kit = this.kit;
         const sA = this.sA, sB = this.sB;
-        const bays: int = Math.max(3, round((sB - sA) / VI_BAY_TARGET));
+        const bays = this.bays;
         const bay = (sB - sA) / bays;
         const radius = (bay - VI_PIER_T) / 2.0;
-        this.spring = VI_CROWN - radius;
-
-        for (let i = 0; i <= bays; i++) {
+        {
             this.writePier(i, bay);
             if (i < bays) {
                 const sa = sA + i * bay;
@@ -166,7 +231,11 @@ class ViaductBuilder {
                 this.flush();
             }
         }
+    }
 
+    private writeEnds(): void {
+        const kit = this.kit;
+        const sA = this.sA, sB = this.sB;
         // continuous courses, parapets and deck
         const courseStart = sA - 3.4, courseLength = sB - sA + 6.8;
         for (let q = 0; q < 4; q++) {
@@ -192,7 +261,6 @@ class ViaductBuilder {
             this.out.pieces.pop();
             this.out.built.pop();
         }
-        return bridgeTake(this.out);
     }
 
     private writeCorbels(sa: number, sb: number): void {

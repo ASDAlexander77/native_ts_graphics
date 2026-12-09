@@ -425,68 +425,124 @@ export class GroundStrip {
 }
 
 function buildGround(world: World, index: int, mesh: TerrainMesh): GroundStrip {
-    const terrain = world.terrain;
-    const track = world.track;
-    const z0 = index * CHUNK_LEN;
-    const out = new GroundSample();
-    const step = (2.0 * GRASS_HALF_D) / (GRASS_COLS - 1);
-    // Heights first, with one ghost row each side, so every sample gets its true slope.
-    const heights: number[] = [];
-    for (let j = -1; j <= GRASS_ROWS; j++) {
-        const z = z0 + j * GRASS_ROW_STEP;
-        const cx = track.X(z);
-        for (let i = 0; i < GRASS_COLS; i++) {
-            heights.push(terrain.height(cx - GRASS_HALF_D + i * step, z, true));
-        }
+    const builder = new GroundStripBuilder(index);
+    while (!builder.step(world, mesh)) {
     }
-    // Plants stand on the drawn terrain triangles rather than the analytic height (grass.js's addChunk).
-    const drawn = new TerrainHeights(mesh);
-    const strip = new GroundStrip();
-    for (let j = 0; j < GRASS_ROWS; j++) {
-        const z = z0 + j * GRASS_ROW_STEP;
-        const zl = j * GRASS_ROW_STEP;
-        const cx = track.X(z);
-        const drift = track.slopeX(z);
-        const biome = terrain.biomeAt(z);
-        const state = terrain.lineStateAt(z);
-        strip.rows.push(<f32>cx);
-        for (let i = 0; i < GRASS_COLS; i++) {
-            const d = -GRASS_HALF_D + i * step;
-            const x = cx + d;
-            const row = (j + 1) * GRASS_COLS;
-            const h = heights[row + i];
-            const il: int = Math.max(0, i - 1);
-            const ir: int = Math.min(GRASS_COLS - 1, i + 1);
-            const gx = (heights[row + ir] - heights[row + il]) / ((ir - il) * step);
-            // Rows follow the curving line, so take the sideways drift back out of the along-line difference.
-            const gz = (heights[row + GRASS_COLS + i] - heights[row - GRASS_COLS + i]) / (2.0 * GRASS_ROW_STEP) - gx * drift;
-            const forest = terrain.materialAt(x, z, h, 1.0 / Math.sqrt(1.0 + gx * gx + gz * gz), d, biome, out);
-            let wheat = out.w[1];
-            let grass = out.w[0];
-            const level = terrain.waterLevelAt(x, z);
-            if (level != NO_WATER && h < level + 0.3) {
-                wheat = 0.0;
-                grass = 0.0;
-            }
-            if (Math.abs(d) < 3.4 && state == LINE_GROUND) {
-                wheat = 0.0;
-                grass = 0.0;
-            }
-            // Thin ground cover survives under trees; tall crops do not.
-            grass = Math.max(grass, forest * 0.22) * (1.0 - out.e[2]);
-            wheat *= (1.0 - out.e[2]) * (1.0 - smoothstep(0.1, 0.45, forest));
-            const fld = terrain.fieldAt(x, z);
-            strip.a.push(<f32>drawn.height(mesh, d, zl));
-            strip.a.push(<f32>wheat);
-            strip.a.push(<f32>grass);
-            strip.a.push(<f32>(fld.kind + Math.min(0.99, fld.tint)));
-            strip.b.push(<f32>out.color[0]);
-            strip.b.push(<f32>out.color[1]);
-            strip.b.push(<f32>out.color[2]);
-            strip.b.push(<f32>drawn.horizon(mesh, d, zl));
-        }
+    return builder.takeStrip();
+}
+
+// The rows a GroundStripBuilder step works through.
+const GS_ROWS: int = 12;
+
+// Builds chunk `index`'s ground strip a few rows a step (buildGround's work, in its order), so that it can be
+// spread over frames with the rest of the chunk.
+@final
+export class GroundStripBuilder {
+    private strip = new GroundStrip();
+    private heights: number[] = [];
+    private out = new GroundSample();
+    private drawn: TerrainHeights | null = null;
+    private stage = 0;
+    private row: int = -1;
+
+    constructor(private index: int) {
     }
-    return strip;
+
+    get done(): boolean {
+        return this.stage >= 2;
+    }
+
+    /** The finished strip, given up (the builder is left an empty one). */
+    takeStrip(): GroundStrip {
+        let strip = new GroundStrip();
+        [strip, this.strip] = [this.strip, strip];
+        return strip;
+    }
+
+    // One piece; true once the strip is complete.
+    step(world: World, mesh: TerrainMesh): boolean {
+        const terrain = world.terrain;
+        const track = world.track;
+        const z0 = this.index * CHUNK_LEN;
+        const step = (2.0 * GRASS_HALF_D) / (GRASS_COLS - 1);
+        if (this.stage == 0) {
+            // Heights first, with one ghost row each side, so every sample gets its true slope.
+            const end: int = this.row + GS_ROWS < GRASS_ROWS + 1 ? this.row + GS_ROWS : GRASS_ROWS + 1;
+            for (let j = this.row; j < end; j++) {
+                const z = z0 + j * GRASS_ROW_STEP;
+                const cx = track.X(z);
+                for (let i = 0; i < GRASS_COLS; i++) {
+                    this.heights.push(terrain.height(cx - GRASS_HALF_D + i * step, z, true));
+                }
+            }
+            this.row = end;
+            if (end >= GRASS_ROWS + 1) {
+                this.stage++;
+                this.row = 0;
+                // Plants stand on the drawn terrain triangles rather than the analytic height (grass.js's addChunk).
+                this.drawn = new TerrainHeights(mesh);
+            }
+            return false;
+        }
+        const drawn = this.drawn;
+        if (!drawn) {
+            return true;
+        }
+        const heights = this.heights;
+        const out = this.out;
+        const strip = this.strip;
+        const end: int = this.row + GS_ROWS < GRASS_ROWS ? this.row + GS_ROWS : GRASS_ROWS;
+        for (let j = this.row; j < end; j++) {
+            const z = z0 + j * GRASS_ROW_STEP;
+            const zl = j * GRASS_ROW_STEP;
+            const cx = track.X(z);
+            const drift = track.slopeX(z);
+            const biome = terrain.biomeAt(z);
+            const state = terrain.lineStateAt(z);
+            strip.rows.push(<f32>cx);
+            for (let i = 0; i < GRASS_COLS; i++) {
+                const d = -GRASS_HALF_D + i * step;
+                const x = cx + d;
+                const row = (j + 1) * GRASS_COLS;
+                const h = heights[row + i];
+                const il: int = Math.max(0, i - 1);
+                const ir: int = Math.min(GRASS_COLS - 1, i + 1);
+                const gx = (heights[row + ir] - heights[row + il]) / ((ir - il) * step);
+                // Rows follow the curving line, so take the sideways drift back out of the along-line difference.
+                const gz = (heights[row + GRASS_COLS + i] - heights[row - GRASS_COLS + i]) / (2.0 * GRASS_ROW_STEP) - gx * drift;
+                const forest = terrain.materialAt(x, z, h, 1.0 / Math.sqrt(1.0 + gx * gx + gz * gz), d, biome, out);
+                let wheat = out.w[1];
+                let grass = out.w[0];
+                const level = terrain.waterLevelAt(x, z);
+                if (level != NO_WATER && h < level + 0.3) {
+                    wheat = 0.0;
+                    grass = 0.0;
+                }
+                if (Math.abs(d) < 3.4 && state == LINE_GROUND) {
+                    wheat = 0.0;
+                    grass = 0.0;
+                }
+                // Thin ground cover survives under trees; tall crops do not.
+                grass = Math.max(grass, forest * 0.22) * (1.0 - out.e[2]);
+                wheat *= (1.0 - out.e[2]) * (1.0 - smoothstep(0.1, 0.45, forest));
+                const fld = terrain.fieldAt(x, z);
+                strip.a.push(<f32>drawn.height(mesh, d, zl));
+                strip.a.push(<f32>wheat);
+                strip.a.push(<f32>grass);
+                strip.a.push(<f32>(fld.kind + Math.min(0.99, fld.tint)));
+                strip.b.push(<f32>out.color[0]);
+                strip.b.push(<f32>out.color[1]);
+                strip.b.push(<f32>out.color[2]);
+                strip.b.push(<f32>drawn.horizon(mesh, d, zl));
+            }
+        }
+        this.row = end;
+        if (end >= GRASS_ROWS) {
+            this.heights = [];
+            this.stage++;
+        }
+        return this.done;
+    }
 }
 
 @final
@@ -636,6 +692,15 @@ export class GrassCore {
     addChunk(index: int, mesh: Shared<TerrainMesh>) {
         this.removeChunk(index);
         this.chunks.push(new GrassChunk(index, mesh));
+    }
+
+    // addChunk's, with the chunk's ground strip already built (a GroundStripBuilder spread over frames).
+    @keeps("strip")
+    addChunkStrip(index: int, mesh: Shared<TerrainMesh>, strip: GroundStrip) {
+        this.removeChunk(index);
+        const chunk = new GrassChunk(index, mesh);
+        chunk.strip = strip;
+        this.chunks.push(chunk);
     }
 
     removeChunk(index: int) {
