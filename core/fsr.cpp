@@ -113,9 +113,10 @@ extern "C"
         fsr->device = nvrhiDevice;
         fsr->api = nvrhiDevice->getGraphicsAPI();
         void* versionDevice = nullptr;
+        const char* loaderName = fsr->api == nvrhi::GraphicsAPI::D3D12 ? "amd_fidelityfx_loader_dx12.dll" : "amd_fidelityfx_loader_vk.dll";
         if (fsr->api == nvrhi::GraphicsAPI::D3D12)
         {
-            fsr->module = LoadLibraryA("amd_fidelityfx_loader_dx12.dll");
+            fsr->module = LoadLibraryA(loaderName);
             fsr->dx12.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
             fsr->dx12.device = nvrhiDevice->getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
             versionDevice = fsr->dx12.device;
@@ -124,15 +125,23 @@ extern "C"
         {
             fsr->vk = FsrCreateVkBackend(nvrhiDevice, GetDeviceProcAddr());
             if (!fsr->vk)
+            {
+                donut::log::warning("FSR: vkGetDeviceProcAddr isn't to be had from vulkan-1.dll");
                 return nullptr;
-            fsr->module = LoadLibraryA("amd_fidelityfx_loader_vk.dll");
+            }
+            fsr->module = LoadLibraryA(loaderName);
             versionDevice = FsrVkDeviceContext(fsr->vk);
         }
         if (!fsr->module)
+        {
+            // (missing, or a DLL it needs is: the upscaler and loader need the Visual C++ runtime)
+            donut::log::warning("FSR: %s can't be loaded (Windows error %lu)", loaderName, GetLastError());
             return nullptr;
+        }
         ffxLoadFunctions(&fsr->functions, fsr->module);
         if (!fsr->functions.CreateContext || !fsr->functions.Query || !fsr->functions.Dispatch)
         {
+            donut::log::warning("FSR: %s doesn't export the ffx-api functions", loaderName);
             FreeLibrary(fsr->module);
             return nullptr;
         }
@@ -224,8 +233,10 @@ extern "C"
             override.header.pNext = version.header.pNext;
             version.header.pNext = &override.header;
         }
-        if (fsr->functions.CreateContext(&fsr->context, &desc.header, nullptr) != FFX_API_RETURN_OK)
+        ffxReturnCode_t created = fsr->functions.CreateContext(&fsr->context, &desc.header, nullptr);
+        if (created != FFX_API_RETURN_OK)
         {
+            donut::log::warning("FSR: the upscaler's context can't be made (ffx-api code %u; version %d)", created, versionIndex);
             fsr->context = nullptr;
             return 0;
         }
@@ -336,6 +347,8 @@ extern "C"
         ffxReturnCode_t result = fsr->functions.Dispatch(&fsr->context, &desc.header);
         // (the upscaler bound its own descriptor heaps and pipelines)
         cl->clearState();
+        if (result != FFX_API_RETURN_OK)
+            donut::log::warning("FSR: the dispatch failed (ffx-api code %u)", result);
         return result == FFX_API_RETURN_OK ? 1 : 0;
 #else
         (void)fsr; (void)commandList; (void)color; (void)depth; (void)motion; (void)output; (void)jitterX; (void)jitterY;

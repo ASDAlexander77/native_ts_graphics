@@ -788,8 +788,9 @@ endif()
 # AMD's FSR SDK (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, formerly the FidelityFX SDK): the upscaler of
 # golden_line -rtx's portable path (core/fsr.cpp, which loads it at run time). Its ffx-api headers, and its prebuilt,
 # signed loader and upscaler DLLs, which are copied beside the executables (never committed). Fetched at configure
-# time into the build folder (FSR_SDK_FETCH_DIR to share one, ~200 MiB).
-option(WITH_FSR_SDK "Fetch AMD's FSR SDK for golden_line -rtx's portable path" ON)
+# time into the build folder (FSR_SDK_FETCH_DIR to share one, ~250 MB). Off by default, on in the release-rtx presets:
+# the DLLs stay out of other builds and so out of the public release packages.
+option(WITH_FSR_SDK "Fetch AMD's FSR SDK for golden_line -rtx's portable path" OFF)
 set(FSR_SDK_FETCH_DIR "" CACHE STRING "Directory to fetch the FSR SDK to, empty uses build directory default")
 set(FSR_SDK_FOUND FALSE)
 if (WITH_FSR_SDK AND WIN32)
@@ -800,6 +801,7 @@ if (WITH_FSR_SDK AND WIN32)
     include(FetchContent)
     FetchContent_Declare(fsr_sdk
         URL "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/archive/refs/tags/v2.4.0.zip"
+        URL_HASH SHA256=27120e3bbe0d0b30213825ad40f19077563f04f04572e252109a392d5fb522cb
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         ${FSR_SDK_SOURCE_DIR_OPTION})
     FetchContent_MakeAvailable(fsr_sdk)
@@ -4029,7 +4031,7 @@ endif()
 # The RTX showcase's portable path (-rtx on a GPU without NVIDIA's clusters and DLSS, the RX 7900 XTX; forced here by
 # -rtxPortable): triangle BLASes for the terrain, no grass in the TLAS, AMD FSR upscaling (the FSR SDK's DLLs beside
 # the executable). See docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md.
-if (FSR_SDK_FOUND AND DONUT_WITH_DLSS AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
+if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     # DLSS 5 is NVIDIA's: an error on the portable path
     add_test(NAME golden_line.rtxp_dlss5
         COMMAND golden_line -dx12 -rtxPortable -dlss5 -test

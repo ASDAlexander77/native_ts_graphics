@@ -12204,6 +12204,13 @@ extern "C"
 
     DONUT_API int Donut_GetDeviceVendorId(App* app)
     {
+#if DONUT_WITH_VULKAN
+        if (app->device()->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN)
+        {
+            auto* vulkanDeviceManager = static_cast<DeviceManager_VK*>(app->deviceManager.get());
+            return static_cast<int>(DeviceManagerVKAccess::PhysicalDevice(vulkanDeviceManager).getProperties().vendorID);
+        }
+#endif
         (void)app;
         return 0;
     }

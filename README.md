@@ -252,9 +252,12 @@ TLAS and shaders, without NVIDIA's pieces. The terrain's chunks are plain triang
 geometries, built on the same per-frame budget), the grass isn't in the TLAS (it casts no shadow, as without `-rtx`),
 the trees' leaves use opacity micromaps where the GPU has them and are alpha-tested by the rays where it hasn't, and
 AMD FSR upscales the scene in DLSS-RR's place. There is no denoiser yet (later stages add NVIDIA's NRD), so the rays'
-noise shows; DLSS 5 isn't available (`-dlss5` with it is an error), and D3D12 needs no Developer Mode.
+noise shows; DLSS 5 isn't available (`-dlss5` with it is an error). Built with the `release-rtx-portable` preset (the
+retail Agility SDK, no DLSS), D3D12 needs no Developer Mode; `release-rtx` builds it too, beside the NVIDIA path, on
+the preview Agility SDK.
 
-The FSR SDK (v2.4.0, `WITH_FSR_SDK`, on by default on Windows) is fetched at configure time; its signed loader and
+The FSR SDK (v2.4.0, `WITH_FSR_SDK`, on in the `release-rtx` and `release-rtx-portable` presets, off otherwise) is
+fetched at configure time; its signed loader and
 upscaler DLLs (`amd_fidelityfx_*.dll`, with its license) are copied beside the executables, never committed. The
 loader offers the upscalers the GPU can run: FSR 4's ML upscaler on AMD's RDNA GPUs, FSR 3.1 anywhere (on an RTX GPU
 it offers 3.1.6 and 2.3.4); the newest is used.
@@ -265,8 +268,9 @@ it offers 3.1.6 and 2.3.4); the newest is used.
 - `-rtxFsr <3|4>` asks for that FSR upscaler (the newest of it offered); it throws, naming the ones offered, where it
   isn't. Without it, where the newest can't be made, FSR 3 is used and the log says so.
 - `-rtxNoOmm` (with the portable path) leaves the micromaps out even where the GPU has them.
-- `tools/package_golden_line_rtx_amd.ps1 -BuildDir build-release-rtx` makes a zip that runs the example on another
-  machine (only the GPU driver and the Vulkan runtime needed there), with a README.txt of the commands to run.
+- `tools/package_golden_line_rtx_amd.ps1 -BuildDir build-release-rtx-portable` makes a zip that runs the example on
+  another machine (only the GPU driver and the Vulkan runtime needed there: the Visual C++ runtime the FSR DLLs need
+  goes in app-local), with a README.txt of the commands to run. It refuses a build with the preview Agility runtime.
 - The `golden_line.rtxp*` tests run the portable path on the RTX 5080: the opening take's checks of the RTX path (the
   chunks as triangle BLASes the probe's rays hit, the trees in the TLAS, no grass, the shadows, the crowns, the train's
   reflections, the bounce), without micromaps (`rtxp_no_omm`), the river (`rtxp_river`), the lighting rays' sky

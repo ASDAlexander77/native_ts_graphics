@@ -855,6 +855,7 @@ namespace GoldenLine {
                 // (-rtxSharpCheck: at DLAA, the scene the output's size)
                 rr.quality = this.args.rtxSharpCheck ? 5 : this.args.rtxQuality;
                 rr.fsr = this.args.rtxPortable;
+                rr.vulkan = this.args.api == GraphicsAPI.VULKAN;
                 rr.fsrVersion = this.args.rtxFsr;
                 rr.init();
                 this.rtxRR = rr;

@@ -5,13 +5,14 @@ path (-rtx on an AMD GPU; docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-
 
 .DESCRIPTION
 Collects golden_line.exe, the DLLs it loads at run time (the Agility SDK's D3D12 folder, AMD FSR's signed loader and
-upscaler DLLs and their license), the shaders it and Donut's framework use, its media and fonts, and a README.txt of
-the commands to run there. The executable links the C runtime statically, so the machine needs only its GPU driver and
-the Vulkan runtime (the driver installs it). The zip is for private hand-over: it isn't a release and goes nowhere
-by itself.
+upscaler DLLs and their license, and the Visual C++ runtime DLLs those import, app-local), the shaders it and Donut's
+framework use, its media and fonts, and a README.txt of the commands to run there. The executable links the C runtime
+statically, so the machine needs only its GPU driver and the Vulkan runtime (the driver installs it). The build must
+be a release-rtx-portable one: release-rtx's preview Agility runtime loads only with Windows' Developer Mode. The zip
+is for private hand-over: it isn't a release and goes nowhere by itself.
 
 .EXAMPLE
-pwsh tools/package_golden_line_rtx_amd.ps1 -BuildDir build-release-rtx
+pwsh tools/package_golden_line_rtx_amd.ps1 -BuildDir build-release-rtx-portable
 #>
 param(
     [Parameter(Mandatory = $true)][string]$BuildDir,
@@ -39,12 +40,27 @@ function Copy-Needed([string]$relative) {
     Copy-Item -Recurse -Force $from $to
 }
 
+# the retail Agility runtime only (the preview one needs Developer Mode on the machine)
+$core = Join-Path $bin "D3D12\D3D12Core.dll"
+if ((Test-Path $core) -and (Get-Item $core).VersionInfo.FileMinorPart -ge 700) {
+    throw "package: $BuildDir has the preview Agility runtime ($((Get-Item $core).VersionInfo.FileVersion), Developer Mode only): package a release-rtx-portable build"
+}
 # the executable (it imports only Windows' own DLLs), and what it loads at run time
 Copy-Needed "golden_line.exe"
 Copy-Needed "D3D12"
 foreach ($dll in @("amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_upscaler_dx12.dll", "amd_fidelityfx_loader_vk.dll",
         "amd_fidelityfx_upscaler_vk.dll", "amd_fidelityfx_license.md")) {
     Copy-Needed $dll
+}
+# the Visual C++ runtime the FSR DLLs import (app-local: the machine may not have the redistributable), from Visual
+# Studio's redistributable folder
+$crt = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending | Select-Object -First 1
+if (-not $crt) {
+    throw "package: Visual Studio's VC\Redist\MSVC\<version>\x64\Microsoft.VC*.CRT folder isn't there"
+}
+foreach ($dll in @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")) {
+    Copy-Item -Force (Join-Path $crt.FullName $dll) (Join-Path $stage $dll)
 }
 # its shaders and Donut's (ImGui, the blits), its media and the HUD's font
 Copy-Needed "shaders/golden_line"

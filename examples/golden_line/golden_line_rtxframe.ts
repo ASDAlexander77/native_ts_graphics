@@ -59,6 +59,8 @@ export class RtxFrame {
     // newest offered whose name is "FSR <n>..."; 0: the loader's default, falling back to FSR 3 where it can't run)
     fsr = false;
     fsrVersion: int = 0;
+    // on Vulkan (before init: FSR's DLLs' names in its errors)
+    vulkan = false;
     private upscaler: Fsr = new Fsr(null);
     private fsrVersionIndex: int = -1;
     private jitterPhases: int = JITTER_PHASES;
@@ -139,7 +141,8 @@ export class RtxFrame {
         }
         const upscaler = Fsr.create(this.app.getNvrhiDevice());
         if (upscaler.isNull()) {
-            throw new Error("-rtx: AMD FSR isn't available (amd_fidelityfx_loader_*.dll and amd_fidelityfx_upscaler_*.dll beside the executable)");
+            const api = this.vulkan ? "vk" : "dx12";
+            throw new Error(`-rtx: AMD FSR isn't available: amd_fidelityfx_loader_${api}.dll and amd_fidelityfx_upscaler_${api}.dll beside the executable, with the Visual C++ runtime (see the log's FSR warning)`);
         }
         this.upscaler = upscaler;
         if (this.fsrVersion > 0) {
