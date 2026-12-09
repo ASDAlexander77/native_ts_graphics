@@ -96,7 +96,7 @@ float4 view_ps(float4 position : SV_Position) : SV_Target
     if (pc.mode.x > 5.5)
     {
         // the portable path: the lighting and reflection rays' light the composite put back (its colour, -rtxView 6), or
-        // ReBLUR's history length (-rtxView 7: 30 frames white)
+        // ReBLUR's history length (-rtxView 7: the shorter of the diffuse and specular, 30 frames white)
         v = guide.rgb;
     }
     else if (pc.mode.x > 4.5)

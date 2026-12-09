@@ -278,7 +278,7 @@ the same way and linked statically; its shaders (`shaders/nrd`) are compiled bes
   shadow the composite used (white lit).
 - `-rtxReblur 0` (with the portable path) puts back the rays' raw lighting and reflections instead of ReBLUR's;
   `-rtxView 6` shows the lighting and reflection rays' light the composite put back, `-rtxView 7` ReBLUR's history
-  length (30 frames white).
+  length (the shorter of the diffuse and specular, 30 frames white).
 - `-profile` adds the composite's time, SIGMA's and ReBLUR's with it, as `denoise` beside `upscale`.
 - `tools/package_golden_line_rtx_amd.ps1 -BuildDir build-release-rtx-portable` makes a zip that runs the example on
   another machine (only the GPU driver and the Vulkan runtime needed there: the Visual C++ runtime the FSR DLLs need

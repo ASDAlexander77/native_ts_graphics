@@ -84,7 +84,8 @@ Texture2D<float4> t_specularDenoised : register(t10);
 struct CompositePush
 {
     float4 denoised;    // x: SIGMA's shadow (else the rays' raw visibility); y: ReBLUR's light (else the raw light);
-                        // z (-rtxView 7, with RTXP_VIEW_INDIRECT): ReBLUR's history length instead, 30 frames white
+                        // z (-rtxView 7, with RTXP_VIEW_INDIRECT): ReBLUR's history length instead (the shorter of
+                        // the diffuse and specular), 30 frames white
 };
 DECLARE_PUSH_CONSTANTS(CompositePush, cp, 0, 0);
 
@@ -113,7 +114,7 @@ void NRD_COMPOSITE_ENTRY(uint2 p : SV_DispatchThreadID)
 #if RTXP_VIEW_INDIRECT
     if (cp.denoised.z > 0.5)
     {
-        u_composite[p] = float4(t_diffuseDenoised[p].www / 30.0, 1);
+        u_composite[p] = float4((min(t_diffuseDenoised[p].w, t_specularDenoised[p].w) / 30.0).xxx, 1);
         return;
     }
 #endif

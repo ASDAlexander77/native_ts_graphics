@@ -151,6 +151,8 @@ export class RtxFrame {
     private compositePush: f32[] = [<f32>0.0, <f32>0.0, <f32>0.0, <f32>0.0];
     // the floating origin's z NRD's previous view was in (NaN: none yet)
     private nrdOriginZ = NaN;
+    // the floating origin's steps passed to NRD (-test: golden_line.rtxp_reblur_origin's check)
+    originSteps: int = 0;
     // the output's depth (reversed, cleared by the upsampling) and the framebuffer of the two
     private displayDepthTexture: TextureHandle | null = null;
     private display: FramebufferHandle | null = null;
@@ -662,6 +664,7 @@ export class RtxFrame {
             const lastOriginZ = this.nrdOriginZ;
             if (!reset && lastOriginZ == lastOriginZ && originZ != lastOriginZ) {
                 denoiser.shiftOrigin(0.0, 0.0, originZ - lastOriginZ);
+                this.originSteps++;
             }
             this.nrdOriginZ = originZ;
             denoiser.setCommon(Ref(worldToView[0]), Ref(viewToClip[0]), jitterX, jitterY, this.renderWidth, this.renderHeight, frame,

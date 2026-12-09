@@ -396,14 +396,16 @@ namespace GoldenLine {
         return noise <= RTX_INDIRECT_NOISE_MAX ? "" : `-rtx: ReBLUR left the lighting and reflections noisy (${noise}, at most ${RTX_INDIRECT_NOISE_MAX})`;
     }
 
-    // -rtx -test of the opening take on the portable path, -rtxView 7 (ReBLUR's history length, 30 frames white): the
-    // coach's shaded side (RTX_BOUNCE_BOX: the train, riding with the chase camera) keeps a history of at least
-    // RTX_REBLUR_HISTORY_MIN frames (17.4-17.5 with the motion's view Z change, both APIs; under 0.1 with 2D motion, its
-    // history restarting every frame); the ballast beside the line (RTX_BALLAST_BAND, static) for the log (about 21)
+    // -rtx -test of the opening take on the portable path, -rtxView 7 (ReBLUR's history length, the shorter of the
+    // diffuse and specular, 30 frames white): the coach's shaded side (RTX_BOUNCE_BOX: the train, riding with the chase
+    // camera) keeps a history of at least RTX_REBLUR_HISTORY_MIN frames: 16.8-16.9 with the motion's view Z change (under
+    // 0.1 with 2D motion, its history restarting every frame), 16.9-17.0 over a floating origin's step late in the run
+    // (-base 2040: 3.0-3.1 without the rebase passed to NRD), both APIs; the ballast beside the line (RTX_BALLAST_BAND,
+    // static, about 19-20) for the log
     const RTX_REBLUR_HISTORY_MIN = 8.0;
     const RTX_BALLAST_BAND: int[] = [250, 540, 200, 20];
 
-    function checkRtxReblurHistory(app: App) {
+    function checkRtxReblurHistory(app: App, originSteps: int) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -422,7 +424,8 @@ namespace GoldenLine {
         };
         const coach = frames(RTX_BOUNCE_BOX);
         const ballast = frames(RTX_BALLAST_BAND);
-        console.log(`RTX ReBLUR history: coach ${coach}, ballast ${ballast} frames (the coach at least ${RTX_REBLUR_HISTORY_MIN})`);
+        // (the floating origin's steps passed to NRD on the way: -base just short of one keeps the history over it)
+        console.log(`RTX ReBLUR history: coach ${coach}, ballast ${ballast} frames, ${originSteps} origin steps (the coach at least ${RTX_REBLUR_HISTORY_MIN})`);
         return coach >= RTX_REBLUR_HISTORY_MIN ? "" : `-rtx: ReBLUR's history restarts on the train (${coach} frames, at least ${RTX_REBLUR_HISTORY_MIN})`;
     }
 
@@ -637,7 +640,7 @@ namespace GoldenLine {
         // roughness (3); or the lighting rays' sky visibility (4, grey: written in the albedo guide's place); or, on the
         // portable path, the sun's shadow the composite used (5: SIGMA's, or with -rtxSigma 0 the rays' raw visibility),
         // or the lighting and reflection rays' light it put back (6: ReBLUR's, or with -rtxReblur 0 the raw light), or
-        // ReBLUR's history length (7: 30 frames white)
+        // ReBLUR's history length (7: the shorter of the diffuse and specular, 30 frames white)
         rtxView: int = 0;
         // -rtxQuality <0..5>: DLSS-RR's quality (NGX's: 0 performance, 1 balanced, 2 quality, 3 ultra performance,
         // 4 ultra quality, 5 DLAA), the scene's render size
@@ -3058,7 +3061,7 @@ namespace GoldenLine {
                 } else if (rtxView == 5 && droneOpening) {
                     failure = checkRtxShadowNoise(app, rtxSigma);
                 } else if (rtxView == 7 && droneOpening) {
-                    failure = checkRtxReblurHistory(app);
+                    failure = checkRtxReblurHistory(app, pass.rtxRR ? pass.rtxRR.originSteps : 0);
                 } else if (rtxView == 6 && droneOpening) {
                     failure = checkRtxIndirect(app);
                     if (failure == "") {

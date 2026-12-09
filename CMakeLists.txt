@@ -4169,7 +4169,12 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
         # ReBLUR's history carries on over the train, which rides with the chase camera (its motion's view Z change)
         add_tslang_example_test(golden_line SUFFIX rtxp_reblur_history ARGS -rtxPortable -rtxView 7)
         set_tests_properties(golden_line.rtxp_reblur_history.dx12 golden_line.rtxp_reblur_history.vk PROPERTIES
-            PASS_REGULAR_EXPRESSION "RTX ReBLUR history: coach [0-9.]+, ballast [0-9.]+ frames [(]the coach at least [0-9.]+[)][\r\n]+Test PASSED"
+            PASS_REGULAR_EXPRESSION "RTX ReBLUR history: coach [0-9.]+, ballast [0-9.]+ frames, 0 origin steps [(]the coach at least [0-9.]+[)][\r\n]+Test PASSED"
+            FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+        # and over the floating origin's step at 2048 m late in the run (the previous view rebased for NRD)
+        add_tslang_example_test(golden_line SUFFIX rtxp_reblur_origin ARGS -rtxPortable -rtxView 7 -base 2040)
+        set_tests_properties(golden_line.rtxp_reblur_origin.dx12 golden_line.rtxp_reblur_origin.vk PROPERTIES
+            PASS_REGULAR_EXPRESSION "RTX ReBLUR history: coach [0-9.]+, ballast [0-9.]+ frames, 1 origin steps [(]the coach at least [0-9.]+[)][\r\n]+Test PASSED"
             FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
         add_tslang_example_test(golden_line SUFFIX rtxp_reblur_noise_off ARGS -rtxPortable -rtxReblur 0 -rtxView 6)
         set_tests_properties(golden_line.rtxp_reblur_noise_off.dx12 golden_line.rtxp_reblur_noise_off.vk PROPERTIES
