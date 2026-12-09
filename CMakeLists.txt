@@ -4255,7 +4255,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     endforeach()
     # The Performance plan's levers (stage 4: docs/superpowers/plans/2026-12-09-golden-line-rtx-amd-stage4.md): a bad
     # value names its range; the lighting rays' reach and the reflection rays' roughness gate change what they should
-    foreach(lever reach roughness frames prepass)
+    foreach(lever reach roughness frames frames_low prepass reach_raster roughness_raster)
         if (lever STREQUAL "reach")
             set(GL_LEVER_ARGS -rtxLightReach 0)
             set(GL_LEVER_MESSAGE "-rtxLightReach must be over 0")
@@ -4264,13 +4264,28 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
             set(GL_LEVER_MESSAGE "-rtxReflectRoughness must be in 0[.][.]1")
         elseif (lever STREQUAL "frames")
             set(GL_LEVER_ARGS -rtxReblurFrames 64)
-            set(GL_LEVER_MESSAGE "-rtxReblurFrames must be in 1[.][.]63")
+            set(GL_LEVER_MESSAGE "-rtxReblurFrames must be in 5[.][.]63")
+        elseif (lever STREQUAL "frames_low")
+            # (under 5 frames NRD's history fix, 3 frames, would outlast the fast history: always reconstructing)
+            set(GL_LEVER_ARGS -rtxReblurFrames 4)
+            set(GL_LEVER_MESSAGE "-rtxReblurFrames must be in 5[.][.]63")
+        elseif (lever STREQUAL "reach_raster")
+            # (the rays' levers without -rtx: nothing for them to change)
+            set(GL_LEVER_ARGS -rtxLightReach 60)
+            set(GL_LEVER_MESSAGE "-rtxLightReach needs -rtx")
+        elseif (lever STREQUAL "roughness_raster")
+            set(GL_LEVER_ARGS -rtxReflectRoughness 0.3)
+            set(GL_LEVER_MESSAGE "-rtxReflectRoughness needs -rtx")
         else()
             set(GL_LEVER_ARGS -rtxNrdPrepass 2)
             set(GL_LEVER_MESSAGE "-rtxNrdPrepass must be 0 or 1")
         endif()
+        set(GL_LEVER_PATH -rtxPortable ${GL_RTXP_SIGMA})
+        if (lever MATCHES "_raster$")
+            set(GL_LEVER_PATH "")
+        endif()
         add_test(NAME golden_line.rtxp_lever_range_${lever}
-            COMMAND golden_line -dx12 -rtxPortable ${GL_RTXP_SIGMA} ${GL_LEVER_ARGS} -test
+            COMMAND golden_line -dx12 ${GL_LEVER_PATH} ${GL_LEVER_ARGS} -test
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtxp_lever_range_${lever} PROPERTIES
             PASS_REGULAR_EXPRESSION "${GL_LEVER_MESSAGE}"
@@ -4318,11 +4333,11 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
             FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
         foreach(api dx12 vk)
             add_test(NAME golden_line.rtxp_lever_director.${api}
-                COMMAND golden_line -${api} -debug -rtxPortable -rtxReblurFrames 4 -director -hiddenWindow 2400
+                COMMAND golden_line -${api} -debug -rtxPortable -rtxReblurFrames 5 -director -hiddenWindow 2400
                 WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
             set_tests_properties(golden_line.rtxp_lever_director.${api} PROPERTIES
                 FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
-                PASS_REGULAR_EXPRESSION "RTX: NRD [0-9.]+ SIGMA[+]REBLUR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets, ReBLUR history 4 frames"
+                PASS_REGULAR_EXPRESSION "RTX: NRD [0-9.]+ SIGMA[+]REBLUR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets, ReBLUR history 5 frames"
                 LABELS ${api}
                 TIMEOUT 300)
         endforeach()

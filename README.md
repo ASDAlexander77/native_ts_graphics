@@ -298,7 +298,7 @@ the same way and linked statically; its shaders (`shaders/nrd`) are compiled bes
   | `-rtxNrdPrepass 0` | ReBLUR without its pre-pass blur | 8.4 ms |
   | `-rtxLightReach <m>` | the lighting rays' reach (120 m; 60 here) | 8.9 ms |
   | `-rtxReflectRoughness <0..1>` | the roughest paint the reflection rays reflect from (0.6; 0.3 here) | 8.9 ms |
-  | `-rtxReblurFrames <1..63>` | ReBLUR's history (30; 20 here): steadier or quicker, at no cost | 8.9-9.2 ms |
+  | `-rtxReblurFrames <5..63>` | ReBLUR's history (30; 20 here): steadier or quicker, at no cost | 8.9-9.2 ms |
 
   `-rtxLightReach` and `-rtxReflectRoughness` work on either `-rtx` path; ReBLUR's two need ReBLUR. A value out of
   range throws, naming the range.

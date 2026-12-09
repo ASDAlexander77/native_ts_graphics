@@ -690,12 +690,14 @@ namespace GoldenLine {
         rtxNoOmm = false;
         // The Performance plan's levers (docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md), each at the
         // default the image was made with: -rtxLightReach <m> the lighting rays' reach (any -rtx); -rtxReflectRoughness
-        // <0..1> the roughest paint the reflection rays reflect from (any -rtx); -rtxReblurFrames <1..63> ReBLUR's
+        // <0..1> the roughest paint the reflection rays reflect from (any -rtx); -rtxReblurFrames <5..63> ReBLUR's
         // history and -rtxNrdPrepass <0|1> its pre-pass blur (the portable path with ReBLUR)
         rtxLightReach = RTX_LIGHT_REACH;
         rtxReflectRoughness = RTX_REFLECT_MAX_ROUGHNESS;
         rtxReblurFrames: int = REBLUR_FRAMES;
         rtxNrdPrepass: int = 1;
+        rtxLightReachGiven = false;
+        rtxReflectRoughnessGiven = false;
         // -rtxFsr <3|4> (-rtx's portable path): that FSR upscaler (the newest of it the FSR SDK offers here); throws
         // where it hasn't one. By default the newest, falling back to FSR 3 where it can't run (FSR 4 is AMD's only).
         rtxFsr: int = 0;
@@ -792,9 +794,11 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-rtxLightReach" && i + 1 < this.argc) {
                     this.rtxLightReach = parseFloat(this[i + 1]);
+                    this.rtxLightReachGiven = true;
                     i++;
                 } else if (arg == "-rtxReflectRoughness" && i + 1 < this.argc) {
                     this.rtxReflectRoughness = parseFloat(this[i + 1]);
+                    this.rtxReflectRoughnessGiven = true;
                     i++;
                 } else if (arg == "-rtxReblurFrames" && i + 1 < this.argc) {
                     this.rtxReblurFrames = parseInt(this[i + 1]);
@@ -1021,6 +1025,12 @@ namespace GoldenLine {
             }
             if (!this.args.rtx && this.args.rtxLightingGiven) {
                 throw new Error("-rtxLighting needs -rtx");
+            }
+            if (!this.args.rtx && this.args.rtxLightReachGiven) {
+                throw new Error("-rtxLightReach needs -rtx");
+            }
+            if (!this.args.rtx && this.args.rtxReflectRoughnessGiven) {
+                throw new Error("-rtxReflectRoughness needs -rtx");
             }
             if (this.args.rtx) {
                 // (they check the scene DLSS-RR gives, which DLSS 5 would change)
@@ -2994,8 +3004,9 @@ namespace GoldenLine {
         if (!(args.rtxReflectRoughness >= 0.0 && args.rtxReflectRoughness <= 1.0)) {
             throw new Error(`-rtxReflectRoughness must be in 0..1 (${RTX_REFLECT_MAX_ROUGHNESS} by default)`);
         }
-        if (args.rtxReblurFrames < 1 || args.rtxReblurFrames > 63) {
-            throw new Error(`-rtxReblurFrames must be in 1..63 (${REBLUR_FRAMES} by default)`);
+        // (5 at least: NRD's history fix, 3 frames, must stay under the fast history, the history less one, at most 6)
+        if (args.rtxReblurFrames < 5 || args.rtxReblurFrames > 63) {
+            throw new Error(`-rtxReblurFrames must be in 5..63 (${REBLUR_FRAMES} by default)`);
         }
         if (args.rtxNrdPrepass != 0 && args.rtxNrdPrepass != 1) {
             throw new Error("-rtxNrdPrepass must be 0 or 1");

@@ -27,7 +27,7 @@
 // IN_MV's third component is the view Z's change, previous minus current (NRD's 2.5D motion: moving surfaces keep their
 // history), with on != 0; else the motion is 2D.
 @nodrops declare function Donut_SetNrdMotionViewZ(nrd: NrdHandle, on: int): void;
-// ReBLUR's budget: its history at most maxFrames frames (1..63) and its pre-pass blur (prepass 0: none).
+// ReBLUR's budget: its history at most maxFrames frames (5..63: the history fix's 3 frames under the fast history) and its pre-pass blur (prepass 0: none).
 @nodrops declare function Donut_SetNrdReblurBudget(nrd: NrdHandle, maxFrames: int, prepass: int): void;
 // The world's origin moved by (x, y, z) since the last Donut_SetNrdCommon (a floating origin's step): the previous view
 // is put in the new coordinates, so the history carries on.

@@ -66,7 +66,7 @@ export class Nrd {
         Donut_SetNrdMotionViewZ(this.handle, on);
     }
 
-    // ReBLUR's budget: its history at most maxFrames frames (1..63) and its pre-pass blur (prepass 0: none).
+    // ReBLUR's budget: its history at most maxFrames frames (5..63: the history fix's 3 frames under the fast history) and its pre-pass blur (prepass 0: none).
     setReblurBudget(maxFrames: int, prepass: int): void {
         Donut_SetNrdReblurBudget(this.handle, maxFrames, prepass);
     }
