@@ -4103,6 +4103,13 @@ endif()
 # -rtxPortable): triangle BLASes for the terrain, no grass in the TLAS, AMD FSR upscaling (the FSR SDK's DLLs beside
 # the executable). See docs/superpowers/specs/2026-12-09-golden-line-rtx-amd-design.md.
 if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
+    # (a build with FSR but without NRD: the tests take the rays' raw shadow, as -rtx's default would throw there)
+    set(GL_RTXP_SIGMA "")
+    set(GL_RTXP_SPLIT "SIGMA, [1-9][0-9]* composites[\r\n]+RTX: NRD [0-9.]+ SIGMA [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets")
+    if (NOT NRD_SDK_FOUND)
+        set(GL_RTXP_SIGMA -rtxSigma 0)
+        set(GL_RTXP_SPLIT "raw visibility, [1-9][0-9]* composites")
+    endif()
     # NRD (WITH_NRD_SDK): the portable path's denoiser, made with the FSR context at the render size
     if (NRD_SDK_FOUND)
         add_tslang_example_test(golden_line SUFFIX rtxp_nrd ARGS -rtxPortable)
@@ -4121,10 +4128,10 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     set_tests_properties(golden_line.rtxp_split.vk PROPERTIES
         PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames[^\r\n]*[\r\n]+RTX: sun split, raw visibility, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]391[3-6][0-9]*"
         FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
-    add_tslang_example_test(golden_line SUFFIX rtxp_seat ARGS -rtxPortable -shot seat)
-    add_tslang_example_test(golden_line SUFFIX rtxp_tunnel ARGS -rtxPortable -shot tunnel)
-    add_tslang_example_test(golden_line SUFFIX rtxp_lake ARGS -rtxPortable -preset lake)
-    add_tslang_example_test(golden_line SUFFIX rtxp_off ARGS -rtxPortable -rtxShadows 0)
+    add_tslang_example_test(golden_line SUFFIX rtxp_seat ARGS -rtxPortable ${GL_RTXP_SIGMA} -shot seat)
+    add_tslang_example_test(golden_line SUFFIX rtxp_tunnel ARGS -rtxPortable ${GL_RTXP_SIGMA} -shot tunnel)
+    add_tslang_example_test(golden_line SUFFIX rtxp_lake ARGS -rtxPortable ${GL_RTXP_SIGMA} -preset lake)
+    add_tslang_example_test(golden_line SUFFIX rtxp_off ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxShadows 0)
     # SIGMA denoises the sun's shadow: the shadow the composite used (-rtxView 5) has less speckle than the limit
     # (golden_line.ts' RTX_SHADOW_NOISE_MAX), which the rays' raw visibility is over
     if (NRD_SDK_FOUND)
@@ -4139,7 +4146,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     endif()
     # DLSS 5 is NVIDIA's: an error on the portable path
     add_test(NAME golden_line.rtxp_dlss5
-        COMMAND golden_line -dx12 -rtxPortable -dlss5 -test
+        COMMAND golden_line -dx12 -rtxPortable ${GL_RTXP_SIGMA} -dlss5 -test
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line.rtxp_dlss5 PROPERTIES
         PASS_REGULAR_EXPRESSION "-rtxPortable can't be combined with -dlss5"
@@ -4151,28 +4158,28 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     # lines per pattern: CMake's regex backtracks without end on two over the -test log.)
     set(GOLDEN_LINE_RTXP_TERRAIN "RTX: terrain [1-9][0-9]* chunks as triangle BLASes[^\r\n]*[\r\n]+RTX terrain probe: 18 of 18 rays hit the terrain[\r\n]+RTX terrain hits: 18 of 18 shaded[\r\n]+")
     set(GOLDEN_LINE_RTXP_CHECKS "[\r\n]+RTX: grass not in the TLAS [(]portable path[)][\r\n]+RTX shadow: [^\r\n]*[\r\n]+RTX tree shadow: [^\r\n]*[\r\n]+RTX crown: [^\r\n]*[\r\n]+RTX train reflections: [^\r\n]*(.|[\r\n])*Test PASSED")
-    add_tslang_example_test(golden_line SUFFIX rtxp ARGS -rtxPortable)
+    add_tslang_example_test(golden_line SUFFIX rtxp ARGS -rtxPortable ${GL_RTXP_SIGMA})
     set_tests_properties(golden_line.rtxp.dx12 golden_line.rtxp.vk PROPERTIES
         PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room${GOLDEN_LINE_RTXP_CHECKS}")
-    add_tslang_example_test(golden_line SUFFIX rtxp_no_omm ARGS -rtxPortable -rtxNoOmm)
+    add_tslang_example_test(golden_line SUFFIX rtxp_no_omm ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxNoOmm)
     set_tests_properties(golden_line.rtxp_no_omm.dx12 golden_line.rtxp_no_omm.vk PROPERTIES
         PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room; leaves alpha-tested, no micromaps${GOLDEN_LINE_RTXP_CHECKS}")
     # the river reflects by rays (no mirror pass); the lighting rays' sky visibility
-    add_tslang_example_test(golden_line SUFFIX rtxp_river ARGS -rtxPortable -preset bridge)
+    add_tslang_example_test(golden_line SUFFIX rtxp_river ARGS -rtxPortable ${GL_RTXP_SIGMA} -preset bridge)
     set_tests_properties(golden_line.rtxp_river.dx12 golden_line.rtxp_river.vk PROPERTIES
         PASS_REGULAR_EXPRESSION "RTX river: bank [0-9.]+ [^\r\n]*, viaduct [0-9.]+ [^\r\n]*, mirror passes 0[\r\n]+Test PASSED")
-    add_tslang_example_test(golden_line SUFFIX rtxp_sky_visibility ARGS -rtxPortable -rtxView 4)
+    add_tslang_example_test(golden_line SUFFIX rtxp_sky_visibility ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxView 4)
     set_tests_properties(golden_line.rtxp_sky_visibility.dx12 golden_line.rtxp_sky_visibility.vk PROPERTIES
         PASS_REGULAR_EXPRESSION "RTX sky visibility: [^\r\n]*lighting 1[\r\n]+RTX sky visibility: canopy [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
     # FSR: its quality changed while running (its context made again); its output as sharp as the scene it was given (a
     # wrong jitter, motion or depth convention blurs it); FSR 3 asked for; a version it hasn't; the ride's cost
-    add_tslang_example_test(golden_line SUFFIX rtxp_quality_switch ARGS -rtxPortable -rtxQualityAt 10 0)
-    add_tslang_example_test(golden_line SUFFIX rtxp_sharp ARGS -rtxPortable -rtxSharpCheck)
-    add_tslang_example_test(golden_line SUFFIX rtxp_fsr3 ARGS -rtxPortable -rtxFsr 3)
+    add_tslang_example_test(golden_line SUFFIX rtxp_quality_switch ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxQualityAt 10 0)
+    add_tslang_example_test(golden_line SUFFIX rtxp_sharp ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxSharpCheck)
+    add_tslang_example_test(golden_line SUFFIX rtxp_fsr3 ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxFsr 3)
     set_tests_properties(golden_line.rtxp_fsr3.dx12 golden_line.rtxp_fsr3.vk PROPERTIES
         PASS_REGULAR_EXPRESSION "RTX: FSR 3\.[0-9.]+ 30 frames")
     add_test(NAME golden_line.rtxp_fsr_unknown
-        COMMAND golden_line -dx12 -rtxPortable -rtxFsr 9 -test
+        COMMAND golden_line -dx12 -rtxPortable ${GL_RTXP_SIGMA} -rtxFsr 9 -test
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line.rtxp_fsr_unknown PROPERTIES
         PASS_REGULAR_EXPRESSION "-rtxFsr: no FSR 9 upscaler here [(]offered: "
@@ -4182,7 +4189,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     # on the RX 7900 XTX, so only the line's shape here), FSR's history reset at the cuts
     foreach(api dx12 vk)
         add_test(NAME golden_line.rtxp_profile.${api}
-            COMMAND golden_line -${api} -rtxPortable -director -profile -hiddenWindow 2400
+            COMMAND golden_line -${api} -rtxPortable ${GL_RTXP_SIGMA} -director -profile -hiddenWindow 2400
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtxp_profile.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
@@ -4194,11 +4201,11 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     # a minute of the director's ride: streamed-out chunks' triangle BLASes freed past the frames in flight
     foreach(api dx12 vk)
         add_test(NAME golden_line.rtxp_director.${api}
-            COMMAND golden_line -${api} -debug -rtxPortable -director -hiddenWindow 3600
+            COMMAND golden_line -${api} -debug -rtxPortable ${GL_RTXP_SIGMA} -director -hiddenWindow 3600
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtxp_director.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
-            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+RTX: sun split, SIGMA, [1-9][0-9]* composites[\r\n]+RTX: NRD [0-9.]+ SIGMA [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+RTX: sun split, ${GL_RTXP_SPLIT}[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
             LABELS ${api}
             TIMEOUT 300)
     endforeach()

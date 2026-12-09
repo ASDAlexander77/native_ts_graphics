@@ -29,6 +29,11 @@ export function litPixelShader(app: App, file: string, entry: string, rtx: boole
  * -rtx's portable path: a lit pipeline that blends (the water) keeps target 4 (the sun ray's distance and the surface's
  * depth) unblended: the composite reads its values as they were written. Nothing otherwise.
  */
+/** -rtx: whether the portable path's split targets are on (the sun's direct light in target 3). */
+export function rtxSplitOn(rtx: boolean): boolean {
+    return rtx && rtxSplit;
+}
+
 export function unblendSunTarget(desc: GraphicsPipelineDesc, rtx: boolean) {
     if (rtx && rtxSplit) {
         desc.setTargetBlendEnable(4, false);

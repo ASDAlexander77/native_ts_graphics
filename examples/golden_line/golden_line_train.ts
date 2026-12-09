@@ -7,7 +7,7 @@
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
 import { World, TerrainMesh } from "./golden_line_world";
-import { litMirrorShader, litPixelShader, maskGuides } from "./golden_line_rtxshader";
+import { litMirrorShader, litPixelShader, maskGuides, rtxSplitOn, unblendSunTarget } from "./golden_line_rtxshader";
 import { octEncode, packRgb8 } from "./golden_line_rtxterrain";
 import {
     TrainCore, TRN_PAINT_FLOATS, TRN_LAMP_FLOATS, TRN_GLASS_FLOATS, TRN_CAB_FLOATS, TRN_SALOON_FLOATS, TRN_CONTACT_TEXELS,
@@ -62,6 +62,8 @@ export class TrainRenderer {
     private haloPS: ShaderHandle | null = null;
     private contactVS: ShaderHandle | null = null;
     private contactPS: ShaderHandle | null = null;
+    // (-rtx's portable path: contact_rtxp_ps, the multiplier on the sun's direct light too)
+    private contactSplitPS: ShaderHandle | null = null;
     private spillVS: ShaderHandle | null = null;
     private spillPS: ShaderHandle | null = null;
     private cabVS: ShaderHandle | null = null;
@@ -158,6 +160,7 @@ export class TrainRenderer {
         this.haloPS = app.createShader(file, "halo_ps", ShaderType.Pixel);
         this.contactVS = app.createShader(file, "contact_vs", ShaderType.Vertex);
         this.contactPS = app.createShader(file, "contact_ps", ShaderType.Pixel);
+        this.contactSplitPS = rtxSplitOn(this.rtx) ? app.createShader(file, "contact_rtxp_ps", ShaderType.Pixel) : null;
         this.spillVS = app.createShader(file, "spill_vs", ShaderType.Vertex);
         this.spillPS = app.createShader(file, "spill_ps", ShaderType.Pixel);
         const inside = "golden_line_interior.hlsl";
@@ -410,14 +413,19 @@ export class TrainRenderer {
         spill.setBlendState(true, BlendFactor.One, BlendFactor.One, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
         maskGuides(spill, this.rtx);
         this.spillPipeline = app.createGraphicsPipelineFromDesc(spill, framebuffer);
-        // the contact shadow multiplies what is there
-        const contact = GraphicsPipelineDesc.create(this.contactVS, this.contactPS);
+        // the contact shadow multiplies what is there (on the portable path the sun's direct light too: target 3)
+        const split = rtxSplitOn(this.rtx);
+        const contact = GraphicsPipelineDesc.create(this.contactVS, split ? this.contactSplitPS : this.contactPS);
         contact.addBindingLayout(this.drawLayout);
         contact.addBindingLayout(this.shadowLayout);
         contact.setDepthState(1, 0, ComparisonFunc.Greater);
         contact.setRasterState(CullMode.None, FillMode.Solid, 1);
         contact.setBlendState(true, BlendFactor.Zero, BlendFactor.SrcColor, BlendOp.Add, BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
         maskGuides(contact, this.rtx);
+        if (split) {
+            contact.setTargetColorWriteMask(3, ColorMask.All);
+            unblendSunTarget(contact, this.rtx);
+        }
         this.contactPipeline = app.createGraphicsPipelineFromDesc(contact, framebuffer);
     }
 
