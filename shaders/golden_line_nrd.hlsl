@@ -9,7 +9,7 @@
 
 #if NRD_PREP
 // the scene's guides at the render size: the normal (world) and roughness (golden_line_guides.hlsli), the depth
-// (reversed) and the sun target (golden_line_rtxp.hlsli's t_sun, t2, and t_depth, t3, shared with the composite)
+// (reversed) and the rays' distances (golden_line_rtxp.hlsli's t_rays, t2, and t_depth, t3, shared with the composite)
 Texture2D<float4> t_normalRoughnessGuide : register(t4);
 VK_IMAGE_FORMAT("rgb10a2") RWTexture2D<float4> u_nrdNormalRoughness : register(u1);
 VK_IMAGE_FORMAT("r32f") RWTexture2D<float> u_viewZ : register(u2);
@@ -37,16 +37,24 @@ void nrd_prep_cs(uint2 p : SV_DispatchThreadID)
     // the view's z from the reversed depth (the sky's, 0, as far as a float goes)
     float depth = max(t_depth[p], 1e-7);
     u_viewZ[p] = (pp.projection.z - depth * pp.projection.w) / (depth * pp.projection.y - pp.projection.x);
-    u_penumbra[p] = SIGMA_FrontEnd_PackPenumbra(t_sun[p].x, pp.sun.x);
+    u_penumbra[p] = SIGMA_FrontEnd_PackPenumbra(t_rays[p].x, pp.sun.x);
 }
 #endif
 
-#if NRD_COMPOSITE
+// (RTXP_VIEW_INDIRECT: the composite's -rtxView 6 entry)
+#if NRD_COMPOSITE || RTXP_VIEW_INDIRECT
 // SIGMA's output (OUT_SHADOW_TRANSLUCENCY)
 Texture2D<float> t_shadow : register(t4);
 
+// (-rtxView 6: nrd_indirect_cs, the same with RTXP_VIEW_INDIRECT)
+#if RTXP_VIEW_INDIRECT
+#define NRD_COMPOSITE_ENTRY nrd_indirect_cs
+#else
+#define NRD_COMPOSITE_ENTRY nrd_composite_cs
+#endif
+
 [numthreads(8, 8, 1)]
-void nrd_composite_cs(uint2 p : SV_DispatchThreadID)
+void NRD_COMPOSITE_ENTRY(uint2 p : SV_DispatchThreadID)
 {
     uint width;
     uint height;
@@ -55,6 +63,6 @@ void nrd_composite_cs(uint2 p : SV_DispatchThreadID)
     {
         return;
     }
-    rtxpComposite(p, SIGMA_BackEnd_UnpackShadow(t_shadow[p]));
+    rtxpComposite(p, SIGMA_BackEnd_UnpackShadow(t_shadow[p]), rtxpRawIndirect(p));
 }
 #endif

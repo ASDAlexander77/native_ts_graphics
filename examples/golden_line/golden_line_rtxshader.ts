@@ -34,6 +34,19 @@ export function rtxSplitOn(rtx: boolean): boolean {
     return rtx && rtxSplit;
 }
 
+/**
+ * -rtx's portable path: a blended pipeline whose <base>_rtxp_ps fades the signals behind it (golden_line_guides.hlsli's
+ * GL_RTXP_FADE_ENTRY) writes targets 3, 5 and 6 again, after maskGuides; the distances target stays unblended.
+ */
+export function fadeSignals(desc: GraphicsPipelineDesc, rtx: boolean) {
+    if (rtx && rtxSplit) {
+        desc.setTargetColorWriteMask(3, ColorMask.All);
+        desc.setTargetColorWriteMask(5, ColorMask.All);
+        desc.setTargetColorWriteMask(6, ColorMask.All);
+        desc.setTargetBlendEnable(4, false);
+    }
+}
+
 export function unblendSunTarget(desc: GraphicsPipelineDesc, rtx: boolean) {
     if (rtx && rtxSplit) {
         desc.setTargetBlendEnable(4, false);
@@ -53,11 +66,12 @@ export function maskGuides(desc: GraphicsPipelineDesc, rtx: boolean) {
     if (rtx) {
         desc.setTargetColorWriteMask(1, ColorMask.None);
         desc.setTargetColorWriteMask(2, ColorMask.None);
-        // (the portable path: the direct light and the sun target too; the composite leaves out the light of a surface
-        // something drawn later is in front of)
+        // (the portable path: the signal targets too; the composite leaves out the light of a surface something drawn
+        // later is in front of)
         if (rtxSplit) {
-            desc.setTargetColorWriteMask(3, ColorMask.None);
-            desc.setTargetColorWriteMask(4, ColorMask.None);
+            for (let t = 3; t <= 6; t++) {
+                desc.setTargetColorWriteMask(t, ColorMask.None);
+            }
         }
     }
 }

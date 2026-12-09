@@ -89,10 +89,14 @@ export class RtxFrame {
     private diffuseAlbedo: TextureHandle | null = null;
     private specularAlbedo: TextureHandle | null = null;
     private outputTexture: TextureHandle | null = null;
-    // (the portable path) the lit shaders' sun's direct light and its ray's distance with the depth of the surface that
-    // wrote them (golden_line_guides.hlsli's rtxp entries), and the composite that puts the light back, which FSR reads
+    // (the portable path) the lit shaders' signals: the sun's direct light, the rays' distances with the depth of the
+    // surface that wrote them (RGBA32F: the sun's, the depth, the lighting's, the reflection's), the lighting and the
+    // reflection rays' light (golden_line_guides.hlsli's rtxp entries); and the composite that puts them back, which FSR
+    // reads
     private directTexture: TextureHandle | null = null;
     private sunTexture: TextureHandle | null = null;
+    private diffuseSignal: TextureHandle | null = null;
+    private specularSignal: TextureHandle | null = null;
     private compositeTarget: TextureHandle | null = null;
     private compositeCS: ShaderHandle | null = null;
     private compositeLayout: BindingLayoutHandle | null = null;
@@ -102,6 +106,10 @@ export class RtxFrame {
     composites: int = 0;
     // (the portable path) SIGMA denoises the sun's shadow (-rtxSigma 0: the composite takes the rays' raw visibility)
     sigma = true;
+    // (the portable path) ReBLUR denoises the lighting and the reflection rays' light (-rtxReblur 0: their raw light)
+    reblur = true;
+    // (the portable path, -rtxView 6) the composite writes the lighting and reflection rays' light alone
+    indirectView = false;
     // SIGMA's denoises and its history's restarts, for the log
     denoises: int = 0;
     denoiseResets: int = 0;
@@ -150,12 +158,16 @@ export class RtxFrame {
             this.initDlss();
         }
         if (this.fsr) {
-            this.compositeCS = app.createShader("golden_line_rtxp.hlsl", "rtxp_composite_cs", ShaderType.Compute);
+            this.compositeCS = this.indirectView
+                ? app.createShaderWithDefine("golden_line_rtxp.hlsl", "rtxp_indirect_cs", ShaderType.Compute, "RTXP_VIEW_INDIRECT", "1")
+                : app.createShader("golden_line_rtxp.hlsl", "rtxp_composite_cs", ShaderType.Compute);
             const compositeDesc = BindingLayoutDesc.create();
             compositeDesc.layoutTextureSRV(0);
             compositeDesc.layoutTextureSRV(1);
             compositeDesc.layoutTextureSRV(2);
             compositeDesc.layoutTextureSRV(3);
+            compositeDesc.layoutTextureSRV(5);
+            compositeDesc.layoutTextureSRV(6);
             compositeDesc.layoutTextureUAV(0);
             this.compositeLayout = app.createBindingLayout(compositeDesc, ShaderType.Compute);
             this.compositePipeline = app.createComputePipelineWithLayout(this.compositeCS as ShaderHandle, this.compositeLayout as BindingLayoutHandle);
@@ -288,7 +300,9 @@ export class RtxFrame {
         this.normalRoughness = normalRoughness;
         if (this.fsr) {
             this.directTexture = app.createRenderTargetTexture(w, h, Format.RGBA16_FLOAT, "RtxDirect");
-            this.sunTexture = app.createRenderTargetTexture(w, h, Format.RG32_FLOAT, "RtxSun");
+            this.sunTexture = app.createRenderTargetTexture(w, h, Format.RGBA32_FLOAT, "RtxRays");
+            this.diffuseSignal = app.createRenderTargetTexture(w, h, Format.RGBA16_FLOAT, "RtxDiffuse");
+            this.specularSignal = app.createRenderTargetTexture(w, h, Format.RGBA16_FLOAT, "RtxSpecular");
             this.compositeTarget = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "RtxComposite");
             if (this.sigma) {
                 this.nrdNormalRoughness = app.createUAVTextureWithFormat(w, h, Format.R10G10B10A2_UNORM, "NrdNormalRoughness");
@@ -350,7 +364,9 @@ export class RtxFrame {
     private initSigma() {
         const app = this.app;
         this.prepCS = app.createShaderWithDefine("golden_line_nrd.hlsl", "nrd_prep_cs", ShaderType.Compute, "NRD_PREP", "1");
-        this.sigmaCompositeCS = app.createShaderWithDefine("golden_line_nrd.hlsl", "nrd_composite_cs", ShaderType.Compute, "NRD_COMPOSITE", "1");
+        this.sigmaCompositeCS = this.indirectView
+            ? app.createShaderWithDefine("golden_line_nrd.hlsl", "nrd_indirect_cs", ShaderType.Compute, "RTXP_VIEW_INDIRECT", "1")
+            : app.createShaderWithDefine("golden_line_nrd.hlsl", "nrd_composite_cs", ShaderType.Compute, "NRD_COMPOSITE", "1");
         if (!this.prepCS || !this.sigmaCompositeCS) {
             throw new Error("-rtx: golden_line_nrd.hlsl's shaders aren't in shaders/golden_line (a build without WITH_NRD_SDK?)");
         }
@@ -365,7 +381,7 @@ export class RtxFrame {
         this.prepLayout = app.createBindingLayout(prepDesc, ShaderType.Compute);
         this.prepPipeline = app.createComputePipelineWithLayout(this.prepCS as ShaderHandle, this.prepLayout as BindingLayoutHandle);
         const compositeDesc = BindingLayoutDesc.create();
-        for (let t = 0; t < 5; t++) {
+        for (let t = 0; t < 7; t++) {
             compositeDesc.layoutTextureSRV(t);
         }
         compositeDesc.layoutTextureUAV(0);
@@ -414,7 +430,7 @@ export class RtxFrame {
         this.app.releaseBindingSets([this.albedoSet, this.depthSet, this.compositeSet, this.prepSet, this.sigmaCompositeSet]);
         this.app.releaseResources([this.depthPipeline, this.display, this.displayDepthTexture, this.albedoMetal, this.normalRoughness,
             this.diffuseAlbedo, this.specularAlbedo, this.outputTexture, this.directTexture, this.sunTexture, this.compositeTarget,
-            this.nrdNormalRoughness, this.nrdViewZ, this.nrdPenumbra, this.nrdShadow]);
+            this.diffuseSignal, this.specularSignal, this.nrdNormalRoughness, this.nrdViewZ, this.nrdPenumbra, this.nrdShadow]);
         this.compositeSet = new BindingSet(null);
         this.prepSet = new BindingSet(null);
         this.sigmaCompositeSet = new BindingSet(null);
@@ -424,6 +440,8 @@ export class RtxFrame {
         this.nrdShadow = null;
         this.directTexture = null;
         this.sunTexture = null;
+        this.diffuseSignal = null;
+        this.specularSignal = null;
         this.compositeTarget = null;
         this.albedoSet = new BindingSet(null);
         this.depthSet = new BindingSet(null);
@@ -454,7 +472,7 @@ export class RtxFrame {
     guideTargets(): TextureHandle[] {
         if (this.fsr) {
             return [this.albedoMetal as TextureHandle, this.normalRoughness as TextureHandle, this.directTexture as TextureHandle,
-                this.sunTexture as TextureHandle];
+                this.sunTexture as TextureHandle, this.diffuseSignal as TextureHandle, this.specularSignal as TextureHandle];
         }
         return [this.albedoMetal as TextureHandle, this.normalRoughness as TextureHandle];
     }
@@ -507,12 +525,16 @@ export class RtxFrame {
             commandList.clearTextureFloat(albedoMetal, 1.0, 1.0, 1.0, 0.0);
             commandList.clearTextureFloat(normalRoughness, 0.0, 1.0, 0.0, 1.0);
         }
-        // (the portable path: no direct light, no sun ray, a depth no surface writes)
+        // (the portable path: no signals, no rays, a depth no surface writes)
         const direct = this.directTexture;
         const sun = this.sunTexture;
-        if (direct && sun) {
+        const diffuse = this.diffuseSignal;
+        const specular = this.specularSignal;
+        if (direct && sun && diffuse && specular) {
             commandList.clearTextureFloat(direct, 0.0, 0.0, 0.0, 0.0);
-            commandList.clearTextureFloat(sun, RTX_SUN_MISS, -1.0, 0.0, 0.0);
+            commandList.clearTextureFloat(sun, RTX_SUN_MISS, -1.0, RTX_SUN_MISS, RTX_SUN_MISS);
+            commandList.clearTextureFloat(diffuse, 0.0, 0.0, 0.0, 0.0);
+            commandList.clearTextureFloat(specular, 0.0, 0.0, 0.0, 0.0);
         }
     }
 
@@ -530,7 +552,9 @@ export class RtxFrame {
         const composite = this.compositeTarget;
         const direct = this.directTexture;
         const sun = this.sunTexture;
-        if (!this.fsr || !composite || !direct || !sun) {
+        const diffuse = this.diffuseSignal;
+        const specular = this.specularSignal;
+        if (!this.fsr || !composite || !direct || !sun || !diffuse || !specular) {
             return;
         }
         const groupsX: int = Math.floor((this.renderWidth + 7) / 8);
@@ -586,6 +610,8 @@ export class RtxFrame {
                 setDesc.bindTextureSRV(2, sun);
                 setDesc.bindTextureSRV(3, depth);
                 setDesc.bindTextureSRV(4, shadow);
+                setDesc.bindTextureSRV(5, diffuse);
+                setDesc.bindTextureSRV(6, specular);
                 setDesc.bindTextureUAV(0, composite);
                 this.sigmaCompositeSet = app.createBindingSetForLayout(setDesc, this.sigmaCompositeLayout);
             }
@@ -601,6 +627,8 @@ export class RtxFrame {
                 setDesc.bindTextureSRV(1, direct);
                 setDesc.bindTextureSRV(2, sun);
                 setDesc.bindTextureSRV(3, depth);
+                setDesc.bindTextureSRV(5, diffuse);
+                setDesc.bindTextureSRV(6, specular);
                 setDesc.bindTextureUAV(0, composite);
                 this.compositeSet = app.createBindingSetForLayout(setDesc, this.compositeLayout);
             }

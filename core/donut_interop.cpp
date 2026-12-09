@@ -6708,16 +6708,19 @@ extern "C"
         return a->Own(a->device()->createFramebuffer(desc));
     }
 
-    // Framebuffer of five color targets (the first five SV_Target outputs) and an optional depth target.
-    DONUT_API nvrhi::IFramebuffer* Donut_CreateFramebufferWithFiveTargets(App* app, nvrhi::ITexture* colorTexture0, nvrhi::ITexture* colorTexture1,
-        nvrhi::ITexture* colorTexture2, nvrhi::ITexture* colorTexture3, nvrhi::ITexture* colorTexture4, nvrhi::ITexture* depthTexture)
+    // Framebuffer of seven color targets (the first seven SV_Target outputs) and an optional depth target.
+    DONUT_API nvrhi::IFramebuffer* Donut_CreateFramebufferWithSevenTargets(App* app, nvrhi::ITexture* colorTexture0, nvrhi::ITexture* colorTexture1,
+        nvrhi::ITexture* colorTexture2, nvrhi::ITexture* colorTexture3, nvrhi::ITexture* colorTexture4, nvrhi::ITexture* colorTexture5,
+        nvrhi::ITexture* colorTexture6, nvrhi::ITexture* depthTexture)
     {
         auto desc = nvrhi::FramebufferDesc()
             .addColorAttachment(colorTexture0)
             .addColorAttachment(colorTexture1)
             .addColorAttachment(colorTexture2)
             .addColorAttachment(colorTexture3)
-            .addColorAttachment(colorTexture4);
+            .addColorAttachment(colorTexture4)
+            .addColorAttachment(colorTexture5)
+            .addColorAttachment(colorTexture6);
         if (depthTexture)
             desc.setDepthAttachment(depthTexture);
 

@@ -35,6 +35,8 @@ struct RtxHit
     // the hit surface's back was hit (its normal, before it is turned to the ray, away from the ray's origin); never for
     // the trees, whose leaves are two-sided cards
     bool backFace;
+    // the distance along the ray to the hit (tMax on a miss)
+    float t;
 };
 
 // The closest hit along origin + dir * (tMin..tMax) of the instances in mask, its surface turned to world space.
@@ -62,7 +64,8 @@ RtxHit rtxTrace(float3 origin, float3 dir, float tMin, float tMax, uint mask)
     }
     RtxHit h;
     h.hit = q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-    h.world = origin + dir * (h.hit ? q.CommittedRayT() : tMax);
+    h.t = h.hit ? q.CommittedRayT() : tMax;
+    h.world = origin + dir * h.t;
     h.backFace = false;
     h.surface.albedo = 0;
     h.surface.normal = -dir;
@@ -172,9 +175,13 @@ float3 rtxSampleGGXVNDF(float3 Ve, float alpha, float2 u)
 // importance-sampled by GGX's visible normals, from tMin on; its light finite and at most RTX_REFLECT_MAX.
 float3 rtxReflect(float3 world, float3 V, float3 N, float roughness, float2 pixel, float tMin)
 {
-    // (the split's second pass: the first's ray)
+    // (the split's later passes: the first's ray; in the fourth none of its light)
     int slot = glRaySlot();
-    if (gl_sunPass == 2 && slot < GL_RAY_CACHE)
+    if (gl_sunPass >= 4)
+    {
+        return 0;
+    }
+    if (gl_sunPass >= 2 && slot < GL_RAY_CACHE)
     {
         return gl_rayCache[slot].rgb;
     }
@@ -199,9 +206,13 @@ float3 rtxReflect(float3 world, float3 V, float3 N, float roughness, float2 pixe
         c = 0;
     }
     c = min(c, RTX_REFLECT_MAX);
-    if (gl_sunPass == 1 && slot < GL_RAY_CACHE)
+    if (gl_sunPass == 1)
     {
-        gl_rayCache[slot] = float4(c, 0);
+        gl_specHitT = h.hit ? h.t : RTX_SUN_MISS;
+        if (slot < GL_RAY_CACHE)
+        {
+            gl_rayCache[slot] = float4(c, 0);
+        }
     }
     return c;
 }

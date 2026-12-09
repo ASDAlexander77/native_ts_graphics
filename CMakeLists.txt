@@ -4105,10 +4105,10 @@ endif()
 if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     # (a build with FSR but without NRD: the tests take the rays' raw shadow, as -rtx's default would throw there)
     set(GL_RTXP_SIGMA "")
-    set(GL_RTXP_SPLIT "SIGMA, [1-9][0-9]* composites[\r\n]+RTX: NRD [0-9.]+ SIGMA [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets")
+    set(GL_RTXP_SPLIT "SIGMA, lighting and reflections REBLUR, [1-9][0-9]* composites[\r\n]+RTX: NRD [0-9.]+ SIGMA [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets")
     if (NOT NRD_SDK_FOUND)
-        set(GL_RTXP_SIGMA -rtxSigma 0)
-        set(GL_RTXP_SPLIT "raw visibility, [1-9][0-9]* composites")
+        set(GL_RTXP_SIGMA -rtxSigma 0 -rtxReblur 0)
+        set(GL_RTXP_SPLIT "raw visibility, lighting and reflections raw, [1-9][0-9]* composites")
     endif()
     # NRD (WITH_NRD_SDK): the portable path's denoiser, made with the FSR context at the render size
     if (NRD_SDK_FOUND)
@@ -4121,12 +4121,33 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     # (base and direct light each in half floats: 0.39087 against stage 1's 0.39070 on D3D12, 0.39150 against 0.39146 on
     # Vulkan); the coach's windows, the tunnel, the lake's mirror and the shadows
     # turned off (the trees back on the cascades) as on the RTX path
-    add_tslang_example_test(golden_line SUFFIX rtxp_split ARGS -rtxPortable -rtxSigma 0)
+    add_tslang_example_test(golden_line SUFFIX rtxp_split ARGS -rtxPortable -rtxSigma 0 -rtxReblur 0)
     set_tests_properties(golden_line.rtxp_split.dx12 PROPERTIES
-        PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames[^\r\n]*[\r\n]+RTX: sun split, raw visibility, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]390[5-9][0-9]*"
+        PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames[^\r\n]*[\r\n]+RTX: sun split, raw visibility, lighting and reflections raw, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]390[5-9][0-9]*"
         FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
     set_tests_properties(golden_line.rtxp_split.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames[^\r\n]*[\r\n]+RTX: sun split, raw visibility, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]391[3-6][0-9]*"
+        PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames[^\r\n]*[\r\n]+RTX: sun split, raw visibility, lighting and reflections raw, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]391[3-6][0-9]*"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    # The lighting and reflection rays' light split out too (each its own pass of the material, ReBLUR's signals): with
+    # one effect off its light stays the raster's, in the base, and the take is stage 2's (lighting off: the shadow
+    # 0.42856 on D3D12, 0.42921 on Vulkan; reflections off: as the split's); -rtxView 6 shows the two signals alone
+    add_tslang_example_test(golden_line SUFFIX rtxp_lighting_off ARGS -rtxPortable -rtxSigma 0 -rtxReblur 0 -rtxLighting 0)
+    set_tests_properties(golden_line.rtxp_lighting_off.dx12 PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX: sun split, raw visibility, lighting and reflections raw, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]428[3-8][0-9]*"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    set_tests_properties(golden_line.rtxp_lighting_off.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX: sun split, raw visibility, lighting and reflections raw, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]429[0-4][0-9]*"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    add_tslang_example_test(golden_line SUFFIX rtxp_reflections_off ARGS -rtxPortable -rtxSigma 0 -rtxReblur 0 -rtxReflections 0)
+    set_tests_properties(golden_line.rtxp_reflections_off.dx12 PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX: sun split, raw visibility, lighting and reflections raw, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]390[5-9][0-9]*"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    set_tests_properties(golden_line.rtxp_reflections_off.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX: sun split, raw visibility, lighting and reflections raw, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]391[3-6][0-9]*"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    add_tslang_example_test(golden_line SUFFIX rtxp_indirect_view ARGS -rtxPortable -rtxSigma 0 -rtxReblur 0 -rtxView 6)
+    set_tests_properties(golden_line.rtxp_indirect_view.dx12 golden_line.rtxp_indirect_view.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX indirect: [0-9.]+ [(]at least [0-9.]+[)][\r\n]+Test PASSED"
         FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
     add_tslang_example_test(golden_line SUFFIX rtxp_seat ARGS -rtxPortable ${GL_RTXP_SIGMA} -shot seat)
     add_tslang_example_test(golden_line SUFFIX rtxp_tunnel ARGS -rtxPortable ${GL_RTXP_SIGMA} -shot tunnel)

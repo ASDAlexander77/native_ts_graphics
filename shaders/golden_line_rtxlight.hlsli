@@ -23,6 +23,7 @@ struct RtxSkyLight
 {
     float visibility;   // 1: the ray reached the sky; 0: it hit something
     float3 bounce;      // the light the hit sends back along the ray
+    float t;            // the ray's hit distance (RTX_SUN_MISS on a miss)
 };
 
 // One cosine-weighted ray about n from world (rsh.light.z off the surface; from tMin on, out to rsh.light.y), seeded by
@@ -40,6 +41,7 @@ RtxSkyLight rtxSkyLight(float3 world, float3 n, float2 pixel, float tMin)
     RtxSkyLight l;
     l.visibility = h.hit ? 0 : 1;
     l.bounce = 0;
+    l.t = h.hit ? h.t : RTX_SUN_MISS;
     // one bounce: what the hit sends back, unless it was seen from behind (under the hill, inside a bore: no light)
     if (h.hit && !h.backFace)
     {
@@ -63,8 +65,13 @@ float3 rtxAmbient(float3 raster, float3 diffuseWeight, float3 world, float3 n, f
     {
         return raster;
     }
-    // (the split's second pass: the first's ray)
+    // (the split's later passes: the first's ray; from the third on none of its light, nor the fill's share)
     int slot = glRaySlot();
+    if (gl_sunPass >= 3)
+    {
+        rtxLightVisibility = 0;
+        return 0;
+    }
     RtxSkyLight l;
     if (gl_sunPass == 2 && slot < GL_RAY_CACHE)
     {
@@ -74,9 +81,13 @@ float3 rtxAmbient(float3 raster, float3 diffuseWeight, float3 world, float3 n, f
     else
     {
         l = rtxSkyLight(world, n, pixel, tMin);
-        if (gl_sunPass == 1 && slot < GL_RAY_CACHE)
+        if (gl_sunPass == 1)
         {
-            gl_rayCache[slot] = float4(l.bounce, l.visibility);
+            gl_diffHitT = l.t;
+            if (slot < GL_RAY_CACHE)
+            {
+                gl_rayCache[slot] = float4(l.bounce, l.visibility);
+            }
         }
     }
     rtxLightVisibility = l.visibility;

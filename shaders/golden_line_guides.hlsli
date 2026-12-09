@@ -10,6 +10,19 @@
 #ifndef GOLDEN_LINE_GUIDES_HLSLI
 #define GOLDEN_LINE_GUIDES_HLSLI
 
+// -rtx's portable path, a blended surface with no signals of its own (the coach's clear panes, the glassware):
+// <base>_rtxp_ps writes <base>_ps's colour to target 0 and (0, 0, 0, its alpha) to the signal targets 3, 5 and 6,
+// which the colour's blend (SrcAlpha, InvSrcAlpha) turns into fading what is behind as the colour does.
+struct FadeTargets
+{
+    float4 color : SV_Target0;
+    float4 direct : SV_Target3;
+    float4 diffuse : SV_Target5;
+    float4 specular : SV_Target6;
+};
+
+#define GL_RTXP_FADE_ENTRY(base, Varyings)     FadeTargets base##_rtxp_ps(Varyings i)     {         FadeTargets o;         o.color = base##_ps(i);         o.direct = float4(0, 0, 0, o.color.a);         o.diffuse = o.direct;         o.specular = o.direct;         return o;     }
+
 #if GL_RTX
 static float4 gl_guideAlbedo = float4(1, 1, 1, 0);
 static float4 gl_guideNormal = float4(0, 1, 0, 1);
@@ -44,18 +57,22 @@ struct GuidedTargets
         return base##_ps(i); \
     }
 
-// -rtx's portable path: <base>_rtxp_ps runs <base>_ps twice (golden_line_shadow.hlsli's gl_sunPass), with the sun
-// unshadowed by the rays and with no sun, and writes the frame's colour without the sun to target 0, the guides to 1
-// and 2, the sun's direct light (with the colour's alpha: blended as the colour is) to target 3 (RGBA16F), and to
-// target 4 (RG32F) the sun ray's hit distance and the depth this surface wrote: the composite
-// (golden_line_rtxp.hlsl) adds the direct light times the shadow only where that surface is still the one in front.
+// -rtx's portable path: <base>_rtxp_ps runs <base>_ps four times (golden_line_shadow.hlsli's gl_sunPass), each pass
+// without one more of the rays' signals, and writes the differences: the frame's colour without them to target 0 (the
+// base), the guides to 1 and 2, the sun's direct light to 3, the lighting rays' light to 5 and the reflection rays'
+// to 6 (RGBA16F, with the colour's alpha: blended as the colour is); and to target 4 (RGBA32F) the sun ray's hit
+// distance, the depth this surface wrote, the lighting and the reflection ray's hit distances. The composite
+// (golden_line_rtxp.hlsl, golden_line_nrd.hlsl) puts them back only where that surface is still the one in front:
+// the four add up to the whole material, so with the denoisers bypassed it is the frame as one pass draws it.
 struct SplitTargets
 {
     float4 color : SV_Target0;
     float4 albedo : SV_Target1;
     float4 normal : SV_Target2;
     float4 direct : SV_Target3;
-    float2 sun : SV_Target4;
+    float4 rays : SV_Target4;
+    float4 diffuse : SV_Target5;
+    float4 specular : SV_Target6;
 };
 
 #define GL_RTXP_BODY(call) \
@@ -63,14 +80,24 @@ struct SplitTargets
     gl_sunPass = 1; \
     gl_rayCall = 0; \
     gl_sunHitT = RTX_SUN_MISS; \
+    gl_diffHitT = RTX_SUN_MISS; \
+    gl_specHitT = RTX_SUN_MISS; \
     float4 lit = call; \
     o.albedo = gl_guideAlbedo; \
     o.normal = gl_guideNormal; \
-    o.sun = float2(gl_sunHitT, i.position.z); \
+    o.rays = float4(gl_sunHitT, i.position.z, gl_diffHitT, gl_specHitT); \
     gl_sunPass = 2; \
     gl_rayCall = 0; \
+    float4 noSun = call; \
+    gl_sunPass = 3; \
+    gl_rayCall = 0; \
+    float4 noLight = call; \
+    gl_sunPass = 4; \
+    gl_rayCall = 0; \
     o.color = call; \
-    o.direct = float4(max(lit.rgb - o.color.rgb, 0), o.color.a); \
+    o.direct = float4(max(lit.rgb - noSun.rgb, 0), o.color.a); \
+    o.diffuse = float4(max(noSun.rgb - noLight.rgb, 0), o.color.a); \
+    o.specular = float4(max(noLight.rgb - o.color.rgb, 0), o.color.a); \
     return o;
 
 #define GL_RTXP_ENTRIES(base, Varyings) \
