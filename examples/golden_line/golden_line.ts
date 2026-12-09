@@ -33,7 +33,7 @@ import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
 import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
 import { RTX_TREE_BAND_CAP, RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { RTX_GRASS_CAP, RTX_GRASS_MAX_RADIUS, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
-import { GpuProfile, PROFILE_DLSS5, PROFILE_FRAME } from "./golden_line_profile";
+import { GpuProfile, PROFILE_DLSS5, PROFILE_FRAME, PROFILE_UPSCALE } from "./golden_line_profile";
 import { litPixelShader } from "./golden_line_rtxshader";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
@@ -304,15 +304,19 @@ namespace GoldenLine {
     // check runs at the default quality only)
     const RTX_BOUNCE_BOX: int[] = [0, 340, 120, 80];
     const RTX_BOUNCE_MIN = 0.143;
+    // (the portable path, FSR 3.1.6 at its quality 1.5x with no denoiser: 0.1418-0.1423 with the bounce, 0.1328-0.1332
+    // without, both APIs)
+    const RTX_BOUNCE_MIN_PORTABLE = 0.137;
 
-    function checkRtxBounce(app: App) {
+    function checkRtxBounce(app: App, portable: boolean) {
+        const least = portable ? RTX_BOUNCE_MIN_PORTABLE : RTX_BOUNCE_MIN;
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
         }
         const bounce = meanLuminance(check, RTX_BOUNCE_BOX) / meanLuminance(check, RTX_LIT_BOX);
-        console.log(`RTX bounce: ${bounce} of the ballast (at least ${RTX_BOUNCE_MIN})`);
-        return bounce >= RTX_BOUNCE_MIN ? "" : `-rtx: the coach's shaded side takes no light from the sunlit ground (${bounce}, at least ${RTX_BOUNCE_MIN})`;
+        console.log(`RTX bounce: ${bounce} of the ballast (at least ${least})`);
+        return bounce >= least ? "" : `-rtx: the coach's shaded side takes no light from the sunlit ground (${bounce}, at least ${least})`;
     }
 
     function checkRtxShadow(app: App, lighting: boolean) {
@@ -530,6 +534,9 @@ namespace GoldenLine {
         // -rtxNoOmm (-rtx's portable path, -test): no opacity micromaps even where the GPU has them (the leaves alpha-tested
         // by the rays, as where it hasn't)
         rtxNoOmm = false;
+        // -rtxFsr <3|4> (-rtx's portable path): that FSR upscaler (the newest of it the FSR SDK offers here); throws
+        // where it hasn't one. By default the newest, falling back to FSR 3 where it can't run (FSR 4 is AMD's only).
+        rtxFsr: int = 0;
         // -rtxGrassRadius <m>: the grass, wheat and reeds within it are in the TLAS (0 .. RTX_GRASS_MAX_RADIUS; 0: none)
         rtxGrassRadius = RTX_GRASS_RADIUS;
         // -rtxGrassCap <n> (-test): the ray-traced grass may take only n clumps (golden_line.rtx_grass_overflow)
@@ -605,6 +612,9 @@ namespace GoldenLine {
                     i += 2;
                 } else if (arg == "-rtxTreeCap" && i + 1 < this.argc) {
                     this.rtxTreeCap = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-rtxFsr" && i + 1 < this.argc) {
+                    this.rtxFsr = parseInt(this[i + 1]);
                     i++;
                 } else if (arg == "-rtxNoOmm") {
                     this.rtxNoOmm = true;
@@ -839,10 +849,13 @@ namespace GoldenLine {
                 this.rtxShadows = this.args.rtxShadows;
                 this.rtxReflections = this.args.rtxReflections;
                 this.rtxLighting = this.args.rtxLighting;
-                // (DLSS-RR denoises, anti-aliases and upscales the RTX scene: throws where it can't run)
+                // (DLSS-RR denoises, anti-aliases and upscales the RTX scene; on the portable path AMD FSR upscales it:
+                // throws where it can't run)
                 const rr = new RtxFrame(app);
                 // (-rtxSharpCheck: at DLAA, the scene the output's size)
                 rr.quality = this.args.rtxSharpCheck ? 5 : this.args.rtxQuality;
+                rr.fsr = this.args.rtxPortable;
+                rr.fsrVersion = this.args.rtxFsr;
                 rr.init();
                 this.rtxRR = rr;
                 const guides = new SceneGuides(app, "golden_line_dlss5.hlsl");
@@ -1763,6 +1776,10 @@ namespace GoldenLine {
             if (rtx) {
                 rtx.destroy(this.grass.rtxGrass);
             }
+            const rr = this.rtxRR;
+            if (rr) {
+                rr.destroy();
+            }
         }
 
         stopSound() {
@@ -2432,8 +2449,16 @@ namespace GoldenLine {
                 // (read again after each call handed this pass's own members: the own model's borrows)
                 const evaluator = this.rtxRR;
                 if (guideDepth && guideMotion && evaluator) {
+                    const profile = this.profile;
+                    if (profile) {
+                        profile.begin(commandList, PROFILE_UPSCALE);
+                    }
+                    // (FSR's: the frame's time at least a millisecond, as a still's is none)
                     evaluator.evaluate(commandList, hdr, guideDepth, guideMotion, this.rtxWorldToView, this.rtxViewToClip, jitterX, jitterY,
-                        reset);
+                        reset, near, Z_FAR, deg(this.fov), Math.max(this.lastDt * 1000.0, 1.0));
+                    if (profile) {
+                        profile.end(commandList, PROFILE_UPSCALE);
+                    }
                 }
                 // The birds, the plume's shadow and the steam, and the motes over the output, at its size: the
                 // scene's depth brought up to it, the constants unjittered at the frame's size.
@@ -2648,6 +2673,22 @@ namespace GoldenLine {
     // the PCI vendor ID of NVIDIA's GPUs (-rtx's NVIDIA path: clusters, DLSS-RR, DLSS 5)
     const NVIDIA_VENDOR_ID: int = 0x10DE;
 
+    /** Whether any adapter of the API is NVIDIA's (false if they can't be listed). */
+    function hasNvidiaAdapter(api: GraphicsAPI): boolean {
+        const adapters = AdapterList.enumerate(api);
+        if (adapters.isNull()) {
+            return false;
+        }
+        let nvidia = false;
+        for (let i = 0; i < adapters.getCount(); i++) {
+            if (adapters.getVendorId(i) == NVIDIA_VENDOR_ID) {
+                nvidia = true;
+            }
+        }
+        adapters.destroy();
+        return nvidia;
+    }
+
     export function main(argc: int, argv: Ref<string>) {
         // Under the JIT the shaders can't be found from the executable's name (see Donut_SetAppName).
         Program.setAppName("golden_line");
@@ -2655,10 +2696,11 @@ namespace GoldenLine {
         const args = new GoldenLineArgs(argc, argv, TEST_FRAMES);
         args.parseArgs();
 
-        // (-dlss5, -rtx: the Vulkan extensions DLSS needs, if built with it)
+        // (-dlss5, -rtx: the Vulkan extensions DLSS needs, if built with it; not where -rtx can only take its portable
+        // path: forced, or no NVIDIA adapter at all)
         // (-rtx: ray tracing)
         let options = args.options;
-        if (args.dlss5 || args.rtx) {
+        if (args.dlss5 || (args.rtx && !args.rtxPortable && hasNvidiaAdapter(args.api))) {
             options = options | AppOptions.Dlss;
         }
         if (args.rtx) {
@@ -2699,6 +2741,9 @@ namespace GoldenLine {
             if (args.rtxPortable && args.dlss5) {
                 throw new Error("-dlss5 needs an NVIDIA GPU (-rtx takes its portable path here)");
             }
+        }
+        if (args.rtxFsr != 0 && !args.rtxPortable) {
+            throw new Error("-rtxFsr needs -rtx's portable path (-rtxPortable, or a GPU that isn't NVIDIA's)");
         }
 
         console.log(`Renderer: ${app.getRendererString()}`);
@@ -2752,7 +2797,7 @@ namespace GoldenLine {
         // -rtx: DLSS-RR's frames and its history resets (a cut, a jump, a resize: golden_line.rtx_director's check)
         const rtxFrame = pass.rtxRR;
         if (rtxFrame) {
-            console.log(`RTX: DLSS-RR ${rtxFrame.evaluations} frames, ${rtxFrame.resets} resets (${pass.cameraman.cuts} cuts)`);
+            console.log(`RTX: ${rtxFrame.upscalerName()} ${rtxFrame.evaluations} frames, ${rtxFrame.resets} resets (${pass.cameraman.cuts} cuts)`);
         }
         // -rtx: the far trees' band over the ride (golden_line.rtx_director's check: none over its room)
         if (rtxScene) {
@@ -2839,7 +2884,7 @@ namespace GoldenLine {
                         failure = checkRtxTrainReflections(app, pass.rtxLighting);
                     }
                     if (failure == "" && pass.rtxLighting && rtxQuality == 2 && rtxQualityAt < 0) {
-                        failure = checkRtxBounce(app);
+                        failure = checkRtxBounce(app, rtxPortable);
                     }
                 }
             }

@@ -12,7 +12,9 @@ export const PROFILE_TERRAIN: int = 1;
 export const PROFILE_GRASS: int = 2;
 export const PROFILE_TLAS: int = 3;
 export const PROFILE_DLSS5: int = 4;
-const PROFILE_SPANS: int = 5;
+// -rtx's upscaler (DLSS-RR, or FSR on the portable path)
+export const PROFILE_UPSCALE: int = 5;
+const PROFILE_SPANS: int = 6;
 // the ride's summary leaves out the first frames (shaders, pipelines and the first chunks made)
 const PROFILE_WARMUP: int = 120;
 // a frame longer than two of a 60 Hz display's: a hitch
@@ -39,6 +41,8 @@ export class GpuProfile {
     private rideGpuWorst = 0.0;
     private rideNrSum = 0.0;
     private rideNrCount: int = 0;
+    private rideUpscaleSum = 0.0;
+    private rideUpscaleCount: int = 0;
     private wallFrames: int = 0;
     private wallSum = 0.0;
     private wallCount: int = 0;
@@ -75,6 +79,9 @@ export class GpuProfile {
                 } else if (this.frames >= PROFILE_WARMUP && k == PROFILE_DLSS5) {
                     this.rideNrSum += ms;
                     this.rideNrCount++;
+                } else if (this.frames >= PROFILE_WARMUP && k == PROFILE_UPSCALE) {
+                    this.rideUpscaleSum += ms;
+                    this.rideUpscaleCount++;
                 }
                 app.resetTimerQuery(this.queries[i]);
                 this.begun[i] = false;
@@ -114,7 +121,8 @@ export class GpuProfile {
         const wallAverage = this.wallCount > 0 ? (this.wallSum / this.wallCount).toFixed(3) : "-";
         const wallWorst = this.wallCount > 0 ? this.wallWorst.toFixed(3) : "-";
         const nr = this.rideNrCount > 0 ? (this.rideNrSum / this.rideNrCount).toFixed(3) : "-";
-        return `Profile ride ${this.lastWidth}x${this.lastHeight}: ${this.wallCount} frames, GPU frame ${gpuAverage} ms average, ${gpuWorst} ms worst; wall ${wallAverage} ms average, ${wallWorst} ms worst, ${this.hitches} over ${PROFILE_HITCH_MS} ms; DLSS 5 ${nr} ms`;
+        const upscale = this.rideUpscaleCount > 0 ? (this.rideUpscaleSum / this.rideUpscaleCount).toFixed(3) : "-";
+        return `Profile ride ${this.lastWidth}x${this.lastHeight}: ${this.wallCount} frames, GPU frame ${gpuAverage} ms average, ${gpuWorst} ms worst; wall ${wallAverage} ms average, ${wallWorst} ms worst, ${this.hitches} over ${PROFILE_HITCH_MS} ms; DLSS 5 ${nr} ms, upscale ${upscale} ms`;
     }
 
     /** The frame's end: the next set, and every PROFILE_LOG_FRAMES frames the averages logged. */
@@ -130,7 +138,7 @@ export class GpuProfile {
         for (let k = 0; k < PROFILE_SPANS; k++) {
             ms.push(this.counts[k] > 0 ? (this.sums[k] / this.counts[k]).toFixed(3) : "-");
         }
-        console.log(`Profile ${width}x${height}: frame ${ms[PROFILE_FRAME]} ms; RTX terrain clusters ${ms[PROFILE_TERRAIN]} ms, grass ${ms[PROFILE_GRASS]} ms, TLAS ${ms[PROFILE_TLAS]} ms, DLSS 5 ${ms[PROFILE_DLSS5]} ms (${this.counts[PROFILE_FRAME]} frames)`);
+        console.log(`Profile ${width}x${height}: frame ${ms[PROFILE_FRAME]} ms; RTX terrain clusters ${ms[PROFILE_TERRAIN]} ms, grass ${ms[PROFILE_GRASS]} ms, TLAS ${ms[PROFILE_TLAS]} ms, DLSS 5 ${ms[PROFILE_DLSS5]} ms, upscale ${ms[PROFILE_UPSCALE]} ms (${this.counts[PROFILE_FRAME]} frames)`);
         for (let k = 0; k < PROFILE_SPANS; k++) {
             this.sums[k] = 0.0;
             this.counts[k] = 0;

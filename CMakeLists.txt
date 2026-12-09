@@ -4057,6 +4057,33 @@ if (FSR_SDK_FOUND AND DONUT_WITH_DLSS AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR 
     add_tslang_example_test(golden_line SUFFIX rtxp_sky_visibility ARGS -rtxPortable -rtxView 4)
     set_tests_properties(golden_line.rtxp_sky_visibility.dx12 golden_line.rtxp_sky_visibility.vk PROPERTIES
         PASS_REGULAR_EXPRESSION "RTX sky visibility: [^\r\n]*lighting 1[\r\n]+RTX sky visibility: canopy [0-9.]+ [^\r\n]*[\r\n]+Test PASSED")
+    # FSR: its quality changed while running (its context made again); its output as sharp as the scene it was given (a
+    # wrong jitter, motion or depth convention blurs it); FSR 3 asked for; a version it hasn't; the ride's cost
+    add_tslang_example_test(golden_line SUFFIX rtxp_quality_switch ARGS -rtxPortable -rtxQualityAt 10 0)
+    add_tslang_example_test(golden_line SUFFIX rtxp_sharp ARGS -rtxPortable -rtxSharpCheck)
+    add_tslang_example_test(golden_line SUFFIX rtxp_fsr3 ARGS -rtxPortable -rtxFsr 3)
+    set_tests_properties(golden_line.rtxp_fsr3.dx12 golden_line.rtxp_fsr3.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX: FSR 3\.[0-9.]+ 30 frames")
+    add_test(NAME golden_line.rtxp_fsr_unknown
+        COMMAND golden_line -dx12 -rtxPortable -rtxFsr 9 -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line.rtxp_fsr_unknown PROPERTIES
+        PASS_REGULAR_EXPRESSION "-rtxFsr: no FSR 9 upscaler here [(]offered: "
+        LABELS dx12
+        TIMEOUT 300)
+    # -profile's ride over a stretch of the director's ride (no -debug: the numbers are the point; 60 fps is measured
+    # on the RX 7900 XTX, so only the line's shape here), FSR's history reset at the cuts
+    foreach(api dx12 vk)
+        add_test(NAME golden_line.rtxp_profile.${api}
+            COMMAND golden_line -${api} -rtxPortable -director -profile -hiddenWindow 2400
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtxp_profile.${api} PROPERTIES
+            FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
+            PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+(.|[\r\n])*Profile ride 1280x720: 2280 frames, GPU frame [0-9.]+ ms average[^\r\n]*, upscale [0-9.]+ ms"
+            LABELS ${api}
+            RUN_SERIAL TRUE
+            TIMEOUT 300)
+    endforeach()
     # a minute of the director's ride: streamed-out chunks' triangle BLASes freed past the frames in flight
     foreach(api dx12 vk)
         add_test(NAME golden_line.rtxp_director.${api}
@@ -4064,7 +4091,7 @@ if (FSR_SDK_FOUND AND DONUT_WITH_DLSS AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR 
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtxp_director.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
-            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: [^\r\n]* frames, [0-9]+ resets[^\r\n]*[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
             LABELS ${api}
             TIMEOUT 300)
     endforeach()
