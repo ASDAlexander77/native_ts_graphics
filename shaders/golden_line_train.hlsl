@@ -809,6 +809,7 @@ float4 spill_ps(SpillVaryings i) : SV_Target
 // -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
 #if GL_RTX
 GL_RTX_ENTRIES(paint, PaintVaryings)
+GL_RTXP_ENTRIES(paint, PaintVaryings)
 // (the panes and the lenses write no guides: their colour alone, with the rays)
 GL_RTX_COLOR_ENTRY(glass, PaintVaryings)
 GL_RTX_COLOR_ENTRY(lens, PaintVaryings)

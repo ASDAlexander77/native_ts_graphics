@@ -1294,10 +1294,17 @@ float4 glow_ps(PlainVaryings i) : SV_Target
 // -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
 #if GL_RTX
 GL_RTX_ENTRIES_FACE(built, BuiltVaryings)
+GL_RTXP_ENTRIES_FACE(built, BuiltVaryings)
 GL_RTX_ENTRIES(track, TrackVaryings)
+GL_RTXP_ENTRIES(track, TrackVaryings)
 GL_RTX_ENTRIES(masonry, BuiltVaryings)
+GL_RTXP_ENTRIES(masonry, BuiltVaryings)
 GL_RTX_ENTRIES_FACE(ivy, LeafVaryings)
+GL_RTXP_ENTRIES_FACE(ivy, LeafVaryings)
 GL_RTX_ENTRIES(turf, LeafVaryings)
+GL_RTXP_ENTRIES(turf, LeafVaryings)
 GL_RTX_ENTRIES(strawbank, LeafVaryings)
+GL_RTXP_ENTRIES(strawbank, LeafVaryings)
 GL_RTX_ENTRIES_FACE(sign, PlainVaryings)
+GL_RTXP_ENTRIES_FACE(sign, PlainVaryings)
 #endif

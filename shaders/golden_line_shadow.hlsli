@@ -49,6 +49,28 @@ SamplerComparisonState s_shadow : SHADOW_SAMPLER;
 // golden_line_rtxtrees.ts, golden_line_rtxgrass.ts), by inline ray queries; the cascades keep the casters not in it.
 // The trees' leaves are cut out by their opacity micromaps, and the micro-triangles those leave unknown by the
 // foliage's alpha; the grass' blades by its atlas' alpha. D3D11 has no ray tracing (-rtx throws there).
+
+// -rtx's portable path splits the sun's direct light from the rest (golden_line_guides.hlsli's <base>_rtxp_ps runs a
+// material twice): gl_sunPass 0 is the whole material (the rays' shadow in it), 1 the sun unshadowed by the rays (its
+// shadow ray traced once, its distance in gl_sunHitT, for the composite and NRD's SIGMA), 2 no sun. The other rays
+// (reflections, lighting) are traced in pass 1 and their results reused in pass 2 (gl_rayCache, by the order of the
+// calls): the passes differ in the sun alone, and the second traces nothing.
+static int gl_sunPass = 0;
+// the sun ray's hit distance (pass 1), RTX_SUN_MISS where it reached the sun or wasn't traced
+#define RTX_SUN_MISS 65504.0
+static float gl_sunHitT = RTX_SUN_MISS;
+#define GL_RAY_CACHE 4
+static int gl_rayCall = 0;
+static float4 gl_rayCache[GL_RAY_CACHE];
+
+// A ray function's slot in the cache this call (the passes call them in the same order).
+int glRaySlot()
+{
+    int slot = gl_rayCall;
+    gl_rayCall++;
+    return slot;
+}
+
 #if GL_RTX && !defined(TARGET_D3D11)
 #define GL_RTX_SHADOWS 1
 struct RtxShadowConstants
@@ -155,9 +177,9 @@ bool rtxCandidateSolid(uint instanceID, uint geometry, uint primitive, float2 ba
     return true;
 }
 
-// 1 where the sun (a disc of rsh.rtx.y radians, sampled once per pixel and frame) is in sight of `world`, 0 where
-// something of `mask` (RTX_MASK_*) is in the way from tMin on.
-float rtxSunVisibility(float3 world, float2 pixel, uint mask, float tMin)
+// The distance to what of `mask` (RTX_MASK_*) is in the way of the sun (a disc of rsh.rtx.y radians, sampled once per
+// pixel and frame) from `world`, from tMin on; RTX_SUN_MISS where nothing is.
+float rtxSunHitDistance(float3 world, float2 pixel, uint mask, float tMin)
 {
     float3 L = normalize(rsh.sun.xyz);
     uint seed = rtxHash(uint(pixel.x) + uint(pixel.y) * 4099U + uint(rsh.sun.w) * 6151U);
@@ -188,7 +210,13 @@ float rtxSunVisibility(float3 world, float2 pixel, uint mask, float tMin)
             q.CommitNonOpaqueTriangleHit();
         }
     }
-    return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
+    return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? q.CommittedRayT() : RTX_SUN_MISS;
+}
+
+// 1 where the sun is in sight of `world`, 0 where something of `mask` is in the way from tMin on.
+float rtxSunVisibility(float3 world, float2 pixel, uint mask, float tMin)
+{
+    return rtxSunHitDistance(world, pixel, mask, tMin) < RTX_SUN_MISS ? 0.0 : 1.0;
 }
 #endif
 
@@ -270,10 +298,22 @@ float cascadesShadow(float3 world, float2 pixel)
 // Same as sunShadow, the rays hitting only `mask` (RTX_MASK_*) from tMin on (the trees' own surfaces).
 float sunShadowRays(float3 world, float2 pixel, uint mask, float tMin)
 {
+    // (the split's passes: 2 no sun; 1 the cascades alone, the ray's distance kept for the composite)
+    if (gl_sunPass == 2)
+    {
+        return 0;
+    }
     float ret = cascadesShadow(world, pixel);
     if (rsh.rtx.x > 0.5 && ret > 0)
     {
-        ret *= rtxSunVisibility(world, pixel, mask, tMin);
+        if (gl_sunPass == 1)
+        {
+            gl_sunHitT = rtxSunHitDistance(world, pixel, mask, tMin);
+        }
+        else
+        {
+            ret *= rtxSunVisibility(world, pixel, mask, tMin);
+        }
     }
     return ret;
 }

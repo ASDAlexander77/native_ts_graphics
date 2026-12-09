@@ -29,7 +29,7 @@ import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "./golden_line_sound";
 import { Dlss5 } from "./golden_line_dlss5";
 import { RtxFrame } from "./golden_line_rtxframe";
 import { SceneGuides } from "./golden_line_guides";
-import { litMirrorShader, maskGuides } from "./golden_line_rtxshader";
+import { litMirrorShader, maskGuides, setRtxSplit } from "./golden_line_rtxshader";
 import { RtxScene, RTX_ID_KIND_SHIFT, RTX_KIND_TREE } from "./golden_line_rtx";
 import { RTX_TREE_BAND_CAP, RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { RTX_GRASS_CAP, RTX_GRASS_MAX_RADIUS, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
@@ -537,6 +537,9 @@ namespace GoldenLine {
         // -rtxFsr <3|4> (-rtx's portable path): that FSR upscaler (the newest of it the FSR SDK offers here); throws
         // where it hasn't one. By default the newest, falling back to FSR 3 where it can't run (FSR 4 is AMD's only).
         rtxFsr: int = 0;
+        // -rtxSigma 0 (-rtx's portable path): the composite puts the sun's direct light back times the rays' raw
+        // visibility, not SIGMA's denoised shadow (the frame of stage 1, which had no denoiser)
+        rtxSigma: int = 1;
         // -rtxGrassRadius <m>: the grass, wheat and reeds within it are in the TLAS (0 .. RTX_GRASS_MAX_RADIUS; 0: none)
         rtxGrassRadius = RTX_GRASS_RADIUS;
         // -rtxGrassCap <n> (-test): the ray-traced grass may take only n clumps (golden_line.rtx_grass_overflow)
@@ -612,6 +615,9 @@ namespace GoldenLine {
                     i += 2;
                 } else if (arg == "-rtxTreeCap" && i + 1 < this.argc) {
                     this.rtxTreeCap = parseInt(this[i + 1]);
+                    i++;
+                } else if (arg == "-rtxSigma" && i + 1 < this.argc) {
+                    this.rtxSigma = parseInt(this[i + 1]);
                     i++;
                 } else if (arg == "-rtxFsr" && i + 1 < this.argc) {
                     this.rtxFsr = parseInt(this[i + 1]);
@@ -841,6 +847,8 @@ namespace GoldenLine {
                 if (this.args.dlss5 && (this.args.rtxView != 0 || this.args.rtxSharpCheck)) {
                     throw new Error("-dlss5 can't be combined with -rtxView or -rtxSharpCheck (they check the scene before DLSS 5)");
                 }
+                // (the portable path: the lit shaders split the sun's direct light from the rest, for the composite)
+                setRtxSplit(this.args.rtxPortable);
                 const rtx = new RtxScene(app, this.args.api == GraphicsAPI.VULKAN, !this.args.rtxPortable);
                 rtx.init();
                 this.rtx = rtx;
@@ -1287,7 +1295,10 @@ namespace GoldenLine {
             }
             // (-rtx: with DLSS-RR's guide targets, the albedo and the normal, which the lit materials write)
             const guideTargets = rr ? rr.guideTargets() : [];
-            const hdrFramebuffer = rr ? app.createFramebufferWithThreeTargets(scene, guideTargets[0], guideTargets[1], depth)
+            // (the portable path: and the sun's direct light and its ray, which the composite reads)
+            const hdrFramebuffer = rr ? (guideTargets.length == 4
+                ? app.createFramebufferWithFiveTargets(scene, guideTargets[0], guideTargets[1], guideTargets[2], guideTargets[3], depth)
+                : app.createFramebufferWithThreeTargets(scene, guideTargets[0], guideTargets[1], depth))
                 : app.createFramebuffer(scene, depth);
             const ldrFramebuffer = app.createFramebuffer(ldr, null);
             this.hdr = hdr;
@@ -2746,6 +2757,9 @@ namespace GoldenLine {
         if (args.rtxFsr != 0 && !args.rtxPortable) {
             throw new Error("-rtxFsr needs -rtx's portable path (-rtxPortable, or a GPU that isn't NVIDIA's)");
         }
+        if (args.rtxSigma != 1 && !args.rtxPortable) {
+            throw new Error("-rtxSigma needs -rtx's portable path (-rtxPortable, or a GPU that isn't NVIDIA's)");
+        }
 
         console.log(`Renderer: ${app.getRendererString()}`);
 
@@ -2799,6 +2813,10 @@ namespace GoldenLine {
         const rtxFrame = pass.rtxRR;
         if (rtxFrame) {
             console.log(`RTX: ${rtxFrame.upscalerName()} ${rtxFrame.evaluations} frames, ${rtxFrame.resets} resets (${pass.cameraman.cuts} cuts)`);
+            // (the portable path: the composites that put the sun's direct light back)
+            if (rtxFrame.fsr) {
+                console.log(`RTX: sun split, raw visibility, ${rtxFrame.composites} composites`);
+            }
         }
         // -rtx: the far trees' band over the ride (golden_line.rtx_director's check: none over its room)
         if (rtxScene) {

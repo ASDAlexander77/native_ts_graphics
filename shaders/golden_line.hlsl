@@ -479,4 +479,5 @@ float4 tonemap_split_ps(float4 position : SV_Position) : SV_Target
 // -rtx: the entries that write DLSS Ray Reconstruction's guides too (golden_line_guides.hlsli)
 #if GL_RTX
 GL_RTX_ENTRIES(terrain, TerrainVaryings)
+GL_RTXP_ENTRIES(terrain, TerrainVaryings)
 #endif

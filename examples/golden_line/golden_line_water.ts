@@ -8,7 +8,7 @@
 // Imported with `import { WaterRenderer } from "./golden_line_water";` (from examples/).
 
 import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, InputLayoutDesc } from "../../core/donut";
-import { litPixelShader } from "./golden_line_rtxshader";
+import { litPixelShader, unblendSunTarget } from "./golden_line_rtxshader";
 import { World } from "./golden_line_world";
 import {
     WaterCore, WaterSource, rippleLevels, RIPPLE_SIZE, WATER_VERTEX_FLOATS, WATER_GLOBAL_FLOATS, WATER_SEG_BEHIND, WATER_SEG_AHEAD,
@@ -128,6 +128,7 @@ export class WaterRenderer {
             pipeDesc.setTargetBlendEnable(1, false);
             pipeDesc.setTargetBlendEnable(2, false);
         }
+        unblendSunTarget(pipeDesc, this.rtx);
         this.pipeline = app.createGraphicsPipelineFromDesc(pipeDesc, framebuffer);
     }
 

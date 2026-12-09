@@ -3908,7 +3908,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_grass.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_train.hlsli ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_interior.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_structures.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_hud.hlsl
-        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_dlss5.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_rtxframe.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_dlss5.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_rtxframe.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_rtxp.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_rtxp.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/golden_line_guides.hlsli
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/golden_line
 )
@@ -4096,6 +4096,22 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
         set_tests_properties(golden_line.rtxp_nrd.dx12 golden_line.rtxp_nrd.vk PROPERTIES
             PASS_REGULAR_EXPRESSION "RTX: NRD 4[.]18[.]0 SIGMA [0-9]+x[0-9]+[^\r\n]*(.|[\r\n])*Test PASSED")
     endif()
+    # The sun's direct light split from the rest by the lit shaders' rtxp entries, put back by the composite before FSR:
+    # with the rays' raw visibility (-rtxSigma 0) the opening take is stage 1's frame, its shadow to the split's rounding
+    # (base and direct light each in half floats: 0.39087 against stage 1's 0.39070 on D3D12, 0.39150 against 0.39146 on
+    # Vulkan); the coach's windows, the tunnel, the lake's mirror and the shadows
+    # turned off (the trees back on the cascades) as on the RTX path
+    add_tslang_example_test(golden_line SUFFIX rtxp_split ARGS -rtxPortable -rtxSigma 0)
+    set_tests_properties(golden_line.rtxp_split.dx12 PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames[^\r\n]*[\r\n]+RTX: sun split, raw visibility, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]390[5-9][0-9]*"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    set_tests_properties(golden_line.rtxp_split.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames[^\r\n]*[\r\n]+RTX: sun split, raw visibility, [1-9][0-9]* composites(.|[\r\n])*RTX shadow: [0-9.]+ of [0-9.]+ [(]0[.]391[3-6][0-9]*"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    add_tslang_example_test(golden_line SUFFIX rtxp_seat ARGS -rtxPortable -shot seat)
+    add_tslang_example_test(golden_line SUFFIX rtxp_tunnel ARGS -rtxPortable -shot tunnel)
+    add_tslang_example_test(golden_line SUFFIX rtxp_lake ARGS -rtxPortable -preset lake)
+    add_tslang_example_test(golden_line SUFFIX rtxp_off ARGS -rtxPortable -rtxShadows 0)
     # DLSS 5 is NVIDIA's: an error on the portable path
     add_test(NAME golden_line.rtxp_dlss5
         COMMAND golden_line -dx12 -rtxPortable -dlss5 -test
@@ -4157,7 +4173,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtxp_director.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
-            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
+            PASS_REGULAR_EXPRESSION "RTX: [1-9][0-9]* chunk triangle BLASes released[\r\n]+RTX: 0 terrain hit slots reused early[\r\n]+RTX: structures [1-9][0-9]* meshes built, 0 hit slots reused early[\r\n]+RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+RTX: sun split, [^\r\n]* composites[\r\n]+RTX: tree band at most [1-9][0-9]* of [0-9]+, 0 over its room"
             LABELS ${api}
             TIMEOUT 300)
     endforeach()

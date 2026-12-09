@@ -39,6 +39,8 @@ function halton(index: int, base: int): number {
 
 /** DLSS Ray Reconstruction over the RTX scene: its guides, its jitter and its output. */
 @final
+// the sun ray's distance where it reached the sun (golden_line_shadow.hlsli's RTX_SUN_MISS)
+const RTX_SUN_MISS = 65504.0;
 // NRD's denoisers, by their bits in core/nrd's masks
 const NRD_SIGMA_SHADOW: int = 1;
 
@@ -80,6 +82,17 @@ export class RtxFrame {
     private diffuseAlbedo: TextureHandle | null = null;
     private specularAlbedo: TextureHandle | null = null;
     private outputTexture: TextureHandle | null = null;
+    // (the portable path) the lit shaders' sun's direct light and its ray's distance with the depth of the surface that
+    // wrote them (golden_line_guides.hlsli's rtxp entries), and the composite that puts the light back, which FSR reads
+    private directTexture: TextureHandle | null = null;
+    private sunTexture: TextureHandle | null = null;
+    private compositeTarget: TextureHandle | null = null;
+    private compositeCS: ShaderHandle | null = null;
+    private compositeLayout: BindingLayoutHandle | null = null;
+    private compositeSet: BindingSet = new BindingSet(null);
+    private compositePipeline: ComputePipelineHandle | null = null;
+    // composites made, for the log
+    composites: int = 0;
     // the output's depth (reversed, cleared by the upsampling) and the framebuffer of the two
     private displayDepthTexture: TextureHandle | null = null;
     private display: FramebufferHandle | null = null;
@@ -107,6 +120,17 @@ export class RtxFrame {
             this.initFsr();
         } else {
             this.initDlss();
+        }
+        if (this.fsr) {
+            this.compositeCS = app.createShader("golden_line_rtxp.hlsl", "rtxp_composite_cs", ShaderType.Compute);
+            const compositeDesc = BindingLayoutDesc.create();
+            compositeDesc.layoutTextureSRV(0);
+            compositeDesc.layoutTextureSRV(1);
+            compositeDesc.layoutTextureSRV(2);
+            compositeDesc.layoutTextureSRV(3);
+            compositeDesc.layoutTextureUAV(0);
+            this.compositeLayout = app.createBindingLayout(compositeDesc, ShaderType.Compute);
+            this.compositePipeline = app.createComputePipelineWithLayout(this.compositeCS as ShaderHandle, this.compositeLayout as BindingLayoutHandle);
         }
         this.albedoCS = app.createShader("golden_line_rtxframe.hlsl", "albedo_cs", ShaderType.Compute);
         const desc = BindingLayoutDesc.create();
@@ -231,6 +255,11 @@ export class RtxFrame {
         const specularAlbedo = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "RtxSpecularAlbedo");
         this.albedoMetal = albedoMetal;
         this.normalRoughness = normalRoughness;
+        if (this.fsr) {
+            this.directTexture = app.createRenderTargetTexture(w, h, Format.RGBA16_FLOAT, "RtxDirect");
+            this.sunTexture = app.createRenderTargetTexture(w, h, Format.RG32_FLOAT, "RtxSun");
+            this.compositeTarget = app.createUAVTextureWithFormat(w, h, Format.RGBA16_FLOAT, "RtxComposite");
+        }
         this.diffuseAlbedo = diffuseAlbedo;
         this.specularAlbedo = specularAlbedo;
         const output = app.createRenderTargetUAVTexture(width, height, Format.RGBA16_FLOAT, "RtxOutput");
@@ -308,9 +337,13 @@ export class RtxFrame {
 
     releaseTargets() {
         // (the binding sets too: each holds its textures)
-        this.app.releaseBindingSets([this.albedoSet, this.depthSet]);
+        this.app.releaseBindingSets([this.albedoSet, this.depthSet, this.compositeSet]);
         this.app.releaseResources([this.depthPipeline, this.display, this.displayDepthTexture, this.albedoMetal, this.normalRoughness,
-            this.diffuseAlbedo, this.specularAlbedo, this.outputTexture]);
+            this.diffuseAlbedo, this.specularAlbedo, this.outputTexture, this.directTexture, this.sunTexture, this.compositeTarget]);
+        this.compositeSet = new BindingSet(null);
+        this.directTexture = null;
+        this.sunTexture = null;
+        this.compositeTarget = null;
         this.albedoSet = new BindingSet(null);
         this.depthSet = new BindingSet(null);
         this.depthPipeline = null;
@@ -333,8 +366,15 @@ export class RtxFrame {
         this.jitterY = halton(index, 3) - 0.5;
     }
 
-    /** The guide targets the lit shaders write: [albedo and metalness, normal and roughness] (valid after createTargets). */
+    /**
+     * The guide targets the lit shaders write: [albedo and metalness, normal and roughness], and on the portable path the
+     * sun's direct light and its ray's [distance, surface depth] (valid after createTargets).
+     */
     guideTargets(): TextureHandle[] {
+        if (this.fsr) {
+            return [this.albedoMetal as TextureHandle, this.normalRoughness as TextureHandle, this.directTexture as TextureHandle,
+                this.sunTexture as TextureHandle];
+        }
         return [this.albedoMetal as TextureHandle, this.normalRoughness as TextureHandle];
     }
 
@@ -386,6 +426,13 @@ export class RtxFrame {
             commandList.clearTextureFloat(albedoMetal, 1.0, 1.0, 1.0, 0.0);
             commandList.clearTextureFloat(normalRoughness, 0.0, 1.0, 0.0, 1.0);
         }
+        // (the portable path: no direct light, no sun ray, a depth no surface writes)
+        const direct = this.directTexture;
+        const sun = this.sunTexture;
+        if (direct && sun) {
+            commandList.clearTextureFloat(direct, 0.0, 0.0, 0.0, 0.0);
+            commandList.clearTextureFloat(sun, RTX_SUN_MISS, -1.0, 0.0, 0.0);
+        }
     }
 
     /**
@@ -399,10 +446,25 @@ export class RtxFrame {
         frameMs: number) {
         if (this.fsr) {
             const output = this.outputTexture;
-            if (!output) {
+            const composite = this.compositeTarget;
+            const compositePipeline = this.compositePipeline;
+            if (!output || !composite || !compositePipeline) {
                 return;
             }
-            if (this.upscaler.dispatch(commandList.handle, color, depth, motion, output, jitterX, jitterY, this.renderWidth,
+            // the sun's direct light put back, times its shadow (the scene's colour and depth: the same textures every
+            // frame until the targets are made again)
+            if (this.compositeSet.isNull()) {
+                const setDesc = BindingSetDesc.create();
+                setDesc.bindTextureSRV(0, color);
+                setDesc.bindTextureSRV(1, this.directTexture as TextureHandle);
+                setDesc.bindTextureSRV(2, this.sunTexture as TextureHandle);
+                setDesc.bindTextureSRV(3, depth);
+                setDesc.bindTextureUAV(0, composite);
+                this.compositeSet = this.app.createBindingSetForLayout(setDesc, this.compositeLayout);
+            }
+            commandList.dispatch(compositePipeline, this.compositeSet, Math.floor((this.renderWidth + 7) / 8), Math.floor((this.renderHeight + 7) / 8), 1);
+            this.composites++;
+            if (this.upscaler.dispatch(commandList.handle, composite, depth, motion, output, jitterX, jitterY, this.renderWidth,
                 this.renderHeight, frameMs, cameraNear, cameraFar, fovY, reset ? 1 : 0) == 0) {
                 throw new Error("-rtx: FSR's dispatch failed");
             }

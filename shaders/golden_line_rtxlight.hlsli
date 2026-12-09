@@ -63,7 +63,22 @@ float3 rtxAmbient(float3 raster, float3 diffuseWeight, float3 world, float3 n, f
     {
         return raster;
     }
-    RtxSkyLight l = rtxSkyLight(world, n, pixel, tMin);
+    // (the split's second pass: the first's ray)
+    int slot = glRaySlot();
+    RtxSkyLight l;
+    if (gl_sunPass == 2 && slot < GL_RAY_CACHE)
+    {
+        l.bounce = gl_rayCache[slot].rgb;
+        l.visibility = gl_rayCache[slot].a;
+    }
+    else
+    {
+        l = rtxSkyLight(world, n, pixel, tMin);
+        if (gl_sunPass == 1 && slot < GL_RAY_CACHE)
+        {
+            gl_rayCache[slot] = float4(l.bounce, l.visibility);
+        }
+    }
     rtxLightVisibility = l.visibility;
     if (rsh.light.w > 0.5)
     {

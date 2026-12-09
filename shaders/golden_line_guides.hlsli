@@ -44,6 +44,47 @@ struct GuidedTargets
         return base##_ps(i); \
     }
 
+// -rtx's portable path: <base>_rtxp_ps runs <base>_ps twice (golden_line_shadow.hlsli's gl_sunPass), with the sun
+// unshadowed by the rays and with no sun, and writes the frame's colour without the sun to target 0, the guides to 1
+// and 2, the sun's direct light (with the colour's alpha: blended as the colour is) to target 3 (RGBA16F), and to
+// target 4 (RG32F) the sun ray's hit distance and the depth this surface wrote: the composite
+// (golden_line_rtxp.hlsl) adds the direct light times the shadow only where that surface is still the one in front.
+struct SplitTargets
+{
+    float4 color : SV_Target0;
+    float4 albedo : SV_Target1;
+    float4 normal : SV_Target2;
+    float4 direct : SV_Target3;
+    float2 sun : SV_Target4;
+};
+
+#define GL_RTXP_BODY(call) \
+    SplitTargets o; \
+    gl_sunPass = 1; \
+    gl_rayCall = 0; \
+    gl_sunHitT = RTX_SUN_MISS; \
+    float4 lit = call; \
+    o.albedo = gl_guideAlbedo; \
+    o.normal = gl_guideNormal; \
+    o.sun = float2(gl_sunHitT, i.position.z); \
+    gl_sunPass = 2; \
+    gl_rayCall = 0; \
+    o.color = call; \
+    o.direct = float4(max(lit.rgb - o.color.rgb, 0), o.color.a); \
+    return o;
+
+#define GL_RTXP_ENTRIES(base, Varyings) \
+    SplitTargets base##_rtxp_ps(Varyings i) \
+    { \
+        GL_RTXP_BODY(base##_ps(i)) \
+    }
+
+#define GL_RTXP_ENTRIES_FACE(base, Varyings) \
+    SplitTargets base##_rtxp_ps(Varyings i, bool front : SV_IsFrontFace) \
+    { \
+        GL_RTXP_BODY(base##_ps(i, front)) \
+    }
+
 // The same for an entry that takes the face's side.
 #define GL_RTX_ENTRIES_FACE(base, Varyings) \
     GuidedTargets base##_rtx_ps(Varyings i, bool front : SV_IsFrontFace) \

@@ -310,4 +310,5 @@ float4 water_ps(WaterVaryings i) : SV_Target
 
 #if GL_RTX
 GL_RTX_ENTRIES(water, WaterVaryings)
+GL_RTXP_ENTRIES(water, WaterVaryings)
 #endif
