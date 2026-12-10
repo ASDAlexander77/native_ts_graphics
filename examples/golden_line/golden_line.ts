@@ -3034,6 +3034,10 @@ namespace GoldenLine {
         const rtxSigma = args.rtxSigma != 0;
         const rtxReblur = args.rtxReblur != 0;
         const rtxQuality = args.rtxQuality;
+        const rtxLightReach = args.rtxLightReach;
+        const rtxReblurFrames = args.rtxReblurFrames;
+        const rtxNrdPrepass = args.rtxNrdPrepass != 0;
+        const rtxReflectRoughness = args.rtxReflectRoughness;
         const bridgePreset = args.ride.preset == "bridge";
         // (the opening drone take as -test shows it by default: no preset, eye, other hour, other shot or -trainz)
         const droneOpening = args.ride.preset == "" && args.ride.eye.length == 0 && args.ride.time == 0.1 && args.ride.shot == SHOT_DRONE
@@ -3147,15 +3151,15 @@ namespace GoldenLine {
                         failure = checkRtxRiver(app, pass.rtxReflections, pass.mirrorPasses);
                     }
                 } else if (rtxView == 4 && droneOpening) {
-                    failure = checkRtxSkyVisibility(app, pass.rtxLighting, args.rtxLightReach);
+                    failure = checkRtxSkyVisibility(app, pass.rtxLighting, rtxLightReach);
                 } else if (rtxView == 5 && droneOpening) {
                     failure = checkRtxShadowNoise(app, rtxSigma);
                 } else if (rtxView == 7 && droneOpening) {
-                    failure = checkRtxReblurHistory(app, pass.rtxRR ? pass.rtxRR.originSteps : 0, args.rtxReblurFrames);
+                    failure = checkRtxReblurHistory(app, pass.rtxRR ? pass.rtxRR.originSteps : 0, rtxReblurFrames);
                 } else if (rtxView == 6 && droneOpening) {
                     failure = checkRtxIndirect(app);
                     if (failure == "") {
-                        failure = checkRtxIndirectNoise(app, rtxReblur, args.rtxNrdPrepass != 0);
+                        failure = checkRtxIndirectNoise(app, rtxReblur, rtxNrdPrepass);
                     }
                 } else if (rtxSharpCheck) {
                     failure = pass.rtxSplitFrames == 0 ? "-rtxSharpCheck: the split frame wasn't drawn" : checkRtxSharp(app);
@@ -3170,7 +3174,7 @@ namespace GoldenLine {
                         failure = checkRtxGrass(app);
                     }
                     if (failure == "" && pass.rtxReflections) {
-                        failure = checkRtxTrainReflections(app, pass.rtxLighting, args.rtxReflectRoughness);
+                        failure = checkRtxTrainReflections(app, pass.rtxLighting, rtxReflectRoughness);
                     }
                     if (failure == "" && pass.rtxLighting && rtxQuality == 2 && rtxQualityAt < 0) {
                         failure = checkRtxBounce(app, rtxPortable, rtxReblur);
