@@ -39,8 +39,6 @@ function halton(index: int, base: int): number {
     return r;
 }
 
-/** DLSS Ray Reconstruction over the RTX scene: its guides, its jitter and its output. */
-@final
 // the sun ray's distance where it reached the sun (golden_line_shadow.hlsli's RTX_SUN_MISS)
 const RTX_SUN_MISS = 65504.0;
 // NRD's denoisers, by their bits in core/nrd's masks
@@ -64,6 +62,8 @@ const REBLUR_HIT_C = 20.0;
 // ReBLUR's history by default (-rtxReblurFrames), NRD's own default
 export const REBLUR_FRAMES: int = 30;
 
+/** DLSS Ray Reconstruction over the RTX scene: its guides, its jitter and its output. */
+@final
 export class RtxFrame {
     private app: App;
     private dlss: Dlss = new Dlss(null);
