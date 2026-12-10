@@ -90,7 +90,19 @@ Unpack anywhere and run these from a terminal in this folder. Please send back e
    .\golden_line.exe -dx12 -rtx -director -profile -windowSize 2560 1440 -hiddenWindow 3600
    .\golden_line.exe -vk -rtx -director -profile -windowSize 2560 1440 -hiddenWindow 3600
 
-3. To look at it: .\golden_line.exe -dx12 -rtx  (or -vk). The settings window's checkboxes toggle the ray-traced
+3. The levers, one at a time: the same ride on D3D12 with each of these added (a minute each; send each run's
+   last "Profile ride" line and say which switch it had):
+
+   -rtxQuality 1
+   -rtxTreeBand 16384
+   -rtxNrdPrepass 0
+   -rtxLightReach 60
+   -rtxReflectRoughness 0.3
+   -rtxReblurFrames 20
+
+   for example: .\golden_line.exe -dx12 -rtx -director -profile -windowSize 2560 1440 -hiddenWindow 3600 -rtxLightReach 60
+
+4. To look at it: .\golden_line.exe -dx12 -rtx  (or -vk). The settings window's checkboxes toggle the ray-traced
    shadows, reflections and lighting; -director rides the director's cut.
 
 Any error text it prints is worth sending too.

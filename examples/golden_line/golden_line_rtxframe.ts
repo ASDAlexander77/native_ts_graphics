@@ -16,6 +16,7 @@ import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Dlss, 
 import { Fsr } from "../../core/fsr";
 import { Nrd } from "../../core/nrd";
 import { RTX_SUN_RADIUS } from "./golden_line_shadows";
+import { GpuProfile, PROFILE_NRD } from "./golden_line_profile";
 
 // the jitter's sequence: Halton (2, 3), this many phases
 const JITTER_PHASES: int = 32;
@@ -60,6 +61,8 @@ const NRD_REBLUR_DIFFUSE_SPECULAR: int = 2;
 const REBLUR_HIT_A = 3.0;
 const REBLUR_HIT_B = 0.1;
 const REBLUR_HIT_C = 20.0;
+// ReBLUR's history by default (-rtxReblurFrames), NRD's own default
+export const REBLUR_FRAMES: int = 30;
 
 export class RtxFrame {
     private app: App;
@@ -122,6 +125,9 @@ export class RtxFrame {
     // ReBLUR's history length instead
     indirectView = false;
     historyView = false;
+    // ReBLUR's budget (-rtxReblurFrames, -rtxNrdPrepass)
+    reblurFrames: int = REBLUR_FRAMES;
+    reblurPrepass = true;
     // NRD's denoises (SIGMA's, ReBLUR's or both) and their history's restarts, for the log
     denoises: int = 0;
     denoiseResets: int = 0;
@@ -452,6 +458,7 @@ export class RtxFrame {
             throw new Error(`-rtx: NRD's textures can't be made for ${w}x${h}`);
         }
         this.denoiser.setReblur(REBLUR_HIT_A, REBLUR_HIT_B, REBLUR_HIT_C);
+        this.denoiser.setReblurBudget(this.reblurFrames, this.reblurPrepass ? 1 : 0);
         // (the guides' motion carries the view Z's change: golden_line_dlss5.hlsl)
         this.denoiser.setMotionViewZ(1);
         this.nrdOriginZ = NaN;
@@ -599,7 +606,8 @@ export class RtxFrame {
      * depth are the same textures every frame until the targets are made again. Throws if NRD can't run.
      */
     denoise(commandList: CommandList, color: TextureHandle, depth: TextureHandle, motion: TextureHandle, worldToView: f32[],
-        viewToClip: f32[], jitterX: number, jitterY: number, reset: boolean, frame: int, denoisingRange: number, originZ: number) {
+        viewToClip: f32[], jitterX: number, jitterY: number, reset: boolean, frame: int, denoisingRange: number, originZ: number,
+        profile: GpuProfile | null) {
         const app = this.app;
         const composite = this.compositeTarget;
         const direct = this.directTexture;
@@ -679,7 +687,15 @@ export class RtxFrame {
             denoiser.setResource(NRD_IN_SPEC_RADIANCE_HITDIST, specularIn);
             denoiser.setResource(NRD_OUT_DIFF_RADIANCE_HITDIST, diffuseOut);
             denoiser.setResource(NRD_OUT_SPEC_RADIANCE_HITDIST, specularOut);
-            if (denoiser.denoise(commandList.handle, this.nrdMask()) == 0) {
+            // (-profile: NRD's own span)
+            if (profile) {
+                profile.begin(commandList, PROFILE_NRD);
+            }
+            const ran = denoiser.denoise(commandList.handle, this.nrdMask());
+            if (profile) {
+                profile.end(commandList, PROFILE_NRD);
+            }
+            if (ran == 0) {
                 throw new Error(`-rtx: NRD's ${this.nrdDenoisers()} couldn't run (see the log's NRD line)`);
             }
             this.denoises++;

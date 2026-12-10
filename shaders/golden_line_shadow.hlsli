@@ -84,6 +84,8 @@ struct RtxShadowConstants
     float4 leafFirst[3]; // per tree prototype (10) its leaves' first index in t_rtxTreeIndices
     float4 light;   // the lighting rays (golden_line_rtxlight.hlsli): x 1 when on; y their reach, z their tMin (m);
                     // w 1 to show their sky visibility (-rtxView 4)
+    float4 budget;  // x: the roughest paint the reflection rays reflect from (-rtxReflectRoughness; rougher keeps the
+                    // raster's environment terms)
 };
 cbuffer c_RtxShadow : register(b1, space1)
 {

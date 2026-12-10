@@ -261,6 +261,11 @@ available (`-dlss5` with it is an error). Built with the `release-rtx-portable` 
 retail Agility SDK, no DLSS), D3D12 needs no Developer Mode; `release-rtx` builds it too, beside the NVIDIA path, on
 the preview Agility SDK.
 
+| | The portable path (`-rtxPortable`, on the RTX 5080) |
+|---|---|
+| The opening take | ![The opening take on the portable path](docs/screenshots/golden_line_rtxp_opening.jpg) |
+| The river under the viaduct (`-preset bridge`) | ![The river under the viaduct on the portable path](docs/screenshots/golden_line_rtxp_bridge.jpg) |
+
 The FSR SDK (v2.4.0, `WITH_FSR_SDK`, on in the `release-rtx` and `release-rtx-portable` presets, off otherwise) is
 fetched at configure time; its signed loader and
 upscaler DLLs (`amd_fidelityfx_*.dll`, with its license) are copied beside the executables, never committed. The
@@ -279,7 +284,24 @@ the same way and linked statically; its shaders (`shaders/nrd`) are compiled bes
 - `-rtxReblur 0` (with the portable path) puts back the rays' raw lighting and reflections instead of ReBLUR's;
   `-rtxView 6` shows the lighting and reflection rays' light the composite put back, `-rtxView 7` ReBLUR's history
   length (the shorter of the diffuse and specular, 30 frames white).
-- `-profile` adds the composite's time, SIGMA's and ReBLUR's with it, as `denoise` beside `upscale`.
+- `-profile` adds the composite's time, SIGMA's and ReBLUR's with it, as `denoise` beside `upscale`; the ride's line
+  also gives the lit scene pass (`scene`: the world and the water at render size, the rays they trace included), NRD's
+  own dispatches (`NRD`, inside `denoise`) and the terrain's BLAS updates (`terrain`).
+- The Performance plan's levers, each a switch at the default the images were made with (the defaults for the RX
+  7900 XTX wait for its own measurements). Their cost on the RTX 5080 (the portable path, D3D12, the director's ride at
+  2560x1440; the default 9.0-9.2 ms a GPU frame, about 0.2 ms apart run to run):
+
+  | Switch | What it trades | GPU frame |
+  |---|---|---|
+  | `-rtxQuality 1` | FSR Balanced (1.7x) in place of Quality (1.5x) | 7.9 ms |
+  | `-rtxTreeBand <n>` | fewer far trees in the TLAS (16384 of 65536: the scene pass 6.9 -> 5.5 ms) | 7.9 ms |
+  | `-rtxNrdPrepass 0` | ReBLUR without its pre-pass blur | 8.4 ms |
+  | `-rtxLightReach <m>` | the lighting rays' reach (120 m; 60 here) | 8.9 ms |
+  | `-rtxReflectRoughness <0..1>` | the roughest paint the reflection rays reflect from (0.6; 0.3 here) | 8.9 ms |
+  | `-rtxReblurFrames <5..63>` | ReBLUR's history (30; 20 here): steadier or quicker, at no cost | 8.9-9.2 ms |
+
+  `-rtxLightReach` and `-rtxReflectRoughness` work on either `-rtx` path; ReBLUR's two need ReBLUR. A value out of
+  range throws, naming the range.
 - `tools/package_golden_line_rtx_amd.ps1 -BuildDir build-release-rtx-portable` makes a zip that runs the example on
   another machine (only the GPU driver and the Vulkan runtime needed there: the Visual C++ runtime the FSR DLLs need
   goes in app-local), with a README.txt of the commands to run. It refuses a build with the preview Agility runtime.
@@ -292,7 +314,9 @@ the same way and linked statically; its shaders (`shaders/nrd`) are compiled bes
   (`rtxp_nrd`), the sun split from the rest (`rtxp_split`), SIGMA's shadow less speckled than the rays' raw one
   (`rtxp_sigma_noise`, `rtxp_sigma_noise_off`), the lighting and reflections taken out and shown apart
   (`rtxp_lighting_off`, `rtxp_reflections_off`, `rtxp_indirect_view`), ReBLUR's light less speckled than the raw
-  light (`rtxp_reblur_noise`, `rtxp_reblur_noise_off`) and its history kept on the moving train
+  light (`rtxp_reblur_noise`, `rtxp_reblur_noise_off`), the levers' ranges and effects (`rtxp_lever_range_*`,
+  `rtxp_lever_nrd_*`, `rtxp_light_reach`, `rtxp_reflect_roughness`, `rtxp_reblur_frames`, `rtxp_nrd_prepass`,
+  `rtxp_lever_director`) and its history kept on the moving train
   (`rtxp_reblur_history`).
 
 ### DLSS 5 off and on

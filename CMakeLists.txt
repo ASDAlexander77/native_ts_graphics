@@ -4023,7 +4023,7 @@ if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER AND NOT ANDROID AND (NTG_EXA
                 WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
             set_tests_properties(golden_line.rtx_profile.${api} PROPERTIES
                 FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
-                PASS_REGULAR_EXPRESSION "DLSS 5 ran [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[\r\n]+Profile ride 1280x720: 2280 frames, GPU frame ([0-9]|1[0-5])\\.[0-9]+ ms average, [0-9.]+ ms worst; wall [0-9.]+ ms average, [0-9.]+ ms worst, [0-9]+ over 33\\.3 ms; DLSS 5 [0-9]+\\.[0-9]+ ms"
+                PASS_REGULAR_EXPRESSION "DLSS 5 ran [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[\r\n]+Profile ride 1280x720: 2280 frames, GPU frame ([0-9]|1[0-5])\\.[0-9]+ ms average, [0-9.]+ ms worst. wall [0-9.]+ ms average, [0-9.]+ ms worst, [0-9]+ over 33\\.3 ms. DLSS 5 [0-9]+\\.[0-9]+ ms, upscale [0-9.]+ ms, denoise - ms, scene [0-9.]+ ms, NRD - ms, terrain [0-9.]+ ms"
                 LABELS ${api}
                 RUN_SERIAL TRUE
                 TIMEOUT 300)
@@ -4105,9 +4105,12 @@ endif()
 if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
     # (a build with FSR but without NRD: the tests take the rays' raw shadow, as -rtx's default would throw there)
     set(GL_RTXP_SIGMA "")
+    # (-profile's NRD span: timed where NRD runs, "-" where it doesn't)
+    set(GL_RTXP_NRD_MS "[0-9.]+")
     set(GL_RTXP_SPLIT "SIGMA, lighting and reflections REBLUR, [1-9][0-9]* composites[\r\n]+RTX: NRD [0-9.]+ SIGMA[+]REBLUR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets")
     if (NOT NRD_SDK_FOUND)
         set(GL_RTXP_SIGMA -rtxSigma 0 -rtxReblur 0)
+        set(GL_RTXP_NRD_MS "-")
         set(GL_RTXP_SPLIT "raw visibility, lighting and reflections raw, [1-9][0-9]* composites")
     endif()
     # NRD (WITH_NRD_SDK): the portable path's denoiser, made with the FSR context at the render size
@@ -4204,7 +4207,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
         PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room${GOLDEN_LINE_RTXP_CHECKS}")
     add_tslang_example_test(golden_line SUFFIX rtxp_no_omm ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxNoOmm)
     set_tests_properties(golden_line.rtxp_no_omm.dx12 golden_line.rtxp_no_omm.vk PROPERTIES
-        PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room; leaves alpha-tested, no micromaps${GOLDEN_LINE_RTXP_CHECKS}")
+        PASS_REGULAR_EXPRESSION "${GOLDEN_LINE_RTXP_TERRAIN}RTX: trees [0-9]+ near, [0-9]+ far, 0 over [^\r\n]*room. leaves alpha-tested, no micromaps${GOLDEN_LINE_RTXP_CHECKS}")
     # the river reflects by rays (no mirror pass); the lighting rays' sky visibility
     add_tslang_example_test(golden_line SUFFIX rtxp_river ARGS -rtxPortable ${GL_RTXP_SIGMA} -preset bridge)
     set_tests_properties(golden_line.rtxp_river.dx12 golden_line.rtxp_river.vk PROPERTIES
@@ -4234,7 +4237,7 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line.rtxp_profile.${api} PROPERTIES
             FAIL_REGULAR_EXPRESSION "ERROR|Test FAILED|uncaught"
-            PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+(.|[\r\n])*Profile ride 1280x720: 2280 frames, GPU frame [0-9.]+ ms average[^\r\n]*, upscale [0-9.]+ ms, denoise [0-9.]+ ms"
+            PASS_REGULAR_EXPRESSION "RTX: FSR [0-9.]+ [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets[^\r\n]*[\r\n]+(.|[\r\n])*Profile ride 1280x720: 2280 frames, GPU frame [0-9.]+ ms average[^\r\n]*, upscale [0-9.]+ ms, denoise [0-9.]+ ms, scene [0-9.]+ ms, NRD ${GL_RTXP_NRD_MS} ms, terrain [0-9.]+ ms"
             LABELS ${api}
             RUN_SERIAL TRUE
             TIMEOUT 300)
@@ -4250,6 +4253,95 @@ if (FSR_SDK_FOUND AND NOT ANDROID AND (NTG_EXAMPLE_TESTS OR NTG_PROJECT_FILE))
             LABELS ${api}
             TIMEOUT 300)
     endforeach()
+    # The Performance plan's levers (stage 4: docs/superpowers/plans/2026-12-09-golden-line-rtx-amd-stage4.md): a bad
+    # value names its range; the lighting rays' reach and the reflection rays' roughness gate change what they should
+    foreach(lever reach roughness frames frames_low prepass reach_raster roughness_raster)
+        if (lever STREQUAL "reach")
+            set(GL_LEVER_ARGS -rtxLightReach 0)
+            set(GL_LEVER_MESSAGE "-rtxLightReach must be over 0")
+        elseif (lever STREQUAL "roughness")
+            set(GL_LEVER_ARGS -rtxReflectRoughness 1.5)
+            set(GL_LEVER_MESSAGE "-rtxReflectRoughness must be in 0[.][.]1")
+        elseif (lever STREQUAL "frames")
+            set(GL_LEVER_ARGS -rtxReblurFrames 64)
+            set(GL_LEVER_MESSAGE "-rtxReblurFrames must be in 5[.][.]63")
+        elseif (lever STREQUAL "frames_low")
+            # (under 5 frames NRD's history fix, 3 frames, would outlast the fast history: always reconstructing)
+            set(GL_LEVER_ARGS -rtxReblurFrames 4)
+            set(GL_LEVER_MESSAGE "-rtxReblurFrames must be in 5[.][.]63")
+        elseif (lever STREQUAL "reach_raster")
+            # (the rays' levers without -rtx: nothing for them to change)
+            set(GL_LEVER_ARGS -rtxLightReach 60)
+            set(GL_LEVER_MESSAGE "-rtxLightReach needs -rtx")
+        elseif (lever STREQUAL "roughness_raster")
+            set(GL_LEVER_ARGS -rtxReflectRoughness 0.3)
+            set(GL_LEVER_MESSAGE "-rtxReflectRoughness needs -rtx")
+        else()
+            set(GL_LEVER_ARGS -rtxNrdPrepass 2)
+            set(GL_LEVER_MESSAGE "-rtxNrdPrepass must be 0 or 1")
+        endif()
+        set(GL_LEVER_PATH -rtxPortable ${GL_RTXP_SIGMA})
+        if (lever MATCHES "_raster$")
+            set(GL_LEVER_PATH "")
+        endif()
+        add_test(NAME golden_line.rtxp_lever_range_${lever}
+            COMMAND golden_line -dx12 ${GL_LEVER_PATH} ${GL_LEVER_ARGS} -test
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtxp_lever_range_${lever} PROPERTIES
+            PASS_REGULAR_EXPRESSION "${GL_LEVER_MESSAGE}"
+            FAIL_REGULAR_EXPRESSION "Test PASSED"
+            LABELS dx12
+            TIMEOUT 300)
+    endforeach()
+    add_tslang_example_test(golden_line SUFFIX rtxp_light_reach ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxView 4 -rtxLightReach 2)
+    set_tests_properties(golden_line.rtxp_light_reach.dx12 golden_line.rtxp_light_reach.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX sky visibility: reach 2 m, open [0-9.]+ [(]at least [0-9.]+[)][\r\n]+Test PASSED"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    add_tslang_example_test(golden_line SUFFIX rtxp_reflect_roughness ARGS -rtxPortable ${GL_RTXP_SIGMA} -rtxReflectRoughness 0)
+    set_tests_properties(golden_line.rtxp_reflect_roughness.dx12 golden_line.rtxp_reflect_roughness.vk PROPERTIES
+        PASS_REGULAR_EXPRESSION "RTX train reflections: roughness gate 0, panel [0-9.]+ [(]at least [0-9.]+, no rays[)](.|[\r\n])*Test PASSED"
+        FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+    if (NRD_SDK_FOUND)
+        # ReBLUR's levers: they need ReBLUR; its history held to the cap; its pre-pass off; a short history over the
+        # director's cuts and the chunks' streaming
+        add_test(NAME golden_line.rtxp_lever_nrd_off
+            COMMAND golden_line -dx12 -rtxPortable -rtxReblur 0 -rtxNrdPrepass 0 -test
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line.rtxp_lever_nrd_off PROPERTIES
+            PASS_REGULAR_EXPRESSION "need ReBLUR"
+            FAIL_REGULAR_EXPRESSION "Test PASSED"
+            LABELS dx12
+            TIMEOUT 300)
+        # (the NVIDIA path, where the build has it: a build on the retail Agility runtime can't start it at all)
+        if (DONUT_WITH_DLSS AND NVRHI_D3D12_WITH_DXRCLUSTER)
+            add_test(NAME golden_line.rtxp_lever_nrd_nvidia
+                COMMAND golden_line -dx12 -rtx -rtxReblurFrames 8 -test
+                WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+            set_tests_properties(golden_line.rtxp_lever_nrd_nvidia PROPERTIES
+                PASS_REGULAR_EXPRESSION "need ReBLUR"
+                FAIL_REGULAR_EXPRESSION "Test PASSED"
+                LABELS dx12
+                TIMEOUT 300)
+        endif()
+        add_tslang_example_test(golden_line SUFFIX rtxp_reblur_frames ARGS -rtxPortable -rtxView 7 -rtxReblurFrames 8)
+        set_tests_properties(golden_line.rtxp_reblur_frames.dx12 golden_line.rtxp_reblur_frames.vk PROPERTIES
+            PASS_REGULAR_EXPRESSION "RTX ReBLUR history cap: 8 frames, coach [0-9.]+ [(]at least [0-9.]+, at most 8[.]5[)][\r\n]+Test PASSED"
+            FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+        add_tslang_example_test(golden_line SUFFIX rtxp_nrd_prepass ARGS -rtxPortable -rtxView 6 -rtxNrdPrepass 0)
+        set_tests_properties(golden_line.rtxp_nrd_prepass.dx12 golden_line.rtxp_nrd_prepass.vk PROPERTIES
+            PASS_REGULAR_EXPRESSION "RTX indirect noise: [0-9.]+ [(]ReBLUR without its pre-pass, not checked[)][\r\n]+Test PASSED"
+            FAIL_REGULAR_EXPRESSION "Test FAILED|uncaught")
+        foreach(api dx12 vk)
+            add_test(NAME golden_line.rtxp_lever_director.${api}
+                COMMAND golden_line -${api} -debug -rtxPortable -rtxReblurFrames 5 -director -hiddenWindow 2400
+                WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+            set_tests_properties(golden_line.rtxp_lever_director.${api} PROPERTIES
+                FAIL_REGULAR_EXPRESSION "ERROR|Validation Error|D3D12 ERROR|D3D12 CORRUPTION|layerPrefix='Validation'|uncaught"
+                PASS_REGULAR_EXPRESSION "RTX: NRD [0-9.]+ SIGMA[+]REBLUR [0-9]+ frames, ([2-9]|[1-9][0-9]+) resets, ReBLUR history 5 frames"
+                LABELS ${api}
+                TIMEOUT 300)
+        endforeach()
+    endif()
 endif()
 
 # Port of Vulkan-Samples' texture_loading: a lit quad with a texture loaded with its mip levels,
