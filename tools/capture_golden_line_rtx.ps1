@@ -1,4 +1,4 @@
-# The Golden Line's RTX showcase screenshots for the README: the opening take and the river under the viaduct,
+# The Golden Line's RTX showcase screenshots for docs/golden_line_rtx.md: the opening take and the river under the viaduct,
 # rasterized, with -rtx and with -rtx's portable path (-rtxPortable: NRD and FSR, as on AMD), and -rtx with DLSS 5 on top, as docs/screenshots/golden_line_<shot>.jpg. Each is rendered
 # headless (-test -testOutput: no window shown) at 2560x1440 without the settings window (-noui) and saved scaled to
 # 1280x720.
