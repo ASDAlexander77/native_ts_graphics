@@ -195,7 +195,7 @@ This is not implemented yet; it would approximate the path tracer's look, not re
 | [rtxcr_pathtracer](../examples/rtxcr_pathtracer.ts) | Chiang BSDF; polytubes, DOTS, LSS; animation | ray-traced SSS + transmission |
 | [rtxcr_raster](../examples/rtxcr_raster.ts) | far-field BCSDF; polytubes or DOTS; animation; sliced shadows, MSAA/TAA/DLSS | Donut forward shading (no SSS) |
 
-Build and run (README, "rtxcr_pathtracer" section):
+Build and run ([rtx_samples.md](rtx_samples.md#rtxcr_pathtracer)):
 
 ```bat
 cmake --preset default -DRTXCR_DIR=E:/RTXCR

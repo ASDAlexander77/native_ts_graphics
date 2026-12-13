@@ -1,5 +1,5 @@
 # Starts each built example, lets it render for a few seconds, and saves a screenshot of its window
-# for the README, as docs/screenshots/<example>.jpg (scaled down to -Width pixels).
+# for the README and docs/gallery.md, as docs/screenshots/<example>.jpg (scaled down to -Width pixels).
 #
 #   pwsh -File tools/capture_screenshots.ps1 [-Examples basic_triangle,compute_nbody] [-Api dx12] [-Seconds 6]
 #       [-RunArgs "-noui"] [-HoldKeys "S:3000,NumPad2:500"]

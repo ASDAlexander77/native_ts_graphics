@@ -1,7 +1,7 @@
 # Builds every example (Debug, the `default` preset) on a GitHub-hosted Windows runner, then runs a
 # few of their tests on software renderers: D3D12 on WARP (DONUT_SOFTWARE_ADAPTER) and Vulkan on
 # Mesa's lavapipe (registered as the runner's Vulkan driver). Hosted runners have no GPU, and the full suite needs one plus
-# the sample repositories' media: run that locally (`ctest --test-dir build`, README "Tests").
+# the sample repositories' media: run that locally (`ctest --test-dir build`, docs/testing.md).
 name: CI
 
 on:

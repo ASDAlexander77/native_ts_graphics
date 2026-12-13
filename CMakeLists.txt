@@ -430,7 +430,7 @@ endif()
 
 # The sample repositories and RTX SDKs below are also opt-in submodules under external/ (update = none:
 # a recursive clone skips them; `git submodule update --init --checkout <path>` fetches one, see
-# README). use_external_checkout() points a *_DIR at its submodule when the submodule is checked out
+# docs/external_assets.md). use_external_checkout() points a *_DIR at its submodule when the submodule is checked out
 # and the variable doesn't name an existing folder (the presets' E:\ paths on another machine).
 # WHEN_EMPTY also takes an empty variable: the asset folders do, the RTX SDKs don't, since each has a
 # preset of its own and RTXPT_DIR with RTXDI_DIR is an error. SUBDIR is the folder within the checkout,
@@ -445,7 +445,7 @@ function(use_external_checkout var submodule)
         set(checkout "${checkout}/${ARG_SUBDIR}")
     endif()
     if (ARG_NEEDS AND NOT EXISTS "${checkout}/${ARG_NEEDS}")
-        message(WARNING "external/${submodule} has no ${ARG_NEEDS}: fetch its submodules (README, Opt-in submodules)")
+        message(WARNING "external/${submodule} has no ${ARG_NEEDS}: fetch its submodules (docs/external_assets.md, Opt-in submodules)")
         return()
     endif()
     if (${var})
