@@ -23,10 +23,9 @@
       "types": ["./types/tslang", "./tools/tslang/defaultlib/lib.d.ts", "C:/Utils/tslang/defaultlib/lib.d.ts", "I:/tslang/defaultlib/lib.d.ts"]
     },
     "include": ["core/*.ts", "examples/*.ts", "examples/*/*.ts"],
-    // tslang merges the `nvrhi` namespaces of core/nvrhi*.ts, TypeScript does not:
-    // tools/gen_nvrhi_editor.mjs writes core/nvrhi.editor.<os>.ts, the merged namespace the examples
-    // import, and core/nvrhi.globals.<os>.d.ts, its members as globals for the sources, which
-    // tsconfig.nvrhi.json checks (apart: the globals would meet core/donut_globals.d.ts's).
-    "exclude": ["core/nvrhi.ts", "core/nvrhi_types.ts", "core/nvrhi_classes.*.ts", "core/nvrhi_abi.*.ts", "core/nvrhi.globals.*.d.ts", "core/nvrhi.editor.linux.ts"],
+    // core/nvrhi*.editor.<os>.ts (tools/gen_nvrhi_editor.mjs) stand for core/nvrhi.ts and its modules,
+    // with the named tuples' fields, which TypeScript lacks; tsconfig.nvrhi.json checks the sources
+    // themselves.
+    "exclude": ["core/nvrhi.ts", "core/nvrhi_types.ts", "core/nvrhi_classes.win32.ts", "core/nvrhi_classes.linux.ts", "core/nvrhi_abi.win32.ts", "core/nvrhi_abi.linux.ts", "core/nvrhi*.editor.linux.ts"],
     "references": [{ "path": "./tsconfig.nvrhi.json" }]
 }

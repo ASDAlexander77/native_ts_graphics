@@ -1,10 +1,12 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
 import { rotate, radians, perspective, translation } from "../core/matrix";
 import { LookAtCamera } from "../core/vulkan_samples_camera";
+import {
+    App, CommandList, DescriptorBuffer, DescriptorBufferPipeline, Frame, GltfMesh, ImGui,
+    InputLayoutDesc, Program
+} from "../core/donut";
 
 namespace DescriptorBufferBasic {
     const WINDOW_TITLE = "Donut Example: Descriptor Buffers";

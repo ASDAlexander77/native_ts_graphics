@@ -1,9 +1,10 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { perspProjD3DStyle, radiansF32, translation } from "../core/matrix";
+import {
+    App, DeferredLightingPass, Frame, GBufferFillPass, GBufferTargets, Node, Program, SceneGraph, View
+} from "../core/donut";
 
 namespace DeferredShading {
     // Test mode: the frames rendered.

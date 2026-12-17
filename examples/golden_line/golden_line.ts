@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { RtxStructures } from "./golden_line_rtxstructures";
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
@@ -24,7 +22,8 @@ import { Bloom } from "./golden_line_bloom";
 import { ShotOptions, SHOT_NAMES, shTrainLength, SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB } from "./golden_line_shots";
 import { RideCore, RideOptions, VIEW_OUTSIDE, VIEW_CAB, VIEW_SEAT, CRUISE, MAX_SPEED, glViewOf } from "./golden_line_ride";
 import { Birds } from "./golden_line_birds";
-import { Hud, HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "./golden_line_hud";
+import { Hud } from "./golden_line_hud";
+import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "./golden_line_hudcore";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "./golden_line_sound";
 import { Dlss5 } from "./golden_line_dlss5";
 import { RtxFrame, REBLUR_FRAMES } from "./golden_line_rtxframe";
@@ -35,6 +34,10 @@ import { RTX_TREE_BAND_CAP, RTX_TREE_CAP } from "./golden_line_rtxtrees";
 import { RTX_GRASS_CAP, RTX_GRASS_MAX_RADIUS, RTX_GRASS_RADIUS } from "./golden_line_rtxgrass";
 import { GpuProfile, PROFILE_DENOISE, PROFILE_DLSS5, PROFILE_FRAME, PROFILE_SCENE, PROFILE_UPSCALE } from "./golden_line_profile";
 import { litPixelShader } from "./golden_line_rtxshader";
+import {
+    AdapterList, App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame,
+    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program
+} from "../../core/donut";
 
 // The Golden Line's ground and sky: an endless line through European-style countryside at golden
 // hour, from golden-line (github.com/StarKnightt/golden-line, MIT License, Copyright (c) 2026

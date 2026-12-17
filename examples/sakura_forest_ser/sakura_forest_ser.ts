@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { unsupported } from "../../core/test_check";
@@ -8,6 +6,10 @@ import {
     cross3, matrixInverse, matrixLookAtLH, matrixMultiply, matrixPerspectiveFovLH, matrixRotationAxis, matrixRotationY, normalize3,
     normalize4, radians, transform3, transformNormal3, vadd, vmul, vsub,
 } from "../../core/directx_math";
+import {
+    App, CommandList, D3D12LibraryRtPipeline, Frame, ImGui, ImGuiFont, Program, SceneAccelStructs,
+    TriangleBlas
+} from "../../core/donut";
 
 namespace SakuraForestSER {
     const WINDOW_TITLE = "D3D12 Raytracing - Sakura Scene";

@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
@@ -7,6 +5,11 @@ import { radians, cross3 } from "../core/matrix";
 import {
     FlameParticleGenerator, Model, ModelBuffer, normalize,
 } from "../core/ray_tracing_extended_scene";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, BindlessLayoutDesc, Camera, CommandList,
+    DescriptorTableManager, Frame, ImGui, Program, RawMemory, RtPipelineDesc, SceneAccelStructs,
+    ShaderTable
+} from "../core/donut";
 
 namespace RayTracingInvocationReorder {
     // Test mode: the frames rendered.

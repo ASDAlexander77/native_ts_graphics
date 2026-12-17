@@ -1657,7 +1657,7 @@ export class Terrain {
         e[1] = 0.0;
         e[2] = 0.0;
         // Stubble shows its rows plainly, plough furrows nearly as much, standing wheat only faintly.
-        let rows = kind == 2 ? 1.0 : kind == 3 ? 0.9 : kind == 0 ? 0.3 : kind == 5 ? 0.55 : 0.0;
+        let rows: number = kind == 2 ? 1.0 : kind == 3 ? 0.9 : kind == 0 ? 0.3 : kind == 5 ? 0.55 : 0.0;
 
         if (kind == 0) {
             mix3(c, COL, COL_WHEAT_A, COL, fld.tint > 0.5 ? COL_WHEAT_B : COL_WHEAT_C, Math.abs(fld.tint - 0.5) * 1.6);

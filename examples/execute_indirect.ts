@@ -1,9 +1,11 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { matrixPerspectiveFovLH, matrixTranspose } from "../core/directx_math";
 import { MsvcRandom } from "../core/random";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    InputLayoutDesc, Program
+} from "../core/donut";
 
 namespace ExecuteIndirect {
     const WINDOW_TITLE = "D3D12 Execute Indirect sample - Press the SPACE bar to toggle GPU primitive culling";

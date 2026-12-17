@@ -1,9 +1,11 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck } from "../../core/test_check";
 import { TEAPOT_POSITIONS, TEAPOT_NORMALS, TEAPOT_INDICES } from "./hologram_teapot";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, DrawBatch, Frame,
+    GraphicsPipelineDesc, InputLayoutDesc, Program, RandomEngine
+} from "../../core/donut";
 
 // Port of LunarG VulkanSamples' Hologram (Sample-Programs/Hologram, Copyright (C) 2016 Google, Inc.,
 // Copyright (C) 2017 The Brenwill Workshop Ltd., Apache License 2.0): 5000 small pyramids, icospheres and teapots drifting through a 2 x 2 x 2 box,

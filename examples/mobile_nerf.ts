@@ -1,10 +1,12 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { identity, radians, perspective } from "../core/matrix";
 import { MlpReader, MobileNerfCamera } from "../core/mobile_nerf_common";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GltfMesh, GraphicsPipelineDesc,
+    InputLayoutDesc, Program
+} from "../core/donut";
 
 namespace MobileNerf {
     // Test mode: the frames rendered.

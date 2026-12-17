@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck, unsupported } from "../../core/test_check";
@@ -8,6 +6,11 @@ import {
     matrixRotationX, matrixRotationY, matrixTranspose, normalize3, quaternionConjugate, quaternionRotationMatrix,
     floor4, reciprocal, reciprocalSqrt, row, transformNormal3, vdiv, vector3Rotate, vmul,
 } from "../../core/directx_math";
+import {
+    App, BinaryFile, BindingLayoutDesc, BindingSet, BindingSetDesc, BindlessLayoutDesc, CommandList,
+    Frame, GraphicsPipelineDesc, InputLayoutDesc, Program, RtPipelineDesc, SceneAccelStructs,
+    ShaderTable, TriangleBlas
+} from "../../core/donut";
 
 namespace RaytracingMiniEngine {
     const WINDOW_TITLE = "D3D12RaytracingMiniEngineSample";

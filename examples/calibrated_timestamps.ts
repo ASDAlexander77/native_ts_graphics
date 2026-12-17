@@ -1,9 +1,11 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
 import { perspProjReverse, radiansF32 } from "../core/matrix";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CalibratedTimestamps, Camera, Frame, GltfMesh,
+    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program, View
+} from "../core/donut";
 
 namespace CalibratedTimestampsSample {
     const WINDOW_TITLE = "Donut Example: Calibrated Timestamps";

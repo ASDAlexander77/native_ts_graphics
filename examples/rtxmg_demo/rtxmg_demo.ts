@@ -13,6 +13,10 @@
 import { Args } from "../../core/args";
 import { TestCheck, unsupported } from "../../core/test_check";
 import { RtxmgDemo } from "./rtxmg";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandLine, Frame, Program, RtPipelineDesc,
+    ShaderTable
+} from "../../core/donut";
 
 namespace RtxmgDemoExample {
     const WINDOW_TITLE = "RTX Mega Geometry";

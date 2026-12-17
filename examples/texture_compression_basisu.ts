@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
@@ -7,6 +5,10 @@ import { TranscodedTexture } from "../core/transcoded_texture";
 import { radians, perspective } from "../core/matrix";
 import { formatFixed, comboItems } from "../core/text_format";
 import { SampleView } from "../core/vulkan_samples_camera";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
+    InputLayoutDesc, Program
+} from "../core/donut";
 
 namespace TextureCompressionBasisu {
     // Test mode: the frames rendered.

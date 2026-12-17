@@ -1,9 +1,11 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
 import { Ptlas } from "../core/ptlas";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, Program, RtPipelineDesc,
+    ShaderTable, TriangleBlas
+} from "../core/donut";
 
 namespace PtlasExample {
     // Test mode: the frames rendered - past the instance updates of frames 60 and 120, with three

@@ -1,11 +1,13 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
 import { Ptlas } from "../core/ptlas";
 import { matrixInverse, matrixLookAtRH, matrixMultiply, matrixPerspectiveFovRH, radians } from "../core/directx_math";
 import { formatFixed } from "../core/text_format";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, ImGui, Program, RawMemory,
+    RtPipelineDesc, ShaderTable, TriangleBlas
+} from "../core/donut";
 
 namespace PartitionedTlas {
     const WINDOW_TITLE = "Partitioned TLAS";

@@ -1,8 +1,10 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, BindlessLayoutDesc, CommandList, Frame,
+    GraphicsPipelineDesc, Program, RandomEngine, RawMemory
+} from "../core/donut";
 
 namespace DescriptorIndexing {
     // Test mode: the frames rendered.

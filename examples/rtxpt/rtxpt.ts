@@ -1,10 +1,12 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck, unsupported } from "../../core/test_check";
 import { RtxptRenderer } from "./rtxpt_renderer";
 import { RtxptGame, GameWorld } from "../../core/rtxpt_game";
+import {
+    App, Camera, CommandLine, Dlss, DlssNeuralRendering, DlssRayReconstruction, Frame, ImGui, ImGuiPass,
+    Program, RawMemory
+} from "../../core/donut";
 
 // Port of NVIDIA's RTX Path Tracing sample (github.com/NVIDIA-RTX/RTXPT): its reference path tracer and its
 // real-time mode with the standalone denoiser (NRD's ReBLUR or ReLAX) and TAA. The
