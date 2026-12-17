@@ -1,10 +1,14 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
 import { RtxcrScene, RtxcrNrd } from "../core/rtxcr_scene";
 import { perspProjD3DStyleReverse } from "../core/matrix";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, BindlessLayoutDesc, Camera, CommandLine,
+    CommandList, ConstantSizes, DescriptorTableManager, Dlss, DlssNeuralRendering, Frame,
+    GraphicsPipelineDesc, ImGui, Light, LoadedTexture, Program, RawMemory, RtPipelineDesc, Scene,
+    SceneGraph, ShaderTable, View
+} from "../core/donut";
 
 // Port of NVIDIA's RTX Character Rendering pathtracer sample (github.com/NVIDIA-RTX/RTXCR), which
 // is under the NVIDIA RTX SDKs License: build with RTXCR_DIR set to a checkout (CMakeLists.txt) and

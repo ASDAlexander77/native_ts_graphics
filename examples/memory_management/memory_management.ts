@@ -1,8 +1,9 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { PagedImageSet } from "./paged_images";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc, ImGui, Program
+} from "../../core/donut";
 
 namespace MemoryManagement {
     const WINDOW_TITLE = "Donut Example: Memory Management";

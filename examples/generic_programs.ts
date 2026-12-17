@@ -1,8 +1,7 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
+import { App, Frame, GraphicsPipelineDesc, InputLayoutDesc, Program } from "../core/donut";
 
 namespace GenericPrograms {
     const WINDOW_TITLE = "D3D12 Hello Generic Programs";

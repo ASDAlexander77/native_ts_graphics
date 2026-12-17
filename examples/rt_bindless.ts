@@ -1,9 +1,11 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
 import { perspProjD3DStyleReverse } from "../core/matrix";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, BindlessLayoutDesc, Camera, ConstantSizes, Frame,
+    Light, Program, Scene, SceneAccelStructs, ShaderTable, View
+} from "../core/donut";
 
 namespace RtBindless {
     // Test mode: the frames rendered.

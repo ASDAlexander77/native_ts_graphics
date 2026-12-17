@@ -792,7 +792,7 @@ function growSpruce(seed: int, variant: int): Grown {
     const crown = new Crown(V(0.0, H * 0.5, 0.0), V(reach, H * 0.5, reach), 0.62);
     limbOpts(g, V0(), UP, H - 0.4, variant != 0 ? 0.27 : 0.32, 0.025, 7, 0.4, 0.012, 0).radii[0] *= 1.35;
     const cells: int[] = [LEAF_SPRUCE_A, LEAF_SPRUCE_B];
-    let y = y0;
+    let y: number = y0;
     let index = 0;
     while (y < H - 1.05) {
         const f = (y - y0) / (H - y0);

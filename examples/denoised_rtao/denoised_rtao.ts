@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { unsupported } from "../../core/test_check";
@@ -8,6 +6,10 @@ import {
     cross3, matrixInverse, matrixLookAtLH, matrixMultiply, matrixPerspectiveFovLH, matrixRotationY, matrixScaling,
     matrixTranslation, normalize3, radians, transformCoord3, transformNormal3, vadd, vsub,
 } from "../../core/directx_math";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, Program, RandomEngine,
+    RawMemory, RtPipelineDesc, SceneAccelStructs, ShaderTable, TriangleBlas
+} from "../../core/donut";
 
 namespace DenoisedRtao {
     const WINDOW_TITLE = "D3D12 Raytracing Real-Time Denoised Ambient Occlusion";

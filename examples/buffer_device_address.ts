@@ -1,8 +1,9 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc, Program, RawMemory
+} from "../core/donut";
 
 namespace BufferDeviceAddress {
     const WINDOW_TITLE = "Donut Example: Buffer Device Address";

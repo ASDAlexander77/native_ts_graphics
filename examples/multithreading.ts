@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import {
@@ -11,6 +9,10 @@ import {
     SQUID_ROOM_TEXTURE_FIELDS, SQUID_ROOM_TEXTURES, SQUID_ROOM_VERTEX_DATA_OFFSET, SQUID_ROOM_VERTEX_DATA_SIZE,
     SQUID_ROOM_VERTEX_STRIDE,
 } from "../core/squid_room";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, DrawBatch, Frame,
+    GraphicsPipelineDesc, InputLayoutDesc, Program, RawMemory
+} from "../core/donut";
 
 namespace Multithreading {
     const WINDOW_TITLE = "D3D12 Multithreading Sample";

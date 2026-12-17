@@ -1,10 +1,12 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { SdkMesh } from "../core/sdk_mesh";
 import { identity, multiplyF32, inverse } from "../core/matrix";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
+    ImGuiFont, InputLayoutDesc, Program
+} from "../core/donut";
 
 namespace MouseCursor {
     // Test mode: the frames rendered.

@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
@@ -8,6 +6,9 @@ import {
     matrixIdentity, matrixMultiply, matrixPerspectiveFovRH, matrixTranspose, XM_PI,
 } from "../core/directx_math";
 import { SimpleCamera } from "../core/simple_camera";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc, Program
+} from "../core/donut";
 
 namespace MeshletRender {
     const WINDOW_TITLE = "D3D12 Mesh Shader";

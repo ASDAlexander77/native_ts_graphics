@@ -1,11 +1,13 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck, isFinite32, unsupported } from "../../core/test_check";
 import { perspProjD3DStyleReverse } from "../../core/matrix";
 import { formatFixed } from "../../core/text_format";
 import { PrepareLightsPass, RenderPass, RtxdiDI, RtxdiMinimalSettings, RtxdiRenderTargets } from "./rtxdi_di";
+import {
+    App, BindlessLayoutDesc, Camera, CommandLine, Frame, ImGui, ImGuiFont, ImGuiPass, Program, Scene,
+    View
+} from "../../core/donut";
 
 // Port of NVIDIA's RTXDI Minimal Sample (github.com/NVIDIA-RTX/RTXDI, Samples/MinimalSample, RTXDI 3.0.0): the
 // Arcade lit by its emissive triangles, ReSTIR DI fused into one compute pass (primary rays, initial sampling,

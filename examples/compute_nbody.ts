@@ -1,10 +1,12 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, isFinite32 } from "../core/test_check";
 import { radians, perspProjD3DStyleReverse } from "../core/matrix";
 import { randomFloat } from "../core/random";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, ConstantSizes, Frame, Program, RawMemory,
+    View
+} from "../core/donut";
 
 namespace ComputeNBody {
     const WINDOW_TITLE = "Donut Example: Compute N-Body";

@@ -1,11 +1,13 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { multiply, radians, perspective, inverseGaussJordan } from "../core/matrix";
 import { comboItems } from "../core/text_format";
 import { LookAtCamera } from "../core/vulkan_samples_camera";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc, ImGui,
+    InputLayoutDesc, Program
+} from "../core/donut";
 
 namespace DynamicLineRasterization {
     // Test mode: the frames rendered.

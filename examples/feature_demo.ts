@@ -1,12 +1,16 @@
-// Imported only for its declarations: input_pass.ts brings in donut.ts (the class wrappers over
-// donut_interop.d.ts), whose code every example links from its object. Referencing donut.ts here
-// would compile that code into this object too, defining its symbols twice.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { formatFixed } from "../core/text_format";
 import { radiansF32 } from "../core/matrix";
 import { RtxptGame, GameWorld } from "../core/rtxpt_game";
+import {
+    App, Camera, CommandList, DeferredLightingPass, DepthPass, Dlss, DlssNeuralRendering, Formats,
+    ForwardShadingPass, Frame, GBufferFillPass, ImGui, ImGuiFont, ImGuiPass, JsonDocument, Light,
+    LightProbeProcessingPass, LightProbeSet, Material, Node, PixelReadbackPass, Program, Scene,
+    SceneCamera, SceneGraph, SceneLoader, SceneRenderTargets, ShadowMap, StringList,
+    TemporalAntiAliasingPass, ToneMappingPass, View
+} from "../core/donut";
 
 namespace FeatureDemoExample {
     // Test mode: the frames rendered once the scene has loaded. The scene loads on a thread, slower

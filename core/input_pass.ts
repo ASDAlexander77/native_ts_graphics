@@ -3,8 +3,7 @@
 // Imported with `import { InputPass } from "../core/input_pass";` (from examples/), which gives the importer its
 // declarations only; the code is linked in from its own object (CMake builds it once for all the
 // examples) or, under the JIT, comes from input_pass.dll listed in --shared-libs (see run_jit.bat).
-// It references donut.ts (the class wrappers, which reference donut_interop.d.ts) for the examples
-// that import it, as tslang would load those files twice if they referenced them too.
+// It gives InputPass alone: an example imports the class wrappers it uses from "../core/donut".
 
 import { App } from "./donut";
 

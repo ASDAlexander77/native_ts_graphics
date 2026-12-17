@@ -1,9 +1,7 @@
-// Imported only for its declarations: input_pass.ts brings in donut.ts (the class wrappers over
-// donut_interop.d.ts), whose code every example links from its object. Referencing donut.ts here
-// would compile that code into this object too, defining its symbols twice.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
-import { nvrhi } from "../core/nvrhi";
+import * as nvrhi from "../core/nvrhi";
+import { AdapterList, App, BindingSetDesc, Program } from "../core/donut";
 
 namespace Headless {
     // Port of Donut-Samples' headless.cpp: runs a compute shader on a device without a window and

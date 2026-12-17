@@ -13,9 +13,8 @@ Run it after updating NVRHI or tslang, and commit what it writes; never edit the
 tsbindgen also lays out the structs the classes take, with the C++ library's layout of their
 std::string, static_vector and RefCountPtr fields (BufferDesc's debugName is a basic_string_char,
 ComputeState's bindings a static_vector_IBindingSet_8). Its output is then made to fit core/nvrhi.ts:
-- the namespace is exported, and imports core/nvrhi_types.ts;
-- RefCountPtr<T> and nvrhi::Object returned by value are nvrhi.RefCountPtr<Opaque> and
-  nvrhi.NativeObject;
+- the namespace's members are the module's exports, and it imports what it uses of core/nvrhi_types.ts;
+- RefCountPtr<T> and nvrhi::Object returned by value are RefCountPtr<Opaque> and NativeObject;
 - the specializations of std::vector, nvrhi::static_vector and RefCountPtr are generic types
   (vector<T>, static_vector8<T>, RefCountPtr<T>; see VECTOR).
 A method taking a struct by value (TextureSubresourceSet, nvrhi::Object) or returning a small one
@@ -152,9 +151,8 @@ HEADER = """\
 // reports twice per method (TS2391, TS1249), whatever the class's form. tslang ignores the line.
 // @ts-nocheck
 
-import "./nvrhi_types";
+import {{ RefCountPtr, NativeObject }} from "./nvrhi_types";
 
-export namespace nvrhi {{
 """
 
 ABIS = {
@@ -284,8 +282,7 @@ def main():
         body = generic_templates(body, os_name)
         abi, platform = ABIS[os_name]
         text = HEADER.format(command=command, abi=abi, platform=platform)
-        text += "\n".join(body) + "\n"
-        text += "}\n"
+        text += "\n".join(re.sub("^    ", "", line) for line in body) + "\n"
 
         path = OUTPUT.format(os=os_name)
         with open(path, "w", newline="\n") as f:

@@ -4,8 +4,9 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { NriGpuProfiler } from "../../core/nri_gpu_profiler";
 import { formatFixed } from "../../core/text_format";
 import {
-    Nri, NriBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout,
-    NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTextureLevels, NriImgui,
+    Nri, NriBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline,
+    NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture,
+    NriTextureLevels, NriImgui, NriCommandBuffer
 } from "../../core/nri";
 import { NriTrees } from "./golden_line_nri_trees";
 import { NriWater } from "./golden_line_nri_water";

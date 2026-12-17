@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck, unsupported } from "../../core/test_check";
@@ -8,6 +6,10 @@ import {
     cross3, matrixInverse, matrixLookAtLH, matrixMultiply, matrixPerspectiveFovLH, matrixRotationY,
     normalize3, normalize4, radians, transform3, vsub,
 } from "../../core/directx_math";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, ImGui, ImGuiFont, ImGuiPass,
+    Program, RtPipelineDesc, SceneAccelStructs, ShaderTable, TriangleBlas
+} from "../../core/donut";
 
 namespace OpacityMicromaps {
     // Test mode: the frames rendered.

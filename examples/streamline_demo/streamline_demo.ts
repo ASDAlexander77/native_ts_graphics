@@ -1,9 +1,13 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck, unsupported } from "../../core/test_check";
 import { radiansF32 } from "../../core/matrix";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, CommandList, ConstantSizes,
+    DeferredLightingPass, DepthPass, Frame, GBufferFillPass, GBufferTargets, GraphicsPipelineDesc, ImGui,
+    ImGuiPass, Light, Program, RawMemory, RtPipelineDesc, Scene, SceneAccelStructs, SceneGraph,
+    ShaderTable, ShadowMap, TemporalAntiAliasingPass, ToneMappingPass, View
+} from "../../core/donut";
 
 // NVIDIA Streamline (github.com/NVIDIA-RTX/Streamline) on Donut: examples/streamline_demo/streamline.cpp loads its interposer and
 // plugins from bin/streamline/ and hooks the app's device creation (AppOptions.Streamline). The frame is the

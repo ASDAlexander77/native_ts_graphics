@@ -11,9 +11,9 @@
 //   `new Frame(frame)`; that allocates, so a render callback wraps its frame once.
 // - Wrapping a handle doesn't own it: the objects are owned as the functions' comments say.
 //
-// It's included through input_pass.ts, which references it: importing InputPass brings these
-// classes and donut_interop.d.ts in as well. The classes are exported only so that
-// input_pass.dll exports their code, for programs using them under the JIT.
+// Import the classes used by name: `import { App, Frame } from "../core/donut";` (from examples/),
+// which gives the importer their declarations only; the code is linked in from this file's object
+// or, under the JIT, comes from input_pass.dll.
 
 /// <reference path="donut_interop.d.ts" />
 

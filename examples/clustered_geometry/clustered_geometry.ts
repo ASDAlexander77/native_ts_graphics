@@ -1,5 +1,3 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck, unsupported } from "../../core/test_check";
@@ -9,6 +7,10 @@ import {
     matrixInverse, matrixLookAtLH, matrixMultiply, matrixRotationRollPitchYaw, matrixScaling, matrixTranslation,
     normalize3, XM_PI,
 } from "../../core/directx_math";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, ImGui, Program, RandomEngine,
+    RawMemory, RtPipelineDesc, ShaderTable, TriangleBlas
+} from "../../core/donut";
 
 // Port of DirectX-Graphics-Samples' D3D12RaytracingClusteredGeometry: procedural objects decomposed
 // into clusters of up to 256 triangles, each cluster a CLAS (cluster level acceleration structure) built
@@ -1248,7 +1250,7 @@ namespace ClusteredGeometry {
                 const regions = obj.perRegionMaterialSlot.length > 1 ? obj.perRegionMaterialSlot.length : 1;
                 const mixed = glassRegions > 0 && glassRegions < regions;
                 const glass = glassRegions > 0;
-                let flags = glass ? 0 : INSTANCE_FLAG_FORCE_OPAQUE;
+                let flags: int = glass ? 0 : INSTANCE_FLAG_FORCE_OPAQUE;
                 if (obj.nonOrientable) {
                     flags = flags | INSTANCE_FLAG_TRIANGLE_CULL_DISABLE;
                 }

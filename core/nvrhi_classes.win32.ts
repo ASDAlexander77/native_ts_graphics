@@ -10,388 +10,386 @@
 // reports twice per method (TS2391, TS1249), whatever the class's form. tslang ignores the line.
 // @ts-nocheck
 
-import "./nvrhi_types";
+import { RefCountPtr, NativeObject } from "./nvrhi_types";
 
-export namespace nvrhi {
-    export type vector<T> = [_Mypair: [_Myval2: [_Myfirst: Ref<T> | null, _Mylast: Ref<T> | null, _Myend: Ref<T> | null]]];
-    export type static_vector8<T> = [_Elems: [_0: T, _1: T, _2: T, _3: T, _4: T, _5: T, _6: T, _7: T], current_size: index];
-    export type static_vector16<T> = [_Elems: [_0: T, _1: T, _2: T, _3: T, _4: T, _5: T, _6: T, _7: T, _8: T, _9: T, _10: T, _11: T, _12: T, _13: T, _14: T, _15: T], current_size: index];
-    export type Object_ = [integer: u64];
-    export type MemoryRequirements = [size: u64, alignment: u64];
-    export type Color = [r: f32, g: f32, b: f32, a: f32];
-    export type Viewport = [minX: f32, maxX: f32, minY: f32, maxY: f32, minZ: f32, maxZ: f32];
-    export type Rect = [minX: s32, maxX: s32, minY: s32, maxY: s32];
-    export type HeapDesc = [capacity: u64, type: u8, debugName: basic_string_char];
-    export type ComponentMapping = [r: u8, g: u8, b: u8, a: u8];
-    export type TextureDesc = [width: u32, height: u32, depth: u32, arraySize: u32, mipLevels: u32, sampleCount: u32, sampleQuality: u32, format: u8, dimension: u8, debugName: basic_string_char, defaultComponentMapping: ComponentMapping, isShaderResource: boolean, isRenderTarget: boolean, isUAV: boolean, isTypeless: boolean, isShadingRateSurface: boolean, sharedResourceFlags: u32, isVirtual: boolean, isTiled: boolean, clearValue: Color, useClearValue: boolean, initialState: u32, keepInitialState: boolean];
-    export type TextureSlice = [x: u32, y: u32, z: u32, width: u32, height: u32, depth: u32, mipLevel: u32, arraySlice: u32];
-    export type TextureSubresourceSet = [baseMipLevel: u32, numMipLevels: u32, baseArraySlice: u32, numArraySlices: u32];
-    export type TiledTextureCoordinate = [mipLevel: u16, arrayLevel: u16, x: u32, y: u32, z: u32];
-    export type TiledTextureRegion = [tilesNum: u32, width: u32, height: u32, depth: u32];
-    export type TextureTilesMapping = [tiledTextureCoordinates: Ref<TiledTextureCoordinate> | null, tiledTextureRegions: Ref<TiledTextureRegion> | null, byteOffsets: Ref<u64> | null, numTextureRegions: u32, heap: IHeap | null];
-    export type PackedMipDesc = [numStandardMips: u32, numPackedMips: u32, numTilesForPackedMips: u32, startTileIndexInOverallResource: u32];
-    export type TileShape = [widthInTexels: u32, heightInTexels: u32, depthInTexels: u32];
-    export type SubresourceTiling = [widthInTiles: u32, heightInTiles: u32, depthInTiles: u32, startTileIndexInOverallResource: u32];
-    export type SamplerFeedbackTextureDesc = [samplerFeedbackFormat: u8, samplerFeedbackMipRegionX: u32, samplerFeedbackMipRegionY: u32, samplerFeedbackMipRegionZ: u32, initialState: u32, keepInitialState: boolean];
-    export type VertexAttributeDesc = [name: basic_string_char, format: u8, arraySize: u32, bufferIndex: u32, offset: u32, elementStride: u32, isInstanced: boolean];
-    export type BufferDesc = [byteSize: u64, structStride: u32, maxVersions: u32, debugName: basic_string_char, format: u8, canHaveUAVs: boolean, canHaveTypedViews: boolean, canHaveRawViews: boolean, isVertexBuffer: boolean, isIndexBuffer: boolean, isConstantBuffer: boolean, isDrawIndirectArgs: boolean, isAccelStructBuildInput: boolean, isAccelStructStorage: boolean, isShaderBindingTable: boolean, isVolatile: boolean, isVirtual: boolean, initialState: u32, keepInitialState: boolean, cpuAccess: u8, sharedResourceFlags: u32];
-    export type CustomSemantic = [type: s32, name: basic_string_char];
-    export type ShaderDesc = [shaderType: u16, debugName: basic_string_char, entryName: basic_string_char, hlslExtensionsUAV: s32, useSpecificShaderExt: boolean, numCustomSemantics: u32, pCustomSemantics: Ref<CustomSemantic> | null, fastGSFlags: u8, pCoordinateSwizzling: Ref<u32> | null];
-    export type ShaderSpecialization = [constantID: u32, value: u32];
-    export type BlendState = [targets: [_0: RenderTarget, _1: RenderTarget, _2: RenderTarget, _3: RenderTarget, _4: RenderTarget, _5: RenderTarget, _6: RenderTarget, _7: RenderTarget], alphaToCoverageEnable: boolean, logicOpEnable: boolean, logicOp: u8, advancedBlendOp: s8, advancedSrcPremultiplied: boolean, advancedDstPremultiplied: boolean, advancedBlendOverlap: u8];
-    export type RenderTarget = [blendEnable: boolean, srcBlend: u8, destBlend: u8, blendOp: u8, srcBlendAlpha: u8, destBlendAlpha: u8, blendOpAlpha: u8, colorWriteMask: u8];
-    export type RasterState = [fillMode: u8, cullMode: u8, frontCounterClockwise: boolean, depthClipEnable: boolean, scissorEnable: boolean, multisampleEnable: boolean, antialiasedLineEnable: boolean, depthBias: s32, depthBiasClamp: f32, slopeScaledDepthBias: f32, forcedSampleCount: u8, programmableSamplePositionsEnable: boolean, conservativeRasterEnable: boolean, conservativeRasterExtraOverestimation: f32, quadFillEnable: boolean, samplePositionsX: [_0: s8, _1: s8, _2: s8, _3: s8, _4: s8, _5: s8, _6: s8, _7: s8, _8: s8, _9: s8, _10: s8, _11: s8, _12: s8, _13: s8, _14: s8, _15: s8], samplePositionsY: [_0: s8, _1: s8, _2: s8, _3: s8, _4: s8, _5: s8, _6: s8, _7: s8, _8: s8, _9: s8, _10: s8, _11: s8, _12: s8, _13: s8, _14: s8, _15: s8], lineRasterizationMode: u8, lineWidth: f32, lineStippleEnable: boolean, lineStippleFactor: u32, lineStipplePattern: u16];
-    export type DepthStencilState = [depthTestEnable: boolean, depthWriteEnable: boolean, depthFunc: u8, stencilEnable: boolean, stencilReadMask: u8, stencilWriteMask: u8, stencilRefValue: u8, dynamicStencilRef: boolean, frontFaceStencil: StencilOpDesc, backFaceStencil: StencilOpDesc, depthBoundsTestEnable: boolean];
-    export type StencilOpDesc = [failOp: u8, depthFailOp: u8, passOp: u8, stencilFunc: u8];
-    export type ViewportState = [viewports: static_vector16<Viewport>, scissorRects: static_vector16<Rect>];
-    export type SamplerDesc = [borderColor: Color, maxAnisotropy: f32, mipBias: f32, minFilter: boolean, magFilter: boolean, mipFilter: boolean, addressU: u8, addressV: u8, addressW: u8, reductionType: u8, minLod: f32, maxLod: f32, comparisonFunc: u8];
-    export type FramebufferAttachment = [texture: ITexture | null, subresources: TextureSubresourceSet, format: u8, isReadOnly: boolean];
-    export type FramebufferDesc = [colorAttachments: static_vector8<FramebufferAttachment>, depthAttachment: FramebufferAttachment, shadingRateAttachment: FramebufferAttachment, colorResolveAttachments: static_vector8<FramebufferAttachment>, depthResolveAttachment: FramebufferAttachment, depthResolveMode: u8];
-    export type FramebufferInfo = [colorFormats: static_vector8<u8>, depthFormat: u8, sampleCount: u32, sampleQuality: u32];
-    export type FramebufferInfoEx = [colorFormats: static_vector8<u8>, depthFormat: u8, sampleCount: u32, sampleQuality: u32, _pad: [_0: u32], width: u32, height: u32, arraySize: u32];
-    export type OpacityMicromapUsageCount = [count: u32, subdivisionLevel: u32, format: s32];
-    export type OpacityMicromapDesc = [debugName: basic_string_char, trackLiveness: boolean, flags: u8, counts: vector<OpacityMicromapUsageCount>, inputBuffer: IBuffer | null, inputBufferOffset: u64, perOmmDescs: IBuffer | null, perOmmDescsOffset: u64];
-    export type GeometryTriangles = [indexBuffer: IBuffer | null, vertexBuffer: IBuffer | null, indexFormat: u8, vertexFormat: u8, indexOffset: u64, vertexOffset: u64, indexCount: u32, vertexCount: u32, vertexStride: u32, opacityMicromap: IOpacityMicromap | null, ommIndexBuffer: IBuffer | null, ommIndexBufferOffset: u64, ommIndexFormat: u8, pOmmUsageCounts: Ref<OpacityMicromapUsageCount> | null, numOmmUsageCounts: u32];
-    export type GeometryDesc = [geometryData: GeometryTriangles, useTransform: boolean, transform: [_0: f32, _1: f32, _2: f32, _3: f32, _4: f32, _5: f32, _6: f32, _7: f32, _8: f32, _9: f32, _10: f32, _11: f32], flags: u8, geometryType: u8];
-    export type InstanceDesc = [transform: [_0: f32, _1: f32, _2: f32, _3: f32, _4: f32, _5: f32, _6: f32, _7: f32, _8: f32, _9: f32, _10: f32, _11: f32], instanceID: [_0: u64], bottomLevelAS: IAccelStruct | null];
-    export type AccelStructPrebuildInfo = [resultBytes: u64, scratchBytes: u64, updateScratchBytes: u64];
-    export type AccelStructDesc = [topLevelMaxInstances: index, bottomLevelGeometries: vector<GeometryDesc>, buildFlags: u8, debugName: basic_string_char, trackLiveness: boolean, isTopLevel: boolean, isVirtual: boolean];
-    export type OperationMoveParams = [type: u8, maxBytes: u32];
-    export type OperationClasBuildParams = [vertexFormat: u8, maxGeometryIndex: u32, maxUniqueGeometryCount: u32, maxTriangleCount: u32, maxVertexCount: u32, maxTotalTriangleCount: u32, maxTotalVertexCount: u32, minPositionTruncateBitCount: u32, maxOpacityMicromapIndexCount: u32, indexFormat: u8];
-    export type OperationBlasBuildParams = [maxClasPerBlasCount: u32, maxTotalClasCount: u32];
-    export type OperationParams = [maxArgCount: u32, type: u8, mode: u8, flags: u8, move: OperationMoveParams, clas: OperationClasBuildParams, blas: OperationBlasBuildParams];
-    export type OperationDesc = [params: OperationParams, scratchSizeInBytes: u64, inIndirectArgCountBuffer: IBuffer | null, inIndirectArgCountOffsetInBytes: u64, inIndirectArgsBuffer: IBuffer | null, inIndirectArgsOffsetInBytes: u64, inOutAddressesBuffer: IBuffer | null, inOutAddressesOffsetInBytes: u64, outSizesBuffer: IBuffer | null, outSizesOffsetInBytes: u64, outAccelerationStructuresBuffer: IBuffer | null, outAccelerationStructuresOffsetInBytes: u64];
-    export type BindingLayoutItem = [slot: u32, type: [_0: u32]];
-    export type VulkanBindingOffsets = [shaderResource: u32, sampler: u32, constantBuffer: u32, unorderedAccess: u32];
-    export type BindingLayoutDesc = [visibility: u16, registerSpace: u32, registerSpaceIsDescriptorSet: boolean, bindings: vector<BindingLayoutItem>, bindingOffsets: VulkanBindingOffsets];
-    export type BindlessLayoutDesc = [visibility: u16, firstSlot: u32, maxCapacity: u32, registerSpaces: static_vector16<BindingLayoutItem>, layoutType: s32];
-    export type BindingSetItem = [resourceHandle: IResource | null, slot: u32, arrayElement: u32, type: [_0: u32], overrideComponentMapping: u16, unused2: u16, _union: [_0: u64, _1: u64]];
-    export type BindingSetDesc = [bindings: vector<BindingSetItem>, trackLiveness: boolean];
-    export type SinglePassStereoState = [enabled: boolean, independentViewportMask: boolean, renderTargetIndexOffset: u16];
-    export type RenderState = [blendState: BlendState, depthStencilState: DepthStencilState, rasterState: RasterState, singlePassStereo: SinglePassStereoState];
-    export type VariableRateShadingState = [enabled: boolean, shadingRate: u8, pipelinePrimitiveCombiner: u8, imageCombiner: u8];
-    export type GraphicsPipelineDesc = [primType: u8, patchControlPoints: u32, inputLayout: RefCountPtr<IInputLayout>, VS: RefCountPtr<IShader>, HS: RefCountPtr<IShader>, DS: RefCountPtr<IShader>, GS: RefCountPtr<IShader>, PS: RefCountPtr<IShader>, renderState: RenderState, shadingRateState: VariableRateShadingState, bindingLayouts: static_vector8<RefCountPtr<IBindingLayout>>, primitiveRestartIndexFormat: u8];
-    export type ComputePipelineDesc = [CS: RefCountPtr<IShader>, bindingLayouts: static_vector8<RefCountPtr<IBindingLayout>>];
-    export type MeshletPipelineDesc = [primType: u8, AS: RefCountPtr<IShader>, MS: RefCountPtr<IShader>, PS: RefCountPtr<IShader>, renderState: RenderState, bindingLayouts: static_vector8<RefCountPtr<IBindingLayout>>];
-    export type VertexBufferBinding = [buffer: IBuffer | null, slot: u32, offset: u64];
-    export type IndexBufferBinding = [buffer: IBuffer | null, format: u8, offset: u32];
-    export type GraphicsState = [pipeline: IGraphicsPipeline | null, framebuffer: IFramebuffer | null, viewport: ViewportState, shadingRateState: VariableRateShadingState, blendConstantColor: Color, dynamicStencilRefValue: u8, depthBoundsMin: f32, depthBoundsMax: f32, bindings: static_vector8<IBindingSet | null>, vertexBuffers: static_vector16<VertexBufferBinding>, indexBuffer: IndexBufferBinding, indirectParams: IBuffer | null, indirectCountBuffer: IBuffer | null];
-    export type DrawArguments = [vertexCount: u32, instanceCount: u32, startIndexLocation: u32, startVertexLocation: u32, startInstanceLocation: u32];
-    export type ComputeState = [pipeline: IComputePipeline | null, bindings: static_vector8<IBindingSet | null>, indirectParams: IBuffer | null];
-    export type MeshletState = [pipeline: IMeshletPipeline | null, framebuffer: IFramebuffer | null, viewport: ViewportState, blendConstantColor: Color, dynamicStencilRefValue: u8, bindings: static_vector8<IBindingSet | null>, indirectParams: IBuffer | null, indirectCountBuffer: IBuffer | null];
-    export type PipelineShaderDesc = [exportName: basic_string_char, shader: RefCountPtr<IShader>, bindingLayout: RefCountPtr<IBindingLayout>];
-    export type PipelineHitGroupDesc = [exportName: basic_string_char, closestHitShader: RefCountPtr<IShader>, anyHitShader: RefCountPtr<IShader>, intersectionShader: RefCountPtr<IShader>, bindingLayout: RefCountPtr<IBindingLayout>, isProceduralPrimitive: boolean];
-    export type PipelineDesc = [shaders: vector<PipelineShaderDesc>, hitGroups: vector<PipelineHitGroupDesc>, globalBindingLayouts: static_vector8<RefCountPtr<IBindingLayout>>, maxPayloadSize: u32, maxAttributeSize: u32, maxRecursionDepth: u32, hlslExtensionsUAV: s32, allowOpacityMicromaps: boolean, allowClusters: boolean];
-    export type ShaderTableDesc = [isCached: boolean, maxEntries: u32, debugName: basic_string_char];
-    export type State = [shaderTable: IShaderTable | null, bindings: static_vector8<IBindingSet | null>];
-    export type DispatchRaysArguments = [width: u32, height: u32, depth: u32];
-    export type MatMulFormatCombo = [inputType: s32, inputInterpretation: s32, matrixInterpretation: s32, biasInterpretation: s32, outputType: s32, transposeSupported: boolean];
-    export type MatrixLayoutDesc = [buffer: IBuffer | null, offset: u64, type: s32, layout: s32, size: index, stride: index];
-    export type ConvertMatrixLayoutDesc = [src: MatrixLayoutDesc, dst: MatrixLayoutDesc, numRows: u32, numColumns: u32];
-    export type CommandListParameters = [enableImmediateExecution: boolean, uploadChunkSize: index, scratchChunkSize: index, scratchMaxMemory: index, queueType: u8, lifetimeTracker: ICommandListLifetimeTracker | null];
-    export type AftermathCrashDumpHelper = Opaque;
-    export type _String_val__Simple_types_char = [_Bx: [_0: u64, _1: u64], _Mysize: index, _Myres: index];
-    export type _Compressed_pair_allocator_char__String_val__Simple_types_char = [_Myval2: _String_val__Simple_types_char];
-    export type basic_string_char = [_Mypair: _Compressed_pair_allocator_char__String_val__Simple_types_char];
-    export type optional_ComponentMapping = [_union: [_0: u8, _1: u8, _2: u8, _3: u8], _Has_value: boolean];
-    @cpp
-    export class IResource { // nvrhi::IResource
-        @slot(1) AddRef(): u32;
-        @slot(2) Release(): u32;
-        @slot(3) GetRefCount(): u32;
-        @slot(4) getNativeObject(objectType: u32): NativeObject;
-        @slot(5) queryMemoryRequirements(outRequirements: Ref<MemoryRequirements>): boolean;
-    }
-    @cpp
-    export class IHeap extends IResource { // nvrhi::IHeap
-        @slot(6) getDesc(): Ref<HeapDesc>;
-    }
-    @cpp
-    export class ITexture extends IResource { // nvrhi::ITexture
-        @slot(6) getDesc(): Ref<TextureDesc>;
-        @slot(7) getNativeView(objectType: u32, format: u8, subresources: TextureSubresourceSet, dimension: u8, isReadOnlyDSV: boolean, overrideComponentMapping: optional_ComponentMapping): NativeObject;
-    }
-    @cpp
-    export class IStagingTexture extends IResource { // nvrhi::IStagingTexture
-        @slot(6) getDesc(): Ref<TextureDesc>;
-    }
-    @cpp
-    export class ISamplerFeedbackTexture extends IResource { // nvrhi::ISamplerFeedbackTexture
-        @slot(6) getDesc(): Ref<SamplerFeedbackTextureDesc>;
-        @cppnontrivial
-        @slot(7) getPairedTexture(): RefCountPtr<Opaque>;
-    }
-    @cpp
-    export class IInputLayout extends IResource { // nvrhi::IInputLayout
-        @slot(6) getNumAttributes(): u32;
-        @slot(7) getAttributeDesc(index: u32): Ref<VertexAttributeDesc>;
-    }
-    @cpp
-    export class IBuffer extends IResource { // nvrhi::IBuffer
-        @slot(6) getDesc(): Ref<BufferDesc>;
-        @slot(7) getGpuVirtualAddress(): u64;
-    }
-    @cpp
-    export class IShader extends IResource { // nvrhi::IShader
-        @slot(6) getDesc(): Ref<ShaderDesc>;
-        @slot(7) getBytecode(ppBytecode: Ref<Opaque | null> | null, pSize: Ref<index> | null): void;
-    }
-    @cpp
-    export class IShaderLibrary extends IResource { // nvrhi::IShaderLibrary
-        @slot(6) getBytecode(ppBytecode: Ref<Opaque | null> | null, pSize: Ref<index> | null): void;
-        @cppnontrivial
-        @slot(7) getShader(entryName: string | null, shaderType: u16): RefCountPtr<Opaque>;
-    }
-    @cpp
-    export class ISampler extends IResource { // nvrhi::ISampler
-        @slot(6) getDesc(): Ref<SamplerDesc>;
-    }
-    @cpp
-    export class IFramebuffer extends IResource { // nvrhi::IFramebuffer
-        @slot(6) getDesc(): Ref<FramebufferDesc>;
-        @slot(7) getFramebufferInfo(): Ref<FramebufferInfoEx>;
-    }
-    @cpp
-    export class IOpacityMicromap extends IResource { // nvrhi::rt::IOpacityMicromap
-        @slot(6) getDesc(): Ref<OpacityMicromapDesc>;
-        @slot(7) isCompacted(): boolean;
-        @slot(8) getDeviceAddress(): u64;
-    }
-    @cpp
-    export class IAccelStruct extends IResource { // nvrhi::rt::IAccelStruct
-        @slot(6) getDesc(): Ref<AccelStructDesc>;
-        @slot(7) isCompacted(): boolean;
-        @slot(8) getDeviceAddress(): u64;
-    }
-    @cpp
-    export class IBindingLayout extends IResource { // nvrhi::IBindingLayout
-        @slot(6) getDesc(): Ref<BindingLayoutDesc>;
-        @slot(7) getBindlessDesc(): Ref<BindlessLayoutDesc>;
-    }
-    @cpp
-    export class IBindingSet extends IResource { // nvrhi::IBindingSet
-        @slot(6) getDesc(): Ref<BindingSetDesc>;
-        @slot(7) getLayout(): IBindingLayout;
-    }
-    @cpp
-    export class IDescriptorTable extends IBindingSet { // nvrhi::IDescriptorTable
-        @slot(8) getCapacity(): u32;
-        @slot(9) getFirstDescriptorIndexInHeap(): u32;
-    }
-    @cpp
-    export class IGraphicsPipeline extends IResource { // nvrhi::IGraphicsPipeline
-        @slot(6) getDesc(): Ref<GraphicsPipelineDesc>;
-        @slot(7) getFramebufferInfo(): Ref<FramebufferInfo>;
-    }
-    @cpp
-    export class IComputePipeline extends IResource { // nvrhi::IComputePipeline
-        @slot(6) getDesc(): Ref<ComputePipelineDesc>;
-    }
-    @cpp
-    export class IMeshletPipeline extends IResource { // nvrhi::IMeshletPipeline
-        @slot(6) getDesc(): Ref<MeshletPipelineDesc>;
-        @slot(7) getFramebufferInfo(): Ref<FramebufferInfo>;
-    }
-    @cpp
-    export class IEventQuery extends IResource { // nvrhi::IEventQuery
-    }
-    @cpp
-    export class ITimerQuery extends IResource { // nvrhi::ITimerQuery
-    }
-    @cpp
-    export class IPipeline extends IResource { // nvrhi::rt::IPipeline
-        @slot(6) getDesc(): Ref<PipelineDesc>;
-        @cppnontrivial
-        @slot(7) createShaderTable(desc: Ref<ShaderTableDesc>): RefCountPtr<Opaque>;
-    }
-    @cpp
-    export class IShaderTable extends IResource { // nvrhi::rt::IShaderTable
-        @slot(6) getDesc(): Ref<ShaderTableDesc>;
-        @slot(7) getNumEntries(): u32;
-        @slot(8) getPipeline(): IPipeline;
-        @slot(9) setRayGenerationShader(exportName: string | null, bindings: IBindingSet | null): void;
-        @slot(10) addMissShader(exportName: string | null, bindings: IBindingSet | null): s32;
-        @slot(11) addHitGroup(exportName: string | null, bindings: IBindingSet | null): s32;
-        @slot(12) addCallableShader(exportName: string | null, bindings: IBindingSet | null): s32;
-        @slot(13) clearMissShaders(): void;
-        @slot(14) clearHitShaders(): void;
-        @slot(15) clearCallableShaders(): void;
-    }
-    @cpp
-    export class IMessageCallback { // nvrhi::IMessageCallback
-        @slot(1) message(severity: u8, messageText: string | null): void;
-    }
-    @cpp
-    export class IDevice extends IResource { // nvrhi::IDevice
-        @cppnontrivial
-        @slot(6) createHeap(d: Ref<HeapDesc>): RefCountPtr<Opaque>;
-        @slot(7) queryTopLevelAccelStructPrebuildInfo(desc: Ref<AccelStructDesc>, instanceCount: u32, outInfo: Ref<AccelStructPrebuildInfo>): boolean;
-        @cppnontrivial
-        @slot(8) createTexture(d: Ref<TextureDesc>): RefCountPtr<Opaque>;
-        @slot(9) getTextureMemoryRequirements(texture: ITexture | null): [size: u64, alignment: u64];
-        @slot(10) bindTextureMemory(texture: ITexture | null, heap: IHeap | null, offset: u64): boolean;
-        @cppnontrivial
-        @slot(11) createHandleForNativeTexture(objectType: u32, texture: Object_, desc: Ref<TextureDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(12) createStagingTexture(d: Ref<TextureDesc>, cpuAccess: u8): RefCountPtr<Opaque>;
-        @slot(13) mapStagingTexture(tex: IStagingTexture | null, slice: Ref<TextureSlice>, cpuAccess: u8, outRowPitch: Ref<index> | null): Opaque;
-        @slot(14) unmapStagingTexture(tex: IStagingTexture | null): void;
-        @slot(15) getTextureTiling(texture: ITexture | null, numTiles: Ref<u32> | null, desc: Ref<PackedMipDesc> | null, tileShape: Ref<TileShape> | null, subresourceTilingsNum: Ref<u32> | null, subresourceTilings: Ref<SubresourceTiling> | null): void;
-        @slot(16) updateTextureTileMappings(texture: ITexture | null, tileMappings: Ref<TextureTilesMapping> | null, numTileMappings: u32, executionQueue: u8): void;
-        @cppnontrivial
-        @slot(17) createSamplerFeedbackTexture(pairedTexture: ITexture | null, desc: Ref<SamplerFeedbackTextureDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(18) createSamplerFeedbackForNativeTexture(objectType: u32, texture: Object_, pairedTexture: ITexture | null): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(19) createBuffer(d: Ref<BufferDesc>): RefCountPtr<Opaque>;
-        @slot(20) mapBuffer(buffer: IBuffer | null, cpuAccess: u8): Opaque;
-        @slot(21) unmapBuffer(buffer: IBuffer | null): void;
-        @slot(22) getBufferMemoryRequirements(buffer: IBuffer | null): [size: u64, alignment: u64];
-        @slot(23) bindBufferMemory(buffer: IBuffer | null, heap: IHeap | null, offset: u64): boolean;
-        @cppnontrivial
-        @slot(24) createHandleForNativeBuffer(objectType: u32, buffer: Object_, desc: Ref<BufferDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(25) createShader(d: Ref<ShaderDesc>, binary: Opaque | null, binarySize: index): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(26) createShaderSpecialization(baseShader: IShader | null, constants: Ref<ShaderSpecialization> | null, numConstants: u32): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(27) createShaderLibrary(binary: Opaque | null, binarySize: index): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(28) createSampler(d: Ref<SamplerDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(29) createInputLayout(d: Ref<VertexAttributeDesc> | null, attributeCount: u32, vertexShader: IShader | null): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(30) createEventQuery(): RefCountPtr<Opaque>;
-        @slot(31) setEventQuery(query: IEventQuery | null, queue: u8): void;
-        @slot(32) pollEventQuery(query: IEventQuery | null): boolean;
-        @slot(33) waitEventQuery(query: IEventQuery | null): void;
-        @slot(34) resetEventQuery(query: IEventQuery | null): void;
-        @cppnontrivial
-        @slot(35) createTimerQuery(): RefCountPtr<Opaque>;
-        @slot(36) pollTimerQuery(query: ITimerQuery | null): boolean;
-        @slot(37) getTimerQueryTime(query: ITimerQuery | null): f32;
-        @slot(38) resetTimerQuery(query: ITimerQuery | null): void;
-        @slot(39) getGraphicsAPI(): u8;
-        @cppnontrivial
-        @slot(40) createFramebuffer(desc: Ref<FramebufferDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(42) createGraphicsPipeline(desc: Ref<GraphicsPipelineDesc>, fbinfo: Ref<FramebufferInfo>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(41) createGraphicsPipeline(desc: Ref<GraphicsPipelineDesc>, fb: IFramebuffer | null): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(43) createComputePipeline(desc: Ref<ComputePipelineDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(45) createMeshletPipeline(desc: Ref<MeshletPipelineDesc>, fbinfo: Ref<FramebufferInfo>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(44) createMeshletPipeline(desc: Ref<MeshletPipelineDesc>, fb: IFramebuffer | null): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(46) createRayTracingPipeline(desc: Ref<PipelineDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(47) createBindingLayout(desc: Ref<BindingLayoutDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(48) createBindlessLayout(desc: Ref<BindlessLayoutDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(49) createBindingSet(desc: Ref<BindingSetDesc>, layout: IBindingLayout | null): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(50) createDescriptorTable(layout: IBindingLayout | null): RefCountPtr<Opaque>;
-        @slot(51) resizeDescriptorTable(descriptorTable: IDescriptorTable | null, newSize: u32, keepContents: boolean): void;
-        @slot(52) writeDescriptorTable(descriptorTable: IDescriptorTable | null, item: Ref<BindingSetItem>): boolean;
-        @cppnontrivial
-        @slot(53) createOpacityMicromap(desc: Ref<OpacityMicromapDesc>): RefCountPtr<Opaque>;
-        @cppnontrivial
-        @slot(54) createAccelStruct(desc: Ref<AccelStructDesc>): RefCountPtr<Opaque>;
-        @slot(55) getAccelStructMemoryRequirements(as: IAccelStruct | null): [size: u64, alignment: u64];
-        @slot(56) getClusterOperationSizeInfo(params: Ref<OperationParams>): [resultMaxSizeInBytes: u64, scratchSizeInBytes: u64];
-        @slot(57) bindAccelStructMemory(as: IAccelStruct | null, heap: IHeap | null, offset: u64): boolean;
-        @cppnontrivial
-        @slot(58) createCommandList(params: Ref<CommandListParameters>): RefCountPtr<Opaque>;
-        @slot(59) executeCommandLists(pCommandLists: Ref<ICommandList | null> | null, numCommandLists: index, executionQueue: u8): u64;
-        @slot(60) queueWaitForCommandList(waitQueue: u8, executionQueue: u8, instance: u64): void;
-        @slot(61) waitForIdle(): boolean;
-        @cppnontrivial
-        @slot(62) createCommandListLifetimeTracker(executionQueue: u8): RefCountPtr<Opaque>;
-        @slot(63) runGarbageCollection(): void;
-        @slot(64) queryFeatureSupport(feature: u8, pInfo: Opaque | null, infoSize: index): boolean;
-        @slot(65) queryFormatSupport(format: u8): u32;
-        @cppnontrivial
-        @slot(66) queryCoopVecFeatures(): [matMulFormats: vector<MatMulFormatCombo>, trainingFloat16: boolean, trainingFloat32: boolean];
-        @slot(67) queryCoopVecMatMulFormatSupport(combination: Ref<MatMulFormatCombo>): [supported: boolean, transposeSupported: boolean, emulatedInputs: boolean];
-        @slot(68) queryCoopVecTrainingFormatSupport(componentType: s32): [bufferTrainingSupported: boolean, threadOuterProductSupported: boolean, bufferAccumulateStoreSupported: boolean, groupSharedAccumulateStoreSupported: boolean];
-        @slot(69) getCoopVecMatrixSize(type: s32, layout: s32, rows: s32, columns: s32): index;
-        @slot(70) getNativeQueue(objectType: u32, queue: u8): NativeObject;
-        @slot(71) getMessageCallback(): IMessageCallback;
-        @slot(72) isAftermathEnabled(): boolean;
-        @slot(73) getAftermathCrashDumpHelper(): AftermathCrashDumpHelper;
-        // skipped: executeCommandList — inline method: no symbol to link against
-    }
-    @cpp
-    export class ICommandListLifetimeTracker extends IResource { // nvrhi::ICommandListLifetimeTracker
-        @slot(6) runGarbageCollection(): void;
-    }
-    @cpp
-    export class ICommandList extends IResource { // nvrhi::ICommandList
-        @slot(6) open(): void;
-        @slot(7) close(): void;
-        @slot(8) clearState(): void;
-        @slot(9) clearTextureFloat(t: ITexture | null, subresources: TextureSubresourceSet, clearColor: Ref<Color>): void;
-        @slot(10) clearDepthStencilTexture(t: ITexture | null, subresources: TextureSubresourceSet, clearDepth: boolean, depth: f32, clearStencil: boolean, stencil: u8): void;
-        @slot(11) clearTextureUInt(t: ITexture | null, subresources: TextureSubresourceSet, clearColor: u32): void;
-        @slot(14) copyTexture(dest: ITexture | null, destSlice: Ref<TextureSlice>, src: ITexture | null, srcSlice: Ref<TextureSlice>): void;
-        @slot(13) copyTexture(dest: IStagingTexture | null, destSlice: Ref<TextureSlice>, src: ITexture | null, srcSlice: Ref<TextureSlice>): void;
-        @slot(12) copyTexture(dest: ITexture | null, destSlice: Ref<TextureSlice>, src: IStagingTexture | null, srcSlice: Ref<TextureSlice>): void;
-        @slot(15) writeTexture(dest: ITexture | null, arraySlice: u32, mipLevel: u32, data: Opaque | null, rowPitch: index, depthPitch: index): void;
-        @slot(16) resolveTexture(dest: ITexture | null, dstSubresources: Ref<TextureSubresourceSet>, src: ITexture | null, srcSubresources: Ref<TextureSubresourceSet>): void;
-        @slot(17) writeBuffer(b: IBuffer | null, data: Opaque | null, dataSize: index, destOffsetBytes: u64): void;
-        @slot(18) clearBufferUInt(b: IBuffer | null, clearValue: u32): void;
-        @slot(19) copyBuffer(dest: IBuffer | null, destOffsetBytes: u64, src: IBuffer | null, srcOffsetBytes: u64, dataSizeBytes: u64): void;
-        @slot(20) clearSamplerFeedbackTexture(texture: ISamplerFeedbackTexture | null): void;
-        @slot(21) decodeSamplerFeedbackTexture(buffer: IBuffer | null, texture: ISamplerFeedbackTexture | null, format: u8): void;
-        @slot(22) setSamplerFeedbackTextureState(texture: ISamplerFeedbackTexture | null, stateBits: u32): void;
-        @slot(23) setPushConstants(data: Opaque | null, byteSize: index): void;
-        @slot(24) setGraphicsState(state: Ref<GraphicsState>): void;
-        @slot(25) draw(args: Ref<DrawArguments>): void;
-        @slot(26) drawIndexed(args: Ref<DrawArguments>): void;
-        @slot(27) drawIndirect(offsetBytes: u32, drawCount: u32): void;
-        @slot(28) drawIndexedIndirect(offsetBytes: u32, drawCount: u32): void;
-        @slot(29) drawIndexedIndirectCount(paramOffsetBytes: u32, countOffsetBytes: u32, maxDrawCount: u32): void;
-        @slot(30) setComputeState(state: Ref<ComputeState>): void;
-        @slot(31) dispatch(groupsX: u32, groupsY: u32, groupsZ: u32): void;
-        @slot(32) dispatchIndirect(offsetBytes: u32): void;
-        @slot(33) setMeshletState(state: Ref<MeshletState>): void;
-        @slot(34) dispatchMesh(groupsX: u32, groupsY: u32, groupsZ: u32): void;
-        @slot(35) dispatchMeshIndirect(offsetBytes: u32, maxDrawCount: u32): void;
-        @slot(36) dispatchMeshIndirectCount(paramOffsetBytes: u32, countOffsetBytes: u32, maxDrawCount: u32): void;
-        @slot(37) setRayTracingState(state: Ref<State>): void;
-        @slot(38) dispatchRays(args: Ref<DispatchRaysArguments>): void;
-        @slot(39) buildOpacityMicromap(omm: IOpacityMicromap | null, desc: Ref<OpacityMicromapDesc>): void;
-        @slot(40) buildBottomLevelAccelStruct(as: IAccelStruct | null, pGeometries: Ref<GeometryDesc> | null, numGeometries: index, buildFlags: u8): void;
-        @slot(41) compactBottomLevelAccelStructs(): void;
-        @slot(42) copyRaytracingAccelerationStructure(destination: IAccelStruct | null, source: IAccelStruct | null): void;
-        @slot(43) buildTopLevelAccelStruct(as: IAccelStruct | null, pInstances: Ref<InstanceDesc> | null, numInstances: index, buildFlags: u8): void;
-        @slot(44) executeMultiIndirectClusterOperation(desc: Ref<OperationDesc>): void;
-        @slot(45) buildTopLevelAccelStructFromBuffer(as: IAccelStruct | null, instanceBuffer: IBuffer | null, instanceBufferOffset: u64, numInstances: index, buildFlags: u8): void;
-        @slot(46) convertCoopVecMatrices(convertDescs: Ref<ConvertMatrixLayoutDesc> | null, numDescs: index): void;
-        @slot(47) beginTimerQuery(query: ITimerQuery | null): void;
-        @slot(48) endTimerQuery(query: ITimerQuery | null): void;
-        @slot(49) beginMarker(name: string | null): void;
-        @slot(50) endMarker(): void;
-        @slot(51) setEnableAutomaticBarriers(enable: boolean): void;
-        @slot(52) setResourceStatesForBindingSet(bindingSet: IBindingSet | null): void;
-        @cppname("void nvrhi::ICommandList::setResourceStatesForFramebuffer(class nvrhi::IFramebuffer*)") setResourceStatesForFramebuffer(framebuffer: IFramebuffer | null): void;
-        @slot(53) setEnableUavBarriersForTexture(texture: ITexture | null, enableBarriers: boolean): void;
-        @slot(54) setEnableUavBarriersForBuffer(buffer: IBuffer | null, enableBarriers: boolean): void;
-        @slot(55) beginTrackingTextureState(texture: ITexture | null, subresources: TextureSubresourceSet, stateBits: u32): void;
-        @slot(56) beginTrackingBufferState(buffer: IBuffer | null, stateBits: u32): void;
-        @slot(57) setTextureState(texture: ITexture | null, subresources: TextureSubresourceSet, stateBits: u32): void;
-        @slot(58) setBufferState(buffer: IBuffer | null, stateBits: u32): void;
-        @slot(59) setAccelStructState(as: IAccelStruct | null, stateBits: u32): void;
-        @slot(60) setPermanentTextureState(texture: ITexture | null, stateBits: u32): void;
-        @slot(61) setPermanentBufferState(buffer: IBuffer | null, stateBits: u32): void;
-        @slot(62) commitBarriers(): void;
-        @slot(63) getTextureSubresourceState(texture: ITexture | null, arraySlice: u32, mipLevel: u32): u32;
-        @slot(64) getBufferState(buffer: IBuffer | null): u32;
-        @slot(65) getDevice(): IDevice;
-        @slot(66) getDesc(): Ref<CommandListParameters>;
-        @slot(67) getInternalMemoryUsage(): [scratchBytes: u64, uploadBytes: u64];
-    }
+export type vector<T> = [_Mypair: [_Myval2: [_Myfirst: Ref<T> | null, _Mylast: Ref<T> | null, _Myend: Ref<T> | null]]];
+export type static_vector8<T> = [_Elems: [_0: T, _1: T, _2: T, _3: T, _4: T, _5: T, _6: T, _7: T], current_size: index];
+export type static_vector16<T> = [_Elems: [_0: T, _1: T, _2: T, _3: T, _4: T, _5: T, _6: T, _7: T, _8: T, _9: T, _10: T, _11: T, _12: T, _13: T, _14: T, _15: T], current_size: index];
+export type Object_ = [integer: u64];
+export type MemoryRequirements = [size: u64, alignment: u64];
+export type Color = [r: f32, g: f32, b: f32, a: f32];
+export type Viewport = [minX: f32, maxX: f32, minY: f32, maxY: f32, minZ: f32, maxZ: f32];
+export type Rect = [minX: s32, maxX: s32, minY: s32, maxY: s32];
+export type HeapDesc = [capacity: u64, type: u8, debugName: basic_string_char];
+export type ComponentMapping = [r: u8, g: u8, b: u8, a: u8];
+export type TextureDesc = [width: u32, height: u32, depth: u32, arraySize: u32, mipLevels: u32, sampleCount: u32, sampleQuality: u32, format: u8, dimension: u8, debugName: basic_string_char, defaultComponentMapping: ComponentMapping, isShaderResource: boolean, isRenderTarget: boolean, isUAV: boolean, isTypeless: boolean, isShadingRateSurface: boolean, sharedResourceFlags: u32, isVirtual: boolean, isTiled: boolean, clearValue: Color, useClearValue: boolean, initialState: u32, keepInitialState: boolean];
+export type TextureSlice = [x: u32, y: u32, z: u32, width: u32, height: u32, depth: u32, mipLevel: u32, arraySlice: u32];
+export type TextureSubresourceSet = [baseMipLevel: u32, numMipLevels: u32, baseArraySlice: u32, numArraySlices: u32];
+export type TiledTextureCoordinate = [mipLevel: u16, arrayLevel: u16, x: u32, y: u32, z: u32];
+export type TiledTextureRegion = [tilesNum: u32, width: u32, height: u32, depth: u32];
+export type TextureTilesMapping = [tiledTextureCoordinates: Ref<TiledTextureCoordinate> | null, tiledTextureRegions: Ref<TiledTextureRegion> | null, byteOffsets: Ref<u64> | null, numTextureRegions: u32, heap: IHeap | null];
+export type PackedMipDesc = [numStandardMips: u32, numPackedMips: u32, numTilesForPackedMips: u32, startTileIndexInOverallResource: u32];
+export type TileShape = [widthInTexels: u32, heightInTexels: u32, depthInTexels: u32];
+export type SubresourceTiling = [widthInTiles: u32, heightInTiles: u32, depthInTiles: u32, startTileIndexInOverallResource: u32];
+export type SamplerFeedbackTextureDesc = [samplerFeedbackFormat: u8, samplerFeedbackMipRegionX: u32, samplerFeedbackMipRegionY: u32, samplerFeedbackMipRegionZ: u32, initialState: u32, keepInitialState: boolean];
+export type VertexAttributeDesc = [name: basic_string_char, format: u8, arraySize: u32, bufferIndex: u32, offset: u32, elementStride: u32, isInstanced: boolean];
+export type BufferDesc = [byteSize: u64, structStride: u32, maxVersions: u32, debugName: basic_string_char, format: u8, canHaveUAVs: boolean, canHaveTypedViews: boolean, canHaveRawViews: boolean, isVertexBuffer: boolean, isIndexBuffer: boolean, isConstantBuffer: boolean, isDrawIndirectArgs: boolean, isAccelStructBuildInput: boolean, isAccelStructStorage: boolean, isShaderBindingTable: boolean, isVolatile: boolean, isVirtual: boolean, initialState: u32, keepInitialState: boolean, cpuAccess: u8, sharedResourceFlags: u32];
+export type CustomSemantic = [type: s32, name: basic_string_char];
+export type ShaderDesc = [shaderType: u16, debugName: basic_string_char, entryName: basic_string_char, hlslExtensionsUAV: s32, useSpecificShaderExt: boolean, numCustomSemantics: u32, pCustomSemantics: Ref<CustomSemantic> | null, fastGSFlags: u8, pCoordinateSwizzling: Ref<u32> | null];
+export type ShaderSpecialization = [constantID: u32, value: u32];
+export type BlendState = [targets: [_0: RenderTarget, _1: RenderTarget, _2: RenderTarget, _3: RenderTarget, _4: RenderTarget, _5: RenderTarget, _6: RenderTarget, _7: RenderTarget], alphaToCoverageEnable: boolean, logicOpEnable: boolean, logicOp: u8, advancedBlendOp: s8, advancedSrcPremultiplied: boolean, advancedDstPremultiplied: boolean, advancedBlendOverlap: u8];
+export type RenderTarget = [blendEnable: boolean, srcBlend: u8, destBlend: u8, blendOp: u8, srcBlendAlpha: u8, destBlendAlpha: u8, blendOpAlpha: u8, colorWriteMask: u8];
+export type RasterState = [fillMode: u8, cullMode: u8, frontCounterClockwise: boolean, depthClipEnable: boolean, scissorEnable: boolean, multisampleEnable: boolean, antialiasedLineEnable: boolean, depthBias: s32, depthBiasClamp: f32, slopeScaledDepthBias: f32, forcedSampleCount: u8, programmableSamplePositionsEnable: boolean, conservativeRasterEnable: boolean, conservativeRasterExtraOverestimation: f32, quadFillEnable: boolean, samplePositionsX: [_0: s8, _1: s8, _2: s8, _3: s8, _4: s8, _5: s8, _6: s8, _7: s8, _8: s8, _9: s8, _10: s8, _11: s8, _12: s8, _13: s8, _14: s8, _15: s8], samplePositionsY: [_0: s8, _1: s8, _2: s8, _3: s8, _4: s8, _5: s8, _6: s8, _7: s8, _8: s8, _9: s8, _10: s8, _11: s8, _12: s8, _13: s8, _14: s8, _15: s8], lineRasterizationMode: u8, lineWidth: f32, lineStippleEnable: boolean, lineStippleFactor: u32, lineStipplePattern: u16];
+export type DepthStencilState = [depthTestEnable: boolean, depthWriteEnable: boolean, depthFunc: u8, stencilEnable: boolean, stencilReadMask: u8, stencilWriteMask: u8, stencilRefValue: u8, dynamicStencilRef: boolean, frontFaceStencil: StencilOpDesc, backFaceStencil: StencilOpDesc, depthBoundsTestEnable: boolean];
+export type StencilOpDesc = [failOp: u8, depthFailOp: u8, passOp: u8, stencilFunc: u8];
+export type ViewportState = [viewports: static_vector16<Viewport>, scissorRects: static_vector16<Rect>];
+export type SamplerDesc = [borderColor: Color, maxAnisotropy: f32, mipBias: f32, minFilter: boolean, magFilter: boolean, mipFilter: boolean, addressU: u8, addressV: u8, addressW: u8, reductionType: u8, minLod: f32, maxLod: f32, comparisonFunc: u8];
+export type FramebufferAttachment = [texture: ITexture | null, subresources: TextureSubresourceSet, format: u8, isReadOnly: boolean];
+export type FramebufferDesc = [colorAttachments: static_vector8<FramebufferAttachment>, depthAttachment: FramebufferAttachment, shadingRateAttachment: FramebufferAttachment, colorResolveAttachments: static_vector8<FramebufferAttachment>, depthResolveAttachment: FramebufferAttachment, depthResolveMode: u8];
+export type FramebufferInfo = [colorFormats: static_vector8<u8>, depthFormat: u8, sampleCount: u32, sampleQuality: u32];
+export type FramebufferInfoEx = [colorFormats: static_vector8<u8>, depthFormat: u8, sampleCount: u32, sampleQuality: u32, _pad: [_0: u32], width: u32, height: u32, arraySize: u32];
+export type OpacityMicromapUsageCount = [count: u32, subdivisionLevel: u32, format: s32];
+export type OpacityMicromapDesc = [debugName: basic_string_char, trackLiveness: boolean, flags: u8, counts: vector<OpacityMicromapUsageCount>, inputBuffer: IBuffer | null, inputBufferOffset: u64, perOmmDescs: IBuffer | null, perOmmDescsOffset: u64];
+export type GeometryTriangles = [indexBuffer: IBuffer | null, vertexBuffer: IBuffer | null, indexFormat: u8, vertexFormat: u8, indexOffset: u64, vertexOffset: u64, indexCount: u32, vertexCount: u32, vertexStride: u32, opacityMicromap: IOpacityMicromap | null, ommIndexBuffer: IBuffer | null, ommIndexBufferOffset: u64, ommIndexFormat: u8, pOmmUsageCounts: Ref<OpacityMicromapUsageCount> | null, numOmmUsageCounts: u32];
+export type GeometryDesc = [geometryData: GeometryTriangles, useTransform: boolean, transform: [_0: f32, _1: f32, _2: f32, _3: f32, _4: f32, _5: f32, _6: f32, _7: f32, _8: f32, _9: f32, _10: f32, _11: f32], flags: u8, geometryType: u8];
+export type InstanceDesc = [transform: [_0: f32, _1: f32, _2: f32, _3: f32, _4: f32, _5: f32, _6: f32, _7: f32, _8: f32, _9: f32, _10: f32, _11: f32], instanceID: [_0: u64], bottomLevelAS: IAccelStruct | null];
+export type AccelStructPrebuildInfo = [resultBytes: u64, scratchBytes: u64, updateScratchBytes: u64];
+export type AccelStructDesc = [topLevelMaxInstances: index, bottomLevelGeometries: vector<GeometryDesc>, buildFlags: u8, debugName: basic_string_char, trackLiveness: boolean, isTopLevel: boolean, isVirtual: boolean];
+export type OperationMoveParams = [type: u8, maxBytes: u32];
+export type OperationClasBuildParams = [vertexFormat: u8, maxGeometryIndex: u32, maxUniqueGeometryCount: u32, maxTriangleCount: u32, maxVertexCount: u32, maxTotalTriangleCount: u32, maxTotalVertexCount: u32, minPositionTruncateBitCount: u32, maxOpacityMicromapIndexCount: u32, indexFormat: u8];
+export type OperationBlasBuildParams = [maxClasPerBlasCount: u32, maxTotalClasCount: u32];
+export type OperationParams = [maxArgCount: u32, type: u8, mode: u8, flags: u8, move: OperationMoveParams, clas: OperationClasBuildParams, blas: OperationBlasBuildParams];
+export type OperationDesc = [params: OperationParams, scratchSizeInBytes: u64, inIndirectArgCountBuffer: IBuffer | null, inIndirectArgCountOffsetInBytes: u64, inIndirectArgsBuffer: IBuffer | null, inIndirectArgsOffsetInBytes: u64, inOutAddressesBuffer: IBuffer | null, inOutAddressesOffsetInBytes: u64, outSizesBuffer: IBuffer | null, outSizesOffsetInBytes: u64, outAccelerationStructuresBuffer: IBuffer | null, outAccelerationStructuresOffsetInBytes: u64];
+export type BindingLayoutItem = [slot: u32, type: [_0: u32]];
+export type VulkanBindingOffsets = [shaderResource: u32, sampler: u32, constantBuffer: u32, unorderedAccess: u32];
+export type BindingLayoutDesc = [visibility: u16, registerSpace: u32, registerSpaceIsDescriptorSet: boolean, bindings: vector<BindingLayoutItem>, bindingOffsets: VulkanBindingOffsets];
+export type BindlessLayoutDesc = [visibility: u16, firstSlot: u32, maxCapacity: u32, registerSpaces: static_vector16<BindingLayoutItem>, layoutType: s32];
+export type BindingSetItem = [resourceHandle: IResource | null, slot: u32, arrayElement: u32, type: [_0: u32], overrideComponentMapping: u16, unused2: u16, _union: [_0: u64, _1: u64]];
+export type BindingSetDesc = [bindings: vector<BindingSetItem>, trackLiveness: boolean];
+export type SinglePassStereoState = [enabled: boolean, independentViewportMask: boolean, renderTargetIndexOffset: u16];
+export type RenderState = [blendState: BlendState, depthStencilState: DepthStencilState, rasterState: RasterState, singlePassStereo: SinglePassStereoState];
+export type VariableRateShadingState = [enabled: boolean, shadingRate: u8, pipelinePrimitiveCombiner: u8, imageCombiner: u8];
+export type GraphicsPipelineDesc = [primType: u8, patchControlPoints: u32, inputLayout: RefCountPtr<IInputLayout>, VS: RefCountPtr<IShader>, HS: RefCountPtr<IShader>, DS: RefCountPtr<IShader>, GS: RefCountPtr<IShader>, PS: RefCountPtr<IShader>, renderState: RenderState, shadingRateState: VariableRateShadingState, bindingLayouts: static_vector8<RefCountPtr<IBindingLayout>>, primitiveRestartIndexFormat: u8];
+export type ComputePipelineDesc = [CS: RefCountPtr<IShader>, bindingLayouts: static_vector8<RefCountPtr<IBindingLayout>>];
+export type MeshletPipelineDesc = [primType: u8, AS: RefCountPtr<IShader>, MS: RefCountPtr<IShader>, PS: RefCountPtr<IShader>, renderState: RenderState, bindingLayouts: static_vector8<RefCountPtr<IBindingLayout>>];
+export type VertexBufferBinding = [buffer: IBuffer | null, slot: u32, offset: u64];
+export type IndexBufferBinding = [buffer: IBuffer | null, format: u8, offset: u32];
+export type GraphicsState = [pipeline: IGraphicsPipeline | null, framebuffer: IFramebuffer | null, viewport: ViewportState, shadingRateState: VariableRateShadingState, blendConstantColor: Color, dynamicStencilRefValue: u8, depthBoundsMin: f32, depthBoundsMax: f32, bindings: static_vector8<IBindingSet | null>, vertexBuffers: static_vector16<VertexBufferBinding>, indexBuffer: IndexBufferBinding, indirectParams: IBuffer | null, indirectCountBuffer: IBuffer | null];
+export type DrawArguments = [vertexCount: u32, instanceCount: u32, startIndexLocation: u32, startVertexLocation: u32, startInstanceLocation: u32];
+export type ComputeState = [pipeline: IComputePipeline | null, bindings: static_vector8<IBindingSet | null>, indirectParams: IBuffer | null];
+export type MeshletState = [pipeline: IMeshletPipeline | null, framebuffer: IFramebuffer | null, viewport: ViewportState, blendConstantColor: Color, dynamicStencilRefValue: u8, bindings: static_vector8<IBindingSet | null>, indirectParams: IBuffer | null, indirectCountBuffer: IBuffer | null];
+export type PipelineShaderDesc = [exportName: basic_string_char, shader: RefCountPtr<IShader>, bindingLayout: RefCountPtr<IBindingLayout>];
+export type PipelineHitGroupDesc = [exportName: basic_string_char, closestHitShader: RefCountPtr<IShader>, anyHitShader: RefCountPtr<IShader>, intersectionShader: RefCountPtr<IShader>, bindingLayout: RefCountPtr<IBindingLayout>, isProceduralPrimitive: boolean];
+export type PipelineDesc = [shaders: vector<PipelineShaderDesc>, hitGroups: vector<PipelineHitGroupDesc>, globalBindingLayouts: static_vector8<RefCountPtr<IBindingLayout>>, maxPayloadSize: u32, maxAttributeSize: u32, maxRecursionDepth: u32, hlslExtensionsUAV: s32, allowOpacityMicromaps: boolean, allowClusters: boolean];
+export type ShaderTableDesc = [isCached: boolean, maxEntries: u32, debugName: basic_string_char];
+export type State = [shaderTable: IShaderTable | null, bindings: static_vector8<IBindingSet | null>];
+export type DispatchRaysArguments = [width: u32, height: u32, depth: u32];
+export type MatMulFormatCombo = [inputType: s32, inputInterpretation: s32, matrixInterpretation: s32, biasInterpretation: s32, outputType: s32, transposeSupported: boolean];
+export type MatrixLayoutDesc = [buffer: IBuffer | null, offset: u64, type: s32, layout: s32, size: index, stride: index];
+export type ConvertMatrixLayoutDesc = [src: MatrixLayoutDesc, dst: MatrixLayoutDesc, numRows: u32, numColumns: u32];
+export type CommandListParameters = [enableImmediateExecution: boolean, uploadChunkSize: index, scratchChunkSize: index, scratchMaxMemory: index, queueType: u8, lifetimeTracker: ICommandListLifetimeTracker | null];
+export type AftermathCrashDumpHelper = Opaque;
+export type _String_val__Simple_types_char = [_Bx: [_0: u64, _1: u64], _Mysize: index, _Myres: index];
+export type _Compressed_pair_allocator_char__String_val__Simple_types_char = [_Myval2: _String_val__Simple_types_char];
+export type basic_string_char = [_Mypair: _Compressed_pair_allocator_char__String_val__Simple_types_char];
+export type optional_ComponentMapping = [_union: [_0: u8, _1: u8, _2: u8, _3: u8], _Has_value: boolean];
+@cpp
+export class IResource { // nvrhi::IResource
+    @slot(1) AddRef(): u32;
+    @slot(2) Release(): u32;
+    @slot(3) GetRefCount(): u32;
+    @slot(4) getNativeObject(objectType: u32): NativeObject;
+    @slot(5) queryMemoryRequirements(outRequirements: Ref<MemoryRequirements>): boolean;
+}
+@cpp
+export class IHeap extends IResource { // nvrhi::IHeap
+    @slot(6) getDesc(): Ref<HeapDesc>;
+}
+@cpp
+export class ITexture extends IResource { // nvrhi::ITexture
+    @slot(6) getDesc(): Ref<TextureDesc>;
+    @slot(7) getNativeView(objectType: u32, format: u8, subresources: TextureSubresourceSet, dimension: u8, isReadOnlyDSV: boolean, overrideComponentMapping: optional_ComponentMapping): NativeObject;
+}
+@cpp
+export class IStagingTexture extends IResource { // nvrhi::IStagingTexture
+    @slot(6) getDesc(): Ref<TextureDesc>;
+}
+@cpp
+export class ISamplerFeedbackTexture extends IResource { // nvrhi::ISamplerFeedbackTexture
+    @slot(6) getDesc(): Ref<SamplerFeedbackTextureDesc>;
+    @cppnontrivial
+    @slot(7) getPairedTexture(): RefCountPtr<Opaque>;
+}
+@cpp
+export class IInputLayout extends IResource { // nvrhi::IInputLayout
+    @slot(6) getNumAttributes(): u32;
+    @slot(7) getAttributeDesc(index: u32): Ref<VertexAttributeDesc>;
+}
+@cpp
+export class IBuffer extends IResource { // nvrhi::IBuffer
+    @slot(6) getDesc(): Ref<BufferDesc>;
+    @slot(7) getGpuVirtualAddress(): u64;
+}
+@cpp
+export class IShader extends IResource { // nvrhi::IShader
+    @slot(6) getDesc(): Ref<ShaderDesc>;
+    @slot(7) getBytecode(ppBytecode: Ref<Opaque | null> | null, pSize: Ref<index> | null): void;
+}
+@cpp
+export class IShaderLibrary extends IResource { // nvrhi::IShaderLibrary
+    @slot(6) getBytecode(ppBytecode: Ref<Opaque | null> | null, pSize: Ref<index> | null): void;
+    @cppnontrivial
+    @slot(7) getShader(entryName: string | null, shaderType: u16): RefCountPtr<Opaque>;
+}
+@cpp
+export class ISampler extends IResource { // nvrhi::ISampler
+    @slot(6) getDesc(): Ref<SamplerDesc>;
+}
+@cpp
+export class IFramebuffer extends IResource { // nvrhi::IFramebuffer
+    @slot(6) getDesc(): Ref<FramebufferDesc>;
+    @slot(7) getFramebufferInfo(): Ref<FramebufferInfoEx>;
+}
+@cpp
+export class IOpacityMicromap extends IResource { // nvrhi::rt::IOpacityMicromap
+    @slot(6) getDesc(): Ref<OpacityMicromapDesc>;
+    @slot(7) isCompacted(): boolean;
+    @slot(8) getDeviceAddress(): u64;
+}
+@cpp
+export class IAccelStruct extends IResource { // nvrhi::rt::IAccelStruct
+    @slot(6) getDesc(): Ref<AccelStructDesc>;
+    @slot(7) isCompacted(): boolean;
+    @slot(8) getDeviceAddress(): u64;
+}
+@cpp
+export class IBindingLayout extends IResource { // nvrhi::IBindingLayout
+    @slot(6) getDesc(): Ref<BindingLayoutDesc>;
+    @slot(7) getBindlessDesc(): Ref<BindlessLayoutDesc>;
+}
+@cpp
+export class IBindingSet extends IResource { // nvrhi::IBindingSet
+    @slot(6) getDesc(): Ref<BindingSetDesc>;
+    @slot(7) getLayout(): IBindingLayout;
+}
+@cpp
+export class IDescriptorTable extends IBindingSet { // nvrhi::IDescriptorTable
+    @slot(8) getCapacity(): u32;
+    @slot(9) getFirstDescriptorIndexInHeap(): u32;
+}
+@cpp
+export class IGraphicsPipeline extends IResource { // nvrhi::IGraphicsPipeline
+    @slot(6) getDesc(): Ref<GraphicsPipelineDesc>;
+    @slot(7) getFramebufferInfo(): Ref<FramebufferInfo>;
+}
+@cpp
+export class IComputePipeline extends IResource { // nvrhi::IComputePipeline
+    @slot(6) getDesc(): Ref<ComputePipelineDesc>;
+}
+@cpp
+export class IMeshletPipeline extends IResource { // nvrhi::IMeshletPipeline
+    @slot(6) getDesc(): Ref<MeshletPipelineDesc>;
+    @slot(7) getFramebufferInfo(): Ref<FramebufferInfo>;
+}
+@cpp
+export class IEventQuery extends IResource { // nvrhi::IEventQuery
+}
+@cpp
+export class ITimerQuery extends IResource { // nvrhi::ITimerQuery
+}
+@cpp
+export class IPipeline extends IResource { // nvrhi::rt::IPipeline
+    @slot(6) getDesc(): Ref<PipelineDesc>;
+    @cppnontrivial
+    @slot(7) createShaderTable(desc: Ref<ShaderTableDesc>): RefCountPtr<Opaque>;
+}
+@cpp
+export class IShaderTable extends IResource { // nvrhi::rt::IShaderTable
+    @slot(6) getDesc(): Ref<ShaderTableDesc>;
+    @slot(7) getNumEntries(): u32;
+    @slot(8) getPipeline(): IPipeline;
+    @slot(9) setRayGenerationShader(exportName: string | null, bindings: IBindingSet | null): void;
+    @slot(10) addMissShader(exportName: string | null, bindings: IBindingSet | null): s32;
+    @slot(11) addHitGroup(exportName: string | null, bindings: IBindingSet | null): s32;
+    @slot(12) addCallableShader(exportName: string | null, bindings: IBindingSet | null): s32;
+    @slot(13) clearMissShaders(): void;
+    @slot(14) clearHitShaders(): void;
+    @slot(15) clearCallableShaders(): void;
+}
+@cpp
+export class IMessageCallback { // nvrhi::IMessageCallback
+    @slot(1) message(severity: u8, messageText: string | null): void;
+}
+@cpp
+export class IDevice extends IResource { // nvrhi::IDevice
+    @cppnontrivial
+    @slot(6) createHeap(d: Ref<HeapDesc>): RefCountPtr<Opaque>;
+    @slot(7) queryTopLevelAccelStructPrebuildInfo(desc: Ref<AccelStructDesc>, instanceCount: u32, outInfo: Ref<AccelStructPrebuildInfo>): boolean;
+    @cppnontrivial
+    @slot(8) createTexture(d: Ref<TextureDesc>): RefCountPtr<Opaque>;
+    @slot(9) getTextureMemoryRequirements(texture: ITexture | null): [size: u64, alignment: u64];
+    @slot(10) bindTextureMemory(texture: ITexture | null, heap: IHeap | null, offset: u64): boolean;
+    @cppnontrivial
+    @slot(11) createHandleForNativeTexture(objectType: u32, texture: Object_, desc: Ref<TextureDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(12) createStagingTexture(d: Ref<TextureDesc>, cpuAccess: u8): RefCountPtr<Opaque>;
+    @slot(13) mapStagingTexture(tex: IStagingTexture | null, slice: Ref<TextureSlice>, cpuAccess: u8, outRowPitch: Ref<index> | null): Opaque;
+    @slot(14) unmapStagingTexture(tex: IStagingTexture | null): void;
+    @slot(15) getTextureTiling(texture: ITexture | null, numTiles: Ref<u32> | null, desc: Ref<PackedMipDesc> | null, tileShape: Ref<TileShape> | null, subresourceTilingsNum: Ref<u32> | null, subresourceTilings: Ref<SubresourceTiling> | null): void;
+    @slot(16) updateTextureTileMappings(texture: ITexture | null, tileMappings: Ref<TextureTilesMapping> | null, numTileMappings: u32, executionQueue: u8): void;
+    @cppnontrivial
+    @slot(17) createSamplerFeedbackTexture(pairedTexture: ITexture | null, desc: Ref<SamplerFeedbackTextureDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(18) createSamplerFeedbackForNativeTexture(objectType: u32, texture: Object_, pairedTexture: ITexture | null): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(19) createBuffer(d: Ref<BufferDesc>): RefCountPtr<Opaque>;
+    @slot(20) mapBuffer(buffer: IBuffer | null, cpuAccess: u8): Opaque;
+    @slot(21) unmapBuffer(buffer: IBuffer | null): void;
+    @slot(22) getBufferMemoryRequirements(buffer: IBuffer | null): [size: u64, alignment: u64];
+    @slot(23) bindBufferMemory(buffer: IBuffer | null, heap: IHeap | null, offset: u64): boolean;
+    @cppnontrivial
+    @slot(24) createHandleForNativeBuffer(objectType: u32, buffer: Object_, desc: Ref<BufferDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(25) createShader(d: Ref<ShaderDesc>, binary: Opaque | null, binarySize: index): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(26) createShaderSpecialization(baseShader: IShader | null, constants: Ref<ShaderSpecialization> | null, numConstants: u32): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(27) createShaderLibrary(binary: Opaque | null, binarySize: index): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(28) createSampler(d: Ref<SamplerDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(29) createInputLayout(d: Ref<VertexAttributeDesc> | null, attributeCount: u32, vertexShader: IShader | null): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(30) createEventQuery(): RefCountPtr<Opaque>;
+    @slot(31) setEventQuery(query: IEventQuery | null, queue: u8): void;
+    @slot(32) pollEventQuery(query: IEventQuery | null): boolean;
+    @slot(33) waitEventQuery(query: IEventQuery | null): void;
+    @slot(34) resetEventQuery(query: IEventQuery | null): void;
+    @cppnontrivial
+    @slot(35) createTimerQuery(): RefCountPtr<Opaque>;
+    @slot(36) pollTimerQuery(query: ITimerQuery | null): boolean;
+    @slot(37) getTimerQueryTime(query: ITimerQuery | null): f32;
+    @slot(38) resetTimerQuery(query: ITimerQuery | null): void;
+    @slot(39) getGraphicsAPI(): u8;
+    @cppnontrivial
+    @slot(40) createFramebuffer(desc: Ref<FramebufferDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(42) createGraphicsPipeline(desc: Ref<GraphicsPipelineDesc>, fbinfo: Ref<FramebufferInfo>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(41) createGraphicsPipeline(desc: Ref<GraphicsPipelineDesc>, fb: IFramebuffer | null): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(43) createComputePipeline(desc: Ref<ComputePipelineDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(45) createMeshletPipeline(desc: Ref<MeshletPipelineDesc>, fbinfo: Ref<FramebufferInfo>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(44) createMeshletPipeline(desc: Ref<MeshletPipelineDesc>, fb: IFramebuffer | null): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(46) createRayTracingPipeline(desc: Ref<PipelineDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(47) createBindingLayout(desc: Ref<BindingLayoutDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(48) createBindlessLayout(desc: Ref<BindlessLayoutDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(49) createBindingSet(desc: Ref<BindingSetDesc>, layout: IBindingLayout | null): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(50) createDescriptorTable(layout: IBindingLayout | null): RefCountPtr<Opaque>;
+    @slot(51) resizeDescriptorTable(descriptorTable: IDescriptorTable | null, newSize: u32, keepContents: boolean): void;
+    @slot(52) writeDescriptorTable(descriptorTable: IDescriptorTable | null, item: Ref<BindingSetItem>): boolean;
+    @cppnontrivial
+    @slot(53) createOpacityMicromap(desc: Ref<OpacityMicromapDesc>): RefCountPtr<Opaque>;
+    @cppnontrivial
+    @slot(54) createAccelStruct(desc: Ref<AccelStructDesc>): RefCountPtr<Opaque>;
+    @slot(55) getAccelStructMemoryRequirements(as: IAccelStruct | null): [size: u64, alignment: u64];
+    @slot(56) getClusterOperationSizeInfo(params: Ref<OperationParams>): [resultMaxSizeInBytes: u64, scratchSizeInBytes: u64];
+    @slot(57) bindAccelStructMemory(as: IAccelStruct | null, heap: IHeap | null, offset: u64): boolean;
+    @cppnontrivial
+    @slot(58) createCommandList(params: Ref<CommandListParameters>): RefCountPtr<Opaque>;
+    @slot(59) executeCommandLists(pCommandLists: Ref<ICommandList | null> | null, numCommandLists: index, executionQueue: u8): u64;
+    @slot(60) queueWaitForCommandList(waitQueue: u8, executionQueue: u8, instance: u64): void;
+    @slot(61) waitForIdle(): boolean;
+    @cppnontrivial
+    @slot(62) createCommandListLifetimeTracker(executionQueue: u8): RefCountPtr<Opaque>;
+    @slot(63) runGarbageCollection(): void;
+    @slot(64) queryFeatureSupport(feature: u8, pInfo: Opaque | null, infoSize: index): boolean;
+    @slot(65) queryFormatSupport(format: u8): u32;
+    @cppnontrivial
+    @slot(66) queryCoopVecFeatures(): [matMulFormats: vector<MatMulFormatCombo>, trainingFloat16: boolean, trainingFloat32: boolean];
+    @slot(67) queryCoopVecMatMulFormatSupport(combination: Ref<MatMulFormatCombo>): [supported: boolean, transposeSupported: boolean, emulatedInputs: boolean];
+    @slot(68) queryCoopVecTrainingFormatSupport(componentType: s32): [bufferTrainingSupported: boolean, threadOuterProductSupported: boolean, bufferAccumulateStoreSupported: boolean, groupSharedAccumulateStoreSupported: boolean];
+    @slot(69) getCoopVecMatrixSize(type: s32, layout: s32, rows: s32, columns: s32): index;
+    @slot(70) getNativeQueue(objectType: u32, queue: u8): NativeObject;
+    @slot(71) getMessageCallback(): IMessageCallback;
+    @slot(72) isAftermathEnabled(): boolean;
+    @slot(73) getAftermathCrashDumpHelper(): AftermathCrashDumpHelper;
+    // skipped: executeCommandList — inline method: no symbol to link against
+}
+@cpp
+export class ICommandListLifetimeTracker extends IResource { // nvrhi::ICommandListLifetimeTracker
+    @slot(6) runGarbageCollection(): void;
+}
+@cpp
+export class ICommandList extends IResource { // nvrhi::ICommandList
+    @slot(6) open(): void;
+    @slot(7) close(): void;
+    @slot(8) clearState(): void;
+    @slot(9) clearTextureFloat(t: ITexture | null, subresources: TextureSubresourceSet, clearColor: Ref<Color>): void;
+    @slot(10) clearDepthStencilTexture(t: ITexture | null, subresources: TextureSubresourceSet, clearDepth: boolean, depth: f32, clearStencil: boolean, stencil: u8): void;
+    @slot(11) clearTextureUInt(t: ITexture | null, subresources: TextureSubresourceSet, clearColor: u32): void;
+    @slot(14) copyTexture(dest: ITexture | null, destSlice: Ref<TextureSlice>, src: ITexture | null, srcSlice: Ref<TextureSlice>): void;
+    @slot(13) copyTexture(dest: IStagingTexture | null, destSlice: Ref<TextureSlice>, src: ITexture | null, srcSlice: Ref<TextureSlice>): void;
+    @slot(12) copyTexture(dest: ITexture | null, destSlice: Ref<TextureSlice>, src: IStagingTexture | null, srcSlice: Ref<TextureSlice>): void;
+    @slot(15) writeTexture(dest: ITexture | null, arraySlice: u32, mipLevel: u32, data: Opaque | null, rowPitch: index, depthPitch: index): void;
+    @slot(16) resolveTexture(dest: ITexture | null, dstSubresources: Ref<TextureSubresourceSet>, src: ITexture | null, srcSubresources: Ref<TextureSubresourceSet>): void;
+    @slot(17) writeBuffer(b: IBuffer | null, data: Opaque | null, dataSize: index, destOffsetBytes: u64): void;
+    @slot(18) clearBufferUInt(b: IBuffer | null, clearValue: u32): void;
+    @slot(19) copyBuffer(dest: IBuffer | null, destOffsetBytes: u64, src: IBuffer | null, srcOffsetBytes: u64, dataSizeBytes: u64): void;
+    @slot(20) clearSamplerFeedbackTexture(texture: ISamplerFeedbackTexture | null): void;
+    @slot(21) decodeSamplerFeedbackTexture(buffer: IBuffer | null, texture: ISamplerFeedbackTexture | null, format: u8): void;
+    @slot(22) setSamplerFeedbackTextureState(texture: ISamplerFeedbackTexture | null, stateBits: u32): void;
+    @slot(23) setPushConstants(data: Opaque | null, byteSize: index): void;
+    @slot(24) setGraphicsState(state: Ref<GraphicsState>): void;
+    @slot(25) draw(args: Ref<DrawArguments>): void;
+    @slot(26) drawIndexed(args: Ref<DrawArguments>): void;
+    @slot(27) drawIndirect(offsetBytes: u32, drawCount: u32): void;
+    @slot(28) drawIndexedIndirect(offsetBytes: u32, drawCount: u32): void;
+    @slot(29) drawIndexedIndirectCount(paramOffsetBytes: u32, countOffsetBytes: u32, maxDrawCount: u32): void;
+    @slot(30) setComputeState(state: Ref<ComputeState>): void;
+    @slot(31) dispatch(groupsX: u32, groupsY: u32, groupsZ: u32): void;
+    @slot(32) dispatchIndirect(offsetBytes: u32): void;
+    @slot(33) setMeshletState(state: Ref<MeshletState>): void;
+    @slot(34) dispatchMesh(groupsX: u32, groupsY: u32, groupsZ: u32): void;
+    @slot(35) dispatchMeshIndirect(offsetBytes: u32, maxDrawCount: u32): void;
+    @slot(36) dispatchMeshIndirectCount(paramOffsetBytes: u32, countOffsetBytes: u32, maxDrawCount: u32): void;
+    @slot(37) setRayTracingState(state: Ref<State>): void;
+    @slot(38) dispatchRays(args: Ref<DispatchRaysArguments>): void;
+    @slot(39) buildOpacityMicromap(omm: IOpacityMicromap | null, desc: Ref<OpacityMicromapDesc>): void;
+    @slot(40) buildBottomLevelAccelStruct(as: IAccelStruct | null, pGeometries: Ref<GeometryDesc> | null, numGeometries: index, buildFlags: u8): void;
+    @slot(41) compactBottomLevelAccelStructs(): void;
+    @slot(42) copyRaytracingAccelerationStructure(destination: IAccelStruct | null, source: IAccelStruct | null): void;
+    @slot(43) buildTopLevelAccelStruct(as: IAccelStruct | null, pInstances: Ref<InstanceDesc> | null, numInstances: index, buildFlags: u8): void;
+    @slot(44) executeMultiIndirectClusterOperation(desc: Ref<OperationDesc>): void;
+    @slot(45) buildTopLevelAccelStructFromBuffer(as: IAccelStruct | null, instanceBuffer: IBuffer | null, instanceBufferOffset: u64, numInstances: index, buildFlags: u8): void;
+    @slot(46) convertCoopVecMatrices(convertDescs: Ref<ConvertMatrixLayoutDesc> | null, numDescs: index): void;
+    @slot(47) beginTimerQuery(query: ITimerQuery | null): void;
+    @slot(48) endTimerQuery(query: ITimerQuery | null): void;
+    @slot(49) beginMarker(name: string | null): void;
+    @slot(50) endMarker(): void;
+    @slot(51) setEnableAutomaticBarriers(enable: boolean): void;
+    @slot(52) setResourceStatesForBindingSet(bindingSet: IBindingSet | null): void;
+    @cppname("void nvrhi::ICommandList::setResourceStatesForFramebuffer(class nvrhi::IFramebuffer*)") setResourceStatesForFramebuffer(framebuffer: IFramebuffer | null): void;
+    @slot(53) setEnableUavBarriersForTexture(texture: ITexture | null, enableBarriers: boolean): void;
+    @slot(54) setEnableUavBarriersForBuffer(buffer: IBuffer | null, enableBarriers: boolean): void;
+    @slot(55) beginTrackingTextureState(texture: ITexture | null, subresources: TextureSubresourceSet, stateBits: u32): void;
+    @slot(56) beginTrackingBufferState(buffer: IBuffer | null, stateBits: u32): void;
+    @slot(57) setTextureState(texture: ITexture | null, subresources: TextureSubresourceSet, stateBits: u32): void;
+    @slot(58) setBufferState(buffer: IBuffer | null, stateBits: u32): void;
+    @slot(59) setAccelStructState(as: IAccelStruct | null, stateBits: u32): void;
+    @slot(60) setPermanentTextureState(texture: ITexture | null, stateBits: u32): void;
+    @slot(61) setPermanentBufferState(buffer: IBuffer | null, stateBits: u32): void;
+    @slot(62) commitBarriers(): void;
+    @slot(63) getTextureSubresourceState(texture: ITexture | null, arraySlice: u32, mipLevel: u32): u32;
+    @slot(64) getBufferState(buffer: IBuffer | null): u32;
+    @slot(65) getDevice(): IDevice;
+    @slot(66) getDesc(): Ref<CommandListParameters>;
+    @slot(67) getInternalMemoryUsage(): [scratchBytes: u64, uploadBytes: u64];
 }

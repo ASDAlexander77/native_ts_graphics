@@ -24,7 +24,7 @@ sources. This needs a tslang newer than pre-alpha99, whose tsbindgen lays out `s
 `static_vector` fields.
 
 ```ts
-import { nvrhi } from "../core/nvrhi";
+import * as nvrhi from "../core/nvrhi";
 
 const device = <nvrhi.IDevice>app.getNvrhiDevice();
 const commandList = nvrhi.createCommandList(device, nvrhi.commandListParameters());

@@ -1,7 +1,9 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
+    ImGuiFont, ImGuiPass, InputLayoutDesc, Program
+} from "../core/donut";
 
 namespace HdrDisplay {
     const WINDOW_TITLE = "D3D12 HDR sample";

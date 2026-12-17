@@ -1,11 +1,14 @@
-// donut.ts (the class wrappers over donut_interop.d.ts) comes in through input_pass.ts: tslang
-// would load it twice if this file referenced it too.
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
 import { SdkMesh } from "../core/sdk_mesh";
 import { transpose, inverse, cross3, dot3, normalize3, multiplyF32 } from "../core/matrix";
 import { formatFixed } from "../core/text_format";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
+    ImGuiFont, InputLayoutDesc, Program, RawMemory, RtPipelineDesc, SceneAccelStructs, ShaderTable,
+    TriangleBlas
+} from "../core/donut";
 
 namespace RaytracingAo {
     // Test mode: the frames rendered.
