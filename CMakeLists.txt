@@ -1778,6 +1778,17 @@ add_tslang_example_test(golden_line_nri SUFFIX cab ARGS -clock 0 -shot cab)
 # (the HUD and the settings panel, ImGui: every part of the HUD shown at once)
 add_tslang_example_test(golden_line_nri SUFFIX hud ARGS -clock 0 -hud)
 
+# golden_line_nri_vr: a copy of golden_line_nri, to become the ride on a standalone Meta Quest (OpenXR).
+add_tslang_nri_example(golden_line_nri_vr SOURCE examples/golden_line_nri_vr/golden_line_nri_vr.ts SHADERS golden_line_shaders DONUT_SHADERS
+    core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts core/nri_gpu_profiler.ts core/text_format.ts
+    examples/golden_line/web_audio.cpp MEDIA golden_line fonts/OpenSans)
+if (ANDROID)
+    target_link_libraries(golden_line_nri_vr_app PRIVATE ${CMAKE_DL_LIBS})
+else()
+    target_link_libraries(golden_line_nri_vr PRIVATE ${WEB_AUDIO_LIBRARIES})
+endif()
+add_tslang_example_test(golden_line_nri_vr)
+
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(
     TARGET meshlets_shaders
