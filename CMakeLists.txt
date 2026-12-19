@@ -1751,6 +1751,19 @@ endfunction()
 add_tslang_nri_example(basic_triangle_nri SHADERS basic_triangle_shaders core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(basic_triangle_nri)
 
+# Layer-based multiview with NRI: one draw into both layers of a 2-layer target (golden_line_nri_vr's
+# eyes). SV_ViewID needs shader model 6.1, so no DXBC.
+donut_compile_shaders(
+    TARGET multiview_nri_shaders
+    PROJECT_NAME "Multiview NRI"
+    CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multiview_nri.cfg
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multiview_nri.hlsl
+    DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/multiview_nri/dxil
+    SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/multiview_nri/spirv
+)
+add_tslang_nri_example(multiview_nri SHADERS multiview_nri_shaders core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_example_test(multiview_nri)
+
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
 # examples/golden_line are shared).
 # (Donut's blit, shaders/framework, fills the train's textures' mip chains as Donut's TextureCache does.)

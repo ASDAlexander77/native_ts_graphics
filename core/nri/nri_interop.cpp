@@ -192,6 +192,8 @@ namespace
         nri::PrimitiveRestart primitiveRestart = nri::PrimitiveRestart::DISABLED;
         // The streams stepped per instance (Nri_PipelineDescSetInstanceStream), not per vertex.
         std::vector<uint16_t> instanceStreams;
+        // Nri_PipelineDescSetViewMask: layer-based multiview's views (0: none).
+        uint32_t viewMask = 0;
     };
 
     // What Nri_CreatePipelineLayoutFromDesc makes a layout from: descriptor sets 0, 1, ..., each
@@ -1953,6 +1955,13 @@ extern "C"
         return (int)NRI.GetDeviceDesc(*device).memoryAlignment.uploadBufferTextureRow;
     }
 
+    // 1 when the device renders layer-based multiview (Nri_PipelineDescSetViewMask) of 2 views or more.
+    NRI_INTEROP_API int Nri_SupportsLayerMultiview(nri::Device* device)
+    {
+        const nri::DeviceDesc& desc = NRI.GetDeviceDesc(*device);
+        return desc.features.layerBasedMultiview && desc.other.viewMaxNum >= 2 ? 1 : 0;
+    }
+
     NRI_INTEROP_API nri::Queue* Nri_GetGraphicsQueue(nri::Device* device)
     {
         nri::Queue* queue = nullptr;
@@ -3331,13 +3340,33 @@ extern "C"
         NRI.CmdBarrier(*commandBuffer, barrierDesc);
     }
 
+    // The view mask the Nri_CmdBeginRendering* calls render with (Nri_CmdSetRenderingViewMask; 0: no
+    // multiview). One for all command buffers: the examples record on one thread.
+    static uint32_t g_RenderingViewMask = 0;
+
+    static void BeginRenderingWithViewMask(nri::CommandBuffer& commandBuffer, nri::AttachmentsDesc& desc)
+    {
+        desc.viewMask = g_RenderingViewMask;
+        NRI.CmdBeginRendering(commandBuffer, desc);
+    }
+
+    // Layer-based multiview: the Nri_CmdBeginRendering* calls after this one render the views of
+    // viewMask's bits (0b11: views 0 and 1, into layers 0 and 1 of the attachments, array views of
+    // that many layers or more) until it is set again; 0 renders without multiview. Pipelines drawn
+    // then are made with Nri_PipelineDescSetViewMask and the same mask.
+    NRI_INTEROP_API void Nri_CmdSetRenderingViewMask(nri::CommandBuffer* commandBuffer, int viewMask)
+    {
+        (void)commandBuffer;
+        g_RenderingViewMask = (uint32_t)viewMask;
+    }
+
     // Renders into one color attachment, a view Nri_CreateColorAttachmentView made.
     NRI_INTEROP_API void Nri_CmdBeginRendering(nri::CommandBuffer* commandBuffer, nri::Descriptor* colorAttachment)
     {
         nri::AttachmentsDesc desc = {};
         desc.colors = &colorAttachment;
         desc.colorNum = 1;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Renders into one color attachment and a depth attachment (a view Nri_CreateDepthAttachmentView
@@ -3349,7 +3378,7 @@ extern "C"
         desc.colors = &colorAttachment;
         desc.colorNum = 1;
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Renders into a depth attachment alone (Nri_CreateDepthAttachmentView's), e.g. a shadow map.
@@ -3357,7 +3386,7 @@ extern "C"
     {
         nri::AttachmentsDesc desc = {};
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     NRI_INTEROP_API void Nri_CmdEndRendering(nri::CommandBuffer* commandBuffer)
@@ -3376,7 +3405,7 @@ extern "C"
         desc.colorNum = color1 ? 2 : 1;
         desc.depthStencil = depthAttachment;
         desc.shadingRate = shadingRateAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Clears color attachment index (of those rendered into) within the rectangle (x, y, width,
@@ -3423,7 +3452,7 @@ extern "C"
         nri::AttachmentsDesc desc = {};
         desc.colors = colors;
         desc.colorNum = 3;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Renders into two color attachments (SV_Target0 and 1, Nri_CreateColorAttachmentView's views)
@@ -3436,7 +3465,7 @@ extern "C"
         desc.colors = colors;
         desc.colorNum = 2;
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Renders into three color attachments (SV_Target0 to 2, Nri_CreateColorAttachmentView's views)
@@ -3449,7 +3478,7 @@ extern "C"
         desc.colors = colors;
         desc.colorNum = 3;
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Clears the whole color attachment (between Nri_CmdBeginRendering and Nri_CmdEndRendering).
@@ -3477,7 +3506,7 @@ extern "C"
         desc.colors = colors;
         desc.colorNum = 4;
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Clears the whole color attachment index (of those a multi-color Nri_CmdBeginRendering* renders
@@ -3656,6 +3685,21 @@ extern "C"
     NRI_INTEROP_API void Nri_CmdDrawMeshTasks(nri::CommandBuffer* commandBuffer, int x, int y, int z)
     {
         NRI.CmdDrawMeshTasks(*commandBuffer, { (uint32_t)x, (uint32_t)y, (uint32_t)z });
+    }
+
+    // As Nri_CmdReadbackTextureToBuffer, of layer `layer` of a texture array.
+    NRI_INTEROP_API void Nri_CmdReadbackTextureLayerToBuffer(nri::CommandBuffer* commandBuffer, nri::Buffer* buffer, int rowPitch,
+        nri::Texture* texture, int width, int height, int layer)
+    {
+        nri::TextureDataLayoutDesc layout = {};
+        layout.rowPitch = (uint32_t)rowPitch;
+        nri::TextureRegionDesc region = {};
+        region.layerOffset = (nri::Dim_t)layer;
+        region.width = (nri::Dim_t)width;
+        region.height = (nri::Dim_t)height;
+        region.depth = 1;
+        region.planes = nri::PlaneBits::COLOR;
+        NRI.CmdReadbackTextureToBuffer(*commandBuffer, *buffer, layout, *texture, region);
     }
 
     // Copies the texture's top left width x height pixels (mip 0, layer 0), in NriTextureState.CopySource,
@@ -4186,6 +4230,14 @@ extern "C"
         desc->alphaToCoverage = enable != 0;
     }
 
+    // Layer-based multiview (Nri_SupportsLayerMultiview): the pipeline draws the views of viewMask's
+    // bits, each into its own layer, the shaders told which by SV_ViewID; drawn only between
+    // Nri_CmdSetRenderingViewMask(viewMask) and the next. 0 (the default): no multiview.
+    NRI_INTEROP_API void Nri_PipelineDescSetViewMask(PipelineDesc* desc, int viewMask)
+    {
+        desc->viewMask = (uint32_t)viewMask;
+    }
+
     // The color attachment's logic operation instead of blending (NriFeature.LogicOp; a UNORM or UINT
     // attachment, UINT on D3D12), in Vulkan's VkLogicOp order (0 CLEAR, 3 COPY, 5 NO_OP, 6 XOR ... 15
     // SET), as Vulkan-Samples' logic_op_dynamic_state picks it. NRI has no NO_OP: the attachment's
@@ -4276,6 +4328,11 @@ extern "C"
         pipelineDesc.outputMerger.depth = desc->depth;
         pipelineDesc.outputMerger.depthStencilFormat = desc->depthFormat;
         pipelineDesc.outputMerger.logicOp = desc->logicOp;
+        if (desc->viewMask != 0)
+        {
+            pipelineDesc.outputMerger.viewMask = desc->viewMask;
+            pipelineDesc.outputMerger.multiview = nri::Multiview::LAYER_BASED;
+        }
         pipelineDesc.rasterization.shadingRate = desc->shadingRate;
         pipelineDesc.rasterization.depthBias = desc->depthBias;
         // Multisampled attachments: every sample written, alpha to coverage if asked for.

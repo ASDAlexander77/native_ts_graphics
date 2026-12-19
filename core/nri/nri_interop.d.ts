@@ -540,7 +540,8 @@ type NriActiveCallback = (active: int) => void;
 // it's closed. Returns 0, or 1 if the command line or the initialization failed.
 // The command line is NRIFramework's (--api=D3D12, --debugAPI, --frameNum=<n>, --help, ...), with
 // the examples' options translated to it: -dx11, -dx12, -vk (--api), -debug (--debugAPI
-// --debugNRI), -test (renders testFrames frames, unfocused too, see Nri_IsTest), -testOutput <file>
+// --debugNRI), -test (renders testFrames frames, unfocused too, see Nri_IsTest), -hiddenWindow <n> (n
+// frames at the clock's pace in a window never shown), -windowSize <w> <h>, -testOutput <file>
 // (Nri_ReadBufferRGBA8 saves the frame it reads there, as PNG). V-sync is on.
 declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<string>, title: string, testFrames: int): int;
 // The window's size (1280 x 720 unless this is called, before Nri_RunSample).
@@ -622,6 +623,8 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_GetAdapterName(device: NriDeviceHandle): string;
 // The alignment of the rows of a texture read back into a buffer.
 @nodrops declare function Nri_GetUploadBufferTextureRowAlignment(device: NriDeviceHandle): int;
+// 1 when the device renders layer-based multiview (Nri_PipelineDescSetViewMask) of 2 views or more.
+@nodrops declare function Nri_SupportsLayerMultiview(device: NriDeviceHandle): int;
 @nodrops declare function Nri_GetGraphicsQueue(device: NriDeviceHandle): NriQueueHandle;
 // The device's compute queue, null if it has none.
 @nodrops declare function Nri_GetComputeQueue(device: NriDeviceHandle): NriQueueHandle | null;
@@ -950,6 +953,13 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Copies the texture's top left width x height pixels (in NriTextureState.CopySource) into the
 // buffer, rows rowPitch bytes apart (a multiple of Nri_GetUploadBufferTextureRowAlignment).
 @nodrops declare function Nri_CmdReadbackTextureToBuffer(commandBuffer: NriCommandBufferHandle, buffer: NriBufferHandle, rowPitch: int, texture: NriTextureHandle, width: int, height: int): void;
+// As Nri_CmdReadbackTextureToBuffer, of layer `layer` of a texture array.
+@nodrops declare function Nri_CmdReadbackTextureLayerToBuffer(commandBuffer: NriCommandBufferHandle, buffer: NriBufferHandle, rowPitch: int, texture: NriTextureHandle, width: int, height: int, layer: int): void;
+// Layer-based multiview: the Nri_CmdBeginRendering* calls after this one render the views of viewMask's
+// bits (0b11: views 0 and 1, into layers 0 and 1 of the attachments, views of that many layers or more)
+// until it is set again; 0 renders without multiview. Pipelines drawn then are made with
+// Nri_PipelineDescSetViewMask and the same mask.
+@nodrops declare function Nri_CmdSetRenderingViewMask(commandBuffer: NriCommandBufferHandle, viewMask: int): void;
 // Copies the buffer's bytes from offset (a multiple of 512), rows rowPitch bytes apart (a multiple of
 // Nri_GetUploadBufferTextureRowAlignment), into the texture's top left width x height pixels (mip 0, in
 // NriTextureState.CopyDestination): a texture rewritten every frame from a queued frame's own upload buffer.
@@ -1106,6 +1116,10 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Alpha to coverage (with more than one sample): the pixel shader's alpha (of the first color
 // attachment) becomes the share of the pixel's samples written. Off by default.
 @nodrops declare function Nri_PipelineDescSetAlphaToCoverage(desc: NriPipelineDescHandle, enable: int): void;
+// Layer-based multiview (Nri_SupportsLayerMultiview): the pipeline draws the views of viewMask's bits,
+// each into its own layer, the shaders told which by SV_ViewID; drawn only between
+// Nri_CmdSetRenderingViewMask(viewMask) and the next. 0 (the default): no multiview.
+@nodrops declare function Nri_PipelineDescSetViewMask(desc: NriPipelineDescHandle, viewMask: int): void;
 // The color attachment's logic operation instead of blending (NriFeature.LogicOp; a UNORM or UINT
 // attachment, UINT on D3D12), in Vulkan's VkLogicOp order (0 CLEAR, 3 COPY, 5 NO_OP ... 15 SET).
 // NRI has no NO_OP: the attachment's color writes are turned off instead (the same result).

@@ -986,6 +986,12 @@ export class NriCommandBuffer {
         Nri_CmdEndRendering(this.handle);
     }
 
+    // As Nri_CmdReadbackTextureToBuffer, of layer `layer` of a texture array.
+    // (Nri_CmdReadbackTextureLayerToBuffer)
+    readbackTextureLayerToBuffer(buffer: NriBuffer, rowPitch: int, texture: NriTexture, width: int, height: int, layer: int) {
+        Nri_CmdReadbackTextureLayerToBuffer(this.handle, buffer.handle, rowPitch, texture.handle, width, height, layer);
+    }
+
     // Copies the texture's top left width x height pixels (in NriTextureState.CopySource) into the
     // buffer, rows rowPitch bytes apart (a multiple of Nri_GetUploadBufferTextureRowAlignment).
     // (Nri_CmdReadbackTextureToBuffer)
@@ -1071,6 +1077,15 @@ export class NriCommandBuffer {
     // (Nri_CmdSetRayTracingPipelineLayout)
     setRayTracingPipelineLayout(pipelineLayout: NriPipelineLayout) {
         Nri_CmdSetRayTracingPipelineLayout(this.handle, pipelineLayout.handle);
+    }
+
+    // Layer-based multiview: the Nri_CmdBeginRendering* calls after this one render the views of viewMask's
+    // bits (0b11: views 0 and 1, into layers 0 and 1 of the attachments, views of that many layers or more)
+    // until it is set again; 0 renders without multiview. Pipelines drawn then are made with
+    // Nri_PipelineDescSetViewMask and the same mask.
+    // (Nri_CmdSetRenderingViewMask)
+    setRenderingViewMask(viewMask: int) {
+        Nri_CmdSetRenderingViewMask(this.handle, viewMask);
     }
 
     // Sets the graphics layout's root constants rootConstantIndex (in the order the layout added them)
@@ -2091,6 +2106,12 @@ export class NriDevice {
         return Nri_ReadTimestampIntervalMs(this.handle, buffer.handle, begin, end);
     }
 
+    // 1 when the device renders layer-based multiview (Nri_PipelineDescSetViewMask) of 2 views or more.
+    // (Nri_SupportsLayerMultiview)
+    supportsLayerMultiview(): int {
+        return Nri_SupportsLayerMultiview(this.handle);
+    }
+
     // (Nri_DeviceWaitIdle)
     waitIdle() {
         Nri_DeviceWaitIdle(this.handle);
@@ -2960,6 +2981,14 @@ export class NriPipelineDesc {
     // (Nri_PipelineDescSetTopology)
     setTopology(topology: NriTopology) {
         Nri_PipelineDescSetTopology(this.handle, topology);
+    }
+
+    // Layer-based multiview (Nri_SupportsLayerMultiview): the pipeline draws the views of viewMask's bits,
+    // each into its own layer, the shaders told which by SV_ViewID; drawn only between
+    // Nri_CmdSetRenderingViewMask(viewMask) and the next. 0 (the default): no multiview.
+    // (Nri_PipelineDescSetViewMask)
+    setViewMask(viewMask: int) {
+        Nri_PipelineDescSetViewMask(this.handle, viewMask);
     }
 
     // Triangles drawn as their edges (1) or filled (0, the default).
