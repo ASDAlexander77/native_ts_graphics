@@ -74,8 +74,9 @@ struct WaterVaryings
     float fade : FADE;
 };
 
-void water_vs(WaterVertex v, out WaterVaryings o)
+void water_vs(WaterVertex v, out WaterVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float3 world = v.position + float3(0, 0, draw.zOffset);
     o.position = mul(g.worldToClip, float4(world, 1));
     o.world = world;
@@ -121,8 +122,9 @@ float2 layerDrift(int k)
     return k == 0 ? wg.drift01.xy : k == 1 ? wg.drift01.zw : wg.drift2Flow.xy;
 }
 
-float4 water_ps(WaterVaryings i) : SV_Target
+float4 water_ps(WaterVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float3 world = i.world;
     float2 xz = world.xz;
     float3 toCamera = g.cameraPos.xyz - world;

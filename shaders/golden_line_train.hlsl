@@ -49,8 +49,9 @@ PaintVaryings placeVertex(float3 p, float3 n)
     return v;
 }
 
-void paint_vs(PaintVertex i, out PaintVaryings o)
+void paint_vs(PaintVertex i, out PaintVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     o = placeVertex(i.position, i.normal);
     o.color = i.color;
     o.surf = i.surf;
@@ -80,8 +81,9 @@ float2 lining(float4 panel)
 
 float luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 
-float4 paint_ps(PaintVaryings i) : SV_Target
+float4 paint_ps(PaintVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     float3 P = i.local;
     float4 surf = i.surf;
@@ -361,8 +363,9 @@ struct GlassVertex
     float4 gl : GL;           // window centre z, kind (0 saloon, 1 vestibule, 2 oval light), window id
 };
 
-void glass_vs(GlassVertex i, out PaintVaryings o)
+void glass_vs(GlassVertex i, out PaintVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     o = placeVertex(i.position, i.normal);
     o.surf = i.gl;
 }
@@ -418,8 +421,9 @@ void tableLamp(inout float3 o, float3 P, float3 D, float Dx, float side, float t
     o = lerp(o, silk, shadeMask);
 }
 
-float4 glass_ps(PaintVaryings i) : SV_Target
+float4 glass_ps(PaintVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject ob = loadObject(draw.object);
     float lamps = ob.lamps, skyOpen = ob.skyOpen, coachSeed = ob.extra.x;
     float4 info = i.surf;
@@ -638,14 +642,16 @@ struct LensVertex
     float3 color : COLOR;
 };
 
-void lens_vs(LensVertex i, out PaintVaryings o)
+void lens_vs(LensVertex i, out PaintVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     o = placeVertex(i.position, i.normal);
     o.color = i.color;
 }
 
-float4 lens_ps(PaintVaryings i) : SV_Target
+float4 lens_ps(PaintVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     float3 n = normalize(i.normal);
     float3 V = normalize(i.world - g.cameraPos.xyz);
@@ -673,8 +679,9 @@ struct HaloVaryings
     float clip : SV_ClipDistance0;
 };
 
-void halo_vs(uint id : SV_VertexID, out HaloVaryings v)
+void halo_vs(uint id : SV_VertexID, out HaloVaryings v GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     float2 corner = float2((id == 1 || id == 2 || id == 4) ? 1.0 : 0.0, (id == 2 || id == 4 || id == 5) ? 1.0 : 0.0);
     // the sprite's centre is the object's translation; its size is in haloColour.w
@@ -687,8 +694,9 @@ void halo_vs(uint id : SV_VertexID, out HaloVaryings v)
     v.clip = mirrorClip(wp);
 }
 
-float4 halo_ps(HaloVaryings i) : SV_Target
+float4 halo_ps(HaloVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     float r = length(i.uv - 0.5) * 2;
     float f = max(exp(r * r * -26) + exp(r * r * -5.5) * 0.16 - 0.0007, 0);
@@ -719,8 +727,9 @@ struct ContactVaryings
 };
 
 // draw.mode: the first row's slot; the object's extra: (front arc length from the first row, span)
-void contact_vs(uint id : SV_VertexID, out ContactVaryings v)
+void contact_vs(uint id : SV_VertexID, out ContactVaryings v GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     uint quad = id / 6, corner = id % 6;
     uint j = quad / (CONTACT_COLS - 1), i = quad % (CONTACT_COLS - 1);
@@ -738,8 +747,9 @@ void contact_vs(uint id : SV_VertexID, out ContactVaryings v)
     v.clip = mirrorClip(wp);
 }
 
-float4 contact_ps(ContactVaryings i) : SV_Target
+float4 contact_ps(ContactVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     float frontAt = o.extra.x, span = o.extra.y;
     float u = frontAt - i.along.x;    // metres behind the front buffer
@@ -796,8 +806,9 @@ struct SpillVaryings
     float clip : SV_ClipDistance0;
 };
 
-void spill_vs(uint id : SV_VertexID, out SpillVaryings v)
+void spill_vs(uint id : SV_VertexID, out SpillVaryings v GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     uint perSide = SPILL_SEGMENTS * 8 * 6;
     float s = id < perSide ? 1.0 : -1.0;
@@ -817,8 +828,9 @@ void spill_vs(uint id : SV_VertexID, out SpillVaryings v)
     v.clip = mirrorClip(wp);
 }
 
-float4 spill_ps(SpillVaryings i) : SV_Target
+float4 spill_ps(SpillVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     float3 P = i.local;
     float d = abs(P.x);

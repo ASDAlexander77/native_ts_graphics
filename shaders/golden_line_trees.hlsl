@@ -518,8 +518,9 @@ struct TreeVaryings
     float clip : SV_ClipDistance;
 };
 
-void tree_vs(TreeVertex v, uint instance : SV_InstanceID, out TreeVaryings o)
+void tree_vs(TreeVertex v, uint instance : SV_InstanceID, out TreeVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     Instance inst = readInstance(instance);
     float c = cos(inst.yaw);
     float s = sin(inst.yaw);
@@ -677,8 +678,9 @@ float sharpAlpha(float a, float cut)
     return saturate((a - cut) / max(fwidth(a), 0.02) + 0.5);
 }
 
-float4 leaf_ps(TreeVaryings i) : SV_Target
+float4 leaf_ps(TreeVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float4 t = t_foliage.Sample(s_clamp, i.uv);
     float alpha = coverageAlpha(sharpAlpha(t.a, 0.45), 0.5);
     if (alpha <= 0)
@@ -712,8 +714,9 @@ float4 leaf_ps(TreeVaryings i) : SV_Target
     return float4(shade(s, i.world, i.horizon), alpha);
 }
 
-float4 bark_ps(TreeVaryings i) : SV_Target
+float4 bark_ps(TreeVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     // (the strips sit side by side across u, which the original clamps)
     float2 uv = float2(clamp(i.uv.x, 0.5 / 1024, 1 - 0.5 / 1024), i.uv.y);
     float4 t = t_bark.Sample(s_wrap, uv);
@@ -761,8 +764,9 @@ struct ImpostorVertex
     float2 uv : TEXCOORD;
 };
 
-void impostor_vs(ImpostorVertex v, uint instance : SV_InstanceID, out ImpostorVaryings o)
+void impostor_vs(ImpostorVertex v, uint instance : SV_InstanceID, out ImpostorVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     Instance inst = readInstance(instance);
     float4 frame = protoFrame(inst.proto);
     float2 toCam = g.cameraPos.xz - inst.base.xz;
@@ -823,8 +827,9 @@ float outline(float4 crown, float cover)
     return max(max(core, foot), min(crownCut, saturate(cover * 2.4)));
 }
 
-float4 impostor_ps(ImpostorVaryings i) : SV_Target
+float4 impostor_ps(ImpostorVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float4 t = t_impostorAlbedo.Sample(s_clamp, i.uv);
     float4 nt = t_impostorNormal.Sample(s_clamp, i.uv);
     float alpha = sharpAlpha(t.a, 0.42);
