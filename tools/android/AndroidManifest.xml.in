@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- An example as a NativeActivity app: no Java code, the activity loads lib@NAME@.so (core/android_main.cpp).
-     Filled in by tools/package_apk.py. -->
+     Filled in by tools/package_apk.py (with the additions of its manifest-extra option, if given). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="@PACKAGE@"
     android:versionCode="@VERSION_CODE@"
     android:versionName="@VERSION_NAME@">
 
     <uses-sdk android:minSdkVersion="@MIN_SDK@" android:targetSdkVersion="@TARGET_SDK@" />
-@USES_FEATURES@
+@USES_FEATURES@@MANIFEST_TOP@
 
     <!-- The native library is stored uncompressed and page aligned, and loaded from the APK. -->
     <application
         android:label="@LABEL@"@APPLICATION_ATTRIBUTES@
         android:hasCode="false"
-        android:extractNativeLibs="false">
+        android:extractNativeLibs="false">@APPLICATION_CHILDREN@
 
         <!-- configChanges: a rotation, a resize or a settings change (font size, language, ...)
              reaches the app as a new window size or nothing, instead of recreating the activity.
@@ -26,11 +26,11 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale">
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale"@ACTIVITY_ATTRIBUTES@>
             <meta-data android:name="android.app.lib_name" android:value="@NAME@" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LAUNCHER" />@INTENT_FILTER@
             </intent-filter>
         </activity>
     </application>

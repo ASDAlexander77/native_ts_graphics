@@ -187,6 +187,12 @@ export class Nri {
         return Nri_SetupDonutPlanarShadowMap(dirX, dirY, dirZ, bounds, resolution, fadeRangeWorld, depthDst, shadowDst);
     }
 
+    // Sleeps this thread for ms milliseconds (a loop with nothing to do: an OpenXR session not running yet).
+    // (Nri_Sleep)
+    static sleep(ms: int) {
+        Nri_Sleep(ms);
+    }
+
     // Stores value's bits in a float slot: an int field of root constants kept in an f32 array.
     // (Nri_StoreInt32)
     static storeInt32(dst: Ref<f32>, value: int) {
@@ -198,6 +204,113 @@ export class Nri {
     // (Nri_UpdateShaderPrintfOutput)
     static updateShaderPrintfOutput(): int {
         return Nri_UpdateShaderPrintfOutput();
+    }
+
+    // The swapchain image to render into this frame (acquired, waited for): its index, or -1.
+    // (Nri_XrAcquireImage)
+    static xrAcquireImage(): int {
+        return Nri_XrAcquireImage();
+    }
+
+    // A frame waited for, begun and its views located: 1 render it; 0 don't (end it with 0); -1 none begun.
+    // (Nri_XrBeginFrame)
+    static xrBeginFrame(): int {
+        return Nri_XrBeginFrame();
+    }
+
+    // OpenXR (core/nri/nri_openxr.cpp): an immersive session on the device's Vulkan, for VR. The Khronos loader is
+    // loaded at run time (openxr_loader beside nri_interop). In this order: Nri_XrCreateInstance before the device
+    // (whose creation then adds the Vulkan extensions the runtime needs), Nri_XrCreateSession on it,
+    // Nri_XrCreateSwapchain; each frame Nri_XrPollEvents, Nri_XrBeginFrame (when 1: Nri_XrViews, Nri_XrAcquireImage,
+    // the frame's work submitted, Nri_XrReleaseImage), Nri_XrEndFrame (unless Nri_XrBeginFrame gave -1);
+    // Nri_XrDestroy once the device is idle. The images are in NriTextureState.ColorAttachment when acquired and
+    // must be when released.
+    // The loader, the instance and the headset's system: 0, or 1 no loader, 2 no runtime, 3 no headset, 4 the
+    // runtime has no XR_KHR_vulkan_enable (Nri_XrGetError says why).
+    // (Nri_XrCreateInstance)
+    static xrCreateInstance(appName: string): int {
+        return Nri_XrCreateInstance(appName);
+    }
+
+    // Both eyes' swapchain, width x height, 2 layers (layer 0 the left eye), RGBA8_SRGB or BGRA8_SRGB: its image
+    // count, or 0 (Nri_XrGetError).
+    // (Nri_XrCreateSwapchain)
+    static xrCreateSwapchain(width: int, height: int): int {
+        return Nri_XrCreateSwapchain(width, height);
+    }
+
+    // Everything OpenXR made, after the device is idle and before it's destroyed.
+    // (Nri_XrDestroy)
+    static xrDestroy() {
+        Nri_XrDestroy();
+    }
+
+    // The frame ended: rendered 1, both eyes' layers shown; 0, nothing.
+    // (Nri_XrEndFrame)
+    static xrEndFrame(rendered: int) {
+        Nri_XrEndFrame(rendered);
+    }
+
+    // 1 once the runtime asked the app to exit: the app closes (NriSample.requestClose).
+    // (Nri_XrExitRequested)
+    static xrExitRequested(): int {
+        return Nri_XrExitRequested();
+    }
+
+    // What went wrong last: "OpenXR: ..." (e.g. "OpenXR: no runtime (XR_ERROR_RUNTIME_UNAVAILABLE)").
+    // (Nri_XrGetError)
+    static xrGetError(): string {
+        return Nri_XrGetError();
+    }
+
+    // The session's events (begins and ends it as the runtime asks): its state (XrSessionState: 5 FOCUSED,
+    // 4 VISIBLE, 3 SYNCHRONIZED, ...).
+    // (Nri_XrPollEvents)
+    static xrPollEvents(): int {
+        return Nri_XrPollEvents();
+    }
+
+    // 1 once after the head's frame changed under the app (LOCAL recentred by the system, the session begun again):
+    // the app's recentre is to be made again on the next views.
+    // (Nri_XrRecentreRequested)
+    static xrRecentreRequested(): int {
+        return Nri_XrRecentreRequested();
+    }
+
+    // (Nri_XrRecommendedHeight)
+    static xrRecommendedHeight(): int {
+        return Nri_XrRecommendedHeight();
+    }
+
+    // The views' recommended size (pixels), after Nri_XrCreateInstance.
+    // (Nri_XrRecommendedWidth)
+    static xrRecommendedWidth(): int {
+        return Nri_XrRecommendedWidth();
+    }
+
+    // The image given back, after the work rendering it was submitted.
+    // (Nri_XrReleaseImage)
+    static xrReleaseImage() {
+        Nri_XrReleaseImage();
+    }
+
+    // 1 while the session runs.
+    // (Nri_XrSessionRunning)
+    static xrSessionRunning(): int {
+        return Nri_XrSessionRunning();
+    }
+
+    // The swapchain's format.
+    // (Nri_XrSwapchainFormat)
+    static xrSwapchainFormat(): NriFormat {
+        return Nri_XrSwapchainFormat();
+    }
+
+    // The frame's views into dst[0..21]: per eye (left, right) position (3), orientation (x y z w), angles left,
+    // right, up, down (radians).
+    // (Nri_XrViews)
+    static xrViews(dst: Ref<f32>) {
+        Nri_XrViews(dst);
     }
 }
 
@@ -2131,6 +2244,12 @@ export class NriDevice {
     waitIdle() {
         Nri_DeviceWaitIdle(this.handle);
     }
+
+    // The session on the device and its graphics queue, a LOCAL reference space: 1, or 0 (Nri_XrGetError).
+    // (Nri_XrCreateSession)
+    xrCreateSession(queue: NriQueue): int {
+        return Nri_XrCreateSession(this.handle, queue.handle);
+    }
 }
 
 // A NriDonutAnimatedSceneHandle.
@@ -3438,6 +3557,12 @@ export class NriSample {
         return Nri_IsWindowFocused(this.handle);
     }
 
+    // The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.
+    // (Nri_RequestClose)
+    requestClose() {
+        Nri_RequestClose(this.handle);
+    }
+
     // Parses the command line, makes the window (calling the initialize callback) and renders until
     // it's closed. Returns 0, or 1 if the command line or the initialization failed.
     // The command line is NRIFramework's (--api=D3D12, --debugAPI, --frameNum=<n>, --help, ...), with
@@ -3456,6 +3581,13 @@ export class NriSample {
     // (Nri_SetActiveCallback)
     setActiveCallback(handler: NriActiveCallback) {
         Nri_SetActiveCallback(this.handle, handler);
+    }
+
+    // Frames run whether or not the window is active: an OpenXR app, whose loop must go on polling and ending the
+    // session's frames (the session's state says when to pause). Before Nri_RunSample.
+    // (Nri_SetAlwaysActive)
+    setAlwaysActive(on: int) {
+        Nri_SetAlwaysActive(this.handle, on);
     }
 
     // 1: the cursor is hidden and captured (relative mouse movement); 0: normal.
@@ -3718,6 +3850,12 @@ export class NriTexture {
     // (Nri_GetTextureWidth)
     getWidth(): int {
         return Nri_GetTextureWidth(this.handle);
+    }
+
+    // Swapchain image `index` (2 layers), owned by the session: never destroyed by the caller.
+    // (Nri_XrSwapchainTexture)
+    static xrSwapchain(index: int): NriTexture {
+        return new NriTexture(Nri_XrSwapchainTexture(index));
     }
 }
 

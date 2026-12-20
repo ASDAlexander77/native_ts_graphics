@@ -40,9 +40,9 @@ const SH_ROTATION: int[] = [SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERI
 const SH_MAX_WAIT = 7.0;
 
 const SH_PI = 3.141592653589793;
-const SH_CAMERA_COACH: int = 3;           // consist.js's CAMERA_COACH
+export const SH_CAMERA_COACH: int = 3;           // consist.js's CAMERA_COACH
 const SH_RAIL_JOINT = 18.3;               // consist.js's RAIL_JOINT
-const SH_COACH_FLOOR_Y = 1.28;            // consist.js's COACH.floorY
+export const SH_COACH_FLOOR_Y = 1.28;            // consist.js's COACH.floorY
 const SH_CHASE_ANCHOR = 5.0;              // metres behind the front buffer: the point the chase holds on the third
 const SH_POLE_AHEAD = 17.0;               // the trackside camera sets up this far beyond a telegraph pole
 const SH_CAB_EYE: number[] = [1.74, 3.18, -4.92];
@@ -1048,29 +1048,41 @@ class InteriorRig {
     update(terrain: Terrain, c: ShotContext, dt: number, t: number, out: ShotPose) {
         const u = smootherstep(0.0, 1.0, t / 11.0);
         const breathe = skSin(t * 0.55) * 0.012;
-        const side = this.side, zk = this.zk;
-        out.vehicle = SH_CAMERA_COACH;
-        if (this.variant == 0) {
-            // In the window seat: over the table to the sunlit chair facing, the country sliding by beside it.
-            out.px = side * (0.6 - 0.03 * u);
-            out.py = SH_COACH_FLOOR_Y + 1.25 + breathe;
-            out.pz = zk + 0.9 - 0.12 * u;
-            out.tx = side * (1.08 - 0.03 * u);
-            out.ty = 2.14 + breathe;
-            out.tz = zk - 0.98 + 0.16 * u;
-        } else {
-            // Across the aisle: one table, its lamp and the sunlit armchair against the window. The lens sits
-            // at a seated eye and looks nearly level, so the country and its sky fill the upper frame.
-            out.px = -side * (0.4 - 0.08 * u);
-            out.py = SH_COACH_FLOOR_Y + 1.31 + breathe;
-            out.pz = zk + 0.8 - 0.12 * u;
-            out.tx = side * 1.0;
-            out.ty = 2.295 + breathe * 0.5;
-            out.tz = zk - 0.62 + 0.12 * u;
-        }
-        out.fov = this.variant == 0 ? 60.0 : 52.0;
-        out.near = 0.04;
+        shInteriorPose(this.side, this.variant, this.zk, u, breathe, out);
     }
+}
+
+/**
+ * The window seat's pose in the camera coach (InteriorRig's): u the take's slow drift (0..1), breathe the
+ * eye's rise and fall (metres). shInteriorBasePose is it standing still.
+ */
+export function shInteriorPose(side: number, variant: int, zk: number, u: number, breathe: number, out: ShotPose) {
+    out.vehicle = SH_CAMERA_COACH;
+    if (variant == 0) {
+        // In the window seat: over the table to the sunlit chair facing, the country sliding by beside it.
+        out.px = side * (0.6 - 0.03 * u);
+        out.py = SH_COACH_FLOOR_Y + 1.25 + breathe;
+        out.pz = zk + 0.9 - 0.12 * u;
+        out.tx = side * (1.08 - 0.03 * u);
+        out.ty = 2.14 + breathe;
+        out.tz = zk - 0.98 + 0.16 * u;
+    } else {
+        // Across the aisle: one table, its lamp and the sunlit armchair against the window. The lens sits
+        // at a seated eye and looks nearly level, so the country and its sky fill the upper frame.
+        out.px = -side * (0.4 - 0.08 * u);
+        out.py = SH_COACH_FLOOR_Y + 1.31 + breathe;
+        out.pz = zk + 0.8 - 0.12 * u;
+        out.tx = side * 1.0;
+        out.ty = 2.295 + breathe * 0.5;
+        out.tz = zk - 0.62 + 0.12 * u;
+    }
+    out.fov = variant == 0 ? 60.0 : 52.0;
+    out.near = 0.04;
+}
+
+/** The window seat in bay `bay` (COACH_WINDOW_CENTRES), still: no drift, no breathing (golden_line_nri_vr's seat). */
+export function shInteriorBasePose(side: number, variant: int, bay: int, out: ShotPose) {
+    shInteriorPose(side, variant, COACH_WINDOW_CENTRES[bay], 0.0, 0.0, out);
 }
 
 // --- The driver's view ---------------------------------------------------------------------------------
