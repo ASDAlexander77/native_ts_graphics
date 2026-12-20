@@ -45,8 +45,8 @@ set(TSLANG_MEMORY_MODEL "gc" CACHE STRING "Memory model of compiled code: gc, rc
 set(TSLANG_OWN_MEMORY_MODEL_FALLBACK "error" CACHE STRING "where inference cannot prove a move or a borrow, report an error (error) or keep rc's count for that object, with a warning (count)")
 set_property(CACHE TSLANG_MEMORY_MODEL PROPERTY STRINGS gc rc own none)
 # Modules compiled with --own-fallback=error even when the fallback above is count. Inference proves
-# them under error, but count reports a borrow of `this.world` as used after release (TSLANG_ISSUES.md
-# 274). Paths are relative to this directory. Drop an entry once a tslang release fixes the issue.
+# them under error, but count reports a borrow of `this.world` as used after release (TypeScriptCompiler
+# #2005). Paths are relative to this directory. Drop an entry once a tslang release fixes the issue.
 set(TSLANG_OWN_FALLBACK_ERROR_SOURCES
     examples/golden_line/golden_line.ts
     examples/golden_line_nri/golden_line_nri.ts
