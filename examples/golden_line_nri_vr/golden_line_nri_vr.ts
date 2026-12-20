@@ -19,6 +19,7 @@ import { NriBirds } from "./golden_line_nri_vr_birds";
 import { NriMotes } from "./golden_line_nri_vr_motes";
 import { NriHud } from "./golden_line_nri_vr_hud";
 import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "./golden_line_nri_vr_multiview";
+import { EyeView, composeView, quatFromBasis, quatMul, quatRotate, quatYawOf, quatPitchOf } from "./golden_line_nri_vr_eyes";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_line_sound";
 import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
@@ -139,6 +140,10 @@ namespace GoldenLineNri {
         vrSim = false;
         ipd: number = 0.063;
         vrSimForceUnsupported = false;
+        // -vrSimFov L R U D L R U D: each eye's angles (degrees, left and down negative: the left eye's, then the
+        // right's), as a headset gives them; -vrSimHead YAW PITCH: the head turned (degrees: yaw to the left, pitch up)
+        vrSimFov: number[] = [];
+        vrSimHead: number[] = [];
 
         /** Whether ImGui draws (the HUD or the panel). */
         get ui(): boolean {
@@ -168,6 +173,8 @@ namespace GoldenLineNri {
             sample.addExampleOption("-vrSim");
             sample.addExampleOptionWithValues("-ipd", 1);
             sample.addExampleOption("-vrSimForceUnsupported");
+            sample.addExampleOptionWithValues("-vrSimFov", 8);
+            sample.addExampleOptionWithValues("-vrSimHead", 2);
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -208,6 +215,15 @@ namespace GoldenLineNri {
                     i++;
                 } else if (arg == "-vrSimForceUnsupported") {
                     this.vrSimForceUnsupported = true;
+                } else if (arg == "-vrSimFov" && i + 8 < argc) {
+                    this.vrSimFov = [];
+                    for (let k = 1; k <= 8; k++) {
+                        this.vrSimFov.push(parseFloat(Nri.getArg(argc, argv, i + k)));
+                    }
+                    i += 8;
+                } else if (arg == "-vrSimHead" && i + 2 < argc) {
+                    this.vrSimHead = [parseFloat(Nri.getArg(argc, argv, i + 1)), parseFloat(Nri.getArg(argc, argv, i + 2))];
+                    i += 2;
                 } else if (arg == "-frames" && i + 1 < argc) {
                     this.testFrames = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
                     i++;
@@ -265,9 +281,10 @@ namespace GoldenLineNri {
         return "";
     }
 
-    // -test -vrSim: each eye's half as checkFrame checks a frame; with the eyes together (-ipd 0) the halves
-    // the same, pixel for pixel (the right eye drawn from the left eye's place, with its constants and layer).
-    function checkVrFrame(pixels: int[], width: int, height: int, ipd: number) {
+    // -test -vrSim: each eye's half as checkFrame checks a frame; with the eyes the same (-ipd 0, their angles
+    // alike: `same`) the halves the same, pixel for pixel (the right eye drawn from the left eye's place, with
+    // its constants and layer).
+    function checkVrFrame(pixels: int[], width: int, height: int, same: boolean) {
         if (pixels.length == 0) {
             return "cannot read the back buffer";
         }
@@ -284,7 +301,7 @@ namespace GoldenLineNri {
                 return `${eye == 0 ? "left" : "right"} eye: ${failure}`;
             }
         }
-        if (ipd == 0.0) {
+        if (same) {
             let differing = 0;
             for (let y = 0; y < height; y++) {
                 for (let x = 0; x < half; x++) {
@@ -374,6 +391,18 @@ namespace GoldenLineNri {
         private vrSim = false;
         private ipd: number = 0.063;
         private vrSimForceUnsupported = false;
+        private vrSimFov: number[] = [];
+        private vrSimHead: number[] = [];
+        // -vrSim: the eyes' views this frame (updateEyeViews), and the frustum holding both (cullEye; its
+        // half-angles' tangents, its vertical field of view in degrees)
+        private eyeViews: EyeView[] = [];
+        private cullApex: number[] = [0.0, 0.0, 0.0];
+        private cullTanX = 1.0;
+        private cullTanY = 1.0;
+        private cullFov = 60.0;
+        private cullRight: number[] = [1.0, 0.0, 0.0];
+        private cullUp: number[] = [0.0, 1.0, 0.0];
+        private cullForward: number[] = [0.0, 0.0, -1.0];
         // why the example can't run as asked (a -test then reports SKIPPED, 77)
         private unsupportedReason: string = "";
         private readbackBuffer: NriBuffer | null = null;
@@ -447,7 +476,7 @@ namespace GoldenLineNri {
         private lookX = 0.0;
         private lookY = 0.0;
         private constants: f32[] = [];
-        // -vrSim: each eye's Globals (updateEyeConstants), written one after the other into the frame's own copy
+        // -vrSim: each eye's Globals (setEyeConstants), written one after the other into the frame's own copy
         private eyeConstants: f32[][] = [];
         // -vrSim: the Globals seen from cullEye (the trees' culling, the grass's placing, the shadow cascades' fit)
         private cullConstants: f32[] = [];
@@ -570,6 +599,8 @@ namespace GoldenLineNri {
             this.vrSim = args.vrSim;
             this.ipd = args.ipd;
             this.vrSimForceUnsupported = args.vrSimForceUnsupported;
+            this.vrSimFov = args.vrSimFov;
+            this.vrSimHead = args.vrSimHead;
             for (let k = 0; k < VR_EYES; k++) {
                 const e: f32[] = [];
                 for (let i = 0; i < G_FLOATS; i++) {
@@ -670,7 +701,8 @@ namespace GoldenLineNri {
                 console.log(`Reeds: ${this.grass.reedCount()}`);
                 console.log(this.water.describe());
                 const pixels = this.readBack();
-                let failure = this.vrSim ? checkVrFrame(pixels, this.width, this.height, this.ipd) : checkFrame(pixels, this.width, this.height);
+                let failure = this.vrSim ? checkVrFrame(pixels, this.width, this.height,
+                    this.ipd == 0.0 && this.vrSimFov.length != 8) : checkFrame(pixels, this.width, this.height);
                 if (failure == "" && this.hud.still && !this.hud.photo && !this.director) {
                     failure = checkHud(pixels, this.width, this.height);
                 }
@@ -1379,7 +1411,7 @@ namespace GoldenLineNri {
             f.camY = eye[1];
             f.camZ = eye[2];
             steam.tanY = Math.tan(deg(this.fov) / 2.0);
-            steam.tanX = steam.tanY * width / height;
+            steam.tanX = steam.tanY * (this.vrSim ? this.centreAspect() : width / height);
             steam.setDepthRange(this.near / (Z_FAR - this.near), this.near * Z_FAR / (Z_FAR - this.near));
             f.time = time;
             f.dt = dt;
@@ -1781,7 +1813,7 @@ namespace GoldenLineNri {
             const inside = this.structures.tunnelFactor(eye[0], eye[1], eye[2]);
             this.setCamera(c, eye, target);
             const tanY = Math.tan(deg(this.fov) / 2.0);
-            const tanX = tanY * width / height;
+            const tanX = tanY * (this.vrSim ? this.centreAspect() : width / height);
 
             const elevation = p[SUN_ELEVATION];
             const sunVisible = Math.max(0.0, Math.min(1.0, (elevation + 1.0) / 2.0));
@@ -1842,29 +1874,132 @@ namespace GoldenLineNri {
             this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
         }
 
-        // -vrSim: each eye's Globals, the frame's (the centre camera's) with the camera moved half the eyes'
-        // distance to the left (eye 0) or the right (eye 1) along its right vector, looking the same way.
-        updateEyeConstants() {
-            const c = this.constants;
+        // -vrSim: each eye's Globals, the frame's (the centre camera's) with the camera's part made from that eye's
+        // view: the head at the camera (the anchor: its eye, looking at its target), turned by -vrSimHead, the eyes
+        // half the eyes' distance to its left (eye 0) and right (eye 1), with -vrSimFov's angles or the example's
+        // field of view at one eye's aspect. Then the frustum holding both (cullApex, cullTanX, cullTanY), and the
+        // centre camera made the head's: at the eyes' midpoint, looking along the first eye's forward, its field of
+        // view the frustum's (this.fov, centreAspect()); setEyeConstants then writes the eyes' Globals.
+        updateEyeViews() {
             const eye = this.cameraEye;
             const target = this.cameraTarget;
-            const right = this.cameraRight();
+            const up = this.cameraUp;
+            let fx = target[0] - eye[0];
+            let fy = target[1] - eye[1];
+            let fz = target[2] - eye[2];
+            const fl = Math.sqrt(fx * fx + fy * fy + fz * fz);
+            fx /= fl;
+            fy /= fl;
+            fz /= fl;
+            let rx = fy * up[2] - fz * up[1];
+            let ry = fz * up[0] - fx * up[2];
+            let rz = fx * up[1] - fy * up[0];
+            const rl = Math.sqrt(rx * rx + ry * ry + rz * rz);
+            rx /= rl;
+            ry /= rl;
+            rz /= rl;
+            const anchor = quatFromBasis([rx, ry, rz], [ry * fz - rz * fy, rz * fx - rx * fz, rx * fy - ry * fx], [fx, fy, fz]);
+            let head: number[] = [0.0, 0.0, 0.0, 1.0];
+            if (this.vrSimHead.length == 2) {
+                head = quatMul(quatYawOf(deg(this.vrSimHead[0])), quatPitchOf(deg(this.vrSimHead[1])));
+            }
+            const tanY = Math.tan(deg(this.fov) / 2.0);
+            const tanX = tanY * this.sceneWidth / this.sceneHeight;
+            this.eyeViews = [];
+            for (let k = 0; k < VR_EYES; k++) {
+                const v = new EyeView();
+                const offset = quatRotate(head, [(k == 0 ? -0.5 : 0.5) * this.ipd, 0.0, 0.0]);
+                v.px = offset[0];
+                v.py = offset[1];
+                v.pz = offset[2];
+                v.qx = head[0];
+                v.qy = head[1];
+                v.qz = head[2];
+                v.qw = head[3];
+                if (this.vrSimFov.length == 8) {
+                    const f = this.vrSimFov;
+                    v.angleLeft = deg(f[k * 4]);
+                    v.angleRight = deg(f[k * 4 + 1]);
+                    v.angleUp = deg(f[k * 4 + 2]);
+                    v.angleDown = deg(f[k * 4 + 3]);
+                } else {
+                    v.angleLeft = -Math.atan(tanX);
+                    v.angleRight = Math.atan(tanX);
+                    v.angleUp = Math.atan(tanY);
+                    v.angleDown = -Math.atan(tanY);
+                }
+                this.eyeViews.push(composeView(eye, anchor, v, null));
+            }
+            this.setCentreFromEyes();
+        }
+
+        // From this.eyeViews: the frustum holding both eyes' (their widest angles, symmetric, from the head's centre
+        // moved back along the first eye's forward until both eyes' frusta are inside: cullApex), and the centre
+        // camera (cameraEye, cameraTarget, cameraUp, fov) the head's, with that frustum's angles.
+        setCentreFromEyes() {
+            const a = this.eyeViews[0];
+            const b = this.eyeViews[1];
+            const tanX = Math.max(-Math.tan(Math.min(a.angleLeft, b.angleLeft)), Math.tan(Math.max(a.angleRight, b.angleRight)));
+            const tanY = Math.max(Math.tan(Math.max(a.angleUp, b.angleUp)), -Math.tan(Math.min(a.angleDown, b.angleDown)));
+            const q = a.orientation();
+            const right = quatRotate(q, [1.0, 0.0, 0.0]);
+            const up = quatRotate(q, [0.0, 1.0, 0.0]);
+            const forward = quatRotate(q, [0.0, 0.0, -1.0]);
+            const dx = b.px - a.px, dy = b.py - a.py, dz = b.pz - a.pz;
+            const back = Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.5 / Math.min(tanX, Math.max(-Math.tan(a.angleLeft), Math.tan(b.angleRight)));
+            this.cullApex = [(a.px + b.px) * 0.5 - forward[0] * back, (a.py + b.py) * 0.5 - forward[1] * back,
+                (a.pz + b.pz) * 0.5 - forward[2] * back];
+            this.cullTanX = tanX;
+            this.cullTanY = tanY;
+            this.cullFov = 2.0 * Math.atan(tanY) * 180.0 / Math.PI;
+            this.cullRight = right;
+            this.cullUp = up;
+            this.cullForward = forward;
+            const centre = [(a.px + b.px) * 0.5, (a.py + b.py) * 0.5, (a.pz + b.pz) * 0.5];
+            this.cameraEye = centre;
+            this.cameraTarget = [centre[0] + forward[0], centre[1] + forward[1], centre[2] + forward[2]];
+            this.cameraUp = up;
+            this.fov = this.cullFov;
+        }
+
+        // The horizontal half-angle's tangent over the vertical one's for the centre camera: the scene's aspect, or
+        // with -vrSim the frustum holding both eyes'.
+        centreAspect(): number {
+            return this.vrSim ? this.cullTanX / this.cullTanY : this.sceneWidth / this.sceneHeight;
+        }
+
+        // Each eye's Globals: the frame's (the centre camera's) with the camera's part the eye's (setEyeView); and the
+        // Globals from cullApex (cullConstants).
+        setEyeConstants() {
+            const c = this.constants;
             for (let k = 0; k < VR_EYES; k++) {
                 const e = this.eyeConstants[k];
                 for (let i = 0; i < G_FLOATS; i++) {
                     e[i] = c[i];
                 }
-                const side = (k == 0 ? -0.5 : 0.5) * this.ipd;
-                const shift = [right[0] * side, right[1] * side, right[2] * side];
-                this.setCamera(e, [eye[0] + shift[0], eye[1] + shift[1], eye[2] + shift[2]],
-                    [target[0] + shift[0], target[1] + shift[1], target[2] + shift[2]]);
+                this.setEyeView(e, this.eyeViews[k]);
             }
             const cull = this.cullConstants;
             for (let i = 0; i < G_FLOATS; i++) {
                 cull[i] = c[i];
             }
-            const apex = this.cullEye();
-            this.setCamera(cull, apex, [target[0] + apex[0] - eye[0], target[1] + apex[1] - eye[1], target[2] + apex[2] - eye[2]]);
+            this.writeCamera(cull, this.cullApex, this.cullRight, this.cullUp, this.cullForward, -this.cullTanX, this.cullTanX,
+                this.cullTanY, -this.cullTanY);
+        }
+
+        // The camera's part of Globals c for one eye's view (world metres; the angles as OpenXR's): its pose and its
+        // frustum, asymmetric; the sky's rays (golden_line.hlsl's sky_vs) shifted by cloudShift.zw to the frustum's
+        // centre.
+        setEyeView(c: f32[], v: EyeView) {
+            const q = v.orientation();
+            const tanL = Math.tan(v.angleLeft);
+            const tanR = Math.tan(v.angleRight);
+            const tanU = Math.tan(v.angleUp);
+            const tanD = Math.tan(v.angleDown);
+            this.writeCamera(c, [v.px, v.py, v.pz], quatRotate(q, [1.0, 0.0, 0.0]), quatRotate(q, [0.0, 1.0, 0.0]),
+                quatRotate(q, [0.0, 0.0, -1.0]), tanL, tanR, tanU, tanD);
+            c[G_CLOUD_SHIFT + 2] = <f32>(-(tanR + tanL) / (tanR - tanL));
+            c[G_CLOUD_SHIFT + 3] = <f32>(-(tanU + tanD) / (tanU - tanD));
         }
 
         // The camera's unit right vector (forward x up, as setCamera has it).
@@ -1883,29 +2018,17 @@ namespace GoldenLineNri {
         }
 
         // Where culling, the shadow cascades and the trees' kept-open view look from: the camera, or with -vrSim
-        // the apex of one frustum holding both eyes' (the camera moved back along its forward by half the eyes'
-        // distance over the horizontal half-angle's tangent), with the same field of view.
+        // the apex of one frustum holding both eyes' (setEyeConstants).
         cullEye(): number[] {
-            const eye = this.cameraEye;
-            if (!this.vrSim || this.ipd == 0.0) {
-                return eye;
+            if (!this.vrSim) {
+                return this.cameraEye;
             }
-            const target = this.cameraTarget;
-            const fx = target[0] - eye[0];
-            const fy = target[1] - eye[1];
-            const fz = target[2] - eye[2];
-            const fl = Math.sqrt(fx * fx + fy * fy + fz * fz);
-            const tanX = Math.tan(deg(this.fov) / 2.0) * this.sceneWidth / this.sceneHeight;
-            const back = this.ipd * 0.5 / tanX;
-            return [eye[0] - fx / fl * back, eye[1] - fy / fl * back, eye[2] - fz / fl * back];
+            return this.cullApex;
         }
 
         // The camera's part of the Globals c: worldToClip and the camera's position and axes, seen from eye
         // towards target (world metres; up this.cameraUp), and the far ridges' shifts.
         setCamera(c: f32[], eye: number[], target: number[]) {
-            const ex = eye[0];
-            const ey = eye[1];
-            const ez = eye[2] - this.originZ;
             // A right-handed look-at, y up, the camera looking down -z in view space (three's).
             let fx = target[0] - eye[0];
             let fy = target[1] - eye[1];
@@ -1922,11 +2045,29 @@ namespace GoldenLineNri {
             rx /= rl;
             ry /= rl;
             rz /= rl;
-            const ux = ry * fz - rz * fy;
-            const uy = rz * fx - rx * fz;
-            const uz = rx * fy - ry * fx;
             const tanY = Math.tan(deg(this.fov) / 2.0);
-            const tanX = tanY * this.sceneWidth / this.sceneHeight;
+            const tanX = tanY * (this.vrSim ? this.centreAspect() : this.sceneWidth / this.sceneHeight);
+            this.writeCamera(c, eye, [rx, ry, rz], [ry * fz - rz * fy, rz * fx - rx * fz, rx * fy - ry * fx], [fx, fy, fz],
+                -tanX, tanX, tanY, -tanY);
+        }
+
+        // The camera's part of the Globals c from its position (world metres), its unit right, up and forward, and
+        // the tangents of its frustum's four half-angles (left and down negative): worldToClip, the camera's
+        // position and axes (right and up scaled to the frustum's half-width and half-height), and the far ridges'
+        // shifts.
+        writeCamera(c: f32[], eye: number[], right: number[], up: number[], forward: number[], tanL: number, tanR: number,
+            tanU: number, tanD: number) {
+            const ex = eye[0];
+            const ey = eye[1];
+            const ez = eye[2] - this.originZ;
+            const rx = right[0], ry = right[1], rz = right[2];
+            const ux = up[0], uy = up[1], uz = up[2];
+            const fx = forward[0], fy = forward[1], fz = forward[2];
+            // the frustum's half-width and half-height (tangents) and its centre's offset from the forward axis
+            const halfX = (tanR - tanL) / 2.0;
+            const halfY = (tanU - tanD) / 2.0;
+            const centreX = (tanR + tanL) / 2.0;
+            const centreY = (tanU + tanD) / 2.0;
             // Reversed depth: 1 at the near plane, 0 at the far.
             const a = this.near / (Z_FAR - this.near);
             const b = this.near * Z_FAR / (Z_FAR - this.near);
@@ -1936,15 +2077,18 @@ namespace GoldenLineNri {
                 -fx, -fy, -fz, fx * ex + fy * ey + fz * ez,
             ];
             for (let k = 0; k < 4; k++) {
-                c[k] = <f32>(view[k] / tanX);
-                c[4 + k] = <f32>(view[4 + k] / tanY);
+                // (x / -z - centre) / half: the view's z row is -forward, so +centre * that row
+                const vx = centreX != 0.0 ? view[k] + centreX * view[8 + k] : view[k];
+                const vy = centreY != 0.0 ? view[4 + k] + centreY * view[8 + k] : view[4 + k];
+                c[k] = <f32>(vx / halfX);
+                c[4 + k] = <f32>(vy / halfY);
                 c[8 + k] = <f32>(view[8 + k] * a + (k == 3 ? b : 0.0));
                 c[12 + k] = <f32>(-view[8 + k]);
             }
             this.set4To(c, G_CAMERA_POS, ex, ey, ez, this.time);
-            this.set4To(c, G_CAMERA_RIGHT, rx * tanX, ry * tanX, rz * tanX, 0.0);
-            this.set4To(c, G_CAMERA_UP, ux * tanY, uy * tanY, uz * tanY, 0.0);
-            this.set4To(c, G_CAMERA_FORWARD, fx, fy, fz, (tanY * 2.0) / Math.max(1, this.sceneHeight));
+            this.set4To(c, G_CAMERA_RIGHT, rx * halfX, ry * halfX, rz * halfX, 0.0);
+            this.set4To(c, G_CAMERA_UP, ux * halfY, uy * halfY, uz * halfY, 0.0);
+            this.set4To(c, G_CAMERA_FORWARD, fx, fy, fz, (halfY * 2.0) / Math.max(1, this.sceneHeight));
             // The far ridges' rings move with the camera, wrapped in double precision.
             for (let i = 0; i < 4; i++) {
                 const x = (eye[0] * RIDGE_DRIFT[i]) / RIDGE_TILE[i] + RIDGE_AT[i * 2];
@@ -1989,16 +2133,17 @@ namespace GoldenLineNri {
             // (-vrSim: fitted to one frustum holding both eyes')
             const c = this.vrSim ? this.cullConstants : this.constants;
             // (the scene's aspect, as setCamera scaled the right vector by: -vrSim, half the window)
-            const aspect = this.vrSim ? this.sceneWidth / this.sceneHeight : this.width / this.height;
-            const tanX = Math.tan(deg(this.fov) / 2.0) * aspect;
-            const tanY = Math.tan(deg(this.fov) / 2.0);
+            const aspect = this.vrSim ? this.centreAspect() : this.width / this.height;
+            const fov = this.vrSim ? this.cullFov : this.fov;
+            const tanY = Math.tan(deg(fov) / 2.0);
+            const tanX = tanY * aspect;
             const eye: number[] = [c[G_CAMERA_POS], c[G_CAMERA_POS + 1], c[G_CAMERA_POS + 2]];
             const forward: number[] = [c[G_CAMERA_FORWARD], c[G_CAMERA_FORWARD + 1], c[G_CAMERA_FORWARD + 2]];
             const right: number[] = [c[G_CAMERA_RIGHT] / tanX, c[G_CAMERA_RIGHT + 1] / tanX, c[G_CAMERA_RIGHT + 2] / tanX];
             const up: number[] = [c[G_CAMERA_UP] / tanY, c[G_CAMERA_UP + 1] / tanY, c[G_CAMERA_UP + 2] / tanY];
             const light: number[] = [c[G_LIGHT_DIR], c[G_LIGHT_DIR + 1], c[G_LIGHT_DIR + 2]];
             const fit = this.shadowFit;
-            fit.fit(eye, forward, right, up, this.fov, aspect, this.near,
+            fit.fit(eye, forward, right, up, fov, aspect, this.near,
                 Z_FAR, light);
             fit.constants[88] = <f32>(this.shadowsOn ? 1.0 : 0.0);
             // -mobile: one of the two far cascades a frame (all of them after a cut, or the origin's step)
@@ -2474,13 +2619,17 @@ namespace GoldenLineNri {
             const dt = this.frameDt();
             const urgent = this.urgent;
             const sFront = this.sFront;
+            if (this.vrSim) {
+                // the eyes' views first: the centre camera becomes the head, with the frustum holding both eyes'
+                this.updateEyeViews();
+            }
             this.updateConstants();
             const slot = frameIndex % this.queuedFrames.length;
             this.train.update(slot, sFront, this.time, this.trainSpeed, dt, this.originZ, this.tod.numbers[LAMPS], this.cameraEye[0],
                 this.cameraEye[1], this.cameraEye[2] - this.originZ, this.view == VIEW_SEAT);
             if (this.vrSim) {
                 // both eyes' Globals, one after the other (golden_line_common.hlsli's g_eyes)
-                this.updateEyeConstants();
+                this.setEyeConstants();
                 for (let k = 0; k < VR_EYES; k++) {
                     constantBuffer.write((slot * COPIES + COPY_MAIN) * this.constantStride + k * GLOBALS_SIZE, Ref(this.eyeConstants[k][0]),
                         GLOBALS_SIZE);
@@ -2550,7 +2699,8 @@ namespace GoldenLineNri {
             // (-vrSim: from one frustum holding both eyes')
             const cullConstants = this.vrSim ? this.cullConstants : this.constants;
             const cullEye = this.cullEye();
-            this.trees.cull(commandBuffer, slot, this.originZ, cullConstants, cullEye[0], cullEye[1], cullEye[2] - this.originZ, deg(this.fov),
+            this.trees.cull(commandBuffer, slot, this.originZ, cullConstants, cullEye[0], cullEye[1], cullEye[2] - this.originZ,
+                deg(this.vrSim ? this.cullFov : this.fov),
                 this.time);
             // The grass, wheat and flowers in view, placed into their draw lists; the reeds near the camera
             this.grass.place(commandBuffer, slot, this.originZ, cullConstants, cullEye[0], cullEye[1], cullEye[2] - this.originZ, this.time,

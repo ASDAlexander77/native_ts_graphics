@@ -1825,6 +1825,36 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
             --api vk --ipd 0 --max-bad 0 --tolerance 0 --eye 24 1.5 1128 --target 12 0.5 1098 -- -clock 0 -trainz 1120 -msaa 1
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line_nri_vr.vrsim_exact_train.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the eyes' own angles, asymmetric as a headset's: each eye a crop of one plain render holding both; the same
+    # angles for both eyes, their crops at its column 0, then the right eye mirrored, its crop 180 columns in: the
+    # shadows' per-pixel noise differs there)
+    add_test(NAME golden_line_nri_vr.vrsim_fov.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 0 --size 1080 720 --fov -45 26.565051177 45 -45 -45 26.565051177 45 -45 --tolerance 2 --max-bad 0.001
+            --eye -42 2.5 2850 --target -45.3 2.5 2901 -- -clock 0 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_fov.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the same beside the train, its steam up: within 3%, the steam's screen-space field made once for the frustum
+    # holding both eyes, sampled at each eye's own screen position)
+    add_test(NAME golden_line_nri_vr.vrsim_fov_train.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 0 --size 1080 720 --fov -45 26.565051177 45 -45 -45 26.565051177 45 -45 --tolerance 2 --max-bad 0.03
+            --eye 24 1.5 1128 --target 12 1.5 1098 -- -clock 0 -trainz 1120 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_fov_train.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    add_test(NAME golden_line_nri_vr.vrsim_fov_mirrored.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 0 --size 1080 720 --fov -45 26.565051177 45 -45 -26.565051177 45 45 -45 --tolerance 2 --max-bad 0.005
+            --eye -42 2.5 2850 --target -45.3 2.5 2901 -- -clock 0 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_fov_mirrored.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the head turned 30 degrees left and 10 down from a level anchor)
+    add_test(NAME golden_line_nri_vr.vrsim_head.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 0 --head 30 -10 --tolerance 2 --max-bad 0.001
+            --eye -42 2.5 2850 --target -45.3 2.5 2901 -- -clock 0 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_head.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
 endif()
 add_tslang_example_test(golden_line_nri_vr SUFFIX vrsim_train APIS vk ARGS -vrSim -ipd 0 -clock 0 -trainz 1120 -eye 24 1.5 1128 -target 12 0.5 1098)
 
