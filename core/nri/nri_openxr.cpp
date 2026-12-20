@@ -60,6 +60,9 @@ namespace
     XrSessionState g_State = XR_SESSION_STATE_UNKNOWN;
     bool g_Running = false;
     bool g_ExitRequested = false;
+    // The head's frame changed under the app (LOCAL recentred by the system, or a session begun): its recentre
+    // should be made again on the next views (Nri_XrRecentreRequested).
+    bool g_RecentreRequested = false;
 
     // the views' recommended size, the swapchain's size and format
     uint32_t g_RecommendedWidth = 0;
@@ -505,7 +508,12 @@ extern "C"
                     XrResult result = Proc<PFN_xrBeginSession>("xrBeginSession")(g_Session, &begin);
                     g_Running = XR_SUCCEEDED(result);
                     if (!g_Running)
+                    {
                         Fail("cannot begin the session", result);
+                        fprintf(stderr, "%s\n", g_XrError.c_str());
+                    }
+                    else
+                        g_RecentreRequested = true;
                 }
                 else if (g_State == XR_SESSION_STATE_STOPPING && g_Session != XR_NULL_HANDLE)
                 {
@@ -517,6 +525,12 @@ extern "C"
                     g_Running = false;
                     g_ExitRequested = true;
                 }
+            }
+            else if (event.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING)
+            {
+                const auto& change = *reinterpret_cast<const XrEventDataReferenceSpaceChangePending*>(&event);
+                if (change.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL)
+                    g_RecentreRequested = true;
             }
             else if (event.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING)
             {
@@ -532,6 +546,15 @@ extern "C"
     NRI_INTEROP_API int Nri_XrSessionRunning()
     {
         return g_Running ? 1 : 0;
+    }
+
+    // 1 once after the head's frame changed under the app (LOCAL recentred by the system, the session begun
+    // again): the app's recentre is to be made again on the next views.
+    NRI_INTEROP_API int Nri_XrRecentreRequested()
+    {
+        const bool requested = g_RecentreRequested;
+        g_RecentreRequested = false;
+        return requested ? 1 : 0;
     }
 
     // 1 once the runtime has asked the app to exit (the session exiting or lost).
@@ -673,6 +696,8 @@ extern "C"
             g_Instance = XR_NULL_HANDLE;
         }
         g_Running = false;
+        g_ExitRequested = false;
+        g_RecentreRequested = false;
         g_State = XR_SESSION_STATE_UNKNOWN;
         g_InstanceExtensions.clear();
         g_DeviceExtensions.clear();

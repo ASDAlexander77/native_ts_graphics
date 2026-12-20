@@ -187,6 +187,12 @@ export class Nri {
         return Nri_SetupDonutPlanarShadowMap(dirX, dirY, dirZ, bounds, resolution, fadeRangeWorld, depthDst, shadowDst);
     }
 
+    // Sleeps this thread for ms milliseconds (a loop with nothing to do: an OpenXR session not running yet).
+    // (Nri_Sleep)
+    static sleep(ms: int) {
+        Nri_Sleep(ms);
+    }
+
     // Stores value's bits in a float slot: an int field of root constants kept in an f32 array.
     // (Nri_StoreInt32)
     static storeInt32(dst: Ref<f32>, value: int) {
@@ -245,7 +251,7 @@ export class Nri {
         Nri_XrEndFrame(rendered);
     }
 
-    // 1 once the runtime asked the app to exit.
+    // 1 once the runtime asked the app to exit: the app closes (NriSample.requestClose).
     // (Nri_XrExitRequested)
     static xrExitRequested(): int {
         return Nri_XrExitRequested();
@@ -262,6 +268,13 @@ export class Nri {
     // (Nri_XrPollEvents)
     static xrPollEvents(): int {
         return Nri_XrPollEvents();
+    }
+
+    // 1 once after the head's frame changed under the app (LOCAL recentred by the system, the session begun again):
+    // the app's recentre is to be made again on the next views.
+    // (Nri_XrRecentreRequested)
+    static xrRecentreRequested(): int {
+        return Nri_XrRecentreRequested();
     }
 
     // (Nri_XrRecommendedHeight)
@@ -3544,6 +3557,12 @@ export class NriSample {
         return Nri_IsWindowFocused(this.handle);
     }
 
+    // The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.
+    // (Nri_RequestClose)
+    requestClose() {
+        Nri_RequestClose(this.handle);
+    }
+
     // Parses the command line, makes the window (calling the initialize callback) and renders until
     // it's closed. Returns 0, or 1 if the command line or the initialization failed.
     // The command line is NRIFramework's (--api=D3D12, --debugAPI, --frameNum=<n>, --help, ...), with
@@ -3562,6 +3581,13 @@ export class NriSample {
     // (Nri_SetActiveCallback)
     setActiveCallback(handler: NriActiveCallback) {
         Nri_SetActiveCallback(this.handle, handler);
+    }
+
+    // Frames run whether or not the window is active: an OpenXR app, whose loop must go on polling and ending the
+    // session's frames (the session's state says when to pause). Before Nri_RunSample.
+    // (Nri_SetAlwaysActive)
+    setAlwaysActive(on: int) {
+        Nri_SetAlwaysActive(this.handle, on);
     }
 
     // 1: the cursor is hidden and captured (relative mouse movement); 0: normal.

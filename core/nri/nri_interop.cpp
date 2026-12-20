@@ -924,6 +924,10 @@ public:
     bool m_Iconified = false;
     bool m_Background = false;
     bool m_Test = false;
+    // Nri_SetAlwaysActive: frames run whether or not the window is active (an OpenXR app, whose session says
+    // when to pause); Nri_RequestClose: the loop ends before its next frame.
+    bool m_KeepActive = false;
+    bool m_CloseRequested = false;
     // The window's size unless the command line says otherwise (Nri_SetWindowSize).
     int m_WindowWidth = 1280;
     int m_WindowHeight = 720;
@@ -952,6 +956,11 @@ public:
             if (m_Active)
                 m_Active.method(m_Active.thisVal, m_LastActive);
         }
+    }
+
+    bool AppShouldClose() override
+    {
+        return m_CloseRequested;
     }
 
     static TsSample* SampleOf(GLFWwindow* window)
@@ -1175,6 +1184,26 @@ extern "C"
         sample->SetResizable(true);
     }
 
+    // Frames run whether or not the window is active (focused, not minimized; on Android, the activity in front):
+    // for an OpenXR app, whose loop must go on polling and ending the session's frames (its session's state says
+    // when to pause). Before Nri_RunSample.
+    NRI_INTEROP_API void Nri_SetAlwaysActive(TsSample* sample, int on)
+    {
+        sample->m_KeepActive = on != 0;
+    }
+
+    // The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.
+    NRI_INTEROP_API void Nri_RequestClose(TsSample* sample)
+    {
+        sample->m_CloseRequested = true;
+    }
+
+    // Sleeps this thread for ms milliseconds (a loop with nothing to do: an OpenXR session not running yet).
+    NRI_INTEROP_API void Nri_Sleep(int ms)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::max(0, ms)));
+    }
+
     // Parses the command line, makes the window (calling the Initialize callback) and renders until
     // it's closed. Returns 0, or 1 if the command line or the initialization failed.
     // The command line is NRIFramework's (--api=D3D12, --debugAPI, --frameNum=<n>, --help, ...), with
@@ -1196,6 +1225,8 @@ extern "C"
         bool hidden = false;
         std::vector<std::string> args = { argc > 0 ? argv[0] : "nri" , "--vsync", "--width=" + std::to_string(sample->m_WindowWidth),
             "--height=" + std::to_string(sample->m_WindowHeight) };
+        if (sample->m_KeepActive)
+            args.push_back("--alwaysActive");
         for (int i = 1; i < argc; i++)
         {
             std::string arg = argv[i];

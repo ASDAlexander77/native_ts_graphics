@@ -10,6 +10,11 @@ namespace OpenXrNri {
     // runtime or a headset it says why (OpenXR: ...) and exits as SKIPPED.
 
     const TEST_FRAMES = 30;
+    // The loop's turns -test allows: the frames are counted as rendered (the session may become ready late),
+    // and the app closes itself after TEST_FRAMES of them, or after IDLE_LIMIT turns of 10 ms with no session
+    const TEST_TURNS = 100000;
+    const IDLE_LIMIT = 3000;
+    const IDLE_SLEEP_MS = 10;
     // core/test_check.ts' TEST_SKIPPED (CTest's SKIP_RETURN_CODE): no OpenXR runtime, headset or Vulkan.
     const TEST_SKIPPED = 77;
     const WINDOW_TITLE = "NRI Example: OpenXR";
@@ -47,6 +52,9 @@ namespace OpenXrNri {
         private readbackBuffers: NriBuffer[] = [];
         private rowPitch: int = 0;
         private rendered: int = 0;
+        // turns of the loop in a row with no frame begun (the session not running yet)
+        private idle: int = 0;
+        private exitLogged = false;
 
         constructor(private sample: NriSample) {
         }
@@ -61,8 +69,10 @@ namespace OpenXrNri {
             this.sample.setInitializeCallback(initialize);
             this.sample.setLatencySleepCallback(latencySleep);
             this.sample.setRenderFrameCallback(renderFrame);
+            // (the loop goes on while the window isn't active: the session's frames must still be ended)
+            this.sample.setAlwaysActive(1);
 
-            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, TEST_FRAMES);
+            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, TEST_TURNS);
             if (this.unsupportedReason != "") {
                 const test = this.sample.isTest() != 0;
                 console.log(test ? `Test SKIPPED: ${this.unsupportedReason}` : this.unsupportedReason);
@@ -137,7 +147,27 @@ namespace OpenXrNri {
 
         renderFrame(frameIndex: int) {
             Nri.xrPollEvents();
+            if (Nri.xrExitRequested() != 0) {
+                // (the session stopped and ended: the app goes)
+                if (!this.exitLogged) {
+                    this.exitLogged = true;
+                    console.log("OpenXR: the runtime asked the app to exit");
+                }
+                this.sample.requestClose();
+                this.frames.signal(frameIndex);
+                return;
+            }
             const begun = Nri.xrBeginFrame();
+            if (begun < 0) {
+                // nothing to do until the session runs: no busy loop
+                Nri.sleep(IDLE_SLEEP_MS);
+                this.idle++;
+                if (this.test && this.idle >= IDLE_LIMIT) {
+                    this.sample.requestClose();
+                }
+            } else {
+                this.idle = 0;
+            }
             if (begun == 1) {
                 const index = Nri.xrAcquireImage();
                 if (index >= 0) {
@@ -168,6 +198,9 @@ namespace OpenXrNri {
                 Nri.xrEndFrame(0);
             }
             this.frames.signal(frameIndex);
+            if (this.test && this.rendered >= TEST_FRAMES) {
+                this.sample.requestClose();
+            }
         }
 
         // Layer `layer` of the last frame rendered (0xAABBGGRR), empty if it can't be read.

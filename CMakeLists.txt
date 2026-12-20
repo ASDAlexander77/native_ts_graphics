@@ -1792,6 +1792,18 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     if (NTG_OPENXR_RUNTIME_TESTS)
         add_tslang_example_test(openxr_nri APIS vk)
     endif()
+    # On the scripted stub runtime (core/nri/openxr_stub.cpp, headless): the session becomes READY half a second
+    # in, and -test still renders its frames; the runtime's exit request ends the app.
+    set(NTG_XR_STUB_JSON "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/openxr_stub.json")
+    add_test(NAME openxr_nri.stub.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=500"
+        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    add_test(NAME openxr_nri.stub_exit.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -hiddenWindow 100000
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_exit.vk PROPERTIES LABELS vk TIMEOUT 60
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;exit_frame=20"
+        PASS_REGULAR_EXPRESSION "OpenXR: the runtime asked the app to exit" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
 endif()
 
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
@@ -1904,6 +1916,25 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     if (NTG_OPENXR_RUNTIME_TESTS)
         add_tslang_example_test(golden_line_nri_vr SUFFIX vr APIS vk ARGS -vr)
     endif()
+    # On the scripted stub runtime (core/nri/openxr_stub.cpp): -vr's frames (READY 5 s in, after the loading), the seat held
+    # through a system recentre of LOCAL (the head offset and turned in it, then jumped), and -profile's lines
+    set(NTG_XR_STUB_JSON "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/openxr_stub.json")
+    add_test(NAME golden_line_nri_vr.vr_stub.vk COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_stub.vk PROPERTIES LABELS vk TIMEOUT 300
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
+        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
+    add_test(NAME golden_line_nri_vr.vr_stub_recentre.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_pose_check.py" $<TARGET_FILE:golden_line_nri_vr>
+            -- -vk -vr -hiddenWindow 300 -vrPoseDump
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_stub_recentre.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;recentre_frame=60")
+    add_test(NAME golden_line_nri_vr.vr_stub_profile.vk COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -hiddenWindow 300 -profile
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_stub_profile.vk PROPERTIES LABELS vk TIMEOUT 600
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
+        PASS_REGULAR_EXPRESSION "Profile: frame" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
 endif()
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.

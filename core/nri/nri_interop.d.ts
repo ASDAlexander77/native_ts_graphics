@@ -546,6 +546,13 @@ type NriActiveCallback = (active: int) => void;
 declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<string>, title: string, testFrames: int): int;
 // The window's size (1280 x 720 unless this is called, before Nri_RunSample).
 @nodrops declare function Nri_SetWindowSize(sample: NriSampleHandle, width: int, height: int): void;
+// Frames run whether or not the window is active: an OpenXR app, whose loop must go on polling and ending the
+// session's frames (the session's state says when to pause). Before Nri_RunSample.
+@nodrops declare function Nri_SetAlwaysActive(sample: NriSampleHandle, on: int): void;
+// The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.
+@nodrops declare function Nri_RequestClose(sample: NriSampleHandle): void;
+// Sleeps this thread for ms milliseconds (a loop with nothing to do: an OpenXR session not running yet).
+@nodrops declare function Nri_Sleep(ms: int): void;
 // The window can be resized (before Nri_RunSample; not under -test): Nri_GetOutputWidth/Height follow it
 // from frame to frame (no frames while it's minimized), and the example recreates its swap chain
 // (Nri_DeviceWaitIdle, Nri_DestroySwapChain, Nri_CreateSwapChain) and its targets of that size when the
@@ -655,8 +662,11 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_XrPollEvents(): int;
 // 1 while the session runs.
 @nodrops declare function Nri_XrSessionRunning(): int;
-// 1 once the runtime asked the app to exit.
+// 1 once the runtime asked the app to exit: the app closes (NriSample.requestClose).
 @nodrops declare function Nri_XrExitRequested(): int;
+// 1 once after the head's frame changed under the app (LOCAL recentred by the system, the session begun again):
+// the app's recentre is to be made again on the next views.
+@nodrops declare function Nri_XrRecentreRequested(): int;
 // A frame waited for, begun and its views located: 1 render it; 0 don't (end it with 0); -1 none begun.
 @nodrops declare function Nri_XrBeginFrame(): int;
 // The frame's views into dst[0..21]: per eye (left, right) position (3), orientation (x y z w), angles left,

@@ -286,6 +286,19 @@ endif()
 add_dependencies(nri_interop openxr_loader)
 # (one name in every configuration: the SDK gives Debug a 'd' postfix, which nri_openxr.cpp wouldn't find)
 set_target_properties(openxr_loader PROPERTIES DEBUG_POSTFIX "")
+# A scripted OpenXR runtime for the tests (openxr_stub.cpp; XR_RUNTIME_JSON=<bin>/openxr_stub.json): the session,
+# the swapchain and the frame loop run headless, without a headset or a desktop runtime's windows. Desktop only.
+if (NOT ANDROID)
+    add_library(openxr_stub SHARED openxr_stub.cpp)
+    target_include_directories(openxr_stub PRIVATE "${openxr_sdk_SOURCE_DIR}/include")
+    if (vulkan_headers_SOURCE_DIR)
+        target_include_directories(openxr_stub PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
+    endif()
+    set_target_properties(openxr_stub PROPERTIES DEBUG_POSTFIX "")
+    file(GENERATE OUTPUT "${NRI_OUTPUT_DIR}/openxr_stub.json" CONTENT
+        "{\"file_format_version\": \"1.0.0\", \"runtime\": {\"name\": \"native_ts_graphics test stub\", \"library_path\": \"./$<TARGET_FILE_NAME:openxr_stub>\"}}\n")
+    add_dependencies(nri_interop openxr_stub)
+endif()
 
 # Donut's header-only math and its shaders' constant structs (nri_donut_constants.cpp,
 # nri_donut_scene.cpp), for the ports of the Donut examples that draw with Donut's passes or scenes.

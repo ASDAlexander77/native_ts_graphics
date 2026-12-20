@@ -58,6 +58,11 @@ namespace GoldenLineNri {
     const TEST_SKIPPED = 77;
     // XrSessionState's FOCUSED (Nri_XrPollEvents)
     const XR_SESSION_FOCUSED = 5;
+    // -vr: a loop's turn with no session running sleeps XR_IDLE_SLEEP_MS; -test's turns (closed after its frames are
+    // rendered) and how many idle ones it waits for a session
+    const XR_IDLE_SLEEP_MS = 10;
+    const XR_TEST_TURNS = 100000;
+    const XR_IDLE_LIMIT = 3000;
     // The screen a composed take's lead-in steps its steam and birds for (composeStep: only what they draw uses it).
     const COMPOSE_WIDTH = 1280;
     const COMPOSE_HEIGHT = 720;
@@ -455,6 +460,8 @@ namespace GoldenLineNri {
         private xrRowPitch: int = 0;
         private xrRendered: int = 0;
         private held = false;
+        private xrIdle: int = 0;
+        private xrExitLogged = false;
         private poseFrame: int = 0;
         // -vrSim: the eyes' views this frame (updateEyeViews), and the frustum holding both (cullEye; its
         // half-angles' tangents, its vertical field of view in degrees)
@@ -753,7 +760,12 @@ namespace GoldenLineNri {
             retainedActiveCallbacks.push(active);
             this.sample.setActiveCallback(active);
 
-            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, this.testFrames);
+            // (-vr: the loop goes on while the window isn't active, the session's frames must still be ended; -test
+            // counts rendered frames, closing itself, as the session may become ready late)
+            if (this.vr) {
+                this.sample.setAlwaysActive(1);
+            }
+            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, this.vr ? XR_TEST_TURNS : this.testFrames);
             if (this.unsupportedReason != "") {
                 const test = this.sample.isTest() != 0;
                 console.log(test ? `Test SKIPPED: ${this.unsupportedReason}` : this.unsupportedReason);
@@ -2517,7 +2529,31 @@ namespace GoldenLineNri {
                 this.held = !focused;
                 this.sound.suspend(this.held);
             }
+            if (Nri.xrExitRequested() != 0) {
+                // (the session stopped and ended: the app goes)
+                if (!this.xrExitLogged) {
+                    this.xrExitLogged = true;
+                    console.log("OpenXR: the runtime asked the app to exit");
+                }
+                this.sample.requestClose();
+                return;
+            }
+            // (LOCAL recentred by the system, or the session begun again: the head is put back in the seat on the
+            // next views)
+            if (Nri.xrRecentreRequested() != 0) {
+                this.recentre.done = false;
+            }
             const begun = Nri.xrBeginFrame();
+            if (begun < 0) {
+                // nothing to do until the session runs: no busy loop; -test gives up after XR_IDLE_LIMIT turns
+                Nri.sleep(XR_IDLE_SLEEP_MS);
+                this.xrIdle++;
+                if (this.test && this.xrIdle >= XR_IDLE_LIMIT) {
+                    this.sample.requestClose();
+                }
+            } else {
+                this.xrIdle = 0;
+            }
             if (begun == 1) {
                 const index = Nri.xrAcquireImage();
                 if (index >= 0) {
@@ -2528,6 +2564,10 @@ namespace GoldenLineNri {
                 Nri.xrEndFrame(index >= 0 ? 1 : 0);
             } else if (begun == 0) {
                 Nri.xrEndFrame(0);
+            }
+            // -test: its frames counted as rendered ones (the session may become ready late)
+            if (this.test && this.xrRendered >= this.testFrames) {
+                this.sample.requestClose();
             }
         }
 
@@ -3103,6 +3143,7 @@ namespace GoldenLineNri {
                 commandBuffer.end();
                 this.queue.submitCommandBuffer(commandBuffer);
                 this.xrRendered++;
+                this.finishFrame(frameIndex);
                 return;
             }
             let presentFrom = NriTextureState.ColorAttachment;
@@ -3119,6 +3160,12 @@ namespace GoldenLineNri {
                 this.sample.imguiEndFrame();
             }
             this.swapChain.present(index);
+            this.finishFrame(frameIndex);
+        }
+
+        // After a frame's work is submitted (into the window or, with -vr, the headset): -profile's numbers and the
+        // sound.
+        finishFrame(frameIndex: int) {
             if (this.profiling) {
                 this.profileCpu += this.sample.getFrameTime();
                 this.profileFrames++;
