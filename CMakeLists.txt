@@ -1880,6 +1880,18 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(golden_line_nri_vr.vrsim_head.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
 endif()
 add_tslang_example_test(golden_line_nri_vr SUFFIX vrsim_train APIS vk ARGS -vrSim -ipd 0 -clock 0 -trainz 1120 -eye 24 1.5 1128 -target 12 0.5 1098)
+# -vr (OpenXR, the window seat in the headset): with no runtime (XR_RUNTIME_JSON naming a file that isn't there) it
+# says so and stops; on the system's runtime only with -DNTG_OPENXR_RUNTIME_TESTS=ON (SteamVR would open windows)
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
+    add_test(NAME golden_line_nri_vr.vr_no_runtime.vk COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_no_runtime.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${CMAKE_BINARY_DIR}/no_such_openxr_runtime.json"
+        PASS_REGULAR_EXPRESSION "OpenXR: no runtime")
+    if (NTG_OPENXR_RUNTIME_TESTS)
+        add_tslang_example_test(golden_line_nri_vr SUFFIX vr APIS vk ARGS -vr)
+    endif()
+endif()
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(

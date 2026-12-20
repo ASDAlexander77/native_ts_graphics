@@ -20,7 +20,7 @@ import { NriMotes } from "./golden_line_nri_vr_motes";
 import { NriHud } from "./golden_line_nri_vr_hud";
 import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "./golden_line_nri_vr_multiview";
 import { SeatAnchor } from "./golden_line_nri_vr_anchor";
-import { EyeView, composeView, quatFromBasis, quatMul, quatRotate, quatYawOf, quatPitchOf } from "./golden_line_nri_vr_eyes";
+import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatRotate, quatYawOf, quatPitchOf } from "./golden_line_nri_vr_eyes";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_line_sound";
 import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
@@ -56,6 +56,8 @@ namespace GoldenLineNri {
     const TEST_FRAMES = 30;
     // core/test_check.ts' TEST_SKIPPED (CTest's SKIP_RETURN_CODE): -vrSim on a device without layer-based multiview.
     const TEST_SKIPPED = 77;
+    // XrSessionState's FOCUSED (Nri_XrPollEvents)
+    const XR_SESSION_FOCUSED = 5;
     // The screen a composed take's lead-in steps its steam and birds for (composeStep: only what they draw uses it).
     const COMPOSE_WIDTH = 1280;
     const COMPOSE_HEIGHT = 720;
@@ -149,10 +151,16 @@ namespace GoldenLineNri {
         // -vrPoseDump: a POSE line a frame (tools/vr_pose_check.py)
         vrSimSeat = false;
         vrPoseDump = false;
+        // -vr: in an OpenXR headset (Vulkan): the window seat, the head tracked, both eyes in one multiview pass into
+        // the headset's 2-layer swapchain, at -scale (0.6 by default) of its recommended size, with -mobile's
+        // settings unless -desktop is given; no HUD or panel, the window left unpresented
+        vr = false;
+        // (-desktop given: -vr keeps the full settings)
+        desktop = false;
 
         /** Whether ImGui draws (the HUD or the panel). */
         get ui(): boolean {
-            return !this.noUi && !this.vrSim && (!this.test || this.hud);
+            return !this.noUi && !this.vrSim && !this.vr && (!this.test || this.hud);
         }
 
         // Registers the options with the sample (NRIFramework would reject them), then reads them.
@@ -182,6 +190,7 @@ namespace GoldenLineNri {
             sample.addExampleOptionWithValues("-vrSimHead", 2);
             sample.addExampleOption("-vrSimSeat");
             sample.addExampleOption("-vrPoseDump");
+            sample.addExampleOption("-vr");
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -209,6 +218,9 @@ namespace GoldenLineNri {
                     this.mobile = true;
                 } else if (arg == "-desktop") {
                     this.mobile = false;
+                    this.desktop = true;
+                } else if (arg == "-vr") {
+                    this.vr = true;
                 } else if (arg == "-scale" && i + 1 < argc) {
                     this.scale = Math.min(1.0, Math.max(0.25, parseFloat(Nri.getArg(argc, argv, i + 1))));
                     i++;
@@ -238,6 +250,14 @@ namespace GoldenLineNri {
                 } else if (arg == "-frames" && i + 1 < argc) {
                     this.testFrames = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
                     i++;
+                }
+            }
+            if (this.vr) {
+                // the window seat, held: no director, no cuts
+                this.ride.shot = SHOT_INTERIOR;
+                this.mobile = !this.desktop;
+                if (this.scale < 0.0) {
+                    this.scale = 0.6;
                 }
             }
             this.ride.finish();
@@ -399,7 +419,7 @@ namespace GoldenLineNri {
         private shaders: string = "";
         private test: boolean = false;
         // -vrSim: both eyes in one multiview pass, side by side in the window; -ipd <m>: the eyes' distance apart
-        private vrSim = false;
+        private stereo = false;
         private ipd: number = 0.063;
         private vrSimForceUnsupported = false;
         private vrSimFov: number[] = [];
@@ -408,6 +428,20 @@ namespace GoldenLineNri {
         private vrPoseDump = false;
         // the window seat's anchor (-vrSimSeat)
         private seatAnchor = new SeatAnchor();
+        // -vr: OpenXR; the views of the frame (Nri_XrViews: 11 floats an eye), the head's recentre (once, on the
+        // first views), each swapchain image's two layers as colour attachments (image i's eye k at 2i + k), the
+        // swapchain's size, -test's read-back layers, the frames rendered, and whether the session has lost the
+        // focus (the ride and the sound held)
+        private vr = false;
+        private xrViewFloats: f32[] = [];
+        private recentre = new Recentre();
+        private xrAttachments: NriDescriptor[] = [];
+        private xrWidth: int = 0;
+        private xrHeight: int = 0;
+        private xrReadbackBuffers: NriBuffer[] = [];
+        private xrRowPitch: int = 0;
+        private xrRendered: int = 0;
+        private held = false;
         private poseFrame: int = 0;
         // -vrSim: the eyes' views this frame (updateEyeViews), and the frustum holding both (cullEye; its
         // half-angles' tangents, its vertical field of view in degrees)
@@ -611,8 +645,12 @@ namespace GoldenLineNri {
             this.profiling = args.profile;
             this.renderScale = args.scale;
             // (-vrSim: one sample a pixel for now; the scene's targets are 2-layer arrays)
-            this.msaa = args.vrSim ? 1 : args.msaa;
-            this.vrSim = args.vrSim;
+            this.msaa = args.vrSim || args.vr ? 1 : args.msaa;
+            this.stereo = args.vrSim || args.vr;
+            this.vr = args.vr;
+            for (let i = 0; i < 22; i++) {
+                this.xrViewFloats.push(<f32>0.0);
+            }
             this.ipd = args.ipd;
             this.vrSimForceUnsupported = args.vrSimForceUnsupported;
             this.vrSimFov = args.vrSimFov;
@@ -719,7 +757,8 @@ namespace GoldenLineNri {
                 console.log(`Reeds: ${this.grass.reedCount()}`);
                 console.log(this.water.describe());
                 const pixels = this.readBack();
-                let failure = this.vrSim ? checkVrFrame(pixels, this.width, this.height,
+                let failure = this.vr && this.xrRendered == 0 ? "no frame was rendered (the session never ran)" : "";
+                failure = failure != "" ? failure : this.stereo ? checkVrFrame(pixels, this.width, this.height,
                     this.ipd == 0.0 && this.vrSimFov.length != 8) : checkFrame(pixels, this.width, this.height);
                 if (failure == "" && this.hud.still && !this.hud.photo && !this.director) {
                     failure = checkHud(pixels, this.width, this.height);
@@ -731,7 +770,44 @@ namespace GoldenLineNri {
             return result;
         }
 
+        // -vr: the session on the device, and both eyes' swapchain at -scale of the recommended size (the scene is
+        // drawn at the swapchain's size: renderScale becomes 1), each image's layers as colour attachments.
+        createXr(device: NriDevice): boolean {
+            if (device.xrCreateSession(this.queue) == 0) {
+                this.unsupportedReason = Nri.xrGetError();
+                return false;
+            }
+            this.xrWidth = Math.max(16, Math.round(Nri.xrRecommendedWidth() * this.renderScale));
+            this.xrHeight = Math.max(16, Math.round(Nri.xrRecommendedHeight() * this.renderScale));
+            this.renderScale = 1.0;
+            const images = Nri.xrCreateSwapchain(this.xrWidth, this.xrHeight);
+            if (images == 0) {
+                this.unsupportedReason = Nri.xrGetError();
+                return false;
+            }
+            const format = Nri.xrSwapchainFormat();
+            for (let i = 0; i < images; i++) {
+                const texture = NriTexture.xrSwapchain(i);
+                for (let k = 0; k < VR_EYES; k++) {
+                    this.xrAttachments.push(texture.createColorAttachmentLayerView(format, k));
+                }
+            }
+            console.log(`OpenXR: ${images} images of ${this.xrWidth} x ${this.xrHeight} an eye`);
+            return true;
+        }
+
         initialize(graphicsAPI: NriGraphicsAPI): int {
+            if (this.vr) {
+                // OpenXR's instance before the device: the device gets the Vulkan extensions it asks for
+                if (graphicsAPI != NriGraphicsAPI.VK) {
+                    this.unsupportedReason = "OpenXR: -vr renders with Vulkan only";
+                    return 0;
+                }
+                if (Nri.xrCreateInstance("golden_line_nri_vr") != 0) {
+                    this.unsupportedReason = Nri.xrGetError();
+                    return 0;
+                }
+            }
             const device = this.sample.createDevice(graphicsAPI);
             if (!device) {
                 console.log("Cannot initialize a graphics device with the requested parameters");
@@ -741,9 +817,12 @@ namespace GoldenLineNri {
             console.log(`Renderer: ${Nri.getGraphicsAPIString(graphicsAPI)} (${device.getAdapterName()})`);
             this.queue = device.getGraphicsQueue();
             this.test = this.sample.isTest() != 0;
-            if (this.vrSim && (graphicsAPI != NriGraphicsAPI.VK || device.supportsLayerMultiview() == 0 || this.vrSimForceUnsupported)) {
+            if (this.stereo && (graphicsAPI != NriGraphicsAPI.VK || device.supportsLayerMultiview() == 0 || this.vrSimForceUnsupported)) {
                 this.unsupportedReason = graphicsAPI != NriGraphicsAPI.VK ? "-vrSim renders with Vulkan only"
                     : "The graphics device has no layer-based multiview";
+                return 0;
+            }
+            if (this.vr && !this.createXr(device)) {
                 return 0;
             }
 
@@ -752,9 +831,22 @@ namespace GoldenLineNri {
             this.width = this.swapChain.width();
             this.height = this.swapChain.height();
             this.viewFormat = this.swapChain.viewFormat();
+            if (this.vr) {
+                // the output is the headset's swapchain, its two layers side by side as -vrSim's window halves
+                this.width = 2 * this.xrWidth;
+                this.height = this.xrHeight;
+                this.viewFormat = Nri.xrSwapchainFormat();
+            }
             this.frames.init(device, this.queue, queuedFrameNum);
 
-            if (this.test) {
+            if (this.test && this.vr) {
+                const alignment = device.getUploadBufferTextureRowAlignment();
+                this.xrRowPitch = Math.floor((this.xrWidth * 4 + alignment - 1) / alignment) * alignment;
+                for (let k = 0; k < VR_EYES; k++) {
+                    this.xrReadbackBuffers.push(device.createReadbackBuffer(this.xrRowPitch * this.xrHeight));
+                }
+                this.readbackFormat = Nri.xrSwapchainFormat();
+            } else if (this.test) {
                 const alignment = device.getUploadBufferTextureRowAlignment();
                 this.rowPitch = Math.floor((this.width * 4 + alignment - 1) / alignment) * alignment;
                 this.readbackBuffer = device.createReadbackBuffer(this.rowPitch * this.height);
@@ -776,15 +868,15 @@ namespace GoldenLineNri {
             this.steam.sampleCount = samples;
             this.birds.sampleCount = samples;
             this.motes.sampleCount = samples;
-            this.trees.multiview = this.vrSim;
-            this.water.multiview = this.vrSim;
-            this.grass.multiview = this.vrSim;
-            this.structures.multiview = this.vrSim;
-            this.train.multiview = this.vrSim;
-            this.birds.multiview = this.vrSim;
+            this.trees.multiview = this.stereo;
+            this.water.multiview = this.stereo;
+            this.grass.multiview = this.stereo;
+            this.structures.multiview = this.stereo;
+            this.train.multiview = this.stereo;
+            this.birds.multiview = this.stereo;
             // (the steam and the motes: drawn for each eye in turn, over its image, with its Globals and depth)
-            this.steam.stereo = this.vrSim;
-            this.motes.stereo = this.vrSim;
+            this.steam.stereo = this.stereo;
+            this.motes.stereo = this.stereo;
 
             const folder = graphicsAPI == NriGraphicsAPI.D3D11 ? "dxbc" : graphicsAPI == NriGraphicsAPI.D3D12 ? "dxil" : "spirv";
             if (!this.createResources(device, queuedFrameNum)) {
@@ -902,7 +994,7 @@ namespace GoldenLineNri {
             // next while the GPU reads the last)
             // (-vrSim: room for both eyes' Globals in every copy, the right eye's after the left's: the scene pass's
             // multiview shaders read both, the others the first)
-            this.constantStride = this.vrSim ? 2 * GLOBALS_SIZE : 512;
+            this.constantStride = this.stereo ? 2 * GLOBALS_SIZE : 512;
             this.constantBuffer = device.createHostBuffer(queuedFrameNum * COPIES * this.constantStride, NriBufferUsage.ConstantBuffer);
             this.shadowBuffer = device.createHostBuffer(queuedFrameNum * SHADOW_STRIDE, NriBufferUsage.ConstantBuffer);
             if (!this.constantBuffer || !this.shadowBuffer) {
@@ -954,7 +1046,7 @@ namespace GoldenLineNri {
             }
 
             // The ground: an interleaved vertex, reversed depth (cleared to 0, drawn where greater).
-            for (let mv = 0; mv < (this.vrSim ? 2 : 1); mv++) {
+            for (let mv = 0; mv < (this.stereo ? 2 : 1); mv++) {
                 const terrain = NriPipelineDesc.create();
                 let terrainLoaded = addSceneShader(terrain, NriShaderStage.Vertex, shaders, "terrain_vs", "", mv == 1);
                 terrainLoaded = terrainLoaded && addSceneShader(terrain, NriShaderStage.Pixel, shaders, "terrain_ps", "", mv == 1);
@@ -1001,7 +1093,7 @@ namespace GoldenLineNri {
             terrainShadow.destroy();
 
             // The sky after the ground, only where nothing was drawn.
-            for (let mv = 0; mv < (this.vrSim ? 2 : 1); mv++) {
+            for (let mv = 0; mv < (this.stereo ? 2 : 1); mv++) {
                 const sky = NriPipelineDesc.create();
                 let skyLoaded = addSceneShader(sky, NriShaderStage.Vertex, shaders, "sky_vs", "", mv == 1);
                 skyLoaded = skyLoaded && addSceneShader(sky, NriShaderStage.Pixel, shaders, "sky_ps", "", mv == 1);
@@ -1032,7 +1124,7 @@ namespace GoldenLineNri {
             this.tonemapPipeline = loaded ? device.createPipelineFromDesc(tonemapLayout, tonemap) : null;
             tonemap.destroy();
             // (-vrSim too: it reads by where in the viewport, each eye's half)
-            if (this.renderScale < 1.0 || this.vrSim) {
+            if (this.renderScale < 1.0 || this.stereo) {
                 const scaled = NriPipelineDesc.create();
                 loaded = scaled.addShader(NriShaderStage.Vertex, `${shaders}tonemap_scaled_vs.bin`, "tonemap_scaled_vs") != 0;
                 loaded = loaded && scaled.addShader(NriShaderStage.Pixel, `${shaders}tonemap_scaled_ps.bin`, "tonemap_scaled_ps") != 0;
@@ -1071,7 +1163,7 @@ namespace GoldenLineNri {
 
             if (!this.terrainPipeline || !this.terrainShadowPipeline || !this.skyPipeline || !this.envPipeline || !this.tonemapPipeline
                 || (this.samples > 1 && (!this.terrainMirrorPipeline || !this.skyMirrorPipeline))
-                || (this.vrSim && (!this.terrainMvPipeline || !this.skyMvPipeline))) {
+                || (this.stereo && (!this.terrainMvPipeline || !this.skyMvPipeline))) {
                 console.log("Cannot create the pipelines (are the golden_line shaders built?)");
                 return false;
             }
@@ -1215,13 +1307,13 @@ namespace GoldenLineNri {
         // The frame-sized targets: the HDR image and the reversed depth; the tone mapping reads the image.
         createSizedTargets(device: NriDevice): boolean {
             // (-vrSim: each eye half the window)
-            this.sceneWidth = Math.max(1, Math.round((this.vrSim ? Math.floor(this.width / 2) : this.width) * this.renderScale));
+            this.sceneWidth = Math.max(1, Math.round((this.stereo ? Math.floor(this.width / 2) : this.width) * this.renderScale));
             this.sceneHeight = Math.max(1, Math.round(this.height * this.renderScale));
             const samples = this.samples;
             const hdr = device.createRenderTargetTexture(this.queue, this.sceneWidth, this.sceneHeight, HDR_FORMAT);
             // (read by the steam, which softens against it: in ShaderResource outside the passes that render into it;
             // -vrSim: a layer each eye)
-            const depth = this.vrSim
+            const depth = this.stereo
                 ? device.createLayeredSampledDepthTexture(this.queue, this.sceneWidth, this.sceneHeight, VR_EYES, DEPTH_FORMAT)
                 : samples > 1
                 ? device.createSampledMultisampledDepthTexture(this.queue, this.sceneWidth, this.sceneHeight, DEPTH_FORMAT, samples)
@@ -1246,7 +1338,7 @@ namespace GoldenLineNri {
                 this.hdrMSView = hdrMSView;
                 this.hdrMS = hdrMS;
             }
-            if (this.vrSim) {
+            if (this.stereo) {
                 // both eyes' HDR images, a layer each: the scene pass renders them, each is copied into hdr for the
                 // glow and the tone mapping
                 const hdrEyes = device.createLayeredRenderTargetTexture(this.queue, this.sceneWidth, this.sceneHeight, VR_EYES, HDR_FORMAT);
@@ -1268,7 +1360,7 @@ namespace GoldenLineNri {
             this.hdrView = hdr.createView(HDR_FORMAT);
             this.depthAttachment = depth.createDepthAttachmentView(DEPTH_FORMAT);
             // (-vrSim: the left eye's layer, for what reads one image)
-            this.depthView = this.vrSim ? depth.createLayerView(DEPTH_FORMAT, 0) : depth.createView(DEPTH_FORMAT);
+            this.depthView = this.stereo ? depth.createLayerView(DEPTH_FORMAT, 0) : depth.createView(DEPTH_FORMAT);
             const depthView = this.depthView;
             if (this.steamReady && depthView) {
                 this.steam.setDepth(depthView);
@@ -1360,7 +1452,7 @@ namespace GoldenLineNri {
         // example: the plume's substeps are ceil(dt / PLM_SUBSTEP), 5 for the float's 60th but 4 for the double's;
         // none while -clock holds the clock (a still).
         frameDt(): number {
-            return this.ride.clock >= 0.0 ? 0.0 : this.test ? Math.fround(1.0 / 60.0) : Math.min(this.sample.getFrameTime(), MAX_FRAME_DT);
+            return this.ride.clock >= 0.0 || this.held ? 0.0 : this.test ? Math.fround(1.0 / 60.0) : Math.min(this.sample.getFrameTime(), MAX_FRAME_DT);
         }
 
         // The engine's steam for this frame (the Donut example's updateSteam): the camera, the hour's light,
@@ -1429,7 +1521,7 @@ namespace GoldenLineNri {
             f.camY = eye[1];
             f.camZ = eye[2];
             steam.tanY = Math.tan(deg(this.fov) / 2.0);
-            steam.tanX = steam.tanY * (this.vrSim ? this.centreAspect() : width / height);
+            steam.tanX = steam.tanY * (this.stereo ? this.centreAspect() : width / height);
             steam.setDepthRange(this.near / (Z_FAR - this.near), this.near * Z_FAR / (Z_FAR - this.near));
             f.time = time;
             f.dt = dt;
@@ -1831,7 +1923,7 @@ namespace GoldenLineNri {
             const inside = this.structures.tunnelFactor(eye[0], eye[1], eye[2]);
             this.setCamera(c, eye, target);
             const tanY = Math.tan(deg(this.fov) / 2.0);
-            const tanX = tanY * (this.vrSim ? this.centreAspect() : width / height);
+            const tanX = tanY * (this.stereo ? this.centreAspect() : width / height);
 
             const elevation = p[SUN_ELEVATION];
             const sunVisible = Math.max(0.0, Math.min(1.0, (elevation + 1.0) / 2.0));
@@ -1916,6 +2008,10 @@ namespace GoldenLineNri {
             rx /= rl;
             ry /= rl;
             rz /= rl;
+            if (this.vr) {
+                this.updateXrEyeViews();
+                return;
+            }
             let anchor = quatFromBasis([rx, ry, rz], [ry * fz - rz * fy, rz * fx - rx * fz, rx * fy - ry * fx], [fx, fy, fz]);
             let anchorAt = eye;
             if (this.vrSimSeat) {
@@ -1978,6 +2074,28 @@ namespace GoldenLineNri {
             this.poseFrame++;
         }
 
+        // -vr: the headset's views (in its LOCAL space) recentred once, on the first ones (the head's centre and
+        // heading then map onto the seat's eye), and carried to the window seat in the coach (SeatAnchor).
+        updateXrEyeViews() {
+            const f: number[] = [];
+            for (let i = 0; i < 22; i++) {
+                f.push(this.xrViewFloats[i]);
+            }
+            const left = EyeView.fromFloats(f, 0);
+            const right = EyeView.fromFloats(f, 11);
+            if (!this.recentre.done) {
+                this.recentre.set(left, right);
+            }
+            this.seatAnchor.update(this.train.vehicleMatrix(SeatAnchor.coach()));
+            const at = this.seatAnchor.position();
+            const turn = this.seatAnchor.orientation();
+            this.eyeViews = [composeView(at, turn, left, this.recentre), composeView(at, turn, right, this.recentre)];
+            this.setCentreFromEyes();
+            if (this.vrPoseDump) {
+                this.dumpPose();
+            }
+        }
+
         // From this.eyeViews: the frustum holding both eyes' (their widest angles, symmetric, from the head's centre
         // moved back along the first eye's forward until both eyes' frusta are inside: cullApex), and the centre
         // camera (cameraEye, cameraTarget, cameraUp, fov) the head's, with that frustum's angles.
@@ -2010,7 +2128,7 @@ namespace GoldenLineNri {
         // The horizontal half-angle's tangent over the vertical one's for the centre camera: the scene's aspect, or
         // with -vrSim the frustum holding both eyes'.
         centreAspect(): number {
-            return this.vrSim ? this.cullTanX / this.cullTanY : this.sceneWidth / this.sceneHeight;
+            return this.stereo ? this.cullTanX / this.cullTanY : this.sceneWidth / this.sceneHeight;
         }
 
         // Each eye's Globals: the frame's (the centre camera's) with the camera's part the eye's (setEyeView); and the
@@ -2065,7 +2183,7 @@ namespace GoldenLineNri {
         // Where culling, the shadow cascades and the trees' kept-open view look from: the camera, or with -vrSim
         // the apex of one frustum holding both eyes' (setEyeConstants).
         cullEye(): number[] {
-            if (!this.vrSim) {
+            if (!this.stereo) {
                 return this.cameraEye;
             }
             return this.cullApex;
@@ -2091,7 +2209,7 @@ namespace GoldenLineNri {
             ry /= rl;
             rz /= rl;
             const tanY = Math.tan(deg(this.fov) / 2.0);
-            const tanX = tanY * (this.vrSim ? this.centreAspect() : this.sceneWidth / this.sceneHeight);
+            const tanX = tanY * (this.stereo ? this.centreAspect() : this.sceneWidth / this.sceneHeight);
             this.writeCamera(c, eye, [rx, ry, rz], [ry * fz - rz * fy, rz * fx - rx * fz, rx * fy - ry * fx], [fx, fy, fz],
                 -tanX, tanX, tanY, -tanY);
         }
@@ -2176,10 +2294,10 @@ namespace GoldenLineNri {
         // updateConstants makes them, the key light's direction.
         updateShadows() {
             // (-vrSim: fitted to one frustum holding both eyes')
-            const c = this.vrSim ? this.cullConstants : this.constants;
+            const c = this.stereo ? this.cullConstants : this.constants;
             // (the scene's aspect, as setCamera scaled the right vector by: -vrSim, half the window)
-            const aspect = this.vrSim ? this.centreAspect() : this.width / this.height;
-            const fov = this.vrSim ? this.cullFov : this.fov;
+            const aspect = this.stereo ? this.centreAspect() : this.width / this.height;
+            const fov = this.stereo ? this.cullFov : this.fov;
             const tanY = Math.tan(deg(fov) / 2.0);
             const tanX = tanY * aspect;
             const eye: number[] = [c[G_CAMERA_POS], c[G_CAMERA_POS + 1], c[G_CAMERA_POS + 2]];
@@ -2319,7 +2437,7 @@ namespace GoldenLineNri {
             // (into the mirror: its own pair when the scene is multisampled)
             const mirrorOwn = copy == COPY_MIRROR && this.terrainMirrorPipeline != null;
             // (-vrSim: both eyes in the scene pass)
-            const mv = copy == COPY_MAIN && this.vrSim;
+            const mv = copy == COPY_MAIN && this.stereo;
             const terrainPipeline = mv ? this.terrainMvPipeline : mirrorOwn ? this.terrainMirrorPipeline : this.terrainPipeline;
             const skyPipeline = mv ? this.skyMvPipeline : mirrorOwn ? this.skyMirrorPipeline : this.skyPipeline;
             const shadowSet = queuedFrame.shadowSet;
@@ -2377,22 +2495,49 @@ namespace GoldenLineNri {
             this.frames.wait(frameIndex);
         }
 
+        // -vr: the session's events (the ride and the sound held while it isn't focused), then a frame if the runtime
+        // wants one: its views, its image rendered (record), given back, the frame ended; a frame begun but not to be
+        // rendered is ended empty.
+        renderXrFrame(frameIndex: int) {
+            const focused = Nri.xrPollEvents() == XR_SESSION_FOCUSED;
+            if (focused == this.held) {
+                this.held = !focused;
+                this.sound.suspend(this.held);
+            }
+            const begun = Nri.xrBeginFrame();
+            if (begun == 1) {
+                const index = Nri.xrAcquireImage();
+                if (index >= 0) {
+                    Nri.xrViews(Ref(this.xrViewFloats[0]));
+                    this.record(frameIndex, index);
+                    Nri.xrReleaseImage();
+                }
+                Nri.xrEndFrame(index >= 0 ? 1 : 0);
+            } else if (begun == 0) {
+                Nri.xrEndFrame(0);
+            }
+        }
+
         renderFrame(frameIndex: int) {
             const device = this.device;
             if (!device) {
                 return;
             }
-            if (this.swapChain.resized()) {
-                device.waitIdle();
-                this.swapChain.recreate();
-                this.width = this.swapChain.width();
-                this.height = this.swapChain.height();
-                this.destroySizedTargets();
-                this.createSizedTargets(device);
-            }
-            const index = this.swapChain.acquire(frameIndex);
-            if (index >= 0) {
-                this.record(frameIndex, index);
+            if (this.vr) {
+                this.renderXrFrame(frameIndex);
+            } else {
+                if (this.swapChain.resized()) {
+                    device.waitIdle();
+                    this.swapChain.recreate();
+                    this.width = this.swapChain.width();
+                    this.height = this.swapChain.height();
+                    this.destroySizedTargets();
+                    this.createSizedTargets(device);
+                }
+                const index = this.swapChain.acquire(frameIndex);
+                if (index >= 0) {
+                    this.record(frameIndex, index);
+                }
             }
             this.frames.signal(frameIndex);
             // (started here, after the frame: in initialize, between the uses of this.device, -mm=own takes the call
@@ -2664,7 +2809,7 @@ namespace GoldenLineNri {
             const dt = this.frameDt();
             const urgent = this.urgent;
             const sFront = this.sFront;
-            if (this.vrSim) {
+            if (this.stereo) {
                 // the eyes' views first: the centre camera becomes the head, with the frustum holding both eyes'
                 this.updateEyeViews();
             }
@@ -2672,7 +2817,7 @@ namespace GoldenLineNri {
             const slot = frameIndex % this.queuedFrames.length;
             this.train.update(slot, sFront, this.time, this.trainSpeed, dt, this.originZ, this.tod.numbers[LAMPS], this.cameraEye[0],
                 this.cameraEye[1], this.cameraEye[2] - this.originZ, this.view == VIEW_SEAT);
-            if (this.vrSim) {
+            if (this.stereo) {
                 // both eyes' Globals, one after the other (golden_line_common.hlsli's g_eyes)
                 this.setEyeConstants();
                 for (let k = 0; k < VR_EYES; k++) {
@@ -2700,7 +2845,8 @@ namespace GoldenLineNri {
                 constantBuffer.write((slot * COPIES + COPY_MIRROR) * this.constantStride, Ref(this.mirrorConstants[0]), GLOBALS_SIZE);
             }
 
-            const texture = this.swapChain.texture(index);
+            // the output: the window's back buffer, or with -vr the headset's image (both eyes' layers)
+            const texture = this.vr ? NriTexture.xrSwapchain(index) : this.swapChain.texture(index);
             const commandBuffer = this.frames.commandBuffer(frameIndex);
             commandBuffer.begin();
             this.profiler.begin(commandBuffer, frameIndex);
@@ -2742,10 +2888,10 @@ namespace GoldenLineNri {
                 (this.cameraTarget[1] - this.cameraEye[1]) / fl, this.fov, this.originZ, this.cameraEye[0], this.cameraEye[2] - this.originZ);
             this.treesJumped = false;
             // (-vrSim: from one frustum holding both eyes')
-            const cullConstants = this.vrSim ? this.cullConstants : this.constants;
+            const cullConstants = this.stereo ? this.cullConstants : this.constants;
             const cullEye = this.cullEye();
             this.trees.cull(commandBuffer, slot, this.originZ, cullConstants, cullEye[0], cullEye[1], cullEye[2] - this.originZ,
-                deg(this.vrSim ? this.cullFov : this.fov),
+                deg(this.stereo ? this.cullFov : this.fov),
                 this.time);
             // The grass, wheat and flowers in view, placed into their draw lists; the reeds near the camera
             this.grass.place(commandBuffer, slot, this.originZ, cullConstants, cullEye[0], cullEye[1], cullEye[2] - this.originZ, this.time,
@@ -2810,7 +2956,7 @@ namespace GoldenLineNri {
             const hdrMSAttachment = this.hdrMSAttachment;
             const hdrEyes = this.hdrEyes;
             const hdrEyesAttachment = this.hdrEyesAttachment;
-            const eyes = this.vrSim && hdrEyes && hdrEyesAttachment ? VR_EYES : 1;
+            const eyes = this.stereo && hdrEyes && hdrEyesAttachment ? VR_EYES : 1;
             const sceneAttachment = eyes > 1 && hdrEyesAttachment ? hdrEyesAttachment : hdrMSAttachment ? hdrMSAttachment : hdrAttachment;
             if (eyes > 1 && hdrEyes) {
                 commandBuffer.textureBarrier(hdrEyes, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
@@ -2885,10 +3031,15 @@ namespace GoldenLineNri {
                 // frame, into its target of the same format, which the HUD's pass then draws into the back buffer
                 if (shapes) {
                     this.hud.beginFrameTarget(commandBuffer);
+                } else if (this.vr) {
+                    commandBuffer.beginRendering(this.xrAttachments[index * VR_EYES + eye]);
                 } else {
                     commandBuffer.beginRendering(this.swapChain.colorAttachment(index));
                 }
-                if (eyes > 1) {
+                if (this.vr) {
+                    commandBuffer.setViewport(0.0, 0.0, this.xrWidth, this.xrHeight);
+                    commandBuffer.setScissor(0, 0, this.xrWidth, this.xrHeight);
+                } else if (eyes > 1) {
                     commandBuffer.setViewport(eye * half, 0.0, half, this.height);
                     commandBuffer.setScissor(eye * half, 0, half, this.height);
                 } else {
@@ -2925,6 +3076,22 @@ namespace GoldenLineNri {
 
             this.profiler.mark(commandBuffer, PROFILE_OUTPUT);
             this.profiler.end(commandBuffer, frameIndex);
+            if (this.vr) {
+                // -test: every frame's layers read back (the last one rendered is checked); the image given back in
+                // ColorAttachment, as the runtime acquired it
+                if (this.xrReadbackBuffers.length == VR_EYES) {
+                    commandBuffer.textureBarrier(texture, NriTextureState.ColorAttachment, NriTextureState.CopySource);
+                    for (let k = 0; k < VR_EYES; k++) {
+                        commandBuffer.readbackTextureLayerToBuffer(this.xrReadbackBuffers[k], this.xrRowPitch, texture, this.xrWidth,
+                            this.xrHeight, k);
+                    }
+                    commandBuffer.textureBarrier(texture, NriTextureState.CopySource, NriTextureState.ColorAttachment);
+                }
+                commandBuffer.end();
+                this.queue.submitCommandBuffer(commandBuffer);
+                this.xrRendered++;
+                return;
+            }
             let presentFrom = NriTextureState.ColorAttachment;
             const readbackBuffer = this.readbackBuffer;
             if (readbackBuffer && frameIndex == this.testFrames - 1) {
@@ -2977,6 +3144,9 @@ namespace GoldenLineNri {
         }
 
         readBack(): int[] {
+            if (this.vr) {
+                return this.readBackXr();
+            }
             const device = this.device;
             const readbackBuffer = this.readbackBuffer;
             if (!device || !readbackBuffer) {
@@ -2990,6 +3160,36 @@ namespace GoldenLineNri {
             if (readbackBuffer.readRGBA8(this.rowPitch, this.width, this.height, this.readbackFormat,
                 Ref(pixels[0]), pixels.length) == 0) {
                 return [];
+            }
+            return pixels;
+        }
+
+        // -vr: the last frame rendered, its two layers side by side (as -vrSim's window), or empty.
+        readBackXr(): int[] {
+            const device = this.device;
+            if (!device || this.xrReadbackBuffers.length != VR_EYES || this.xrRendered == 0) {
+                return [];
+            }
+            device.waitIdle();
+            const w = this.xrWidth;
+            const h = this.xrHeight;
+            const pixels: int[] = [];
+            for (let i = 0; i < 2 * w * h; i++) {
+                pixels.push(0);
+            }
+            for (let k = 0; k < VR_EYES; k++) {
+                const layer: int[] = [];
+                for (let i = 0; i < w * h; i++) {
+                    layer.push(0);
+                }
+                if (this.xrReadbackBuffers[k].readRGBA8(this.xrRowPitch, w, h, this.readbackFormat, Ref(layer[0]), layer.length) == 0) {
+                    return [];
+                }
+                for (let y = 0; y < h; y++) {
+                    for (let x = 0; x < w; x++) {
+                        pixels[y * 2 * w + k * w + x] = layer[y * w + x];
+                    }
+                }
             }
             return pixels;
         }
@@ -3071,8 +3271,20 @@ namespace GoldenLineNri {
                 }
                 this.swapChain.destroy();
                 destroyBuffer(this.readbackBuffer);
+                for (const attachment of this.xrAttachments) {
+                    attachment.destroy();
+                }
+                for (const buffer of this.xrReadbackBuffers) {
+                    buffer.destroy();
+                }
                 this.frames.destroy();
+                // OpenXR's (its swapchain's textures too) before the device
+                if (this.vr) {
+                    Nri.xrDestroy();
+                }
                 device.destroy();
+            } else if (this.vr) {
+                Nri.xrDestroy();
             }
             this.sample.destroy();
         }
