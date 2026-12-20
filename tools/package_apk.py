@@ -37,6 +37,7 @@ keys) it reads itself, from the environment.
 import argparse
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -87,6 +88,28 @@ def find_build_tool(sdk, name):
     if not candidates:
         fail(f"no {name} in {sdk}/build-tools: install the SDK's build tools")
     return candidates[0]
+
+
+MANIFEST_EXTRA_SECTIONS = ("top", "application", "activity-attributes", "intent-filter")
+
+
+def manifest_extra(path):
+    """--manifest-extra's sections, each its lines as they are (after a line break), or "" for none: the
+    manifest without the file is the template's own."""
+    sections = {name: "" for name in MANIFEST_EXTRA_SECTIONS}
+    if not path:
+        return sections
+    with open(path, encoding="utf-8") as file:
+        text = file.read()
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    for name in MANIFEST_EXTRA_SECTIONS:
+        found = re.search(rf"<{name}>(.*?)</{name}>", text, flags=re.S)
+        if found:
+            lines = [line.rstrip() for line in found.group(1).split("\n") if line.strip()]
+            sections[name] = "".join("\n" + line for line in lines)
+    if not any(sections.values()):
+        fail(f"{path}: none of the sections {', '.join(MANIFEST_EXTRA_SECTIONS)}")
+    return sections
 
 
 def find_platform_jar(sdk, target_sdk):
@@ -328,6 +351,8 @@ def main():
     parser.add_argument("--res", help="a resources folder (res/: drawable, mipmap-anydpi-v26, ...)")
     parser.add_argument("--icon", help="the launcher icon among them (@mipmap/ic_launcher)")
     parser.add_argument("--app-category", help="the store's category hint (game, audio, ...)")
+    parser.add_argument("--manifest-extra", help="a file of additions to the manifest (tools/android/openxr_manifest.xml): "
+                        "its <top>, <application>, <activity-attributes> and <intent-filter> sections' contents")
     parser.add_argument("--vulkan-version", help="the Vulkan version the device must have (0x402000: 1.2)")
     parser.add_argument("--release", action="store_true", help="for a store: not debuggable, release-signed")
     parser.add_argument("--key-alias", default=KEY_ALIAS, help="the release key's alias")
@@ -367,6 +392,8 @@ def main():
             listing.write(path + "\n")
 
     if args.gradle:
+        if args.manifest_extra:
+            fail("--manifest-extra: not with --gradle (the module has its own manifest)")
         libraries = prepare_libraries(args, work)
         build_with_gradle(args, env, package, assets_folder, libraries, work)
         finish(args, package if args.release else package + ".debug", libraries, files)
@@ -385,7 +412,10 @@ def main():
     if args.vulkan_version:
         features = (f'    <uses-feature android:name="android.hardware.vulkan.version" '
                     f'android:version="{args.vulkan_version}" android:required="true" />')
-    for key, value in {"@PACKAGE@": package, "@NAME@": args.name, "@LABEL@": args.label or args.name,
+    extra = manifest_extra(args.manifest_extra)
+    for key, value in {"@MANIFEST_TOP@": extra["top"], "@APPLICATION_CHILDREN@": extra["application"],
+                       "@ACTIVITY_ATTRIBUTES@": extra["activity-attributes"], "@INTENT_FILTER@": extra["intent-filter"],
+                       "@PACKAGE@": package, "@NAME@": args.name, "@LABEL@": args.label or args.name,
                        "@VERSION_CODE@": args.version_code, "@VERSION_NAME@": args.version_name,
                        "@USES_FEATURES@": features, "@APPLICATION_ATTRIBUTES@": application,
                        "@MIN_SDK@": args.min_sdk, "@TARGET_SDK@": args.target_sdk}.items():

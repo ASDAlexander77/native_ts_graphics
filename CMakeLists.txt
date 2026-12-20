@@ -1194,8 +1194,11 @@ endfunction()
 # NRI: an example rendering with NRI (add_tslang_nri_example), whose app is the example and
 # nri_interop's library (libnri_interop.so, packaged with it), not Donut's; its source is
 # examples/nri/<name>.ts instead of examples/<name>.ts.
+# OPENXR: an OpenXR app for a standalone headset (an NRI one): the Khronos loader packaged beside nri_interop
+# (libopenxr_loader.so, built with it) and tools/android/openxr_manifest.xml's additions to the manifest
+# (head tracking, OpenXR's permissions and queries, Meta Quest 3/3S, the immersive launcher categories).
 function(add_tslang_android_app name media)
-    cmake_parse_arguments(PARSE_ARGV 2 APP "NRI;DONUT_SHADERS" "SHADERS;SOURCE" "")
+    cmake_parse_arguments(PARSE_ARGV 2 APP "NRI;DONUT_SHADERS;OPENXR" "SHADERS;SOURCE" "")
     tslang_example_main(${name} source)
     if (APP_SOURCE)
         set(source ${APP_SOURCE})
@@ -1232,6 +1235,11 @@ function(add_tslang_android_app name media)
     set(extra_libs)
     if (APP_NRI)
         list(APPEND extra_libs --extra-lib "$<TARGET_FILE:nri_interop>")
+        if (APP_OPENXR)
+            # (the manifest's additions travel with the libraries: add_tslang_android_release packages both)
+            list(APPEND extra_libs --extra-lib "${NRI_OPENXR_LOADER}"
+                --manifest-extra "${CMAKE_CURRENT_SOURCE_DIR}/tools/android/openxr_manifest.xml")
+        endif()
         # (an NRI app that draws with Donut's blit, say, asks for Donut's shaders: DONUT_SHADERS)
         if (APP_DONUT_SHADERS)
             list(APPEND assets --assets "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/framework=shaders/framework")
@@ -1668,6 +1676,8 @@ ExternalProject_Add(nri_interop_build
     EXCLUDE_FROM_ALL ${ANDROID}
     INSTALL_COMMAND ""
     BUILD_BYPRODUCTS "${NRI_INTEROP_LINKED}")
+# (OpenXR's loader, built with nri_interop beside it: an OPENXR app's APK packages it)
+set(NRI_OPENXR_LOADER "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${CMAKE_SHARED_LIBRARY_PREFIX}openxr_loader${CMAKE_SHARED_LIBRARY_SUFFIX}")
 add_library(nri_interop SHARED IMPORTED)
 set_target_properties(nri_interop PROPERTIES IMPORTED_LOCATION "${NRI_INTEROP_LOCATION}")
 if (WIN32)
@@ -1683,7 +1693,7 @@ add_dependencies(nri_interop nri_interop_build)
 # nri_interop, and nothing of Donut (tslang_core, donut_interop_static). On Android, only the app
 # (<name>_app, <name>_apk): its window is the activity's.
 function(add_tslang_nri_example name)
-    cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "DONUT_SHADERS" "SHADERS;SOURCE" "MEDIA")
+    cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "DONUT_SHADERS;OPENXR" "SHADERS;SOURCE" "MEDIA")
     set(main examples/nri/${name}.ts)
     if (EXAMPLE_SOURCE)
         set(main ${EXAMPLE_SOURCE})
@@ -1724,6 +1734,9 @@ function(add_tslang_nri_example name)
     set(donut_shaders_option)
     if (EXAMPLE_DONUT_SHADERS)
         set(donut_shaders_option DONUT_SHADERS)
+    endif()
+    if (EXAMPLE_OPENXR)
+        list(APPEND donut_shaders_option OPENXR)
     endif()
     if (ANDROID)
         add_tslang_android_app(${name} "${EXAMPLE_MEDIA}" SHADERS ${EXAMPLE_SHADERS} SOURCE ${main} NRI ${donut_shaders_option}
@@ -1769,7 +1782,7 @@ add_tslang_example_test(multiview_nri)
 # with no runtime (XR_RUNTIME_JSON naming a file that isn't there: a desktop runtime such as SteamVR would open
 # windows) and passes on the clean refusal; -DNTG_OPENXR_RUNTIME_TESTS=ON adds the run on the system's runtime.
 option(NTG_OPENXR_RUNTIME_TESTS "Run the OpenXR examples' tests on the system's OpenXR runtime too" OFF)
-add_tslang_nri_example(openxr_nri core/nri_frame_ring.ts)
+add_tslang_nri_example(openxr_nri OPENXR core/nri_frame_ring.ts)
 if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     add_test(NAME openxr_nri.no_runtime.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
@@ -1809,7 +1822,7 @@ add_tslang_example_test(golden_line_nri SUFFIX cab ARGS -clock 0 -shot cab)
 add_tslang_example_test(golden_line_nri SUFFIX hud ARGS -clock 0 -hud)
 
 # golden_line_nri_vr: a copy of golden_line_nri, to become the ride on a standalone Meta Quest (OpenXR).
-add_tslang_nri_example(golden_line_nri_vr SOURCE examples/golden_line_nri_vr/golden_line_nri_vr.ts SHADERS golden_line_shaders DONUT_SHADERS
+add_tslang_nri_example(golden_line_nri_vr SOURCE examples/golden_line_nri_vr/golden_line_nri_vr.ts SHADERS golden_line_shaders DONUT_SHADERS OPENXR
     core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts core/nri_gpu_profiler.ts core/text_format.ts
     examples/golden_line/web_audio.cpp MEDIA golden_line fonts/OpenSans)
 if (ANDROID)

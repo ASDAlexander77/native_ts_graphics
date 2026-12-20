@@ -153,8 +153,9 @@ namespace GoldenLineNri {
         vrPoseDump = false;
         // -vr: in an OpenXR headset (Vulkan): the window seat, the head tracked, both eyes in one multiview pass into
         // the headset's 2-layer swapchain, at -scale (0.6 by default) of its recommended size, with -mobile's
-        // settings unless -desktop is given; no HUD or panel, the window left unpresented
-        vr = false;
+        // settings unless -desktop is given; no HUD or panel, the window left unpresented. On Android (the Quest
+        // 3 APK) on by default: -novr for the flat ride on the panel
+        vr = Nri.isMobile() != 0;
         // (-desktop given: -vr keeps the full settings)
         desktop = false;
 
@@ -191,6 +192,7 @@ namespace GoldenLineNri {
             sample.addExampleOption("-vrSimSeat");
             sample.addExampleOption("-vrPoseDump");
             sample.addExampleOption("-vr");
+            sample.addExampleOption("-novr");
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -221,6 +223,8 @@ namespace GoldenLineNri {
                     this.desktop = true;
                 } else if (arg == "-vr") {
                     this.vr = true;
+                } else if (arg == "-novr") {
+                    this.vr = false;
                 } else if (arg == "-scale" && i + 1 < argc) {
                     this.scale = Math.min(1.0, Math.max(0.25, parseFloat(Nri.getArg(argc, argv, i + 1))));
                     i++;
