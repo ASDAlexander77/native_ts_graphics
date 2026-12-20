@@ -300,6 +300,7 @@ extern "C"
             }
             text.resize(strlen(text.c_str()));
             (k == 0 ? g_InstanceExtensions : g_DeviceExtensions) = SplitSpaces(text);
+            printf("OpenXR: the runtime's Vulkan %s extensions: %s\n", k == 0 ? "instance" : "device", text.empty() ? "(none)" : text.c_str());
         }
         g_InstanceExtensionPointers.clear();
         for (const std::string& name : g_InstanceExtensions)
