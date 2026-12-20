@@ -1812,7 +1812,15 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
             --api vk --ipd 1 --max-bad 0.03 --eye -42 2.5 2850 --target -45.3 1 2901 -- -clock 0 -msaa 1
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line_nri_vr.vrsim_eyes.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the train beside the line, its steam and the plume's shadow drawn for each eye; within 5%: the plume is also
+    # prepared once, from between the eyes)
+    add_test(NAME golden_line_nri_vr.vrsim_eyes_train.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 1 --max-bad 0.05 --eye 24 1.5 1128 --target 12 0.5 1098 -- -clock 0 -trainz 1120 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_eyes_train.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
 endif()
+add_tslang_example_test(golden_line_nri_vr SUFFIX vrsim_train APIS vk ARGS -vrSim -ipd 0 -clock 0 -trainz 1120 -eye 24 1.5 1128 -target 12 0.5 1098)
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(

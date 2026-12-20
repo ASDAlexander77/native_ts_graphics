@@ -15,6 +15,10 @@ const MOTE_CONSTANTS_STRIDE = 256;
 
 @final
 class MoteFrame {
+    // (stereo: the right eye's Globals and set; the left eye's are sceneView and set)
+    rightSceneView: NriDescriptor | null = null;
+    rightSet: NriDescriptorSet | null = null;
+
     constructor(public sceneView: NriDescriptor, public constantsView: NriDescriptor, public set: NriDescriptorSet) {
     }
 }
@@ -24,6 +28,9 @@ class MoteFrame {
 export class NriMotes extends MotesCore {
     /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
     sampleCount: int = 1;
+    /** Both eyes (before init): each copy of the Globals holds the left eye's then the right's, half the stride each;
+     *  draw(…, 1) draws with the right eye's. */
+    stereo = false;
 
     private moteBuffer: NriBuffer | null = null;
     private moteView: NriDescriptor | null = null;
@@ -84,7 +91,8 @@ export class NriMotes extends MotesCore {
         }
 
         const q = queuedFrameNum;
-        this.pool = device.createDescriptorPoolWithBuffers(q, 0, 2 * q, 0, 0, q, 0, 0);
+        const sets = this.stereo ? 2 * q : q;
+        this.pool = device.createDescriptorPoolWithBuffers(sets, 0, 2 * sets, 0, 0, sets, 0, 0);
         const pool = this.pool;
         if (!pool) {
             return false;
@@ -99,7 +107,20 @@ export class NriMotes extends MotesCore {
             set.updateDescriptor(0, 0, sceneView);
             set.updateDescriptor(0, 1, constantsView);
             set.updateDescriptor(1, 0, moteView);
-            this.frames.push(new MoteFrame(sceneView, constantsView, set));
+            const frame = new MoteFrame(sceneView, constantsView, set);
+            if (this.stereo) {
+                const rightSet = pool.allocateDescriptorSet(layout, 0, 0);
+                const rightSceneView = globals.createConstantView((i * copies + copy) * globalsStride + globalsStride / 2, globalsStride / 2);
+                if (!rightSet || !rightSceneView) {
+                    return false;
+                }
+                rightSet.updateDescriptor(0, 0, rightSceneView);
+                rightSet.updateDescriptor(0, 1, constantsView);
+                rightSet.updateDescriptor(1, 0, moteView);
+                frame.rightSet = rightSet;
+                frame.rightSceneView = rightSceneView;
+            }
+            this.frames.push(frame);
         }
         return true;
     }
@@ -113,8 +134,9 @@ export class NriMotes extends MotesCore {
         }
     }
 
-    /** The motes (in a rendering pass of the HDR target with the scene's depth, after the steam). */
-    draw(commandBuffer: NriCommandBuffer, frameSlot: int) {
+    /** The motes (in a rendering pass of the HDR target with the scene's depth, after the steam); eye 1: the right eye's
+     *  (stereo). */
+    draw(commandBuffer: NriCommandBuffer, frameSlot: int, eye: int) {
         const pool = this.pool;
         const layout = this.layout;
         const pipeline = this.pipeline;
@@ -124,7 +146,9 @@ export class NriMotes extends MotesCore {
         }
         commandBuffer.setDescriptorPool(pool);
         commandBuffer.setPipelineLayout(layout);
-        commandBuffer.setDescriptorSet(0, this.frames[frameSlot].set);
+        const frame = this.frames[frameSlot];
+        const rightSet = frame.rightSet;
+        commandBuffer.setDescriptorSet(0, eye == 1 && rightSet ? rightSet : frame.set);
         commandBuffer.setPipeline(pipeline);
         commandBuffer.setIndexBuffer(indexBuffer, 0, NriIndexType.UInt32);
         commandBuffer.drawIndexed(6, MT_COUNT, 0, 0, 0);
@@ -134,6 +158,10 @@ export class NriMotes extends MotesCore {
         for (const frame of this.frames) {
             frame.sceneView.destroy();
             frame.constantsView.destroy();
+            const rightSceneView = frame.rightSceneView;
+            if (rightSceneView) {
+                rightSceneView.destroy();
+            }
         }
         const moteView = this.moteView;
         if (moteView) {

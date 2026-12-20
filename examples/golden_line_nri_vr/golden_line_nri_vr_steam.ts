@@ -28,6 +28,9 @@ const PUFFS_SIZE = PLUME_CAPACITY * PLUME_FLOATS * 4;
 class SteamFrame {
     fieldVersion: int = -1;
     coverVersion: int = -1;
+    // (stereo: the right eye's Globals and set, its depth; the left eye's are sceneView and set)
+    rightSceneView: NriDescriptor | null = null;
+    rightSet: NriDescriptorSet | null = null;
 
     constructor(public constantsView: NriDescriptor, public puffBuffer: NriBuffer, public puffView: NriDescriptor,
         public field: NriTexture, public fieldView: NriDescriptor, public fieldUpload: NriBuffer, public cover: NriTexture,
@@ -38,6 +41,10 @@ class SteamFrame {
 /** The engine's plume, drawn with NRI. */
 @final
 export class NriSteam extends SteamCore {
+    /** Both eyes (before init): each copy of the Globals holds the left eye's then the right's, half the stride each;
+     *  draw(…, 1) draws with the right eye's, against setRightDepth's depth. The plume is prepared once, from the
+     *  camera between them. */
+    stereo = false;
     /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
     sampleCount: int = 1;
 
@@ -147,7 +154,8 @@ export class NriSteam extends SteamCore {
         }
 
         const q = queuedFrameNum;
-        const pool = device.createDescriptorPoolWithBuffers(q, 2 * q, 2 * q, 6 * q, 0, q, 0, 0);
+        const sets = this.stereo ? 2 * q : q;
+        const pool = device.createDescriptorPoolWithBuffers(sets, 2 * sets, 2 * sets, 6 * sets, 0, sets, 0, 0);
         this.pool = pool;
         const noiseView = noise.createVolumeView(NriFormat.RGBA8_UNORM);
         const atlasAView = atlasA.createView(NriFormat.RGBA8_UNORM);
@@ -184,8 +192,29 @@ export class NriSteam extends SteamCore {
             set.updateDescriptor(2, 5, coverView);
             set.updateDescriptor(3, 0, airSampler);
             set.updateDescriptor(3, 1, clampSampler);
-            this.frames.push(new SteamFrame(constantsView, puffBuffer, puffView, field, fieldView, fieldUpload, cover, coverView, coverUpload,
-                sceneView, set));
+            const frame = new SteamFrame(constantsView, puffBuffer, puffView, field, fieldView, fieldUpload, cover, coverView, coverUpload,
+                sceneView, set);
+            if (this.stereo) {
+                const rightSet = pool.allocateDescriptorSet(layout, 0, 0);
+                const rightSceneView = globals.createConstantView((i * copies + copy) * globalsStride + globalsStride / 2, globalsStride / 2);
+                if (!rightSet || !rightSceneView) {
+                    return false;
+                }
+                rightSet.updateDescriptor(0, 0, rightSceneView);
+                rightSet.updateDescriptor(0, 1, constantsView);
+                rightSet.updateDescriptor(1, 0, puffView);
+                rightSet.updateDescriptor(2, 0, noiseView);
+                rightSet.updateDescriptor(2, 1, atlasAView);
+                rightSet.updateDescriptor(2, 2, atlasBView);
+                rightSet.updateDescriptor(2, 3, fieldView);
+                rightSet.updateDescriptor(2, 4, depthView);
+                rightSet.updateDescriptor(2, 5, coverView);
+                rightSet.updateDescriptor(3, 0, airSampler);
+                rightSet.updateDescriptor(3, 1, clampSampler);
+                frame.rightSet = rightSet;
+                frame.rightSceneView = rightSceneView;
+            }
+            this.frames.push(frame);
         }
         this.views.push(noiseView, atlasAView, atlasBView);
         return true;
@@ -195,6 +224,16 @@ export class NriSteam extends SteamCore {
     setDepth(depthView: NriDescriptor) {
         for (const frame of this.frames) {
             frame.set.updateDescriptor(2, 4, depthView);
+        }
+    }
+
+    /** Stereo: the right eye's depth (every frame's right set reads it). */
+    setRightDepth(depthView: NriDescriptor) {
+        for (const frame of this.frames) {
+            const rightSet = frame.rightSet;
+            if (rightSet) {
+                rightSet.updateDescriptor(2, 4, depthView);
+            }
         }
     }
 
@@ -443,8 +482,9 @@ export class NriSteam extends SteamCore {
         return this.shadowOn || this.drawnCount > 0;
     }
 
-    /** The shadow, then the steam, over the finished frame (in a rendering pass of the HDR target alone). */
-    draw(commandBuffer: NriCommandBuffer, frameSlot: int) {
+    /** The shadow, then the steam, over the finished frame (in a rendering pass of the HDR target alone); eye 1: the
+     *  right eye's (stereo). */
+    draw(commandBuffer: NriCommandBuffer, frameSlot: int, eye: int) {
         const pool = this.pool;
         const layout = this.layout;
         const steam = this.steamPipeline;
@@ -455,7 +495,9 @@ export class NriSteam extends SteamCore {
         }
         commandBuffer.setDescriptorPool(pool);
         commandBuffer.setPipelineLayout(layout);
-        commandBuffer.setDescriptorSet(0, this.frames[frameSlot].set);
+        const frame = this.frames[frameSlot];
+        const rightSet = frame.rightSet;
+        commandBuffer.setDescriptorSet(0, eye == 1 && rightSet ? rightSet : frame.set);
         if (this.shadowOn) {
             commandBuffer.setPipeline(shadow);
             commandBuffer.draw(36, 1, 0, 0);
@@ -471,6 +513,10 @@ export class NriSteam extends SteamCore {
         for (const frame of this.frames) {
             frame.constantsView.destroy();
             frame.sceneView.destroy();
+            const rightSceneView = frame.rightSceneView;
+            if (rightSceneView) {
+                rightSceneView.destroy();
+            }
             frame.puffView.destroy();
             frame.puffBuffer.destroy();
             frame.fieldView.destroy();

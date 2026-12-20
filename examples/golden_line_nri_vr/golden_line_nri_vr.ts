@@ -527,6 +527,9 @@ namespace GoldenLineNri {
         // -vrSim: both eyes' HDR images (layers 0 and 1), rendered by the multiview scene pass
         private hdrEyes: NriTexture | null = null;
         private hdrEyesAttachment: NriDescriptor | null = null;
+        // -vrSim: each eye's layer of the depth, as an attachment (the motes) and the right eye's for the steam to read
+        private depthEyeAttachments: NriDescriptor[] = [];
+        private depthRightView: NriDescriptor | null = null;
         private hdrMSAttachment: NriDescriptor | null = null;
         private hdrMSView: NriDescriptor | null = null;
         private resolveLayout: NriPipelineLayout | null = null;
@@ -729,6 +732,9 @@ namespace GoldenLineNri {
             this.structures.multiview = this.vrSim;
             this.train.multiview = this.vrSim;
             this.birds.multiview = this.vrSim;
+            // (the steam and the motes: drawn for each eye in turn, over its image, with its Globals and depth)
+            this.steam.stereo = this.vrSim;
+            this.motes.stereo = this.vrSim;
 
             const folder = graphicsAPI == NriGraphicsAPI.D3D11 ? "dxbc" : graphicsAPI == NriGraphicsAPI.D3D12 ? "dxil" : "spirv";
             if (!this.createResources(device, queuedFrameNum)) {
@@ -768,6 +774,10 @@ namespace GoldenLineNri {
                 return 0;
             }
             this.steamReady = true;
+            const depthRightView = this.depthRightView;
+            if (depthRightView) {
+                this.steam.setRightDepth(depthRightView);
+            }
             // The flocks in the sky, and the dust in the camera coach's sunbeams
             if (!this.birds.init(device, this.queue, this.shaders, constantBuffer, this.constantStride, COPIES, COPY_MAIN, queuedFrameNum,
                 HDR_FORMAT, DEPTH_FORMAT)) {
@@ -1195,6 +1205,14 @@ namespace GoldenLineNri {
                 }
                 this.hdrEyes = hdrEyes;
                 this.hdrEyesAttachment = hdrEyes.createColorAttachmentView(HDR_FORMAT);
+                for (let k = 0; k < VR_EYES; k++) {
+                    this.depthEyeAttachments.push(depth.createDepthAttachmentLayerView(DEPTH_FORMAT, k));
+                }
+                this.depthRightView = depth.createLayerView(DEPTH_FORMAT, 1);
+                const depthRightView = this.depthRightView;
+                if (this.steamReady && depthRightView) {
+                    this.steam.setRightDepth(depthRightView);
+                }
             }
             this.hdrAttachment = hdr.createColorAttachmentView(HDR_FORMAT);
             this.hdrView = hdr.createView(HDR_FORMAT);
@@ -1262,6 +1280,12 @@ namespace GoldenLineNri {
             destroyTexture(this.hdrMS);
             destroyDescriptor(this.hdrEyesAttachment);
             destroyTexture(this.hdrEyes);
+            for (const attachment of this.depthEyeAttachments) {
+                attachment.destroy();
+            }
+            this.depthEyeAttachments = [];
+            destroyDescriptor(this.depthRightView);
+            this.depthRightView = null;
             this.hdrEyesAttachment = null;
             this.hdrEyes = null;
             this.hdrMSAttachment = null;
@@ -2076,6 +2100,27 @@ namespace GoldenLineNri {
 
         // The ground, the trees (the near ones unless `near` is false) and the sky, inside a rendering pass
         // of the HDR formats, with the frame's Globals copy `copy`.
+        // -vrSim: the plume's shadow and the steam, then the motes, over eye `eye`'s image (copied into hdr, in
+        // ColorAttachment), with its Globals and its layer of the depth (as the frame's own pass draws them).
+        drawEyeEffects(commandBuffer: NriCommandBuffer, slot: int, eye: int, hdr: NriTexture, hdrAttachment: NriDescriptor, depth: NriTexture) {
+            if (this.steam.visible) {
+                commandBuffer.beginRendering(hdrAttachment);
+                commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
+                commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
+                this.steam.draw(commandBuffer, slot, eye);
+                commandBuffer.endRendering();
+            }
+            if (this.motes.visible && eye < this.depthEyeAttachments.length) {
+                commandBuffer.textureBarrier(depth, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
+                commandBuffer.beginRenderingWithDepth(hdrAttachment, this.depthEyeAttachments[eye]);
+                commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
+                commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
+                this.motes.draw(commandBuffer, slot, eye);
+                commandBuffer.endRendering();
+                commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
+            }
+        }
+
         drawWorld(commandBuffer: NriCommandBuffer, queuedFrame: QueuedFrame, slot: int, copy: int, near: boolean) {
             const pool = this.descriptorPool;
             const drawLayout = this.drawLayout;
@@ -2593,12 +2638,12 @@ namespace GoldenLineNri {
             this.profiler.mark(commandBuffer, PROFILE_WORLD);
             // The plume's shadow on the land, then the steam over everything (never in the mirror), against the
             // depth just rendered
-            // (not yet for both eyes: -vrSim draws none)
+            // (-vrSim: for each eye in turn, drawEyeEffects)
             if (this.steam.visible && eyes == 1) {
                 commandBuffer.beginRendering(sceneAttachment);
                 commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
                 commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
-                this.steam.draw(commandBuffer, slot);
+                this.steam.draw(commandBuffer, slot, 0);
                 commandBuffer.endRendering();
             }
             this.profiler.mark(commandBuffer, PROFILE_STEAM);
@@ -2608,7 +2653,7 @@ namespace GoldenLineNri {
                 commandBuffer.beginRenderingWithDepth(sceneAttachment, depthAttachment);
                 commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
                 commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
-                this.motes.draw(commandBuffer, slot);
+                this.motes.draw(commandBuffer, slot, 0);
                 commandBuffer.endRendering();
                 commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
             }
@@ -2631,7 +2676,9 @@ namespace GoldenLineNri {
                 if (eyes > 1 && hdrEyes) {
                     commandBuffer.textureBarrier(hdr, NriTextureState.ShaderResource, NriTextureState.CopyDestination);
                     commandBuffer.copyTextureLayer(hdr, 0, hdrEyes, eye);
-                    commandBuffer.textureBarrier(hdr, NriTextureState.CopyDestination, NriTextureState.ShaderResource);
+                    commandBuffer.textureBarrier(hdr, NriTextureState.CopyDestination, NriTextureState.ColorAttachment);
+                    this.drawEyeEffects(commandBuffer, slot, eye, hdr, hdrAttachment, depth);
+                    commandBuffer.textureBarrier(hdr, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
                 }
                 this.bloom.setGlare(open, this.shotGlare);
                 this.bloom.draw(commandBuffer);
