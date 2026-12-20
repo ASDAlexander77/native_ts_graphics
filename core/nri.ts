@@ -199,6 +199,106 @@ export class Nri {
     static updateShaderPrintfOutput(): int {
         return Nri_UpdateShaderPrintfOutput();
     }
+
+    // The swapchain image to render into this frame (acquired, waited for): its index, or -1.
+    // (Nri_XrAcquireImage)
+    static xrAcquireImage(): int {
+        return Nri_XrAcquireImage();
+    }
+
+    // A frame waited for, begun and its views located: 1 render it; 0 don't (end it with 0); -1 none begun.
+    // (Nri_XrBeginFrame)
+    static xrBeginFrame(): int {
+        return Nri_XrBeginFrame();
+    }
+
+    // OpenXR (core/nri/nri_openxr.cpp): an immersive session on the device's Vulkan, for VR. The Khronos loader is
+    // loaded at run time (openxr_loader beside nri_interop). In this order: Nri_XrCreateInstance before the device
+    // (whose creation then adds the Vulkan extensions the runtime needs), Nri_XrCreateSession on it,
+    // Nri_XrCreateSwapchain; each frame Nri_XrPollEvents, Nri_XrBeginFrame (when 1: Nri_XrViews, Nri_XrAcquireImage,
+    // the frame's work submitted, Nri_XrReleaseImage), Nri_XrEndFrame (unless Nri_XrBeginFrame gave -1);
+    // Nri_XrDestroy once the device is idle. The images are in NriTextureState.ColorAttachment when acquired and
+    // must be when released.
+    // The loader, the instance and the headset's system: 0, or 1 no loader, 2 no runtime, 3 no headset, 4 the
+    // runtime has no XR_KHR_vulkan_enable (Nri_XrGetError says why).
+    // (Nri_XrCreateInstance)
+    static xrCreateInstance(appName: string): int {
+        return Nri_XrCreateInstance(appName);
+    }
+
+    // Both eyes' swapchain, width x height, 2 layers (layer 0 the left eye), RGBA8_SRGB or BGRA8_SRGB: its image
+    // count, or 0 (Nri_XrGetError).
+    // (Nri_XrCreateSwapchain)
+    static xrCreateSwapchain(width: int, height: int): int {
+        return Nri_XrCreateSwapchain(width, height);
+    }
+
+    // Everything OpenXR made, after the device is idle and before it's destroyed.
+    // (Nri_XrDestroy)
+    static xrDestroy() {
+        Nri_XrDestroy();
+    }
+
+    // The frame ended: rendered 1, both eyes' layers shown; 0, nothing.
+    // (Nri_XrEndFrame)
+    static xrEndFrame(rendered: int) {
+        Nri_XrEndFrame(rendered);
+    }
+
+    // 1 once the runtime asked the app to exit.
+    // (Nri_XrExitRequested)
+    static xrExitRequested(): int {
+        return Nri_XrExitRequested();
+    }
+
+    // What went wrong last: "OpenXR: ..." (e.g. "OpenXR: no runtime (XR_ERROR_RUNTIME_UNAVAILABLE)").
+    // (Nri_XrGetError)
+    static xrGetError(): string {
+        return Nri_XrGetError();
+    }
+
+    // The session's events (begins and ends it as the runtime asks): its state (XrSessionState: 5 FOCUSED,
+    // 4 VISIBLE, 3 SYNCHRONIZED, ...).
+    // (Nri_XrPollEvents)
+    static xrPollEvents(): int {
+        return Nri_XrPollEvents();
+    }
+
+    // (Nri_XrRecommendedHeight)
+    static xrRecommendedHeight(): int {
+        return Nri_XrRecommendedHeight();
+    }
+
+    // The views' recommended size (pixels), after Nri_XrCreateInstance.
+    // (Nri_XrRecommendedWidth)
+    static xrRecommendedWidth(): int {
+        return Nri_XrRecommendedWidth();
+    }
+
+    // The image given back, after the work rendering it was submitted.
+    // (Nri_XrReleaseImage)
+    static xrReleaseImage() {
+        Nri_XrReleaseImage();
+    }
+
+    // 1 while the session runs.
+    // (Nri_XrSessionRunning)
+    static xrSessionRunning(): int {
+        return Nri_XrSessionRunning();
+    }
+
+    // The swapchain's format.
+    // (Nri_XrSwapchainFormat)
+    static xrSwapchainFormat(): NriFormat {
+        return Nri_XrSwapchainFormat();
+    }
+
+    // The frame's views into dst[0..21]: per eye (left, right) position (3), orientation (x y z w), angles left,
+    // right, up, down (radians).
+    // (Nri_XrViews)
+    static xrViews(dst: Ref<f32>) {
+        Nri_XrViews(dst);
+    }
 }
 
 // ImGui's functions (the frame's, between Nri_ImguiNewFrame and Nri_ImguiRender).
@@ -2131,6 +2231,12 @@ export class NriDevice {
     waitIdle() {
         Nri_DeviceWaitIdle(this.handle);
     }
+
+    // The session on the device and its graphics queue, a LOCAL reference space: 1, or 0 (Nri_XrGetError).
+    // (Nri_XrCreateSession)
+    xrCreateSession(queue: NriQueue): int {
+        return Nri_XrCreateSession(this.handle, queue.handle);
+    }
 }
 
 // A NriDonutAnimatedSceneHandle.
@@ -3718,6 +3824,12 @@ export class NriTexture {
     // (Nri_GetTextureWidth)
     getWidth(): int {
         return Nri_GetTextureWidth(this.handle);
+    }
+
+    // Swapchain image `index` (2 layers), owned by the session: never destroyed by the caller.
+    // (Nri_XrSwapchainTexture)
+    static xrSwapchain(index: int): NriTexture {
+        return new NriTexture(Nri_XrSwapchainTexture(index));
     }
 }
 

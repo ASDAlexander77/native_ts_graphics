@@ -24,6 +24,7 @@ void ReportVulkanDevice();
 #endif
 
 #include "NRIFramework.h"
+#include "nri_openxr.h"
 #include "Extensions/NRIWrapperVK.h"
 // Its implementation is compiled into NRIFramework (Utils.cpp).
 #include "cgltf.h"
@@ -1651,6 +1652,12 @@ extern "C"
         desc.allocationCallbacks = sample->AllocationCallbacks();
         desc.callbackInterface.MessageCallback = MessageCallback;
         desc.callbackInterface.AbortExecution = AbortExecution;
+        // The Vulkan extensions OpenXR asked for (Nri_XrCreateInstance, before this), if it did.
+        if (desc.graphicsAPI == nri::GraphicsAPI::VK)
+        {
+            NriXr_VulkanExtensions(&desc.vkExtensions.instanceExtensions, &desc.vkExtensions.instanceExtensionNum,
+                &desc.vkExtensions.deviceExtensions, &desc.vkExtensions.deviceExtensionNum);
+        }
         // A graphics queue and a compute queue (Nri_GetComputeQueue).
         nri::QueueFamilyDesc queueFamilies[] = { { nullptr, 1, nri::QueueType::GRAPHICS }, { nullptr, 1, nri::QueueType::COMPUTE } };
         desc.queueFamilies = queueFamilies;
@@ -7754,3 +7761,11 @@ extern "C"
         NRI.CmdCopyTexture(*commandBuffer, *dst, nullptr, *src, nullptr);
     }
 }
+
+#if defined(__ANDROID__)
+// nri_openxr.cpp's: the activity the app runs in now (null between two), for OpenXR's loader and instance.
+ANativeActivity* NriInterop_AndroidActivity()
+{
+    return g_AndroidApp ? g_AndroidApp->activity : nullptr;
+}
+#endif

@@ -1764,6 +1764,23 @@ donut_compile_shaders(
 add_tslang_nri_example(multiview_nri SHADERS multiview_nri_shaders core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(multiview_nri)
 
+# OpenXR with NRI (core/nri/nri_openxr.cpp): the instance, the session on NRI's Vulkan device, a 2-layer swapchain,
+# each eye cleared (left red, right green) and the frames ended; -test reads both layers back. Its default test runs
+# with no runtime (XR_RUNTIME_JSON naming a file that isn't there: a desktop runtime such as SteamVR would open
+# windows) and passes on the clean refusal; -DNTG_OPENXR_RUNTIME_TESTS=ON adds the run on the system's runtime.
+option(NTG_OPENXR_RUNTIME_TESTS "Run the OpenXR examples' tests on the system's OpenXR runtime too" OFF)
+add_tslang_nri_example(openxr_nri core/nri_frame_ring.ts)
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
+    add_test(NAME openxr_nri.no_runtime.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.no_runtime.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${CMAKE_BINARY_DIR}/no_such_openxr_runtime.json"
+        PASS_REGULAR_EXPRESSION "OpenXR: no runtime")
+    if (NTG_OPENXR_RUNTIME_TESTS)
+        add_tslang_example_test(openxr_nri APIS vk)
+    endif()
+endif()
+
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
 # examples/golden_line are shared).
 # (Donut's blit, shaders/framework, fills the train's textures' mip chains as Donut's TextureCache does.)

@@ -266,6 +266,25 @@ if (MSVC)
 else()
     set_source_files_properties(nri_audio.cpp PROPERTIES COMPILE_OPTIONS -w)
 endif()
+# OpenXR (nri_openxr.cpp: golden_line_nri_vr's -vr, openxr_nri): Khronos OpenXR-SDK release-1.1.65 (Apache-2.0),
+# its headers for nri_interop and its loader built as a shared library beside it (openxr_loader.dll,
+# libopenxr_loader.so), which nri_openxr.cpp loads at run time: the examples without OpenXR need nothing of it.
+# Built with nri_interop (Android's build makes the nri_interop target alone). No Meta code.
+FetchContent_Declare(openxr_sdk
+    GIT_REPOSITORY https://github.com/KhronosGroup/OpenXR-SDK.git
+    GIT_TAG release-1.1.65
+    GIT_SHALLOW TRUE)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(DYNAMIC_LOADER ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(openxr_sdk)
+target_sources(nri_interop PRIVATE nri_openxr.cpp)
+target_include_directories(nri_interop PRIVATE "${openxr_sdk_SOURCE_DIR}/include")
+FetchContent_GetProperties(vulkan_headers)
+if (vulkan_headers_SOURCE_DIR)
+    target_include_directories(nri_interop PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
+endif()
+add_dependencies(nri_interop openxr_loader)
+
 # Donut's header-only math and its shaders' constant structs (nri_donut_constants.cpp,
 # nri_donut_scene.cpp), for the ports of the Donut examples that draw with Donut's passes or scenes.
 target_include_directories(nri_interop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../external/Donut/include")

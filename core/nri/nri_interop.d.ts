@@ -625,6 +625,51 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_GetUploadBufferTextureRowAlignment(device: NriDeviceHandle): int;
 // 1 when the device renders layer-based multiview (Nri_PipelineDescSetViewMask) of 2 views or more.
 @nodrops declare function Nri_SupportsLayerMultiview(device: NriDeviceHandle): int;
+
+// OpenXR (core/nri/nri_openxr.cpp): an immersive session on the device's Vulkan, for VR. The Khronos loader is
+// loaded at run time (openxr_loader beside nri_interop). In this order: Nri_XrCreateInstance before the device
+// (whose creation then adds the Vulkan extensions the runtime needs), Nri_XrCreateSession on it,
+// Nri_XrCreateSwapchain; each frame Nri_XrPollEvents, Nri_XrBeginFrame (when 1: Nri_XrViews, Nri_XrAcquireImage,
+// the frame's work submitted, Nri_XrReleaseImage), Nri_XrEndFrame (unless Nri_XrBeginFrame gave -1);
+// Nri_XrDestroy once the device is idle. The images are in NriTextureState.ColorAttachment when acquired and
+// must be when released.
+// The loader, the instance and the headset's system: 0, or 1 no loader, 2 no runtime, 3 no headset, 4 the
+// runtime has no XR_KHR_vulkan_enable (Nri_XrGetError says why).
+@nodrops declare function Nri_XrCreateInstance(appName: string): int;
+// What went wrong last: "OpenXR: ..." (e.g. "OpenXR: no runtime (XR_ERROR_RUNTIME_UNAVAILABLE)").
+@nodrops declare function Nri_XrGetError(): string;
+// The views' recommended size (pixels), after Nri_XrCreateInstance.
+@nodrops declare function Nri_XrRecommendedWidth(): int;
+@nodrops declare function Nri_XrRecommendedHeight(): int;
+// The session on the device and its graphics queue, a LOCAL reference space: 1, or 0 (Nri_XrGetError).
+@nodrops declare function Nri_XrCreateSession(device: NriDeviceHandle, queue: NriQueueHandle): int;
+// Both eyes' swapchain, width x height, 2 layers (layer 0 the left eye), RGBA8_SRGB or BGRA8_SRGB: its image
+// count, or 0 (Nri_XrGetError).
+@nodrops declare function Nri_XrCreateSwapchain(width: int, height: int): int;
+// The swapchain's format.
+@nodrops declare function Nri_XrSwapchainFormat(): NriFormat;
+// Swapchain image `index` (2 layers), owned by the session: never destroyed by the caller.
+@nodrops declare function Nri_XrSwapchainTexture(index: int): NriTextureHandle;
+// The session's events (begins and ends it as the runtime asks): its state (XrSessionState: 5 FOCUSED,
+// 4 VISIBLE, 3 SYNCHRONIZED, ...).
+@nodrops declare function Nri_XrPollEvents(): int;
+// 1 while the session runs.
+@nodrops declare function Nri_XrSessionRunning(): int;
+// 1 once the runtime asked the app to exit.
+@nodrops declare function Nri_XrExitRequested(): int;
+// A frame waited for, begun and its views located: 1 render it; 0 don't (end it with 0); -1 none begun.
+@nodrops declare function Nri_XrBeginFrame(): int;
+// The frame's views into dst[0..21]: per eye (left, right) position (3), orientation (x y z w), angles left,
+// right, up, down (radians).
+@nodrops declare function Nri_XrViews(dst: Ref<f32>): void;
+// The swapchain image to render into this frame (acquired, waited for): its index, or -1.
+@nodrops declare function Nri_XrAcquireImage(): int;
+// The image given back, after the work rendering it was submitted.
+@nodrops declare function Nri_XrReleaseImage(): void;
+// The frame ended: rendered 1, both eyes' layers shown; 0, nothing.
+@nodrops declare function Nri_XrEndFrame(rendered: int): void;
+// Everything OpenXR made, after the device is idle and before it's destroyed.
+@nodrops declare function Nri_XrDestroy(): void;
 @nodrops declare function Nri_GetGraphicsQueue(device: NriDeviceHandle): NriQueueHandle;
 // The device's compute queue, null if it has none.
 @nodrops declare function Nri_GetComputeQueue(device: NriDeviceHandle): NriQueueHandle | null;
