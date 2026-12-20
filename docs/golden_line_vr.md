@@ -45,6 +45,9 @@ with `python tools/android.py build --abi arm64 golden_line_nri_vr`, but it has 
   the half window's aspect.
 - **One cull for both eyes.** Trees, grass and the shadow cascades use one frustum that holds both eyes',
   from a point behind them (`cullEye`).
+- **The lake's mirror is drawn once,** from the camera between the eyes, and each eye samples it at its own
+  pixels. That costs the reflection its own depth in stereo, a simplification allowed for the mirror; a
+  mirror per eye is for the headset stage if it shows.
 - **Per eye after the scene.** Each eye's layer is copied into the one-eye HDR image. The plume's shadow,
   the steam and the motes are drawn over it with that eye's Globals and depth layer. Then come the glow
   and the tone mapping into the eye's half of the window. The plume itself is prepared once, from
@@ -62,8 +65,9 @@ with `python tools/android.py build --abi arm64 golden_line_nri_vr`, but it has 
 | `golden_line_nri_vr.vrsim_train.vk` | the train with its steam, `-ipd 0`: the halves are identical |
 | `golden_line_nri_vr.vrsim_eyes.vk` | each eye at the tunnel, against the plain render from that eye's place (`tools/vr_eye_compare.py`). At most 3% of the pixels may differ by more than 8/255, because the grass is placed once for both eyes. |
 | `golden_line_nri_vr.vrsim_eyes_train.vk` | the same beside the train, at most 5%, because the steam is also prepared once |
+| `golden_line_nri_vr.vrsim_exact_train.vk` | `-ipd 0` beside the train: each eye is the same bytes as the plain render |
 
-Swapping the eyes fails `vrsim_eyes` (71% of the pixels differ). Drawing the right eye's steam with the
+The comparison tests exit 77 (skipped) when the device has no layer-based multiview. Swapping the eyes fails `vrsim_eyes` (71% of the pixels differ). Drawing the right eye's steam with the
 left eye's constants fails `vrsim_eyes_train` (15% of the right eye's pixels differ).
 
 ## What's next

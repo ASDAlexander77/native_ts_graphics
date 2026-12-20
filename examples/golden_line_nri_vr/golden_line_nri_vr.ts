@@ -1988,7 +1988,9 @@ namespace GoldenLineNri {
         updateShadows() {
             // (-vrSim: fitted to one frustum holding both eyes')
             const c = this.vrSim ? this.cullConstants : this.constants;
-            const tanX = Math.tan(deg(this.fov) / 2.0) * this.width / this.height;
+            // (the scene's aspect, as setCamera scaled the right vector by: -vrSim, half the window)
+            const aspect = this.vrSim ? this.sceneWidth / this.sceneHeight : this.width / this.height;
+            const tanX = Math.tan(deg(this.fov) / 2.0) * aspect;
             const tanY = Math.tan(deg(this.fov) / 2.0);
             const eye: number[] = [c[G_CAMERA_POS], c[G_CAMERA_POS + 1], c[G_CAMERA_POS + 2]];
             const forward: number[] = [c[G_CAMERA_FORWARD], c[G_CAMERA_FORWARD + 1], c[G_CAMERA_FORWARD + 2]];
@@ -1996,7 +1998,7 @@ namespace GoldenLineNri {
             const up: number[] = [c[G_CAMERA_UP] / tanY, c[G_CAMERA_UP + 1] / tanY, c[G_CAMERA_UP + 2] / tanY];
             const light: number[] = [c[G_LIGHT_DIR], c[G_LIGHT_DIR + 1], c[G_LIGHT_DIR + 2]];
             const fit = this.shadowFit;
-            fit.fit(eye, forward, right, up, this.fov, this.vrSim ? this.sceneWidth / this.sceneHeight : this.width / this.height, this.near,
+            fit.fit(eye, forward, right, up, this.fov, aspect, this.near,
                 Z_FAR, light);
             fit.constants[88] = <f32>(this.shadowsOn ? 1.0 : 0.0);
             // -mobile: one of the two far cascades a frame (all of them after a cut, or the origin's step)

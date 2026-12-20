@@ -2,13 +2,14 @@
 """Checks golden_line_nri_vr's -vrSim eyes against the plain render from each eye's position.
 
     python tools/vr_eye_compare.py <exe> --api vk --ipd <m> --eye x y z --target x y z [--size w h]
-        [--max-bad <fraction>] [-- <more args for both runs>]
+        [--max-bad <fraction>] [--tolerance <0-255>] [-- <more args for both runs>]
 
 Renders -vrSim -ipd <m> at w x h (both eyes side by side), then the plain (one-eye) render at w/2 x h from
 the left eye's position and from the right eye's (the camera moved by -/+ ipd/2 along its right vector,
 right = normalize(forward x up), up = +y), and compares each with its half of the -vrSim frame. A pixel is
-bad when a channel differs by more than 8/255; the test fails when more than --max-bad of a half's pixels
-are bad (default 0.01: the shadow cascades are fitted once for both eyes, so a few edges may differ).
+bad when a channel differs by more than --tolerance/255 (default 8); the test fails when more than --max-bad
+of a half's pixels are bad (default 0.01). With --ipd 0 the eyes are the plain camera: --tolerance 0
+--max-bad 0 asks for the same bytes. A -vrSim run that skips (exit 77) makes this exit 77.
 Run from the folder the example runs in (its bin/). Exit 0 when both eyes match.
 """
 import argparse
@@ -74,6 +75,10 @@ def read_png(path):
 def run(exe, api, args, output):
     command = [exe, f"-{api}", "-test", "-testOutput", output] + args
     result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode == 77:
+        # (the device cannot: pass ctest's skip on)
+        print(result.stdout.strip().splitlines()[-1] if result.stdout.strip() else "Test SKIPPED")
+        sys.exit(77)
     if result.returncode != 0 or not os.path.exists(output):
         sys.stdout.write(result.stdout)
         sys.stdout.write(result.stderr)
@@ -102,6 +107,7 @@ def main():
     parser.add_argument("--target", type=float, nargs=3, required=True)
     parser.add_argument("--size", type=int, nargs=2, default=[1280, 720])
     parser.add_argument("--max-bad", type=float, default=0.01)
+    parser.add_argument("--tolerance", type=int, default=8)
     parser.add_argument("rest", nargs="*")
     options = parser.parse_args()
 
@@ -126,8 +132,8 @@ def main():
                         "-eye", *[str(eye[k] + shift[k]) for k in range(3)],
                         "-target", *[str(target[k] + shift[k]) for k in range(3)]] + options.rest,
                        os.path.join(folder, f"{name}.png"))
-            share = bad_share(stereo[2], x0, mono[2], 8)
-            print(f"{name} eye: {share * 100:.3f}% of the pixels differ by more than 8/255")
+            share = bad_share(stereo[2], x0, mono[2], options.tolerance)
+            print(f"{name} eye: {share * 100:.3f}% of the pixels differ by more than {options.tolerance}/255")
             failed = failed or share > options.max_bad
         print("Test FAILED" if failed else "Test PASSED")
         return 1 if failed else 0
