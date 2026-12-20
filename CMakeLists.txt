@@ -1801,6 +1801,18 @@ else()
     target_link_libraries(golden_line_nri_vr PRIVATE ${WEB_AUDIO_LIBRARIES})
 endif()
 add_tslang_example_test(golden_line_nri_vr)
+# -vrSim: both eyes in one multiview pass, side by side (Vulkan): the ride; the lake view with the eyes
+# together (-ipd 0: the halves identical); each eye against the plain render from its position (within 3% of
+# the pixels: the grass is placed once for both eyes, from behind them, where the plain render places its own)
+add_tslang_example_test(golden_line_nri_vr SUFFIX vrsim APIS vk ARGS -vrSim)
+add_tslang_example_test(golden_line_nri_vr SUFFIX vrsim_ipd0 APIS vk ARGS -vrSim -ipd 0 -clock 0 -eye 200 30 1500 -target 260 -5 1800)
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
+    add_test(NAME golden_line_nri_vr.vrsim_eyes.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 1 --max-bad 0.03 --eye -42 2.5 2850 --target -45.3 1 2901 -- -clock 0 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_eyes.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+endif()
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(

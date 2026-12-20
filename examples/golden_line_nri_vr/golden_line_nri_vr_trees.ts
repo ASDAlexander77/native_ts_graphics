@@ -12,6 +12,7 @@ import {
     NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriTexture, NriTextureLevels,
 } from "../../core/nri";
 import { World, TerrainMesh } from "../golden_line/golden_line_world";
+import { addSceneShader } from "./golden_line_nri_vr_multiview";
 import { TreeChunk } from "../golden_line/golden_line_trees";
 import { PROTO_COUNT } from "../golden_line/golden_line_treegen";
 import { LsFarmSite } from "../golden_line/golden_line_lineside";
@@ -39,6 +40,8 @@ class TreeFrame {
 export class NriTrees {
     /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
     sampleCount: int = 1;
+    /** Both eyes in one pass (before init): the near draws' pipelines in their multiview form too. */
+    multiview = false;
 
     private core: TreeCore;
     private device: NriDevice | null = null;
@@ -71,6 +74,10 @@ export class NriTrees {
     // scene is multisampled
     private leafMirrorPipeline: NriPipeline | null = null;
     private impostorMirrorPipeline: NriPipeline | null = null;
+    // (multiview: the scene pass's, both eyes)
+    private barkMvPipeline: NriPipeline | null = null;
+    private leafMvPipeline: NriPipeline | null = null;
+    private impostorMvPipeline: NriPipeline | null = null;
     // the casters drawn into the sun's cascades: wind-swayed crowns, and the far cascade's flat silhouettes
     private shadowPipeline: NriPipeline | null = null;
     private farShadowPipeline: NriPipeline | null = null;
@@ -202,14 +209,26 @@ export class NriTrees {
         this.cullPipeline = device.createComputePipeline(cullLayout, `${shaders}trees_cull_cs.bin`, "cull_cs");
         this.finalizePipeline = device.createComputePipeline(cullLayout, `${shaders}trees_finalize_cs.bin`, "finalize_cs");
         const samples = this.sampleCount;
-        this.barkPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "bark_ps", false, colorFormat, depthFormat, samples);
-        this.leafPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "leaf_ps", false, colorFormat, depthFormat, samples);
+        this.barkPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "bark_ps", false, colorFormat, depthFormat, samples, false);
+        this.leafPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "leaf_ps", false, colorFormat, depthFormat, samples, false);
         this.impostorPipeline = this.treePipeline(device, drawLayout, shaders, "impostor_vs", "impostor_ps", true, colorFormat, depthFormat,
-            samples);
+            samples, false);
+        if (this.multiview) {
+            this.barkMvPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "bark_ps", false, colorFormat, depthFormat, samples,
+                true);
+            this.leafMvPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "leaf_ps", false, colorFormat, depthFormat, samples,
+                true);
+            this.impostorMvPipeline = this.treePipeline(device, drawLayout, shaders, "impostor_vs", "impostor_ps", true, colorFormat,
+                depthFormat, samples, true);
+            if (!this.barkMvPipeline || !this.leafMvPipeline || !this.impostorMvPipeline) {
+                console.log("Cannot create the trees' multiview pipelines");
+                return false;
+            }
+        }
         if (samples > 1) {
-            this.leafMirrorPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "leaf_ps", false, colorFormat, depthFormat, 1);
+            this.leafMirrorPipeline = this.treePipeline(device, drawLayout, shaders, "tree_vs", "leaf_ps", false, colorFormat, depthFormat, 1, false);
             this.impostorMirrorPipeline = this.treePipeline(device, drawLayout, shaders, "impostor_vs", "impostor_ps", true, colorFormat,
-                depthFormat, 1);
+                depthFormat, 1, false);
             if (!this.leafMirrorPipeline || !this.impostorMirrorPipeline) {
                 console.log("Cannot create the trees' mirror pipelines");
                 return false;
@@ -309,10 +328,10 @@ export class NriTrees {
     }
 
     private treePipeline(device: NriDevice, layout: NriPipelineLayout, shaders: string, vs: string, ps: string, impostor: boolean,
-        colorFormat: NriFormat, depthFormat: NriFormat, samples: int): NriPipeline | null {
+        colorFormat: NriFormat, depthFormat: NriFormat, samples: int, multiview: boolean): NriPipeline | null {
         const desc = NriPipelineDesc.create();
-        let loaded = desc.addShader(NriShaderStage.Vertex, `${shaders}trees_${vs}.bin`, vs) != 0;
-        loaded = loaded && desc.addShader(NriShaderStage.Pixel, `${shaders}trees_${ps}.bin`, ps) != 0;
+        let loaded = addSceneShader(desc, NriShaderStage.Vertex, `${shaders}trees_`, vs, "", multiview);
+        loaded = loaded && addSceneShader(desc, NriShaderStage.Pixel, `${shaders}trees_`, ps, "", multiview);
         if (impostor) {
             desc.addVertexAttribute("TEXCOORD", NriFormat.RG32_SFLOAT, 24);
         } else {
@@ -606,10 +625,12 @@ export class NriTrees {
     draw(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, near: boolean) {
         const pool = this.pool;
         const layout = this.drawLayout;
-        const bark = this.barkPipeline;
-        // (the mirror's own pair when the scene is multisampled)
-        const leaf = !near && this.leafMirrorPipeline ? this.leafMirrorPipeline : this.leafPipeline;
-        const impostor = !near && this.impostorMirrorPipeline ? this.impostorMirrorPipeline : this.impostorPipeline;
+        // (the mirror's own pair when the scene is multisampled; the scene pass's both eyes with multiview)
+        const mv = near && this.multiview;
+        const bark = mv ? this.barkMvPipeline : this.barkPipeline;
+        const leaf = mv ? this.leafMvPipeline : !near && this.leafMirrorPipeline ? this.leafMirrorPipeline : this.leafPipeline;
+        const impostor = mv ? this.impostorMvPipeline : !near && this.impostorMirrorPipeline ? this.impostorMirrorPipeline
+            : this.impostorPipeline;
         const vertexBuffer = this.vertexBuffer;
         const indexBuffer = this.indexBuffer;
         if (!pool || !layout || !bark || !leaf || !impostor || !vertexBuffer || !indexBuffer) {
@@ -690,7 +711,8 @@ export class NriTrees {
             view.destroy();
         }
         for (const pipeline of [this.cullPipeline, this.finalizePipeline, this.barkPipeline, this.leafPipeline, this.impostorPipeline,
-            this.leafMirrorPipeline, this.impostorMirrorPipeline, this.shadowPipeline, this.farShadowPipeline]) {
+            this.leafMirrorPipeline, this.impostorMirrorPipeline, this.shadowPipeline, this.farShadowPipeline, this.barkMvPipeline,
+            this.leafMvPipeline, this.impostorMvPipeline]) {
             if (pipeline) {
                 pipeline.destroy();
             }

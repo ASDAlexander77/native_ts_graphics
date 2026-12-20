@@ -20,6 +20,7 @@ import {
     GrassCore, GroundStrip, GRASS_WINDOW, GRASS_ROWS, GRASS_TEXELS, GRASS_BUCKETS, GRASS_CANDIDATES, GRASS_DRAWS, GRASS_DRAW_ALPHA,
     REED_DRAW, REED_CAPACITY, GRASS_VERTEX_FLOATS, GRASS_GLOBAL_FLOATS,
 } from "../golden_line/golden_line_grasscore";
+import { addSceneShader } from "./golden_line_nri_vr_multiview";
 
 const GRASS_GLOBALS_STRIDE = 256;
 const SLOT_TABLE_SIZE = GRASS_WINDOW * 16;
@@ -41,6 +42,8 @@ class GrassFrame {
 export class NriGrass {
     /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
     sampleCount: int = 1;
+    /** Both eyes in one pass (before init): the grass is drawn in the scene pass alone, so its pipelines are multiview. */
+    multiview = false;
 
     private core: GrassCore;
 
@@ -160,12 +163,14 @@ export class NriGrass {
         this.placePipeline = device.createComputePipeline(placeLayout, `${shaders}grass_place_cs.bin`, "place_cs");
         this.finalizePipeline = device.createComputePipeline(placeLayout, `${shaders}grass_finalize_cs.bin`, "finalize_cs");
         const samples = this.sampleCount;
-        this.stemPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "grass_vs", "grass_ps", colorFormat, depthFormat, samples, 0);
+        this.stemPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "grass_vs", "grass_ps", colorFormat, depthFormat, samples, 0,
+            this.multiview);
         // (the cut-out grass and the reeds by alpha to coverage, multisampled: three's)
         const coverage = samples > 1 ? 1 : 0;
         this.alphaPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "grass_vs", "grass_alpha_ps", colorFormat, depthFormat, samples,
-            coverage);
-        this.reedPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "reed_vs", "reed_ps", colorFormat, depthFormat, samples, coverage);
+            coverage, this.multiview);
+        this.reedPipeline = NriGrass.drawPipeline(device, drawLayout, shaders, "reed_vs", "reed_ps", colorFormat, depthFormat, samples, coverage,
+            this.multiview);
         if (!this.placePipeline || !this.finalizePipeline || !this.stemPipeline || !this.alphaPipeline || !this.reedPipeline) {
             console.log("Cannot create the grass's pipelines");
             return false;
@@ -241,10 +246,10 @@ export class NriGrass {
     }
 
     private static drawPipeline(device: NriDevice, layout: NriPipelineLayout, shaders: string, vs: string, ps: string,
-        colorFormat: NriFormat, depthFormat: NriFormat, samples: int, coverage: int): NriPipeline | null {
+        colorFormat: NriFormat, depthFormat: NriFormat, samples: int, coverage: int, multiview: boolean): NriPipeline | null {
         const desc = NriPipelineDesc.create();
-        let loaded = desc.addShader(NriShaderStage.Vertex, `${shaders}grass_${vs}.bin`, vs) != 0;
-        loaded = loaded && desc.addShader(NriShaderStage.Pixel, `${shaders}grass_${ps}.bin`, ps) != 0;
+        let loaded = addSceneShader(desc, NriShaderStage.Vertex, `${shaders}grass_`, vs, "", multiview);
+        loaded = loaded && addSceneShader(desc, NriShaderStage.Pixel, `${shaders}grass_`, ps, "", multiview);
         desc.addVertexAttribute("POSITION", NriFormat.RGB32_SFLOAT, 0);
         if (vs == "grass_vs") {
             desc.addVertexAttribute("TANGENT", NriFormat.RGB32_SFLOAT, 12);

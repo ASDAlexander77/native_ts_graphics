@@ -2164,6 +2164,17 @@ extern "C"
         return view;
     }
 
+    // A view of one layer of a texture array as a plain 2D texture (Texture2D), for shaders to read: one
+    // eye of both eyes' images.
+    NRI_INTEROP_API nri::Descriptor* Nri_CreateTextureLayerView(nri::Texture* texture, int format, int layer)
+    {
+        nri::Texture2DViewDesc desc = { texture, nri::Texture2DViewType::SHADER_RESOURCE_2D, (nri::Format)format, 0,
+            nri::REMAINING, (nri::Dim_t)layer, 1 };
+        nri::Descriptor* view = nullptr;
+        NRI.CreateTexture2DView(desc, view);
+        return view;
+    }
+
     // A view of one layer of a texture array, as an array of that layer alone (Texture2DArray), for
     // shaders to read: what Donut binds to blit a slice.
     NRI_INTEROP_API nri::Descriptor* Nri_CreateTextureArrayLayerView(nri::Texture* texture, int format, int layer)
@@ -2251,6 +2262,14 @@ extern "C"
         int format)
     {
         return CreateDepthTexture(device, queue, width, height, format, false, 4, 1, layerNum);
+    }
+
+    // As Nri_CreateSampledDepthTexture, an array of layerNum layers (both eyes' depth, rendered with
+    // layer-based multiview), left in NriTextureState.ShaderResource.
+    NRI_INTEROP_API nri::Texture* Nri_CreateLayeredSampledDepthTexture(nri::Device* device, nri::Queue* queue, int width, int height,
+        int layerNum, int format)
+    {
+        return CreateDepthTexture(device, queue, width, height, format, true, 5, 1, layerNum);
     }
 
     // As Nri_CreateDepthTexture, but shaders read it too (a view of it: Nri_CreateTextureView with
@@ -7710,6 +7729,22 @@ extern "C"
         if (tlas->accelerationStructure)
             Nri_DestroyAccelerationStructure(tlas->accelerationStructure);
         delete tlas;
+    }
+
+    // Copies layer srcLayer of src into layer dstLayer of dst (mip 0, the whole layer; the same size and
+    // format; src in NriTextureState.CopySource, dst in CopyDestination).
+    NRI_INTEROP_API void Nri_CmdCopyTextureLayer(nri::CommandBuffer* commandBuffer, nri::Texture* dst, int dstLayer, nri::Texture* src,
+        int srcLayer)
+    {
+        nri::TextureRegionDesc dstRegion = {};
+        dstRegion.layerOffset = (nri::Dim_t)dstLayer;
+        dstRegion.width = nri::WHOLE_SIZE;
+        dstRegion.height = nri::WHOLE_SIZE;
+        dstRegion.depth = nri::WHOLE_SIZE;
+        dstRegion.planes = nri::PlaneBits::ALL;
+        nri::TextureRegionDesc srcRegion = dstRegion;
+        srcRegion.layerOffset = (nri::Dim_t)srcLayer;
+        NRI.CmdCopyTexture(*commandBuffer, *dst, &dstRegion, *src, &srcRegion);
     }
 
     // Copies the whole of src into dst (same size and format; src in NriTextureState.CopySource, dst

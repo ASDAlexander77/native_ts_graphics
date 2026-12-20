@@ -20,6 +20,7 @@ import {
     TP_SALOON, TP_SALOON_TWO, TP_GLASS, TP_LENS, TP_CONTACT, TP_CLEAR, TP_CRYSTAL, TP_HALO, TP_SPILL, TP_CAB_SHADOW,
     TP_PAINT_SHADOW, TP_PROXY_SHADOW, TP_COUNT,
 } from "../golden_line/golden_line_traincore";
+import { addSceneShader } from "./golden_line_nri_vr_multiview";
 
 // The vertex formats (the attributes each pipeline reads).
 const VF_NONE: int = 0;       // no vertices (the contact ribbon, halos, window light)
@@ -48,6 +49,10 @@ class TrainFrame {
 export class NriTrain {
     /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
     sampleCount: int = 1;
+    /** Both eyes in one pass (before init): a set of the scene's kinds in their multiview form, after the others. */
+    multiview = false;
+    // where that set starts in pipelines (multiview)
+    private mvBase: int = 0;
 
     private core: TrainCore;
     private vertexBuffers: NriBuffer[] = [];
@@ -302,9 +307,12 @@ export class NriTrain {
     // reflector: at TP_COUNT + kind, the kinds before the shadows'.
     private createPipelines(device: NriDevice, layout: NriPipelineLayout, shaders: string, colorFormat: NriFormat, depthFormat: NriFormat,
         shadowFormat: NriFormat): boolean {
-        const total = this.sampleCount > 1 ? TP_COUNT + TP_CAB_SHADOW : TP_COUNT;
+        const base = this.sampleCount > 1 ? TP_COUNT + TP_CAB_SHADOW : TP_COUNT;
+        this.mvBase = base;
+        const total = this.multiview ? base + TP_CAB_SHADOW : base;
         for (let index = 0; index < total; index++) {
-            const kind = index < TP_COUNT ? index : index - TP_COUNT;
+            const mv = index >= base;
+            const kind = mv ? index - base : index < TP_COUNT ? index : index - TP_COUNT;
             let file = "train_";
             let vs = "paint_vs";
             let ps = "paint_ps";
@@ -373,16 +381,16 @@ export class NriTrain {
             }
             const s = shaders + file;
             const desc = NriPipelineDesc.create();
-            let loaded = desc.addShader(NriShaderStage.Vertex, `${s}${vs}.bin`, vs) != 0;
+            let loaded = addSceneShader(desc, NriShaderStage.Vertex, s, vs, "", mv);
             if (!shadow) {
-                loaded = loaded && desc.addShader(NriShaderStage.Pixel, `${s}${ps}.bin`, ps) != 0;
+                loaded = loaded && addSceneShader(desc, NriShaderStage.Pixel, s, ps, "", mv);
             }
             NriTrain.addAttributes(desc, vf);
             if (shadow) {
                 desc.setDepth(shadowFormat, NriCompareOp.Less, 1, 0);
             } else {
                 desc.setColor(colorFormat, NriColorWrite.RGBA);
-                desc.setSampleCount(index < TP_COUNT ? this.sampleCount : 1);
+                desc.setSampleCount(mv || index < TP_COUNT ? this.sampleCount : 1);
                 if (blend == 1) {
                     desc.setBlend(NriBlendFactor.SrcAlpha, NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add, NriBlendFactor.One,
                         NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add);
@@ -509,9 +517,9 @@ export class NriTrain {
     // Replays the core's list with the frame's copy `copy` of the scene's Globals (the shadow set too, except
     // into the cascades; mirror: into the water's mirror image). The pass's descriptor pool and layout are left
     // set to this module's.
-    private replay(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean): void {
+    private replay(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean, scenePass: boolean): void {
         // (the mirror's own set, when the scene is multisampled)
-        const mirrorSet = mirror && this.pipelines.length > TP_COUNT;
+        const mirrorSet = mirror && this.sampleCount > 1;
         const list = this.core.list;
         const pool = this.pool;
         const layout = this.layout;
@@ -530,7 +538,9 @@ export class NriTrain {
         for (let d = 0; d < list.length; d++) {
             if (list.pipelines[d] != kind) {
                 kind = list.pipelines[d];
-                commandBuffer.setPipeline(this.pipelines[mirrorSet && kind < TP_CAB_SHADOW ? TP_COUNT + kind : kind]);
+                // (the scene pass's both eyes with multiview: scenePass, the frame's own pass, not the mirror's or a cascade's)
+                commandBuffer.setPipeline(this.pipelines[mirrorSet && kind < TP_CAB_SHADOW ? TP_COUNT + kind
+                    : scenePass && this.multiview && kind < TP_CAB_SHADOW ? this.mvBase + kind : kind]);
             }
             if (list.meshes[d] != mesh) {
                 mesh = list.meshes[d];
@@ -553,19 +563,19 @@ export class NriTrain {
     /** The train's solid parts, its glass and lenses, and the contact shadow under it. */
     draw(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean) {
         this.core.drawMain(mirror);
-        this.replay(commandBuffer, frameSlot, copy, mirror);
+        this.replay(commandBuffer, frameSlot, copy, mirror, !mirror);
     }
 
     /** The lamps' halos and, after dark, the window light on the ballast: additive, after the sky. */
     drawLights(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean) {
         this.core.drawLights(mirror);
-        this.replay(commandBuffer, frameSlot, copy, mirror);
+        this.replay(commandBuffer, frameSlot, copy, mirror, !mirror);
     }
 
     /** The train into a sun cascade (depth only), with the cascade's copy of the Globals. */
     drawShadows(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int) {
         this.core.drawShadows();
-        this.replay(commandBuffer, frameSlot, copy, false);
+        this.replay(commandBuffer, frameSlot, copy, false, false);
     }
 
     destroy() {

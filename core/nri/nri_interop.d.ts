@@ -672,6 +672,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Attachment views of one layer of a texture array (a cubemap's face).
 @nodrops declare function Nri_CreateColorAttachmentLayerView(texture: NriTextureHandle, format: NriFormat, layer: int): NriDescriptorHandle;
 @nodrops declare function Nri_CreateDepthAttachmentLayerView(texture: NriTextureHandle, format: NriFormat, layer: int): NriDescriptorHandle;
+// A view of one layer of a texture array as a plain 2D texture (Texture2D), for shaders to read: one eye of
+// both eyes' images.
+@nodrops declare function Nri_CreateTextureLayerView(texture: NriTextureHandle, format: NriFormat, layer: int): NriDescriptorHandle;
 // A view of one layer of a texture array, as an array of that layer alone (Texture2DArray), for
 // shaders to read: what Donut binds to blit a slice.
 @nodrops declare function Nri_CreateTextureArrayLayerView(texture: NriTextureHandle, format: NriFormat, layer: int): NriDescriptorHandle;
@@ -687,6 +690,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // As Nri_CreateDepthTexture, an array of layerNum layers (a cubemap's faces).
 @nodrops declare function Nri_CreateLayeredDepthTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int,
     layerNum: int, format: NriFormat): NriTextureHandle | null;
+// As Nri_CreateSampledDepthTexture, an array of layerNum layers (both eyes' depth, rendered with layer-based
+// multiview), left in NriTextureState.ShaderResource.
+@nodrops declare function Nri_CreateLayeredSampledDepthTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int, layerNum: int, format: NriFormat): NriTextureHandle | null;
 // As Nri_CreateDepthTexture, with sampleNum samples per pixel; null on failure.
 @nodrops declare function Nri_CreateMultisampledDepthTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int,
     format: NriFormat, sampleNum: int): NriTextureHandle | null;
@@ -1882,6 +1888,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Copies the whole of src into dst (same size and format; src in NriTextureState.CopySource, dst in
 // CopyDestination).
 @nodrops declare function Nri_CmdCopyTexture(commandBuffer: NriCommandBufferHandle, dst: NriTextureHandle, src: NriTextureHandle): void;
+// Copies layer srcLayer of src into layer dstLayer of dst (mip 0, the whole layer; the same size and format;
+// src in NriTextureState.CopySource, dst in CopyDestination).
+@nodrops declare function Nri_CmdCopyTextureLayer(commandBuffer: NriCommandBufferHandle, dst: NriTextureHandle, dstLayer: int, src: NriTextureHandle, srcLayer: int): void;
 // Builds the TLAS from its instances on the queue, and waits (a scene that doesn't move); 0 on failure.
 @nodrops declare function Nri_BuildTopLevelASOnQueue(queue: NriQueueHandle, tlas: NriTopLevelASHandle): int;
 // The scene's acceleration structures as Donut_BuildSceneAccelStructs builds them: a BLAS per mesh

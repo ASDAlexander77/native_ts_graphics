@@ -12,6 +12,7 @@ import {
 } from "../../core/nri";
 import { World } from "../golden_line/golden_line_world";
 import { WaterCore, WaterSource, rippleLevels, RIPPLE_SIZE, WATER_VERTEX_FLOATS, WATER_GLOBAL_FLOATS } from "../golden_line/golden_line_watercore";
+import { addSceneShader } from "./golden_line_nri_vr_multiview";
 
 const WATER_GLOBALS_STRIDE = 256;
 
@@ -26,6 +27,8 @@ class Retired {
 export class NriWater {
     /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
     sampleCount: int = 1;
+    /** Both eyes in one pass (before init): drawn in the scene pass alone, so the pipeline is multiview. */
+    multiview = false;
 
     private core: WaterCore;
     private device: NriDevice | null = null;
@@ -119,8 +122,8 @@ export class NriWater {
 
         // Over the lit bed, premultiplied (three's transparent pass), depth tested and written.
         const pipeDesc = NriPipelineDesc.create();
-        let loaded = pipeDesc.addShader(NriShaderStage.Vertex, `${shaders}water_water_vs.bin`, "water_vs") != 0;
-        loaded = loaded && pipeDesc.addShader(NriShaderStage.Pixel, `${shaders}water_water_ps.bin`, "water_ps") != 0;
+        let loaded = addSceneShader(pipeDesc, NriShaderStage.Vertex, `${shaders}water_`, "water_vs", "", this.multiview);
+        loaded = loaded && addSceneShader(pipeDesc, NriShaderStage.Pixel, `${shaders}water_`, "water_ps", "", this.multiview);
         pipeDesc.addVertexAttribute("POSITION", NriFormat.RGB32_SFLOAT, 0);
         pipeDesc.addVertexAttribute("WATER", NriFormat.RGBA32_SFLOAT, 12);
         pipeDesc.addVertexAttribute("FADE", NriFormat.R32_SFLOAT, 28);

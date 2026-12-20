@@ -27,6 +27,7 @@ import {
     SP_BUILT_SHADOW, SP_TWO_SHADOW, SP_TRACK_SHADOW, SP_MERGED_SHADOW, SP_LINING_SHADOW, SP_IVY_SHADOW, SP_COUNT,
     SW_INSTANCES, SW_WIRES,
 } from "../golden_line/golden_line_structurecore";
+import { addSceneShader } from "./golden_line_nri_vr_multiview";
 
 const STRUCTURE_GLOBALS_STRIDE = 256;
 const WIRE_SIZE = ST_WIRE_CAP * 32;
@@ -59,6 +60,10 @@ class StructureFrame {
 export class NriStructures {
     /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
     sampleCount: int = 1;
+    /** Both eyes in one pass (before init): a set of the scene's kinds in their multiview form, after the others. */
+    multiview = false;
+    // where that set starts in pipelines (multiview)
+    private mvBase: int = 0;
 
     private core: StructureCore;
     private device: NriDevice | null = null;
@@ -381,11 +386,14 @@ export class NriStructures {
     private createPipelines(device: NriDevice, layout: NriPipelineLayout, shaders: string, colorFormat: NriFormat, depthFormat: NriFormat,
         shadowFormat: NriFormat): boolean {
         const s = shaders + "structures_";
-        const total = this.sampleCount > 1 ? SP_COUNT + SP_BUILT_SHADOW : SP_COUNT;
+        const base = this.sampleCount > 1 ? SP_COUNT + SP_BUILT_SHADOW : SP_COUNT;
+        this.mvBase = base;
+        const total = this.multiview ? base + SP_BUILT_SHADOW : base;
         // kind: vs, ps ("" none), vertex format, cull, counter-clockwise front, depth write, bias (constant, slope), blend
         for (let index = 0; index < total; index++) {
-            const kind = index < SP_COUNT ? index : index - SP_COUNT;
-            const samples = index < SP_COUNT ? this.sampleCount : 1;
+            const mv = index >= base;
+            const kind = mv ? index - base : index < SP_COUNT ? index : index - SP_COUNT;
+            const samples = mv || index < SP_COUNT ? this.sampleCount : 1;
             let vs = "built_vs";
             let ps = "built_ps";
             let vf = VF_BUILT;
@@ -480,13 +488,12 @@ export class NriStructures {
                 cull = NriCullMode.None;
             }
             const desc = NriPipelineDesc.create();
-            let loaded = desc.addShader(NriShaderStage.Vertex, `${s}${vs}.bin`, vs) != 0;
+            let loaded = addSceneShader(desc, NriShaderStage.Vertex, s, vs, "", mv);
             if (kind == SP_WIRE) {
                 // (multisampled: opaque, its coverage the share of the samples)
-                loaded = loaded && desc.addShaderPermutation(NriShaderStage.Pixel, `${s}${ps}.bin`, ps,
-                    samples > 1 ? "WIRE_COVERAGE=1" : "WIRE_COVERAGE=0") != 0;
+                loaded = loaded && addSceneShader(desc, NriShaderStage.Pixel, s, ps, samples > 1 ? "WIRE_COVERAGE=1" : "WIRE_COVERAGE=0", mv);
             } else if (ps != "") {
-                loaded = loaded && desc.addShader(NriShaderStage.Pixel, `${s}${ps}.bin`, ps) != 0;
+                loaded = loaded && addSceneShader(desc, NriShaderStage.Pixel, s, ps, "", mv);
             }
             NriStructures.addAttributes(desc, vf);
             if (shadow) {
@@ -695,9 +702,9 @@ export class NriStructures {
     // Replays the core's list with the frame's copy `copy` of the scene's Globals (the shadow set too, except
     // into the cascades; mirror: into the water's mirror image). The pass's descriptor pool and layout are left
     // set to this module's.
-    private replay(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean): void {
+    private replay(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean, scenePass: boolean): void {
         // (the mirror's own set, when the scene is multisampled)
-        const mirrorSet = mirror && this.pipelines.length > SP_COUNT;
+        const mirrorSet = mirror && this.sampleCount > 1;
         const list = this.core.list;
         const pool = this.pool;
         const layout = this.layout;
@@ -720,7 +727,9 @@ export class NriStructures {
                 continue;
             }
             if (kind != current) {
-                commandBuffer.setPipeline(this.pipelines[mirrorSet && kind < SP_BUILT_SHADOW ? SP_COUNT + kind : kind]);
+                // (the scene pass's both eyes with multiview: scenePass, the frame's own pass, not the mirror's or a cascade's)
+                commandBuffer.setPipeline(this.pipelines[mirrorSet && kind < SP_BUILT_SHADOW ? SP_COUNT + kind
+                    : scenePass && this.multiview && kind < SP_BUILT_SHADOW ? this.mvBase + kind : kind]);
                 current = kind;
             }
             const vb = this.meshVB[mesh];
@@ -739,25 +748,25 @@ export class NriStructures {
     /** The track, the sleepers, the bridges, the towns, the tunnels, the stones and the lineside items (opaque). */
     draw(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, mirror: boolean, originZ: number) {
         this.core.drawMain(mirror, originZ);
-        this.replay(commandBuffer, frameSlot, copy, mirror);
+        this.replay(commandBuffer, frameSlot, copy, mirror, !mirror);
     }
 
     /** What casts into a sun cascade (depth only), with the cascade's copy of the Globals. */
     drawShadows(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, originZ: number) {
         this.core.drawShadows(originZ);
-        this.replay(commandBuffer, frameSlot, copy, false);
+        this.replay(commandBuffer, frameSlot, copy, false, false);
     }
 
     /** The pools of lamp light the towns' lamps throw after dark (additive, after the sky). */
     drawGlow(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, originZ: number) {
         this.core.drawGlow(originZ);
-        this.replay(commandBuffer, frameSlot, copy, false);
+        this.replay(commandBuffer, frameSlot, copy, false, true);
     }
 
     /** The telegraph wires, blended after the sky. mirror: into the water's mirror image. */
     drawWires(commandBuffer: NriCommandBuffer, frameSlot: int, copy: int, originZ: number, mirror: boolean) {
         this.core.drawWires(originZ);
-        this.replay(commandBuffer, frameSlot, copy, mirror);
+        this.replay(commandBuffer, frameSlot, copy, mirror, !mirror);
     }
 
     destroy() {

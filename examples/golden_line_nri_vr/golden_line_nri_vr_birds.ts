@@ -11,6 +11,7 @@ import {
 } from "../../core/nri";
 import { World } from "../golden_line/golden_line_world";
 import { BirdsCore, BD_MAX, BD_FLOATS, BD_CONSTANTS, birdSilhouette } from "../golden_line/golden_line_birdscore";
+import { addSceneShader } from "./golden_line_nri_vr_multiview";
 
 const BIRD_CONSTANTS_STRIDE = 256;
 
@@ -26,6 +27,8 @@ class BirdFrame {
 export class NriBirds extends BirdsCore {
     /** The scene's samples per pixel (before init): the pipelines that draw into it, multisampled. */
     sampleCount: int = 1;
+    /** Both eyes in one pass (before init): drawn in the scene pass alone, so the pipeline is multiview. */
+    multiview = false;
 
     private shapeBuffer: NriBuffer | null = null;
     private shapeView: NriDescriptor | null = null;
@@ -75,8 +78,8 @@ export class NriBirds extends BirdsCore {
         }
         // blended over the frame, depth tested and not written, both faces
         const pipelineDesc = NriPipelineDesc.create();
-        let loaded = pipelineDesc.addShader(NriShaderStage.Vertex, `${shaders}birds_bird_vs.bin`, "bird_vs") != 0;
-        loaded = loaded && pipelineDesc.addShader(NriShaderStage.Pixel, `${shaders}birds_bird_ps.bin`, "bird_ps") != 0;
+        let loaded = addSceneShader(pipelineDesc, NriShaderStage.Vertex, `${shaders}birds_`, "bird_vs", "", this.multiview);
+        loaded = loaded && addSceneShader(pipelineDesc, NriShaderStage.Pixel, `${shaders}birds_`, "bird_ps", "", this.multiview);
         pipelineDesc.setColor(colorFormat, NriColorWrite.RGBA);
         pipelineDesc.setSampleCount(this.sampleCount);
         pipelineDesc.setBlend(NriBlendFactor.SrcAlpha, NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add, NriBlendFactor.One,

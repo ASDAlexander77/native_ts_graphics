@@ -934,6 +934,13 @@ export class NriCommandBuffer {
         Nri_CmdCopyTexture(this.handle, dst.handle, src.handle);
     }
 
+    // Copies layer srcLayer of src into layer dstLayer of dst (mip 0, the whole layer; the same size and format;
+    // src in NriTextureState.CopySource, dst in CopyDestination).
+    // (Nri_CmdCopyTextureLayer)
+    copyTextureLayer(dst: NriTexture, dstLayer: int, src: NriTexture, srcLayer: int) {
+        Nri_CmdCopyTextureLayer(this.handle, dst.handle, dstLayer, src.handle, srcLayer);
+    }
+
     // (Nri_DestroyCommandBuffer)
     destroy() {
         Nri_DestroyCommandBuffer(this.handle);
@@ -1497,6 +1504,14 @@ export class NriDevice {
     // (Nri_CreateLayeredRenderTargetTexture)
     createLayeredRenderTargetTexture(queue: NriQueue, width: int, height: int, layerNum: int, format: NriFormat): NriTexture | null {
         const result = Nri_CreateLayeredRenderTargetTexture(this.handle, queue.handle, width, height, layerNum, format);
+        return result ? new NriTexture(result) : null;
+    }
+
+    // As Nri_CreateSampledDepthTexture, an array of layerNum layers (both eyes' depth, rendered with layer-based
+    // multiview), left in NriTextureState.ShaderResource.
+    // (Nri_CreateLayeredSampledDepthTexture)
+    createLayeredSampledDepthTexture(queue: NriQueue, width: int, height: int, layerNum: int, format: NriFormat): NriTexture | null {
+        const result = Nri_CreateLayeredSampledDepthTexture(this.handle, queue.handle, width, height, layerNum, format);
         return result ? new NriTexture(result) : null;
     }
 
@@ -3626,6 +3641,13 @@ export class NriTexture {
     // (Nri_CreateDepthAttachmentView)
     createDepthAttachmentView(format: NriFormat): NriDescriptor {
         return new NriDescriptor(Nri_CreateDepthAttachmentView(this.handle, format));
+    }
+
+    // A view of one layer of a texture array as a plain 2D texture (Texture2D), for shaders to read: one eye of
+    // both eyes' images.
+    // (Nri_CreateTextureLayerView)
+    createLayerView(format: NriFormat, layer: int): NriDescriptor {
+        return new NriDescriptor(Nri_CreateTextureLayerView(this.handle, format, layer));
     }
 
     // A view of one mip level of a 2D texture for shaders to read.

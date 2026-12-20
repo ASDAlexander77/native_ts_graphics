@@ -18,6 +18,7 @@ import { NriBloom } from "./golden_line_nri_vr_bloom";
 import { NriBirds } from "./golden_line_nri_vr_birds";
 import { NriMotes } from "./golden_line_nri_vr_motes";
 import { NriHud } from "./golden_line_nri_vr_hud";
+import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "./golden_line_nri_vr_multiview";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_line_sound";
 import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
@@ -51,6 +52,8 @@ namespace GoldenLineNri {
 
     // Test mode: the frames rendered (the Donut example's 30: the same clock at the capture, so the two compare).
     const TEST_FRAMES = 30;
+    // core/test_check.ts' TEST_SKIPPED (CTest's SKIP_RETURN_CODE): -vrSim on a device without layer-based multiview.
+    const TEST_SKIPPED = 77;
     // The screen a composed take's lead-in steps its steam and birds for (composeStep: only what they draw uses it).
     const COMPOSE_WIDTH = 1280;
     const COMPOSE_HEIGHT = 720;
@@ -131,10 +134,15 @@ namespace GoldenLineNri {
         // fewer where the device can't): the cut-out leaves, grass and reeds, the ivy and the wires by alpha to
         // coverage
         msaa: int = -1;
+        // -vrSim: both eyes in one multiview pass (Vulkan), side by side in the window, without the HUD; -ipd <m> the
+        // eyes' distance apart (0.063 by default); -vrSimForceUnsupported: as on a device without layer-based multiview
+        vrSim = false;
+        ipd: number = 0.063;
+        vrSimForceUnsupported = false;
 
         /** Whether ImGui draws (the HUD or the panel). */
         get ui(): boolean {
-            return !this.noUi && (!this.test || this.hud);
+            return !this.noUi && !this.vrSim && (!this.test || this.hud);
         }
 
         // Registers the options with the sample (NRIFramework would reject them), then reads them.
@@ -157,6 +165,9 @@ namespace GoldenLineNri {
             sample.addExampleOption("-mobile");
             sample.addExampleOption("-desktop");
             sample.addExampleOptionWithValues("-msaa", 1);
+            sample.addExampleOption("-vrSim");
+            sample.addExampleOptionWithValues("-ipd", 1);
+            sample.addExampleOption("-vrSimForceUnsupported");
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -190,6 +201,13 @@ namespace GoldenLineNri {
                 } else if (arg == "-msaa" && i + 1 < argc) {
                     this.msaa = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
                     i++;
+                } else if (arg == "-vrSim") {
+                    this.vrSim = true;
+                } else if (arg == "-ipd" && i + 1 < argc) {
+                    this.ipd = Math.max(0.0, parseFloat(Nri.getArg(argc, argv, i + 1)));
+                    i++;
+                } else if (arg == "-vrSimForceUnsupported") {
+                    this.vrSimForceUnsupported = true;
                 } else if (arg == "-frames" && i + 1 < argc) {
                     this.testFrames = Math.max(1, parseInt(Nri.getArg(argc, argv, i + 1)));
                     i++;
@@ -243,6 +261,42 @@ namespace GoldenLineNri {
         }
         if (sky == ground) {
             return "the sky and the ground are the same";
+        }
+        return "";
+    }
+
+    // -test -vrSim: each eye's half as checkFrame checks a frame; with the eyes together (-ipd 0) the halves
+    // the same, pixel for pixel (the right eye drawn from the left eye's place, with its constants and layer).
+    function checkVrFrame(pixels: int[], width: int, height: int, ipd: number) {
+        if (pixels.length == 0) {
+            return "cannot read the back buffer";
+        }
+        const half: int = Math.floor(width / 2);
+        for (let eye = 0; eye < 2; eye++) {
+            const eyePixels: int[] = [];
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < half; x++) {
+                    eyePixels.push(pixels[y * width + eye * half + x]);
+                }
+            }
+            const failure = checkFrame(eyePixels, half, height);
+            if (failure != "") {
+                return `${eye == 0 ? "left" : "right"} eye: ${failure}`;
+            }
+        }
+        if (ipd == 0.0) {
+            let differing = 0;
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < half; x++) {
+                    if ((pixels[y * width + x] & 0xFFFFFF) != (pixels[y * width + half + x] & 0xFFFFFF)) {
+                        differing++;
+                    }
+                }
+            }
+            console.log(`Eyes: ${differing} pixels differ`);
+            if (differing != 0) {
+                return `-ipd 0: ${differing} pixels differ between the eyes`;
+            }
         }
         return "";
     }
@@ -316,6 +370,12 @@ namespace GoldenLineNri {
         // the shaders' path prefix: shaders/golden_line/<dxil|spirv>/golden_line_
         private shaders: string = "";
         private test: boolean = false;
+        // -vrSim: both eyes in one multiview pass, side by side in the window; -ipd <m>: the eyes' distance apart
+        private vrSim = false;
+        private ipd: number = 0.063;
+        private vrSimForceUnsupported = false;
+        // why the example can't run as asked (a -test then reports SKIPPED, 77)
+        private unsupportedReason: string = "";
         private readbackBuffer: NriBuffer | null = null;
         private rowPitch: int = 0;
         private readbackFormat: NriFormat = 0;
@@ -387,6 +447,10 @@ namespace GoldenLineNri {
         private lookX = 0.0;
         private lookY = 0.0;
         private constants: f32[] = [];
+        // -vrSim: each eye's Globals (updateEyeConstants), written one after the other into the frame's own copy
+        private eyeConstants: f32[][] = [];
+        // -vrSim: the Globals seen from cullEye (the trees' culling, the grass's placing, the shadow cascades' fit)
+        private cullConstants: f32[] = [];
         private pushConstants: f32[] = [0.0, 0.0, 0.0, 0.0];
         // whether the mirror image was ever drawn (else cleared once: the water reads it)
         private mirrorCleared = false;
@@ -400,6 +464,9 @@ namespace GoldenLineNri {
         // (the ground and the sky into the single-sampled mirror when the scene is multisampled)
         private terrainMirrorPipeline: NriPipeline | null = null;
         private skyMirrorPipeline: NriPipeline | null = null;
+        // (-vrSim: the ground and the sky for both eyes in the scene pass)
+        private terrainMvPipeline: NriPipeline | null = null;
+        private skyMvPipeline: NriPipeline | null = null;
         private envPipeline: NriPipeline | null = null;
         private tonemapPipeline: NriPipeline | null = null;
         // (the scene smaller than the output: the image sampled, not loaded)
@@ -457,6 +524,9 @@ namespace GoldenLineNri {
         private msaa: int = 4;
         private samples: int = 1;
         private hdrMS: NriTexture | null = null;
+        // -vrSim: both eyes' HDR images (layers 0 and 1), rendered by the multiview scene pass
+        private hdrEyes: NriTexture | null = null;
+        private hdrEyesAttachment: NriDescriptor | null = null;
         private hdrMSAttachment: NriDescriptor | null = null;
         private hdrMSView: NriDescriptor | null = null;
         private resolveLayout: NriPipelineLayout | null = null;
@@ -492,7 +562,21 @@ namespace GoldenLineNri {
             this.testFrames = args.testFrames;
             this.profiling = args.profile;
             this.renderScale = args.scale;
-            this.msaa = args.msaa;
+            // (-vrSim: one sample a pixel for now; the scene's targets are 2-layer arrays)
+            this.msaa = args.vrSim ? 1 : args.msaa;
+            this.vrSim = args.vrSim;
+            this.ipd = args.ipd;
+            this.vrSimForceUnsupported = args.vrSimForceUnsupported;
+            for (let k = 0; k < VR_EYES; k++) {
+                const e: f32[] = [];
+                for (let i = 0; i < G_FLOATS; i++) {
+                    e.push(<f32>0.0);
+                }
+                this.eyeConstants.push(e);
+            }
+            for (let i = 0; i < G_FLOATS; i++) {
+                this.cullConstants.push(<f32>0.0);
+            }
             if (args.mobile) {
                 this.shadowSize = 1024;
                 this.mirrorShift = 2;
@@ -567,6 +651,12 @@ namespace GoldenLineNri {
             this.sample.setActiveCallback(active);
 
             let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, this.testFrames);
+            if (this.unsupportedReason != "") {
+                const test = this.sample.isTest() != 0;
+                console.log(test ? `Test SKIPPED: ${this.unsupportedReason}` : this.unsupportedReason);
+                this.destroy();
+                return test ? TEST_SKIPPED : 1;
+            }
             if (result == 0 && this.profiling) {
                 console.log(this.rideLine());
             }
@@ -577,7 +667,7 @@ namespace GoldenLineNri {
                 console.log(`Reeds: ${this.grass.reedCount()}`);
                 console.log(this.water.describe());
                 const pixels = this.readBack();
-                let failure = checkFrame(pixels, this.width, this.height);
+                let failure = this.vrSim ? checkVrFrame(pixels, this.width, this.height, this.ipd) : checkFrame(pixels, this.width, this.height);
                 if (failure == "" && this.hud.still && !this.hud.photo && !this.director) {
                     failure = checkHud(pixels, this.width, this.height);
                 }
@@ -598,6 +688,11 @@ namespace GoldenLineNri {
             console.log(`Renderer: ${Nri.getGraphicsAPIString(graphicsAPI)} (${device.getAdapterName()})`);
             this.queue = device.getGraphicsQueue();
             this.test = this.sample.isTest() != 0;
+            if (this.vrSim && (graphicsAPI != NriGraphicsAPI.VK || device.supportsLayerMultiview() == 0 || this.vrSimForceUnsupported)) {
+                this.unsupportedReason = graphicsAPI != NriGraphicsAPI.VK ? "-vrSim renders with Vulkan only"
+                    : "The graphics device has no layer-based multiview";
+                return 0;
+            }
 
             const queuedFrameNum = this.sample.getQueuedFrameNum();
             this.swapChain.init(this.sample, device, this.queue, true);
@@ -628,6 +723,12 @@ namespace GoldenLineNri {
             this.steam.sampleCount = samples;
             this.birds.sampleCount = samples;
             this.motes.sampleCount = samples;
+            this.trees.multiview = this.vrSim;
+            this.water.multiview = this.vrSim;
+            this.grass.multiview = this.vrSim;
+            this.structures.multiview = this.vrSim;
+            this.train.multiview = this.vrSim;
+            this.birds.multiview = this.vrSim;
 
             const folder = graphicsAPI == NriGraphicsAPI.D3D11 ? "dxbc" : graphicsAPI == NriGraphicsAPI.D3D12 ? "dxil" : "spirv";
             if (!this.createResources(device, queuedFrameNum)) {
@@ -739,7 +840,9 @@ namespace GoldenLineNri {
 
             // Globals (COPIES of them) and the shadow constants, one set to a queued frame (the host writes the
             // next while the GPU reads the last)
-            this.constantStride = 512;
+            // (-vrSim: room for both eyes' Globals in every copy, the right eye's after the left's: the scene pass's
+            // multiview shaders read both, the others the first)
+            this.constantStride = this.vrSim ? 2 * GLOBALS_SIZE : 512;
             this.constantBuffer = device.createHostBuffer(queuedFrameNum * COPIES * this.constantStride, NriBufferUsage.ConstantBuffer);
             this.shadowBuffer = device.createHostBuffer(queuedFrameNum * SHADOW_STRIDE, NriBufferUsage.ConstantBuffer);
             if (!this.constantBuffer || !this.shadowBuffer) {
@@ -791,25 +894,34 @@ namespace GoldenLineNri {
             }
 
             // The ground: an interleaved vertex, reversed depth (cleared to 0, drawn where greater).
-            const terrain = NriPipelineDesc.create();
-            let loaded = terrain.addShader(NriShaderStage.Vertex, `${shaders}terrain_vs.bin`, "terrain_vs") != 0;
-            loaded = loaded && terrain.addShader(NriShaderStage.Pixel, `${shaders}terrain_ps.bin`, "terrain_ps") != 0;
-            terrain.addVertexAttribute("POSITION", NriFormat.RGB32_SFLOAT, 0);
-            terrain.addVertexAttribute("NORMAL", NriFormat.RGB32_SFLOAT, 12);
-            terrain.addVertexAttribute("COLOR", NriFormat.RGB32_SFLOAT, 24);
-            terrain.addVertexAttribute("WEIGHTS", NriFormat.RGBA32_SFLOAT, 36);
-            terrain.addVertexAttribute("EXTRA", NriFormat.RGBA32_SFLOAT, 52);
-            terrain.addVertexAttribute("FIELD", NriFormat.RG32_SFLOAT, 68);
-            terrain.setColor(HDR_FORMAT, NriColorWrite.RGBA);
-            terrain.setDepth(DEPTH_FORMAT, NriCompareOp.Greater, 1, 0);
-            terrain.setCullMode(NriCullMode.None);
-            terrain.setSampleCount(this.samples);
-            this.terrainPipeline = loaded ? device.createPipelineFromDesc(drawLayout, terrain) : null;
-            if (loaded && this.samples > 1) {
-                terrain.setSampleCount(1);
-                this.terrainMirrorPipeline = device.createPipelineFromDesc(drawLayout, terrain);
+            for (let mv = 0; mv < (this.vrSim ? 2 : 1); mv++) {
+                const terrain = NriPipelineDesc.create();
+                let terrainLoaded = addSceneShader(terrain, NriShaderStage.Vertex, shaders, "terrain_vs", "", mv == 1);
+                terrainLoaded = terrainLoaded && addSceneShader(terrain, NriShaderStage.Pixel, shaders, "terrain_ps", "", mv == 1);
+                terrain.addVertexAttribute("POSITION", NriFormat.RGB32_SFLOAT, 0);
+                terrain.addVertexAttribute("NORMAL", NriFormat.RGB32_SFLOAT, 12);
+                terrain.addVertexAttribute("COLOR", NriFormat.RGB32_SFLOAT, 24);
+                terrain.addVertexAttribute("WEIGHTS", NriFormat.RGBA32_SFLOAT, 36);
+                terrain.addVertexAttribute("EXTRA", NriFormat.RGBA32_SFLOAT, 52);
+                terrain.addVertexAttribute("FIELD", NriFormat.RG32_SFLOAT, 68);
+                terrain.setColor(HDR_FORMAT, NriColorWrite.RGBA);
+                terrain.setDepth(DEPTH_FORMAT, NriCompareOp.Greater, 1, 0);
+                terrain.setCullMode(NriCullMode.None);
+                terrain.setSampleCount(this.samples);
+                const terrainPipeline = terrainLoaded ? device.createPipelineFromDesc(drawLayout, terrain) : null;
+                if (mv == 1) {
+                    // (-vrSim: both eyes in the scene pass)
+                    this.terrainMvPipeline = terrainPipeline;
+                } else {
+                    this.terrainPipeline = terrainPipeline;
+                    if (terrainLoaded && this.samples > 1) {
+                        terrain.setSampleCount(1);
+                        this.terrainMirrorPipeline = device.createPipelineFromDesc(drawLayout, terrain);
+                    }
+                }
+                terrain.destroy();
             }
-            terrain.destroy();
+            let loaded = true;
 
             // The ground's near strips into the sun's cascades: depth only, forward depth, back faces (three's
             // shadowSide: Donut culls the front faces, counter-clockwise), not clipped at near and far.
@@ -829,19 +941,26 @@ namespace GoldenLineNri {
             terrainShadow.destroy();
 
             // The sky after the ground, only where nothing was drawn.
-            const sky = NriPipelineDesc.create();
-            loaded = sky.addShader(NriShaderStage.Vertex, `${shaders}sky_vs.bin`, "sky_vs") != 0;
-            loaded = loaded && sky.addShader(NriShaderStage.Pixel, `${shaders}sky_ps.bin`, "sky_ps") != 0;
-            sky.setColor(HDR_FORMAT, NriColorWrite.RGBA);
-            sky.setDepth(DEPTH_FORMAT, NriCompareOp.GreaterEqual, 0, 0);
-            sky.setSampleCount(this.samples);
-            sky.setCullMode(NriCullMode.None);
-            this.skyPipeline = loaded ? device.createPipelineFromDesc(drawLayout, sky) : null;
-            if (loaded && this.samples > 1) {
-                sky.setSampleCount(1);
-                this.skyMirrorPipeline = device.createPipelineFromDesc(drawLayout, sky);
+            for (let mv = 0; mv < (this.vrSim ? 2 : 1); mv++) {
+                const sky = NriPipelineDesc.create();
+                let skyLoaded = addSceneShader(sky, NriShaderStage.Vertex, shaders, "sky_vs", "", mv == 1);
+                skyLoaded = skyLoaded && addSceneShader(sky, NriShaderStage.Pixel, shaders, "sky_ps", "", mv == 1);
+                sky.setColor(HDR_FORMAT, NriColorWrite.RGBA);
+                sky.setDepth(DEPTH_FORMAT, NriCompareOp.GreaterEqual, 0, 0);
+                sky.setSampleCount(this.samples);
+                sky.setCullMode(NriCullMode.None);
+                const skyPipeline = skyLoaded ? device.createPipelineFromDesc(drawLayout, sky) : null;
+                if (mv == 1) {
+                    this.skyMvPipeline = skyPipeline;
+                } else {
+                    this.skyPipeline = skyPipeline;
+                    if (skyLoaded && this.samples > 1) {
+                        sky.setSampleCount(1);
+                        this.skyMirrorPipeline = device.createPipelineFromDesc(drawLayout, sky);
+                    }
+                }
+                sky.destroy();
             }
-            sky.destroy();
 
             this.envPipeline = device.createComputePipeline(envLayout, `${shaders}env_cs.bin`, "env_cs");
 
@@ -852,7 +971,8 @@ namespace GoldenLineNri {
             tonemap.setCullMode(NriCullMode.None);
             this.tonemapPipeline = loaded ? device.createPipelineFromDesc(tonemapLayout, tonemap) : null;
             tonemap.destroy();
-            if (this.renderScale < 1.0) {
+            // (-vrSim too: it reads by where in the viewport, each eye's half)
+            if (this.renderScale < 1.0 || this.vrSim) {
                 const scaled = NriPipelineDesc.create();
                 loaded = scaled.addShader(NriShaderStage.Vertex, `${shaders}tonemap_scaled_vs.bin`, "tonemap_scaled_vs") != 0;
                 loaded = loaded && scaled.addShader(NriShaderStage.Pixel, `${shaders}tonemap_scaled_ps.bin`, "tonemap_scaled_ps") != 0;
@@ -890,7 +1010,8 @@ namespace GoldenLineNri {
             }
 
             if (!this.terrainPipeline || !this.terrainShadowPipeline || !this.skyPipeline || !this.envPipeline || !this.tonemapPipeline
-                || (this.samples > 1 && (!this.terrainMirrorPipeline || !this.skyMirrorPipeline))) {
+                || (this.samples > 1 && (!this.terrainMirrorPipeline || !this.skyMirrorPipeline))
+                || (this.vrSim && (!this.terrainMvPipeline || !this.skyMvPipeline))) {
                 console.log("Cannot create the pipelines (are the golden_line shaders built?)");
                 return false;
             }
@@ -1033,12 +1154,16 @@ namespace GoldenLineNri {
 
         // The frame-sized targets: the HDR image and the reversed depth; the tone mapping reads the image.
         createSizedTargets(device: NriDevice): boolean {
-            this.sceneWidth = Math.max(1, Math.round(this.width * this.renderScale));
+            // (-vrSim: each eye half the window)
+            this.sceneWidth = Math.max(1, Math.round((this.vrSim ? Math.floor(this.width / 2) : this.width) * this.renderScale));
             this.sceneHeight = Math.max(1, Math.round(this.height * this.renderScale));
             const samples = this.samples;
             const hdr = device.createRenderTargetTexture(this.queue, this.sceneWidth, this.sceneHeight, HDR_FORMAT);
-            // (read by the steam, which softens against it: in ShaderResource outside the passes that render into it)
-            const depth = samples > 1
+            // (read by the steam, which softens against it: in ShaderResource outside the passes that render into it;
+            // -vrSim: a layer each eye)
+            const depth = this.vrSim
+                ? device.createLayeredSampledDepthTexture(this.queue, this.sceneWidth, this.sceneHeight, VR_EYES, DEPTH_FORMAT)
+                : samples > 1
                 ? device.createSampledMultisampledDepthTexture(this.queue, this.sceneWidth, this.sceneHeight, DEPTH_FORMAT, samples)
                 : device.createSampledDepthTexture(this.queue, this.sceneWidth, this.sceneHeight, DEPTH_FORMAT);
             this.hdr = hdr;
@@ -1061,10 +1186,21 @@ namespace GoldenLineNri {
                 this.hdrMSView = hdrMSView;
                 this.hdrMS = hdrMS;
             }
+            if (this.vrSim) {
+                // both eyes' HDR images, a layer each: the scene pass renders them, each is copied into hdr for the
+                // glow and the tone mapping
+                const hdrEyes = device.createLayeredRenderTargetTexture(this.queue, this.sceneWidth, this.sceneHeight, VR_EYES, HDR_FORMAT);
+                if (!hdrEyes) {
+                    return false;
+                }
+                this.hdrEyes = hdrEyes;
+                this.hdrEyesAttachment = hdrEyes.createColorAttachmentView(HDR_FORMAT);
+            }
             this.hdrAttachment = hdr.createColorAttachmentView(HDR_FORMAT);
             this.hdrView = hdr.createView(HDR_FORMAT);
             this.depthAttachment = depth.createDepthAttachmentView(DEPTH_FORMAT);
-            this.depthView = depth.createView(DEPTH_FORMAT);
+            // (-vrSim: the left eye's layer, for what reads one image)
+            this.depthView = this.vrSim ? depth.createLayerView(DEPTH_FORMAT, 0) : depth.createView(DEPTH_FORMAT);
             const depthView = this.depthView;
             if (this.steamReady && depthView) {
                 this.steam.setDepth(depthView);
@@ -1124,6 +1260,10 @@ namespace GoldenLineNri {
             destroyDescriptor(this.hdrMSAttachment);
             destroyDescriptor(this.hdrMSView);
             destroyTexture(this.hdrMS);
+            destroyDescriptor(this.hdrEyesAttachment);
+            destroyTexture(this.hdrEyes);
+            this.hdrEyesAttachment = null;
+            this.hdrEyes = null;
             this.hdrMSAttachment = null;
             this.hdrMSView = null;
             this.hdrMS = null;
@@ -1590,7 +1730,10 @@ namespace GoldenLineNri {
         }
 
         private set4(offset: int, x: number, y: number, z: number, w: number) {
-            const c = this.constants;
+            this.set4To(this.constants, offset, x, y, z, w);
+        }
+
+        private set4To(c: f32[], offset: int, x: number, y: number, z: number, w: number) {
             c[offset] = <f32>x;
             c[offset + 1] = <f32>y;
             c[offset + 2] = <f32>z;
@@ -1611,50 +1754,10 @@ namespace GoldenLineNri {
             const target = this.cameraTarget;
             const width = this.sceneWidth;
             const height = this.sceneHeight;
-            const ex = eye[0];
-            const ey = eye[1];
-            const ez = eye[2] - this.originZ;
             const inside = this.structures.tunnelFactor(eye[0], eye[1], eye[2]);
-
-            // A right-handed look-at, y up, the camera looking down -z in view space (three's).
-            let fx = target[0] - eye[0];
-            let fy = target[1] - eye[1];
-            let fz = target[2] - eye[2];
-            const fl = Math.sqrt(fx * fx + fy * fy + fz * fz);
-            fx /= fl;
-            fy /= fl;
-            fz /= fl;
-            const up = this.cameraUp;
-            let rx = fy * up[2] - fz * up[1];
-            let ry = fz * up[0] - fx * up[2];
-            let rz = fx * up[1] - fy * up[0];
-            const rl = Math.sqrt(rx * rx + ry * ry + rz * rz);
-            rx /= rl;
-            ry /= rl;
-            rz /= rl;
-            const ux = ry * fz - rz * fy;
-            const uy = rz * fx - rx * fz;
-            const uz = rx * fy - ry * fx;
+            this.setCamera(c, eye, target);
             const tanY = Math.tan(deg(this.fov) / 2.0);
             const tanX = tanY * width / height;
-            // Reversed depth: 1 at the near plane, 0 at the far.
-            const a = this.near / (Z_FAR - this.near);
-            const b = this.near * Z_FAR / (Z_FAR - this.near);
-            const view: number[] = [
-                rx, ry, rz, -(rx * ex + ry * ey + rz * ez),
-                ux, uy, uz, -(ux * ex + uy * ey + uz * ez),
-                -fx, -fy, -fz, fx * ex + fy * ey + fz * ez,
-            ];
-            for (let k = 0; k < 4; k++) {
-                c[k] = <f32>(view[k] / tanX);
-                c[4 + k] = <f32>(view[4 + k] / tanY);
-                c[8 + k] = <f32>(view[8 + k] * a + (k == 3 ? b : 0.0));
-                c[12 + k] = <f32>(-view[8 + k]);
-            }
-            this.set4(G_CAMERA_POS, ex, ey, ez, this.time);
-            this.set4(G_CAMERA_RIGHT, rx * tanX, ry * tanX, rz * tanX, 0.0);
-            this.set4(G_CAMERA_UP, ux * tanY, uy * tanY, uz * tanY, 0.0);
-            this.set4(G_CAMERA_FORWARD, fx, fy, fz, (tanY * 2.0) / Math.max(1, height));
 
             const elevation = p[SUN_ELEVATION];
             const sunVisible = Math.max(0.0, Math.min(1.0, (elevation + 1.0) / 2.0));
@@ -1682,13 +1785,6 @@ namespace GoldenLineNri {
             this.setColor(G_BOUNCE, C_SUN, bounce, 0.55 * (1.0 - 0.7 * inside));
             this.setColor(G_HEMI_SKY, C_HEMI_SKY, p[HEMI_INTENSITY] * (1.0 - 0.8 * inside), 0.0);
             this.setColor(G_HEMI_GROUND, C_HEMI_GROUND, p[HEMI_INTENSITY] * (1.0 - 0.8 * inside), 0.0);
-            // The far ridges' rings move with the camera, wrapped in double precision.
-            for (let i = 0; i < 4; i++) {
-                const x = (eye[0] * RIDGE_DRIFT[i]) / RIDGE_TILE[i] + RIDGE_AT[i * 2];
-                const z = (eye[2] * RIDGE_DRIFT[i]) / RIDGE_TILE[i] + RIDGE_AT[i * 2 + 1];
-                c[G_RIDGE_SHIFT + i * 2] = <f32>(x - Math.floor(x));
-                c[G_RIDGE_SHIFT + i * 2 + 1] = <f32>(z - Math.floor(z));
-            }
             // The eye (main.js). Out of doors it opens wide in the dark of a bore and stays open until the
             // camera itself is out in the sun, so the daylight ahead burns out; then it closes over a second or
             // two. From a carriage seat the lamp-lit saloon is what the eye settles on, so it opens far less.
@@ -1720,6 +1816,118 @@ namespace GoldenLineNri {
             this.set4(G_HEAD_POS, head[0], head[1], head[2] - this.originZ, head[6]);
             this.set4(G_HEAD_DIR, hx, hy, hz, 0.0);
             this.water.update(this.time, 1.0 / tanX, 1.0 / tanY, width, height);
+        }
+
+        // -vrSim: each eye's Globals, the frame's (the centre camera's) with the camera moved half the eyes'
+        // distance to the left (eye 0) or the right (eye 1) along its right vector, looking the same way.
+        updateEyeConstants() {
+            const c = this.constants;
+            const eye = this.cameraEye;
+            const target = this.cameraTarget;
+            const right = this.cameraRight();
+            for (let k = 0; k < VR_EYES; k++) {
+                const e = this.eyeConstants[k];
+                for (let i = 0; i < G_FLOATS; i++) {
+                    e[i] = c[i];
+                }
+                const side = (k == 0 ? -0.5 : 0.5) * this.ipd;
+                const shift = [right[0] * side, right[1] * side, right[2] * side];
+                this.setCamera(e, [eye[0] + shift[0], eye[1] + shift[1], eye[2] + shift[2]],
+                    [target[0] + shift[0], target[1] + shift[1], target[2] + shift[2]]);
+            }
+            const cull = this.cullConstants;
+            for (let i = 0; i < G_FLOATS; i++) {
+                cull[i] = c[i];
+            }
+            const apex = this.cullEye();
+            this.setCamera(cull, apex, [target[0] + apex[0] - eye[0], target[1] + apex[1] - eye[1], target[2] + apex[2] - eye[2]]);
+        }
+
+        // The camera's unit right vector (forward x up, as setCamera has it).
+        cameraRight(): number[] {
+            const eye = this.cameraEye;
+            const target = this.cameraTarget;
+            const up = this.cameraUp;
+            const fx = target[0] - eye[0];
+            const fy = target[1] - eye[1];
+            const fz = target[2] - eye[2];
+            const rx = fy * up[2] - fz * up[1];
+            const ry = fz * up[0] - fx * up[2];
+            const rz = fx * up[1] - fy * up[0];
+            const rl = Math.sqrt(rx * rx + ry * ry + rz * rz);
+            return [rx / rl, ry / rl, rz / rl];
+        }
+
+        // Where culling, the shadow cascades and the trees' kept-open view look from: the camera, or with -vrSim
+        // the apex of one frustum holding both eyes' (the camera moved back along its forward by half the eyes'
+        // distance over the horizontal half-angle's tangent), with the same field of view.
+        cullEye(): number[] {
+            const eye = this.cameraEye;
+            if (!this.vrSim || this.ipd == 0.0) {
+                return eye;
+            }
+            const target = this.cameraTarget;
+            const fx = target[0] - eye[0];
+            const fy = target[1] - eye[1];
+            const fz = target[2] - eye[2];
+            const fl = Math.sqrt(fx * fx + fy * fy + fz * fz);
+            const tanX = Math.tan(deg(this.fov) / 2.0) * this.sceneWidth / this.sceneHeight;
+            const back = this.ipd * 0.5 / tanX;
+            return [eye[0] - fx / fl * back, eye[1] - fy / fl * back, eye[2] - fz / fl * back];
+        }
+
+        // The camera's part of the Globals c: worldToClip and the camera's position and axes, seen from eye
+        // towards target (world metres; up this.cameraUp), and the far ridges' shifts.
+        setCamera(c: f32[], eye: number[], target: number[]) {
+            const ex = eye[0];
+            const ey = eye[1];
+            const ez = eye[2] - this.originZ;
+            // A right-handed look-at, y up, the camera looking down -z in view space (three's).
+            let fx = target[0] - eye[0];
+            let fy = target[1] - eye[1];
+            let fz = target[2] - eye[2];
+            const fl = Math.sqrt(fx * fx + fy * fy + fz * fz);
+            fx /= fl;
+            fy /= fl;
+            fz /= fl;
+            const up = this.cameraUp;
+            let rx = fy * up[2] - fz * up[1];
+            let ry = fz * up[0] - fx * up[2];
+            let rz = fx * up[1] - fy * up[0];
+            const rl = Math.sqrt(rx * rx + ry * ry + rz * rz);
+            rx /= rl;
+            ry /= rl;
+            rz /= rl;
+            const ux = ry * fz - rz * fy;
+            const uy = rz * fx - rx * fz;
+            const uz = rx * fy - ry * fx;
+            const tanY = Math.tan(deg(this.fov) / 2.0);
+            const tanX = tanY * this.sceneWidth / this.sceneHeight;
+            // Reversed depth: 1 at the near plane, 0 at the far.
+            const a = this.near / (Z_FAR - this.near);
+            const b = this.near * Z_FAR / (Z_FAR - this.near);
+            const view: number[] = [
+                rx, ry, rz, -(rx * ex + ry * ey + rz * ez),
+                ux, uy, uz, -(ux * ex + uy * ey + uz * ez),
+                -fx, -fy, -fz, fx * ex + fy * ey + fz * ez,
+            ];
+            for (let k = 0; k < 4; k++) {
+                c[k] = <f32>(view[k] / tanX);
+                c[4 + k] = <f32>(view[4 + k] / tanY);
+                c[8 + k] = <f32>(view[8 + k] * a + (k == 3 ? b : 0.0));
+                c[12 + k] = <f32>(-view[8 + k]);
+            }
+            this.set4To(c, G_CAMERA_POS, ex, ey, ez, this.time);
+            this.set4To(c, G_CAMERA_RIGHT, rx * tanX, ry * tanX, rz * tanX, 0.0);
+            this.set4To(c, G_CAMERA_UP, ux * tanY, uy * tanY, uz * tanY, 0.0);
+            this.set4To(c, G_CAMERA_FORWARD, fx, fy, fz, (tanY * 2.0) / Math.max(1, this.sceneHeight));
+            // The far ridges' rings move with the camera, wrapped in double precision.
+            for (let i = 0; i < 4; i++) {
+                const x = (eye[0] * RIDGE_DRIFT[i]) / RIDGE_TILE[i] + RIDGE_AT[i * 2];
+                const z = (eye[2] * RIDGE_DRIFT[i]) / RIDGE_TILE[i] + RIDGE_AT[i * 2 + 1];
+                c[G_RIDGE_SHIFT + i * 2] = <f32>(x - Math.floor(x));
+                c[G_RIDGE_SHIFT + i * 2 + 1] = <f32>(z - Math.floor(z));
+            }
         }
 
         // The Globals for the water's mirror image: the frame's, reflected across y = level, the valley mist's
@@ -1754,7 +1962,8 @@ namespace GoldenLineNri {
         // The sun's cascades fitted to the frame's view (render/lighting.js): the camera's axes as
         // updateConstants makes them, the key light's direction.
         updateShadows() {
-            const c = this.constants;
+            // (-vrSim: fitted to one frustum holding both eyes')
+            const c = this.vrSim ? this.cullConstants : this.constants;
             const tanX = Math.tan(deg(this.fov) / 2.0) * this.width / this.height;
             const tanY = Math.tan(deg(this.fov) / 2.0);
             const eye: number[] = [c[G_CAMERA_POS], c[G_CAMERA_POS + 1], c[G_CAMERA_POS + 2]];
@@ -1763,7 +1972,8 @@ namespace GoldenLineNri {
             const up: number[] = [c[G_CAMERA_UP] / tanY, c[G_CAMERA_UP + 1] / tanY, c[G_CAMERA_UP + 2] / tanY];
             const light: number[] = [c[G_LIGHT_DIR], c[G_LIGHT_DIR + 1], c[G_LIGHT_DIR + 2]];
             const fit = this.shadowFit;
-            fit.fit(eye, forward, right, up, this.fov, this.width / this.height, this.near, Z_FAR, light);
+            fit.fit(eye, forward, right, up, this.fov, this.vrSim ? this.sceneWidth / this.sceneHeight : this.width / this.height, this.near,
+                Z_FAR, light);
             fit.constants[88] = <f32>(this.shadowsOn ? 1.0 : 0.0);
             // -mobile: one of the two far cascades a frame (all of them after a cut, or the origin's step)
             const turns = this.alternateFar && !this.urgent && this.keptOrigin == this.originZ;
@@ -1871,8 +2081,10 @@ namespace GoldenLineNri {
             const drawLayout = this.drawLayout;
             // (into the mirror: its own pair when the scene is multisampled)
             const mirrorOwn = copy == COPY_MIRROR && this.terrainMirrorPipeline != null;
-            const terrainPipeline = mirrorOwn ? this.terrainMirrorPipeline : this.terrainPipeline;
-            const skyPipeline = mirrorOwn ? this.skyMirrorPipeline : this.skyPipeline;
+            // (-vrSim: both eyes in the scene pass)
+            const mv = copy == COPY_MAIN && this.vrSim;
+            const terrainPipeline = mv ? this.terrainMvPipeline : mirrorOwn ? this.terrainMirrorPipeline : this.terrainPipeline;
+            const skyPipeline = mv ? this.skyMvPipeline : mirrorOwn ? this.skyMirrorPipeline : this.skyPipeline;
             const shadowSet = queuedFrame.shadowSet;
             if (!pool || !drawLayout || !terrainPipeline || !skyPipeline) {
                 return;
@@ -2219,7 +2431,16 @@ namespace GoldenLineNri {
             const slot = frameIndex % this.queuedFrames.length;
             this.train.update(slot, sFront, this.time, this.trainSpeed, dt, this.originZ, this.tod.numbers[LAMPS], this.cameraEye[0],
                 this.cameraEye[1], this.cameraEye[2] - this.originZ, this.view == VIEW_SEAT);
-            constantBuffer.write((slot * COPIES + COPY_MAIN) * this.constantStride, Ref(this.constants[0]), GLOBALS_SIZE);
+            if (this.vrSim) {
+                // both eyes' Globals, one after the other (golden_line_common.hlsli's g_eyes)
+                this.updateEyeConstants();
+                for (let k = 0; k < VR_EYES; k++) {
+                    constantBuffer.write((slot * COPIES + COPY_MAIN) * this.constantStride + k * GLOBALS_SIZE, Ref(this.eyeConstants[k][0]),
+                        GLOBALS_SIZE);
+                }
+            } else {
+                constantBuffer.write((slot * COPIES + COPY_MAIN) * this.constantStride, Ref(this.constants[0]), GLOBALS_SIZE);
+            }
             // The sun's cascades fitted to the view, and the Globals seen from each one's camera
             this.updateShadows();
             shadowBuffer.write(slot * SHADOW_STRIDE, Ref(this.shadowFit.constants[0]), SHADOW_FLOATS * 4);
@@ -2279,11 +2500,14 @@ namespace GoldenLineNri {
             this.trees.keepViewOpen(rule, this.cameraman.cuts, this.treesJumped, this.cameraEye[0], this.cameraEye[1], this.cameraEye[2],
                 (this.cameraTarget[1] - this.cameraEye[1]) / fl, this.fov, this.originZ, this.cameraEye[0], this.cameraEye[2] - this.originZ);
             this.treesJumped = false;
-            this.trees.cull(commandBuffer, slot, this.originZ, this.constants, this.cameraEye[0], this.cameraEye[1],
-                this.cameraEye[2] - this.originZ, deg(this.fov), this.time);
+            // (-vrSim: from one frustum holding both eyes')
+            const cullConstants = this.vrSim ? this.cullConstants : this.constants;
+            const cullEye = this.cullEye();
+            this.trees.cull(commandBuffer, slot, this.originZ, cullConstants, cullEye[0], cullEye[1], cullEye[2] - this.originZ, deg(this.fov),
+                this.time);
             // The grass, wheat and flowers in view, placed into their draw lists; the reeds near the camera
-            this.grass.place(commandBuffer, slot, this.originZ, this.constants, this.cameraEye[0], this.cameraEye[1],
-                this.cameraEye[2] - this.originZ, this.time, urgent);
+            this.grass.place(commandBuffer, slot, this.originZ, cullConstants, cullEye[0], cullEye[1], cullEye[2] - this.originZ, this.time,
+                urgent);
             // The permanent way and everything beside the line: the tunnel state, the stone window and the
             // lineside pools re-packed about the camera
             const train = this.train;
@@ -2340,9 +2564,16 @@ namespace GoldenLineNri {
             this.profiler.mark(commandBuffer, PROFILE_MIRROR);
             // The ground, the trees, then the sky where nothing was drawn, into the HDR image; the water over them
             // (multisampled: into hdrMS, resolved into hdr after the motes)
+            // (-vrSim: both eyes at once, into the layers of hdrEyes and the depth)
             const hdrMSAttachment = this.hdrMSAttachment;
-            const sceneAttachment = hdrMSAttachment ? hdrMSAttachment : hdrAttachment;
-            if (!hdrMSAttachment) {
+            const hdrEyes = this.hdrEyes;
+            const hdrEyesAttachment = this.hdrEyesAttachment;
+            const eyes = this.vrSim && hdrEyes && hdrEyesAttachment ? VR_EYES : 1;
+            const sceneAttachment = eyes > 1 && hdrEyesAttachment ? hdrEyesAttachment : hdrMSAttachment ? hdrMSAttachment : hdrAttachment;
+            if (eyes > 1 && hdrEyes) {
+                commandBuffer.textureBarrier(hdrEyes, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+                commandBuffer.setRenderingViewMask(VR_VIEW_MASK);
+            } else if (!hdrMSAttachment) {
                 commandBuffer.textureBarrier(hdr, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
             }
             commandBuffer.textureBarrier(depth, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
@@ -2357,11 +2588,13 @@ namespace GoldenLineNri {
             // The birds (before the steam, which may pass in front)
             this.birds.draw(commandBuffer, slot);
             commandBuffer.endRendering();
+            commandBuffer.setRenderingViewMask(0);
             commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
             this.profiler.mark(commandBuffer, PROFILE_WORLD);
             // The plume's shadow on the land, then the steam over everything (never in the mirror), against the
             // depth just rendered
-            if (this.steam.visible) {
+            // (not yet for both eyes: -vrSim draws none)
+            if (this.steam.visible && eyes == 1) {
                 commandBuffer.beginRendering(sceneAttachment);
                 commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
                 commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
@@ -2370,7 +2603,7 @@ namespace GoldenLineNri {
             }
             this.profiler.mark(commandBuffer, PROFILE_STEAM);
             // The dust in the sunbeams of the camera coach, against the depth
-            if (this.motes.visible) {
+            if (this.motes.visible && eyes == 1) {
                 commandBuffer.textureBarrier(depth, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
                 commandBuffer.beginRenderingWithDepth(sceneAttachment, depthAttachment);
                 commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
@@ -2379,7 +2612,9 @@ namespace GoldenLineNri {
                 commandBuffer.endRendering();
                 commandBuffer.textureBarrier(depth, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
             }
-            if (hdrMSAttachment) {
+            if (eyes > 1 && hdrEyes) {
+                commandBuffer.textureBarrier(hdrEyes, NriTextureState.ColorAttachment, NriTextureState.CopySource);
+            } else if (hdrMSAttachment) {
                 this.resolveScene(commandBuffer);
             } else {
                 commandBuffer.textureBarrier(hdr, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
@@ -2387,28 +2622,46 @@ namespace GoldenLineNri {
             this.profiler.mark(commandBuffer, PROFILE_MOTES);
             // The glow of whatever is brighter than daylight, wider while the eye is open in a bore (main.js's
             // setGlare, with the shot's own glare)
+            // (-vrSim: each eye in turn, its layer copied into hdr, into its half of the window)
             const open = this.view == VIEW_SEAT ? 0.0 : Math.min(1.0, Math.max(0.0, (this.exposureAdapt - 1.0) / (EYE_OPEN - 1.0)));
-            this.bloom.setGlare(open, this.shotGlare);
-            this.bloom.draw(commandBuffer);
-
-            this.profiler.mark(commandBuffer, PROFILE_BLOOM);
-            // The tone mapping into the back buffer (its sRGB view), or, when the HUD has shapes to lay over the
-            // frame, into its target of the same format, which the HUD's pass then draws into the back buffer
             const shapes = this.hud.drawsShapes;
+            const half: int = Math.floor(this.width / 2);
             commandBuffer.textureBarrier(texture, NriTextureState.Undefined, NriTextureState.ColorAttachment);
-            if (shapes) {
-                this.hud.beginFrameTarget(commandBuffer);
-            } else {
-                commandBuffer.beginRendering(this.swapChain.colorAttachment(index));
+            for (let eye = 0; eye < eyes; eye++) {
+                if (eyes > 1 && hdrEyes) {
+                    commandBuffer.textureBarrier(hdr, NriTextureState.ShaderResource, NriTextureState.CopyDestination);
+                    commandBuffer.copyTextureLayer(hdr, 0, hdrEyes, eye);
+                    commandBuffer.textureBarrier(hdr, NriTextureState.CopyDestination, NriTextureState.ShaderResource);
+                }
+                this.bloom.setGlare(open, this.shotGlare);
+                this.bloom.draw(commandBuffer);
+
+                this.profiler.mark(commandBuffer, PROFILE_BLOOM);
+                // The tone mapping into the back buffer (its sRGB view), or, when the HUD has shapes to lay over the
+                // frame, into its target of the same format, which the HUD's pass then draws into the back buffer
+                if (shapes) {
+                    this.hud.beginFrameTarget(commandBuffer);
+                } else {
+                    commandBuffer.beginRendering(this.swapChain.colorAttachment(index));
+                }
+                if (eyes > 1) {
+                    commandBuffer.setViewport(eye * half, 0.0, half, this.height);
+                    commandBuffer.setScissor(eye * half, 0, half, this.height);
+                } else {
+                    commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
+                    commandBuffer.setScissor(0, 0, this.width, this.height);
+                }
+                commandBuffer.setDescriptorPool(pool);
+                commandBuffer.setPipelineLayout(tonemapLayout);
+                commandBuffer.setDescriptorSet(0, queuedFrame.tonemapSet);
+                // (-vrSim: by where in the viewport, which the plain one, by the pixel, can't be offset by)
+                const scaledPipeline = this.tonemapScaledPipeline;
+                commandBuffer.setPipeline((this.renderScale < 1.0 || eyes > 1) && scaledPipeline ? scaledPipeline : tonemapPipeline);
+                commandBuffer.draw(3, 1, 0, 0);
+                if (eye + 1 < eyes) {
+                    commandBuffer.endRendering();
+                }
             }
-            commandBuffer.setViewport(0.0, 0.0, this.width, this.height);
-            commandBuffer.setScissor(0, 0, this.width, this.height);
-            commandBuffer.setDescriptorPool(pool);
-            commandBuffer.setPipelineLayout(tonemapLayout);
-            commandBuffer.setDescriptorSet(0, queuedFrame.tonemapSet);
-            const scaledPipeline = this.tonemapScaledPipeline;
-            commandBuffer.setPipeline(this.renderScale < 1.0 && scaledPipeline ? scaledPipeline : tonemapPipeline);
-            commandBuffer.draw(3, 1, 0, 0);
             if (shapes) {
                 commandBuffer.endRendering();
                 this.hud.endFrameTarget(commandBuffer, slot);
@@ -2422,6 +2675,9 @@ namespace GoldenLineNri {
                 this.sample.drawImguiUnconverted(commandBuffer, this.viewFormat);
             }
             commandBuffer.endRendering();
+            if (eyes > 1 && hdrEyes) {
+                commandBuffer.textureBarrier(hdrEyes, NriTextureState.CopySource, NriTextureState.ShaderResource);
+            }
 
             this.profiler.mark(commandBuffer, PROFILE_OUTPUT);
             this.profiler.end(commandBuffer, frameIndex);
@@ -2530,7 +2786,8 @@ namespace GoldenLineNri {
                     pool.destroy();
                 }
                 for (const pipeline of [this.terrainPipeline, this.terrainShadowPipeline, this.skyPipeline, this.terrainMirrorPipeline,
-                    this.skyMirrorPipeline, this.envPipeline, this.tonemapPipeline, this.tonemapScaledPipeline, this.resolvePipeline]) {
+                    this.skyMirrorPipeline, this.envPipeline, this.tonemapPipeline, this.tonemapScaledPipeline, this.resolvePipeline,
+                    this.terrainMvPipeline, this.skyMvPipeline]) {
                     if (pipeline) {
                         pipeline.destroy();
                     }
