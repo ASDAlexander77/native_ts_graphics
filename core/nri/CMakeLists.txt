@@ -284,6 +284,8 @@ if (vulkan_headers_SOURCE_DIR)
     target_include_directories(nri_interop PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
 endif()
 add_dependencies(nri_interop openxr_loader)
+# (one name in every configuration: the SDK gives Debug a 'd' postfix, which nri_openxr.cpp wouldn't find)
+set_target_properties(openxr_loader PROPERTIES DEBUG_POSTFIX "")
 
 # Donut's header-only math and its shaders' constant structs (nri_donut_constants.cpp,
 # nri_donut_scene.cpp), for the ports of the Donut examples that draw with Donut's passes or scenes.

@@ -297,6 +297,15 @@ namespace GoldenLineNri {
     let retainedActiveCallbacks: NriActiveCallback[] = [];
 
     // -test: sky above, ground below: neither black, and not the same.
+    // A copy of the numbers (-mm=own: a member's array is only borrowed, so storing or returning it needs its own)
+    function copyNumbers(a: number[]): number[] {
+        const out: number[] = [];
+        for (let i = 0; i < a.length; i++) {
+            out.push(a[i]);
+        }
+        return out;
+    }
+
     function checkFrame(pixels: int[], width: int, height: int) {
         if (pixels.length == 0) {
             return "cannot read the back buffer";
@@ -657,8 +666,8 @@ namespace GoldenLineNri {
             }
             this.ipd = args.ipd;
             this.vrSimForceUnsupported = args.vrSimForceUnsupported;
-            this.vrSimFov = args.vrSimFov;
-            this.vrSimHead = args.vrSimHead;
+            this.vrSimFov = copyNumbers(args.vrSimFov);
+            this.vrSimHead = copyNumbers(args.vrSimHead);
             this.vrSimSeat = args.vrSimSeat;
             this.vrPoseDump = args.vrPoseDump;
             for (let k = 0; k < VR_EYES; k++) {
@@ -2017,7 +2026,7 @@ namespace GoldenLineNri {
                 return;
             }
             let anchor = quatFromBasis([rx, ry, rz], [ry * fz - rz * fy, rz * fx - rx * fz, rx * fy - ry * fx], [fx, fy, fz]);
-            let anchorAt = eye;
+            let anchorAt = copyNumbers(eye);
             if (this.vrSimSeat) {
                 // the window seat, carried by the coach without its roll
                 this.seatAnchor.update(this.train.vehicleMatrix(SeatAnchor.coach()));
@@ -2066,7 +2075,7 @@ namespace GoldenLineNri {
         dumpPose() {
             const m = this.train.vehicleMatrix(SeatAnchor.coach());
             const q = this.eyeViews[0].orientation();
-            const vectors = [this.cameraEye, quatRotate(q, [1.0, 0.0, 0.0]), quatRotate(q, [0.0, 1.0, 0.0]), quatRotate(q, [0.0, 0.0, -1.0])];
+            const vectors = [copyNumbers(this.cameraEye), quatRotate(q, [1.0, 0.0, 0.0]), quatRotate(q, [0.0, 1.0, 0.0]), quatRotate(q, [0.0, 0.0, -1.0])];
             let line = `POSE ${this.poseFrame}`;
             for (let i = 0; i < 12; i++) {
                 line += ` ${m[i]}`;
@@ -2125,7 +2134,7 @@ namespace GoldenLineNri {
             const centre = [(a.px + b.px) * 0.5, (a.py + b.py) * 0.5, (a.pz + b.pz) * 0.5];
             this.cameraEye = centre;
             this.cameraTarget = [centre[0] + forward[0], centre[1] + forward[1], centre[2] + forward[2]];
-            this.cameraUp = up;
+            this.cameraUp = copyNumbers(up);
             this.fov = this.cullFov;
         }
 
@@ -2188,9 +2197,9 @@ namespace GoldenLineNri {
         // the apex of one frustum holding both eyes' (setEyeConstants).
         cullEye(): number[] {
             if (!this.stereo) {
-                return this.cameraEye;
+                return copyNumbers(this.cameraEye);
             }
-            return this.cullApex;
+            return copyNumbers(this.cullApex);
         }
 
         // The camera's part of the Globals c: worldToClip and the camera's position and axes, seen from eye
