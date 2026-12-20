@@ -19,6 +19,7 @@ import { NriBirds } from "./golden_line_nri_vr_birds";
 import { NriMotes } from "./golden_line_nri_vr_motes";
 import { NriHud } from "./golden_line_nri_vr_hud";
 import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "./golden_line_nri_vr_multiview";
+import { SeatAnchor } from "./golden_line_nri_vr_anchor";
 import { EyeView, composeView, quatFromBasis, quatMul, quatRotate, quatYawOf, quatPitchOf } from "./golden_line_nri_vr_eyes";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_line_sound";
 import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
@@ -144,6 +145,10 @@ namespace GoldenLineNri {
         // right's), as a headset gives them; -vrSimHead YAW PITCH: the head turned (degrees: yaw to the left, pitch up)
         vrSimFov: number[] = [];
         vrSimHead: number[] = [];
+        // -vrSimSeat: the head in the window seat, carried by the coach without its roll (with -shot seat);
+        // -vrPoseDump: a POSE line a frame (tools/vr_pose_check.py)
+        vrSimSeat = false;
+        vrPoseDump = false;
 
         /** Whether ImGui draws (the HUD or the panel). */
         get ui(): boolean {
@@ -175,6 +180,8 @@ namespace GoldenLineNri {
             sample.addExampleOption("-vrSimForceUnsupported");
             sample.addExampleOptionWithValues("-vrSimFov", 8);
             sample.addExampleOptionWithValues("-vrSimHead", 2);
+            sample.addExampleOption("-vrSimSeat");
+            sample.addExampleOption("-vrPoseDump");
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -221,6 +228,10 @@ namespace GoldenLineNri {
                         this.vrSimFov.push(parseFloat(Nri.getArg(argc, argv, i + k)));
                     }
                     i += 8;
+                } else if (arg == "-vrSimSeat") {
+                    this.vrSimSeat = true;
+                } else if (arg == "-vrPoseDump") {
+                    this.vrPoseDump = true;
                 } else if (arg == "-vrSimHead" && i + 2 < argc) {
                     this.vrSimHead = [parseFloat(Nri.getArg(argc, argv, i + 1)), parseFloat(Nri.getArg(argc, argv, i + 2))];
                     i += 2;
@@ -393,6 +404,11 @@ namespace GoldenLineNri {
         private vrSimForceUnsupported = false;
         private vrSimFov: number[] = [];
         private vrSimHead: number[] = [];
+        private vrSimSeat = false;
+        private vrPoseDump = false;
+        // the window seat's anchor (-vrSimSeat)
+        private seatAnchor = new SeatAnchor();
+        private poseFrame: int = 0;
         // -vrSim: the eyes' views this frame (updateEyeViews), and the frustum holding both (cullEye; its
         // half-angles' tangents, its vertical field of view in degrees)
         private eyeViews: EyeView[] = [];
@@ -601,6 +617,8 @@ namespace GoldenLineNri {
             this.vrSimForceUnsupported = args.vrSimForceUnsupported;
             this.vrSimFov = args.vrSimFov;
             this.vrSimHead = args.vrSimHead;
+            this.vrSimSeat = args.vrSimSeat;
+            this.vrPoseDump = args.vrPoseDump;
             for (let k = 0; k < VR_EYES; k++) {
                 const e: f32[] = [];
                 for (let i = 0; i < G_FLOATS; i++) {
@@ -1898,7 +1916,14 @@ namespace GoldenLineNri {
             rx /= rl;
             ry /= rl;
             rz /= rl;
-            const anchor = quatFromBasis([rx, ry, rz], [ry * fz - rz * fy, rz * fx - rx * fz, rx * fy - ry * fx], [fx, fy, fz]);
+            let anchor = quatFromBasis([rx, ry, rz], [ry * fz - rz * fy, rz * fx - rx * fz, rx * fy - ry * fx], [fx, fy, fz]);
+            let anchorAt = eye;
+            if (this.vrSimSeat) {
+                // the window seat, carried by the coach without its roll
+                this.seatAnchor.update(this.train.vehicleMatrix(SeatAnchor.coach()));
+                anchor = this.seatAnchor.orientation();
+                anchorAt = this.seatAnchor.position();
+            }
             let head: number[] = [0.0, 0.0, 0.0, 1.0];
             if (this.vrSimHead.length == 2) {
                 head = quatMul(quatYawOf(deg(this.vrSimHead[0])), quatPitchOf(deg(this.vrSimHead[1])));
@@ -1928,9 +1953,29 @@ namespace GoldenLineNri {
                     v.angleUp = Math.atan(tanY);
                     v.angleDown = -Math.atan(tanY);
                 }
-                this.eyeViews.push(composeView(eye, anchor, v, null));
+                this.eyeViews.push(composeView(anchorAt, anchor, v, null));
             }
             this.setCentreFromEyes();
+            if (this.vrPoseDump) {
+                this.dumpPose();
+            }
+        }
+
+        // -vrPoseDump: the frame's POSE line: the camera coach's pose (3 x 4 by rows), the head's centre, and the
+        // first eye's right, up and forward, true world (tools/vr_pose_check.py).
+        dumpPose() {
+            const m = this.train.vehicleMatrix(SeatAnchor.coach());
+            const q = this.eyeViews[0].orientation();
+            const vectors = [this.cameraEye, quatRotate(q, [1.0, 0.0, 0.0]), quatRotate(q, [0.0, 1.0, 0.0]), quatRotate(q, [0.0, 0.0, -1.0])];
+            let line = `POSE ${this.poseFrame}`;
+            for (let i = 0; i < 12; i++) {
+                line += ` ${m[i]}`;
+            }
+            for (const v of vectors) {
+                line += ` ${v[0]} ${v[1]} ${v[2]}`;
+            }
+            console.log(line);
+            this.poseFrame++;
         }
 
         // From this.eyeViews: the frustum holding both eyes' (their widest angles, symmetric, from the head's centre

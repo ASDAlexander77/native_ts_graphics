@@ -1848,6 +1848,12 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
             --eye -42 2.5 2850 --target -45.3 2.5 2901 -- -clock 0 -msaa 1
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line_nri_vr.vrsim_fov_mirrored.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the window seat: the head carried by the coach without its roll, -vrPoseDump's lines over 300 frames)
+    add_test(NAME golden_line_nri_vr.vrsim_seat.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_pose_check.py" $<TARGET_FILE:golden_line_nri_vr>
+            -- -vk -vrSim -vrSimSeat -shot seat -hiddenWindow 300 -vrPoseDump
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_seat.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
     # (the head turned 30 degrees left and 10 down from a level anchor)
     add_test(NAME golden_line_nri_vr.vrsim_head.vk
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
