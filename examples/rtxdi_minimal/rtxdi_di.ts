@@ -136,9 +136,7 @@ export class RtxdiRenderTargets {
     }
 
     swap(): void {
-        const current = this.current;
-        this.current = this.previous;
-        this.previous = current;
+        [this.current, this.previous] = [this.previous, this.current];
     }
 
     release(app: App): void {
