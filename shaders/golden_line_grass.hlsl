@@ -446,8 +446,9 @@ float3 grassSwayedPosition(float3 position, float t, float bladeRnd, uint type, 
     return world;
 }
 
-void grass_vs(GrassVertex v, uint instance : SV_InstanceID, out GrassVaryings o)
+void grass_vs(GrassVertex v, uint instance : SV_InstanceID, out GrassVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     uint type = draw.type;
     uint ring = draw.ring;
     uint at = (draw.offset + instance) * 4;
@@ -634,13 +635,15 @@ float4 grassShade(GrassVaryings i, float3 surface, float mask, bool alpha)
     return float4(shadeBlade(b, i.world, i.info.x, grassSunShadow(i.world + float3(0, 0.07, 0), i.position.xy)), 1);
 }
 
-float4 grass_ps(GrassVaryings i) : SV_Target
+float4 grass_ps(GrassVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     return grassShade(i, i.color, 0, false);
 }
 
-float4 grass_alpha_ps(GrassVaryings i) : SV_Target
+float4 grass_alpha_ps(GrassVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float4 tx = t_atlas.Sample(s_clamp, i.uv);
     float alpha = coverageAlpha(sharpAlpha(tx.a), 0.5);
     if (alpha <= 0)
@@ -703,8 +706,9 @@ float3 reedSwayedPosition(float3 position, float4 blade, float4 a, float4 b, out
     return world3;
 }
 
-void reed_vs(ReedVertex v, uint instance : SV_InstanceID, out ReedVaryings o)
+void reed_vs(ReedVertex v, uint instance : SV_InstanceID, out ReedVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     // Per clump: (x, y, z from the anchor, horizontal scale), (vertical scale, yaw).
     float4 a = t_reeds[instance * 2];
     float4 b = t_reeds[instance * 2 + 1];
@@ -730,8 +734,9 @@ void reed_vs(ReedVertex v, uint instance : SV_InstanceID, out ReedVaryings o)
     o.position = mul(g.worldToClip, float4(o.world, 1));
 }
 
-float4 reed_ps(ReedVaryings i) : SV_Target
+float4 reed_ps(ReedVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float4 tx = t_atlas.Sample(s_clamp, i.uv);
     float alpha = coverageAlpha(sharpAlpha(tx.a), 0.5);
     if (alpha <= 0)

@@ -540,11 +540,19 @@ type NriActiveCallback = (active: int) => void;
 // it's closed. Returns 0, or 1 if the command line or the initialization failed.
 // The command line is NRIFramework's (--api=D3D12, --debugAPI, --frameNum=<n>, --help, ...), with
 // the examples' options translated to it: -dx11, -dx12, -vk (--api), -debug (--debugAPI
-// --debugNRI), -test (renders testFrames frames, unfocused too, see Nri_IsTest), -testOutput <file>
+// --debugNRI), -test (renders testFrames frames, unfocused too, see Nri_IsTest), -hiddenWindow <n> (n
+// frames at the clock's pace in a window never shown), -windowSize <w> <h>, -testOutput <file>
 // (Nri_ReadBufferRGBA8 saves the frame it reads there, as PNG). V-sync is on.
 declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<string>, title: string, testFrames: int): int;
 // The window's size (1280 x 720 unless this is called, before Nri_RunSample).
 @nodrops declare function Nri_SetWindowSize(sample: NriSampleHandle, width: int, height: int): void;
+// Frames run whether or not the window is active: an OpenXR app, whose loop must go on polling and ending the
+// session's frames (the session's state says when to pause). Before Nri_RunSample.
+@nodrops declare function Nri_SetAlwaysActive(sample: NriSampleHandle, on: int): void;
+// The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.
+@nodrops declare function Nri_RequestClose(sample: NriSampleHandle): void;
+// Sleeps this thread for ms milliseconds (a loop with nothing to do: an OpenXR session not running yet).
+@nodrops declare function Nri_Sleep(ms: int): void;
 // The window can be resized (before Nri_RunSample; not under -test): Nri_GetOutputWidth/Height follow it
 // from frame to frame (no frames while it's minimized), and the example recreates its swap chain
 // (Nri_DeviceWaitIdle, Nri_DestroySwapChain, Nri_CreateSwapChain) and its targets of that size when the
@@ -622,6 +630,56 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_GetAdapterName(device: NriDeviceHandle): string;
 // The alignment of the rows of a texture read back into a buffer.
 @nodrops declare function Nri_GetUploadBufferTextureRowAlignment(device: NriDeviceHandle): int;
+// 1 when the device renders layer-based multiview (Nri_PipelineDescSetViewMask) of 2 views or more.
+@nodrops declare function Nri_SupportsLayerMultiview(device: NriDeviceHandle): int;
+
+// OpenXR (core/nri/nri_openxr.cpp): an immersive session on the device's Vulkan, for VR. The Khronos loader is
+// loaded at run time (openxr_loader beside nri_interop). In this order: Nri_XrCreateInstance before the device
+// (whose creation then adds the Vulkan extensions the runtime needs), Nri_XrCreateSession on it,
+// Nri_XrCreateSwapchain; each frame Nri_XrPollEvents, Nri_XrBeginFrame (when 1: Nri_XrViews, Nri_XrAcquireImage,
+// the frame's work submitted, Nri_XrReleaseImage), Nri_XrEndFrame (unless Nri_XrBeginFrame gave -1);
+// Nri_XrDestroy once the device is idle. The images are in NriTextureState.ColorAttachment when acquired and
+// must be when released.
+// The loader, the instance and the headset's system: 0, or 1 no loader, 2 no runtime, 3 no headset, 4 the
+// runtime has no XR_KHR_vulkan_enable (Nri_XrGetError says why).
+@nodrops declare function Nri_XrCreateInstance(appName: string): int;
+// What went wrong last: "OpenXR: ..." (e.g. "OpenXR: no runtime (XR_ERROR_RUNTIME_UNAVAILABLE)").
+@nodrops declare function Nri_XrGetError(): string;
+// The views' recommended size (pixels), after Nri_XrCreateInstance.
+@nodrops declare function Nri_XrRecommendedWidth(): int;
+@nodrops declare function Nri_XrRecommendedHeight(): int;
+// The session on the device and its graphics queue, a LOCAL reference space: 1, or 0 (Nri_XrGetError).
+@nodrops declare function Nri_XrCreateSession(device: NriDeviceHandle, queue: NriQueueHandle): int;
+// Both eyes' swapchain, width x height, 2 layers (layer 0 the left eye), RGBA8_SRGB or BGRA8_SRGB: its image
+// count, or 0 (Nri_XrGetError).
+@nodrops declare function Nri_XrCreateSwapchain(width: int, height: int): int;
+// The swapchain's format.
+@nodrops declare function Nri_XrSwapchainFormat(): NriFormat;
+// Swapchain image `index` (2 layers), owned by the session: never destroyed by the caller.
+@nodrops declare function Nri_XrSwapchainTexture(index: int): NriTextureHandle;
+// The session's events (begins and ends it as the runtime asks): its state (XrSessionState: 5 FOCUSED,
+// 4 VISIBLE, 3 SYNCHRONIZED, ...).
+@nodrops declare function Nri_XrPollEvents(): int;
+// 1 while the session runs.
+@nodrops declare function Nri_XrSessionRunning(): int;
+// 1 once the runtime asked the app to exit: the app closes (NriSample.requestClose).
+@nodrops declare function Nri_XrExitRequested(): int;
+// 1 once after the head's frame changed under the app (LOCAL recentred by the system, the session begun again):
+// the app's recentre is to be made again on the next views.
+@nodrops declare function Nri_XrRecentreRequested(): int;
+// A frame waited for, begun and its views located: 1 render it; 0 don't (end it with 0); -1 none begun.
+@nodrops declare function Nri_XrBeginFrame(): int;
+// The frame's views into dst[0..21]: per eye (left, right) position (3), orientation (x y z w), angles left,
+// right, up, down (radians).
+@nodrops declare function Nri_XrViews(dst: Ref<f32>): void;
+// The swapchain image to render into this frame (acquired, waited for): its index, or -1.
+@nodrops declare function Nri_XrAcquireImage(): int;
+// The image given back, after the work rendering it was submitted.
+@nodrops declare function Nri_XrReleaseImage(): void;
+// The frame ended: rendered 1, both eyes' layers shown; 0, nothing.
+@nodrops declare function Nri_XrEndFrame(rendered: int): void;
+// Everything OpenXR made, after the device is idle and before it's destroyed.
+@nodrops declare function Nri_XrDestroy(): void;
 @nodrops declare function Nri_GetGraphicsQueue(device: NriDeviceHandle): NriQueueHandle;
 // The device's compute queue, null if it has none.
 @nodrops declare function Nri_GetComputeQueue(device: NriDeviceHandle): NriQueueHandle | null;
@@ -669,6 +727,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Attachment views of one layer of a texture array (a cubemap's face).
 @nodrops declare function Nri_CreateColorAttachmentLayerView(texture: NriTextureHandle, format: NriFormat, layer: int): NriDescriptorHandle;
 @nodrops declare function Nri_CreateDepthAttachmentLayerView(texture: NriTextureHandle, format: NriFormat, layer: int): NriDescriptorHandle;
+// A view of one layer of a texture array as a plain 2D texture (Texture2D), for shaders to read: one eye of
+// both eyes' images.
+@nodrops declare function Nri_CreateTextureLayerView(texture: NriTextureHandle, format: NriFormat, layer: int): NriDescriptorHandle;
 // A view of one layer of a texture array, as an array of that layer alone (Texture2DArray), for
 // shaders to read: what Donut binds to blit a slice.
 @nodrops declare function Nri_CreateTextureArrayLayerView(texture: NriTextureHandle, format: NriFormat, layer: int): NriDescriptorHandle;
@@ -684,6 +745,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // As Nri_CreateDepthTexture, an array of layerNum layers (a cubemap's faces).
 @nodrops declare function Nri_CreateLayeredDepthTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int,
     layerNum: int, format: NriFormat): NriTextureHandle | null;
+// As Nri_CreateSampledDepthTexture, an array of layerNum layers (both eyes' depth, rendered with layer-based
+// multiview), left in NriTextureState.ShaderResource.
+@nodrops declare function Nri_CreateLayeredSampledDepthTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int, layerNum: int, format: NriFormat): NriTextureHandle | null;
 // As Nri_CreateDepthTexture, with sampleNum samples per pixel; null on failure.
 @nodrops declare function Nri_CreateMultisampledDepthTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int,
     format: NriFormat, sampleNum: int): NriTextureHandle | null;
@@ -950,6 +1014,13 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Copies the texture's top left width x height pixels (in NriTextureState.CopySource) into the
 // buffer, rows rowPitch bytes apart (a multiple of Nri_GetUploadBufferTextureRowAlignment).
 @nodrops declare function Nri_CmdReadbackTextureToBuffer(commandBuffer: NriCommandBufferHandle, buffer: NriBufferHandle, rowPitch: int, texture: NriTextureHandle, width: int, height: int): void;
+// As Nri_CmdReadbackTextureToBuffer, of layer `layer` of a texture array.
+@nodrops declare function Nri_CmdReadbackTextureLayerToBuffer(commandBuffer: NriCommandBufferHandle, buffer: NriBufferHandle, rowPitch: int, texture: NriTextureHandle, width: int, height: int, layer: int): void;
+// Layer-based multiview: the Nri_CmdBeginRendering* calls after this one render the views of viewMask's
+// bits (0b11: views 0 and 1, into layers 0 and 1 of the attachments, views of that many layers or more)
+// until it is set again; 0 renders without multiview. Pipelines drawn then are made with
+// Nri_PipelineDescSetViewMask and the same mask.
+@nodrops declare function Nri_CmdSetRenderingViewMask(commandBuffer: NriCommandBufferHandle, viewMask: int): void;
 // Copies the buffer's bytes from offset (a multiple of 512), rows rowPitch bytes apart (a multiple of
 // Nri_GetUploadBufferTextureRowAlignment), into the texture's top left width x height pixels (mip 0, in
 // NriTextureState.CopyDestination): a texture rewritten every frame from a queued frame's own upload buffer.
@@ -1106,6 +1177,10 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Alpha to coverage (with more than one sample): the pixel shader's alpha (of the first color
 // attachment) becomes the share of the pixel's samples written. Off by default.
 @nodrops declare function Nri_PipelineDescSetAlphaToCoverage(desc: NriPipelineDescHandle, enable: int): void;
+// Layer-based multiview (Nri_SupportsLayerMultiview): the pipeline draws the views of viewMask's bits,
+// each into its own layer, the shaders told which by SV_ViewID; drawn only between
+// Nri_CmdSetRenderingViewMask(viewMask) and the next. 0 (the default): no multiview.
+@nodrops declare function Nri_PipelineDescSetViewMask(desc: NriPipelineDescHandle, viewMask: int): void;
 // The color attachment's logic operation instead of blending (NriFeature.LogicOp; a UNORM or UINT
 // attachment, UINT on D3D12), in Vulkan's VkLogicOp order (0 CLEAR, 3 COPY, 5 NO_OP ... 15 SET).
 // NRI has no NO_OP: the attachment's color writes are turned off instead (the same result).
@@ -1868,6 +1943,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Copies the whole of src into dst (same size and format; src in NriTextureState.CopySource, dst in
 // CopyDestination).
 @nodrops declare function Nri_CmdCopyTexture(commandBuffer: NriCommandBufferHandle, dst: NriTextureHandle, src: NriTextureHandle): void;
+// Copies layer srcLayer of src into layer dstLayer of dst (mip 0, the whole layer; the same size and format;
+// src in NriTextureState.CopySource, dst in CopyDestination).
+@nodrops declare function Nri_CmdCopyTextureLayer(commandBuffer: NriCommandBufferHandle, dst: NriTextureHandle, dstLayer: int, src: NriTextureHandle, srcLayer: int): void;
 // Builds the TLAS from its instances on the queue, and waits (a scene that doesn't move); 0 on failure.
 @nodrops declare function Nri_BuildTopLevelASOnQueue(queue: NriQueueHandle, tlas: NriTopLevelASHandle): int;
 // The scene's acceleration structures as Donut_BuildSceneAccelStructs builds them: a BLAS per mesh

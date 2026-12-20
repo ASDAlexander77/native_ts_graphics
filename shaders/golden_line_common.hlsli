@@ -48,10 +48,25 @@ struct Globals
     float4 headDir;          // the beam's axis
 };
 
+#if defined(GL_MULTIVIEW) && __SHADER_TARGET_MAJOR >= 6
+// Both eyes in one pass (golden_line_nri_vr, layer-based multiview): the Globals of each eye (0 left,
+// 1 right), and g the one of the view drawn, set by GL_VIEW_BEGIN at the start of each entry point
+// from its SV_ViewID (GL_VIEW_PARAM). (DXBC, shader model 5, has no SV_ViewID: one eye there.)
+cbuffer c_Globals : register(b0)
+{
+    Globals g_eyes[2];
+};
+static Globals g;
+#define GL_VIEW_PARAM , uint glViewId : SV_ViewID = 0
+#define GL_VIEW_BEGIN g = g_eyes[glViewId];
+#else
 cbuffer c_Globals : register(b0)
 {
     Globals g;
 };
+#define GL_VIEW_PARAM
+#define GL_VIEW_BEGIN
+#endif
 Texture2D t_noise : register(t0);
 Texture2D t_normal : register(t1);
 StructuredBuffer<float4> t_sh : register(t2);

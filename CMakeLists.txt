@@ -1194,8 +1194,11 @@ endfunction()
 # NRI: an example rendering with NRI (add_tslang_nri_example), whose app is the example and
 # nri_interop's library (libnri_interop.so, packaged with it), not Donut's; its source is
 # examples/nri/<name>.ts instead of examples/<name>.ts.
+# OPENXR: an OpenXR app for a standalone headset (an NRI one): the Khronos loader packaged beside nri_interop
+# (libopenxr_loader.so, built with it) and tools/android/openxr_manifest.xml's additions to the manifest
+# (head tracking, OpenXR's permissions and queries, Meta Quest 3/3S, the immersive launcher categories).
 function(add_tslang_android_app name media)
-    cmake_parse_arguments(PARSE_ARGV 2 APP "NRI;DONUT_SHADERS" "SHADERS;SOURCE" "")
+    cmake_parse_arguments(PARSE_ARGV 2 APP "NRI;DONUT_SHADERS;OPENXR" "SHADERS;SOURCE" "")
     tslang_example_main(${name} source)
     if (APP_SOURCE)
         set(source ${APP_SOURCE})
@@ -1232,6 +1235,11 @@ function(add_tslang_android_app name media)
     set(extra_libs)
     if (APP_NRI)
         list(APPEND extra_libs --extra-lib "$<TARGET_FILE:nri_interop>")
+        if (APP_OPENXR)
+            # (the manifest's additions travel with the libraries: add_tslang_android_release packages both)
+            list(APPEND extra_libs --extra-lib "${NRI_OPENXR_LOADER}"
+                --manifest-extra "${CMAKE_CURRENT_SOURCE_DIR}/tools/android/openxr_manifest.xml")
+        endif()
         # (an NRI app that draws with Donut's blit, say, asks for Donut's shaders: DONUT_SHADERS)
         if (APP_DONUT_SHADERS)
             list(APPEND assets --assets "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/framework=shaders/framework")
@@ -1668,6 +1676,8 @@ ExternalProject_Add(nri_interop_build
     EXCLUDE_FROM_ALL ${ANDROID}
     INSTALL_COMMAND ""
     BUILD_BYPRODUCTS "${NRI_INTEROP_LINKED}")
+# (OpenXR's loader, built with nri_interop beside it: an OPENXR app's APK packages it)
+set(NRI_OPENXR_LOADER "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${CMAKE_SHARED_LIBRARY_PREFIX}openxr_loader${CMAKE_SHARED_LIBRARY_SUFFIX}")
 add_library(nri_interop SHARED IMPORTED)
 set_target_properties(nri_interop PROPERTIES IMPORTED_LOCATION "${NRI_INTEROP_LOCATION}")
 if (WIN32)
@@ -1683,7 +1693,7 @@ add_dependencies(nri_interop nri_interop_build)
 # nri_interop, and nothing of Donut (tslang_core, donut_interop_static). On Android, only the app
 # (<name>_app, <name>_apk): its window is the activity's.
 function(add_tslang_nri_example name)
-    cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "DONUT_SHADERS" "SHADERS;SOURCE" "MEDIA")
+    cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "DONUT_SHADERS;OPENXR" "SHADERS;SOURCE" "MEDIA")
     set(main examples/nri/${name}.ts)
     if (EXAMPLE_SOURCE)
         set(main ${EXAMPLE_SOURCE})
@@ -1725,6 +1735,9 @@ function(add_tslang_nri_example name)
     if (EXAMPLE_DONUT_SHADERS)
         set(donut_shaders_option DONUT_SHADERS)
     endif()
+    if (EXAMPLE_OPENXR)
+        list(APPEND donut_shaders_option OPENXR)
+    endif()
     if (ANDROID)
         add_tslang_android_app(${name} "${EXAMPLE_MEDIA}" SHADERS ${EXAMPLE_SHADERS} SOURCE ${main} NRI ${donut_shaders_option}
             ${EXAMPLE_UNPARSED_ARGUMENTS})
@@ -1750,6 +1763,48 @@ endfunction()
 # basic_triangle with NRI and NRIFramework instead of Donut: basic_triangle's shaders.
 add_tslang_nri_example(basic_triangle_nri SHADERS basic_triangle_shaders core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(basic_triangle_nri)
+
+# Layer-based multiview with NRI: one draw into both layers of a 2-layer target (golden_line_nri_vr's
+# eyes). SV_ViewID needs shader model 6.1, so no DXBC.
+donut_compile_shaders(
+    TARGET multiview_nri_shaders
+    PROJECT_NAME "Multiview NRI"
+    CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multiview_nri.cfg
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/multiview_nri.hlsl
+    DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/multiview_nri/dxil
+    SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/multiview_nri/spirv
+)
+add_tslang_nri_example(multiview_nri SHADERS multiview_nri_shaders core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_example_test(multiview_nri)
+
+# OpenXR with NRI (core/nri/nri_openxr.cpp): the instance, the session on NRI's Vulkan device, a 2-layer swapchain,
+# each eye cleared (left red, right green) and the frames ended; -test reads both layers back. Its default test runs
+# with no runtime (XR_RUNTIME_JSON naming a file that isn't there: a desktop runtime such as SteamVR would open
+# windows) and passes on the clean refusal; -DNTG_OPENXR_RUNTIME_TESTS=ON adds the run on the system's runtime.
+option(NTG_OPENXR_RUNTIME_TESTS "Run the OpenXR examples' tests on the system's OpenXR runtime too" OFF)
+add_tslang_nri_example(openxr_nri OPENXR core/nri_frame_ring.ts)
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
+    add_test(NAME openxr_nri.no_runtime.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.no_runtime.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${CMAKE_BINARY_DIR}/no_such_openxr_runtime.json"
+        PASS_REGULAR_EXPRESSION "OpenXR: no runtime")
+    if (NTG_OPENXR_RUNTIME_TESTS)
+        add_tslang_example_test(openxr_nri APIS vk)
+    endif()
+    # On the scripted stub runtime (core/nri/openxr_stub.cpp, headless): the session becomes READY half a second
+    # in, and -test still renders its frames; the runtime's exit request ends the app.
+    set(NTG_XR_STUB_JSON "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/openxr_stub.json")
+    add_test(NAME openxr_nri.stub.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=500"
+        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    add_test(NAME openxr_nri.stub_exit.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -hiddenWindow 100000
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_exit.vk PROPERTIES LABELS vk TIMEOUT 60
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;exit_frame=20"
+        PASS_REGULAR_EXPRESSION "OpenXR: the runtime asked the app to exit" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+endif()
 
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
 # examples/golden_line are shared).
@@ -1777,6 +1832,110 @@ add_tslang_example_test(golden_line_nri SUFFIX seat ARGS -clock 0 -shot seat)
 add_tslang_example_test(golden_line_nri SUFFIX cab ARGS -clock 0 -shot cab)
 # (the HUD and the settings panel, ImGui: every part of the HUD shown at once)
 add_tslang_example_test(golden_line_nri SUFFIX hud ARGS -clock 0 -hud)
+
+# golden_line_nri_vr: a copy of golden_line_nri, to become the ride on a standalone Meta Quest (OpenXR).
+add_tslang_nri_example(golden_line_nri_vr SOURCE examples/golden_line_nri_vr/golden_line_nri_vr.ts SHADERS golden_line_shaders DONUT_SHADERS OPENXR
+    core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts core/nri_gpu_profiler.ts core/text_format.ts
+    examples/golden_line/web_audio.cpp MEDIA golden_line fonts/OpenSans)
+if (ANDROID)
+    target_link_libraries(golden_line_nri_vr_app PRIVATE ${CMAKE_DL_LIBS})
+else()
+    target_link_libraries(golden_line_nri_vr PRIVATE ${WEB_AUDIO_LIBRARIES})
+endif()
+add_tslang_example_test(golden_line_nri_vr)
+# -vrSim: both eyes in one multiview pass, side by side (Vulkan): the ride; the lake view with the eyes
+# together (-ipd 0: the halves identical); each eye against the plain render from its position (within 3% of
+# the pixels: the grass is placed once for both eyes, from behind them, where the plain render places its own)
+add_tslang_example_test(golden_line_nri_vr SUFFIX vrsim APIS vk ARGS -vrSim)
+add_tslang_example_test(golden_line_nri_vr SUFFIX vrsim_ipd0 APIS vk ARGS -vrSim -ipd 0 -clock 0 -eye 200 30 1500 -target 260 -5 1800)
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
+    add_test(NAME golden_line_nri_vr.vrsim_eyes.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 1 --max-bad 0.03 --eye -42 2.5 2850 --target -45.3 1 2901 -- -clock 0 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_eyes.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the train beside the line, its steam and the plume's shadow drawn for each eye; within 5%: the plume is also
+    # prepared once, from between the eyes)
+    add_test(NAME golden_line_nri_vr.vrsim_eyes_train.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 1 --max-bad 0.05 --eye 24 1.5 1128 --target 12 0.5 1098 -- -clock 0 -trainz 1120 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_eyes_train.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (-ipd 0 beside the train: each eye the same bytes as the plain render; the cascades fitted as for it)
+    add_test(NAME golden_line_nri_vr.vrsim_exact_train.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 0 --max-bad 0 --tolerance 0 --eye 24 1.5 1128 --target 12 0.5 1098 -- -clock 0 -trainz 1120 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_exact_train.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the eyes' own angles, asymmetric as a headset's: each eye a crop of one plain render holding both; the same
+    # angles for both eyes, their crops at its column 0, then the right eye mirrored, its crop 180 columns in: the
+    # shadows' per-pixel noise differs there)
+    add_test(NAME golden_line_nri_vr.vrsim_fov.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 0 --size 1080 720 --fov -45 26.565051177 45 -45 -45 26.565051177 45 -45 --tolerance 2 --max-bad 0.001
+            --eye -42 2.5 2850 --target -45.3 2.5 2901 -- -clock 0 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_fov.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the same beside the train, its steam up: within 3%, the steam's screen-space field made once for the frustum
+    # holding both eyes, sampled at each eye's own screen position)
+    add_test(NAME golden_line_nri_vr.vrsim_fov_train.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 0 --size 1080 720 --fov -45 26.565051177 45 -45 -45 26.565051177 45 -45 --tolerance 2 --max-bad 0.03
+            --eye 24 1.5 1128 --target 12 1.5 1098 -- -clock 0 -trainz 1120 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_fov_train.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    add_test(NAME golden_line_nri_vr.vrsim_fov_mirrored.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 0 --size 1080 720 --fov -45 26.565051177 45 -45 -26.565051177 45 45 -45 --tolerance 2 --max-bad 0.005
+            --eye -42 2.5 2850 --target -45.3 2.5 2901 -- -clock 0 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_fov_mirrored.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the window seat: the head carried by the coach without its roll, -vrPoseDump's lines over 300 frames)
+    add_test(NAME golden_line_nri_vr.vrsim_seat.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_pose_check.py" $<TARGET_FILE:golden_line_nri_vr>
+            -- -vk -vrSim -vrSimSeat -shot seat -hiddenWindow 300 -vrPoseDump
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_seat.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+    # (the head turned 30 degrees left and 10 down from a level anchor)
+    add_test(NAME golden_line_nri_vr.vrsim_head.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:golden_line_nri_vr>
+            --api vk --ipd 0 --head 30 -10 --tolerance 2 --max-bad 0.001
+            --eye -42 2.5 2850 --target -45.3 2.5 2901 -- -clock 0 -msaa 1
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vrsim_head.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600)
+endif()
+add_tslang_example_test(golden_line_nri_vr SUFFIX vrsim_train APIS vk ARGS -vrSim -ipd 0 -clock 0 -trainz 1120 -eye 24 1.5 1128 -target 12 0.5 1098)
+# -vr (OpenXR, the window seat in the headset): with no runtime (XR_RUNTIME_JSON naming a file that isn't there) it
+# says so and stops; on the system's runtime only with -DNTG_OPENXR_RUNTIME_TESTS=ON (SteamVR would open windows)
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
+    add_test(NAME golden_line_nri_vr.vr_no_runtime.vk COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_no_runtime.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${CMAKE_BINARY_DIR}/no_such_openxr_runtime.json"
+        PASS_REGULAR_EXPRESSION "OpenXR: no runtime")
+    if (NTG_OPENXR_RUNTIME_TESTS)
+        add_tslang_example_test(golden_line_nri_vr SUFFIX vr APIS vk ARGS -vr)
+    endif()
+    # On the scripted stub runtime (core/nri/openxr_stub.cpp): -vr's frames (READY 5 s in, after the loading), the seat held
+    # through a system recentre of LOCAL (the head offset and turned in it, then jumped), and -profile's lines
+    set(NTG_XR_STUB_JSON "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/openxr_stub.json")
+    add_test(NAME golden_line_nri_vr.vr_stub.vk COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_stub.vk PROPERTIES LABELS vk TIMEOUT 300
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
+        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
+    add_test(NAME golden_line_nri_vr.vr_stub_recentre.vk
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_pose_check.py" $<TARGET_FILE:golden_line_nri_vr>
+            -- -vk -vr -hiddenWindow 300 -vrPoseDump
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_stub_recentre.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;recentre_frame=60")
+    add_test(NAME golden_line_nri_vr.vr_stub_profile.vk COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -hiddenWindow 300 -profile
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_stub_profile.vk PROPERTIES LABELS vk TIMEOUT 600
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
+        PASS_REGULAR_EXPRESSION "Profile: frame" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+endif()
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
 donut_compile_shaders(

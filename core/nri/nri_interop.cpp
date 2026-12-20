@@ -24,6 +24,7 @@ void ReportVulkanDevice();
 #endif
 
 #include "NRIFramework.h"
+#include "nri_openxr.h"
 #include "Extensions/NRIWrapperVK.h"
 // Its implementation is compiled into NRIFramework (Utils.cpp).
 #include "cgltf.h"
@@ -192,6 +193,8 @@ namespace
         nri::PrimitiveRestart primitiveRestart = nri::PrimitiveRestart::DISABLED;
         // The streams stepped per instance (Nri_PipelineDescSetInstanceStream), not per vertex.
         std::vector<uint16_t> instanceStreams;
+        // Nri_PipelineDescSetViewMask: layer-based multiview's views (0: none).
+        uint32_t viewMask = 0;
     };
 
     // What Nri_CreatePipelineLayoutFromDesc makes a layout from: descriptor sets 0, 1, ..., each
@@ -921,6 +924,10 @@ public:
     bool m_Iconified = false;
     bool m_Background = false;
     bool m_Test = false;
+    // Nri_SetAlwaysActive: frames run whether or not the window is active (an OpenXR app, whose session says
+    // when to pause); Nri_RequestClose: the loop ends before its next frame.
+    bool m_KeepActive = false;
+    bool m_CloseRequested = false;
     // The window's size unless the command line says otherwise (Nri_SetWindowSize).
     int m_WindowWidth = 1280;
     int m_WindowHeight = 720;
@@ -949,6 +956,11 @@ public:
             if (m_Active)
                 m_Active.method(m_Active.thisVal, m_LastActive);
         }
+    }
+
+    bool AppShouldClose() override
+    {
+        return m_CloseRequested;
     }
 
     static TsSample* SampleOf(GLFWwindow* window)
@@ -1172,6 +1184,26 @@ extern "C"
         sample->SetResizable(true);
     }
 
+    // Frames run whether or not the window is active (focused, not minimized; on Android, the activity in front):
+    // for an OpenXR app, whose loop must go on polling and ending the session's frames (its session's state says
+    // when to pause). Before Nri_RunSample.
+    NRI_INTEROP_API void Nri_SetAlwaysActive(TsSample* sample, int on)
+    {
+        sample->m_KeepActive = on != 0;
+    }
+
+    // The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.
+    NRI_INTEROP_API void Nri_RequestClose(TsSample* sample)
+    {
+        sample->m_CloseRequested = true;
+    }
+
+    // Sleeps this thread for ms milliseconds (a loop with nothing to do: an OpenXR session not running yet).
+    NRI_INTEROP_API void Nri_Sleep(int ms)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::max(0, ms)));
+    }
+
     // Parses the command line, makes the window (calling the Initialize callback) and renders until
     // it's closed. Returns 0, or 1 if the command line or the initialization failed.
     // The command line is NRIFramework's (--api=D3D12, --debugAPI, --frameNum=<n>, --help, ...), with
@@ -1193,6 +1225,8 @@ extern "C"
         bool hidden = false;
         std::vector<std::string> args = { argc > 0 ? argv[0] : "nri" , "--vsync", "--width=" + std::to_string(sample->m_WindowWidth),
             "--height=" + std::to_string(sample->m_WindowHeight) };
+        if (sample->m_KeepActive)
+            args.push_back("--alwaysActive");
         for (int i = 1; i < argc; i++)
         {
             std::string arg = argv[i];
@@ -1649,6 +1683,12 @@ extern "C"
         desc.allocationCallbacks = sample->AllocationCallbacks();
         desc.callbackInterface.MessageCallback = MessageCallback;
         desc.callbackInterface.AbortExecution = AbortExecution;
+        // The Vulkan extensions OpenXR asked for (Nri_XrCreateInstance, before this), if it did.
+        if (desc.graphicsAPI == nri::GraphicsAPI::VK)
+        {
+            NriXr_VulkanExtensions(&desc.vkExtensions.instanceExtensions, &desc.vkExtensions.instanceExtensionNum,
+                &desc.vkExtensions.deviceExtensions, &desc.vkExtensions.deviceExtensionNum);
+        }
         // A graphics queue and a compute queue (Nri_GetComputeQueue).
         nri::QueueFamilyDesc queueFamilies[] = { { nullptr, 1, nri::QueueType::GRAPHICS }, { nullptr, 1, nri::QueueType::COMPUTE } };
         desc.queueFamilies = queueFamilies;
@@ -1953,6 +1993,13 @@ extern "C"
         return (int)NRI.GetDeviceDesc(*device).memoryAlignment.uploadBufferTextureRow;
     }
 
+    // 1 when the device renders layer-based multiview (Nri_PipelineDescSetViewMask) of 2 views or more.
+    NRI_INTEROP_API int Nri_SupportsLayerMultiview(nri::Device* device)
+    {
+        const nri::DeviceDesc& desc = NRI.GetDeviceDesc(*device);
+        return desc.features.layerBasedMultiview && desc.other.viewMaxNum >= 2 ? 1 : 0;
+    }
+
     NRI_INTEROP_API nri::Queue* Nri_GetGraphicsQueue(nri::Device* device)
     {
         nri::Queue* queue = nullptr;
@@ -2155,6 +2202,17 @@ extern "C"
         return view;
     }
 
+    // A view of one layer of a texture array as a plain 2D texture (Texture2D), for shaders to read: one
+    // eye of both eyes' images.
+    NRI_INTEROP_API nri::Descriptor* Nri_CreateTextureLayerView(nri::Texture* texture, int format, int layer)
+    {
+        nri::Texture2DViewDesc desc = { texture, nri::Texture2DViewType::SHADER_RESOURCE_2D, (nri::Format)format, 0,
+            nri::REMAINING, (nri::Dim_t)layer, 1 };
+        nri::Descriptor* view = nullptr;
+        NRI.CreateTexture2DView(desc, view);
+        return view;
+    }
+
     // A view of one layer of a texture array, as an array of that layer alone (Texture2DArray), for
     // shaders to read: what Donut binds to blit a slice.
     NRI_INTEROP_API nri::Descriptor* Nri_CreateTextureArrayLayerView(nri::Texture* texture, int format, int layer)
@@ -2242,6 +2300,14 @@ extern "C"
         int format)
     {
         return CreateDepthTexture(device, queue, width, height, format, false, 4, 1, layerNum);
+    }
+
+    // As Nri_CreateSampledDepthTexture, an array of layerNum layers (both eyes' depth, rendered with
+    // layer-based multiview), left in NriTextureState.ShaderResource.
+    NRI_INTEROP_API nri::Texture* Nri_CreateLayeredSampledDepthTexture(nri::Device* device, nri::Queue* queue, int width, int height,
+        int layerNum, int format)
+    {
+        return CreateDepthTexture(device, queue, width, height, format, true, 5, 1, layerNum);
     }
 
     // As Nri_CreateDepthTexture, but shaders read it too (a view of it: Nri_CreateTextureView with
@@ -3331,13 +3397,33 @@ extern "C"
         NRI.CmdBarrier(*commandBuffer, barrierDesc);
     }
 
+    // The view mask the Nri_CmdBeginRendering* calls render with (Nri_CmdSetRenderingViewMask; 0: no
+    // multiview). One for all command buffers: the examples record on one thread.
+    static uint32_t g_RenderingViewMask = 0;
+
+    static void BeginRenderingWithViewMask(nri::CommandBuffer& commandBuffer, nri::AttachmentsDesc& desc)
+    {
+        desc.viewMask = g_RenderingViewMask;
+        NRI.CmdBeginRendering(commandBuffer, desc);
+    }
+
+    // Layer-based multiview: the Nri_CmdBeginRendering* calls after this one render the views of
+    // viewMask's bits (0b11: views 0 and 1, into layers 0 and 1 of the attachments, array views of
+    // that many layers or more) until it is set again; 0 renders without multiview. Pipelines drawn
+    // then are made with Nri_PipelineDescSetViewMask and the same mask.
+    NRI_INTEROP_API void Nri_CmdSetRenderingViewMask(nri::CommandBuffer* commandBuffer, int viewMask)
+    {
+        (void)commandBuffer;
+        g_RenderingViewMask = (uint32_t)viewMask;
+    }
+
     // Renders into one color attachment, a view Nri_CreateColorAttachmentView made.
     NRI_INTEROP_API void Nri_CmdBeginRendering(nri::CommandBuffer* commandBuffer, nri::Descriptor* colorAttachment)
     {
         nri::AttachmentsDesc desc = {};
         desc.colors = &colorAttachment;
         desc.colorNum = 1;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Renders into one color attachment and a depth attachment (a view Nri_CreateDepthAttachmentView
@@ -3349,7 +3435,7 @@ extern "C"
         desc.colors = &colorAttachment;
         desc.colorNum = 1;
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Renders into a depth attachment alone (Nri_CreateDepthAttachmentView's), e.g. a shadow map.
@@ -3357,7 +3443,7 @@ extern "C"
     {
         nri::AttachmentsDesc desc = {};
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     NRI_INTEROP_API void Nri_CmdEndRendering(nri::CommandBuffer* commandBuffer)
@@ -3376,7 +3462,7 @@ extern "C"
         desc.colorNum = color1 ? 2 : 1;
         desc.depthStencil = depthAttachment;
         desc.shadingRate = shadingRateAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Clears color attachment index (of those rendered into) within the rectangle (x, y, width,
@@ -3423,7 +3509,7 @@ extern "C"
         nri::AttachmentsDesc desc = {};
         desc.colors = colors;
         desc.colorNum = 3;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Renders into two color attachments (SV_Target0 and 1, Nri_CreateColorAttachmentView's views)
@@ -3436,7 +3522,7 @@ extern "C"
         desc.colors = colors;
         desc.colorNum = 2;
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Renders into three color attachments (SV_Target0 to 2, Nri_CreateColorAttachmentView's views)
@@ -3449,7 +3535,7 @@ extern "C"
         desc.colors = colors;
         desc.colorNum = 3;
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Clears the whole color attachment (between Nri_CmdBeginRendering and Nri_CmdEndRendering).
@@ -3477,7 +3563,7 @@ extern "C"
         desc.colors = colors;
         desc.colorNum = 4;
         desc.depthStencil = depthAttachment;
-        NRI.CmdBeginRendering(*commandBuffer, desc);
+        BeginRenderingWithViewMask(*commandBuffer, desc);
     }
 
     // Clears the whole color attachment index (of those a multi-color Nri_CmdBeginRendering* renders
@@ -3656,6 +3742,21 @@ extern "C"
     NRI_INTEROP_API void Nri_CmdDrawMeshTasks(nri::CommandBuffer* commandBuffer, int x, int y, int z)
     {
         NRI.CmdDrawMeshTasks(*commandBuffer, { (uint32_t)x, (uint32_t)y, (uint32_t)z });
+    }
+
+    // As Nri_CmdReadbackTextureToBuffer, of layer `layer` of a texture array.
+    NRI_INTEROP_API void Nri_CmdReadbackTextureLayerToBuffer(nri::CommandBuffer* commandBuffer, nri::Buffer* buffer, int rowPitch,
+        nri::Texture* texture, int width, int height, int layer)
+    {
+        nri::TextureDataLayoutDesc layout = {};
+        layout.rowPitch = (uint32_t)rowPitch;
+        nri::TextureRegionDesc region = {};
+        region.layerOffset = (nri::Dim_t)layer;
+        region.width = (nri::Dim_t)width;
+        region.height = (nri::Dim_t)height;
+        region.depth = 1;
+        region.planes = nri::PlaneBits::COLOR;
+        NRI.CmdReadbackTextureToBuffer(*commandBuffer, *buffer, layout, *texture, region);
     }
 
     // Copies the texture's top left width x height pixels (mip 0, layer 0), in NriTextureState.CopySource,
@@ -4186,6 +4287,14 @@ extern "C"
         desc->alphaToCoverage = enable != 0;
     }
 
+    // Layer-based multiview (Nri_SupportsLayerMultiview): the pipeline draws the views of viewMask's
+    // bits, each into its own layer, the shaders told which by SV_ViewID; drawn only between
+    // Nri_CmdSetRenderingViewMask(viewMask) and the next. 0 (the default): no multiview.
+    NRI_INTEROP_API void Nri_PipelineDescSetViewMask(PipelineDesc* desc, int viewMask)
+    {
+        desc->viewMask = (uint32_t)viewMask;
+    }
+
     // The color attachment's logic operation instead of blending (NriFeature.LogicOp; a UNORM or UINT
     // attachment, UINT on D3D12), in Vulkan's VkLogicOp order (0 CLEAR, 3 COPY, 5 NO_OP, 6 XOR ... 15
     // SET), as Vulkan-Samples' logic_op_dynamic_state picks it. NRI has no NO_OP: the attachment's
@@ -4276,6 +4385,11 @@ extern "C"
         pipelineDesc.outputMerger.depth = desc->depth;
         pipelineDesc.outputMerger.depthStencilFormat = desc->depthFormat;
         pipelineDesc.outputMerger.logicOp = desc->logicOp;
+        if (desc->viewMask != 0)
+        {
+            pipelineDesc.outputMerger.viewMask = desc->viewMask;
+            pipelineDesc.outputMerger.multiview = nri::Multiview::LAYER_BASED;
+        }
         pipelineDesc.rasterization.shadingRate = desc->shadingRate;
         pipelineDesc.rasterization.depthBias = desc->depthBias;
         // Multisampled attachments: every sample written, alpha to coverage if asked for.
@@ -7655,6 +7769,22 @@ extern "C"
         delete tlas;
     }
 
+    // Copies layer srcLayer of src into layer dstLayer of dst (mip 0, the whole layer; the same size and
+    // format; src in NriTextureState.CopySource, dst in CopyDestination).
+    NRI_INTEROP_API void Nri_CmdCopyTextureLayer(nri::CommandBuffer* commandBuffer, nri::Texture* dst, int dstLayer, nri::Texture* src,
+        int srcLayer)
+    {
+        nri::TextureRegionDesc dstRegion = {};
+        dstRegion.layerOffset = (nri::Dim_t)dstLayer;
+        dstRegion.width = nri::WHOLE_SIZE;
+        dstRegion.height = nri::WHOLE_SIZE;
+        dstRegion.depth = nri::WHOLE_SIZE;
+        dstRegion.planes = nri::PlaneBits::ALL;
+        nri::TextureRegionDesc srcRegion = dstRegion;
+        srcRegion.layerOffset = (nri::Dim_t)srcLayer;
+        NRI.CmdCopyTexture(*commandBuffer, *dst, &dstRegion, *src, &srcRegion);
+    }
+
     // Copies the whole of src into dst (same size and format; src in NriTextureState.CopySource, dst
     // in CopyDestination).
     NRI_INTEROP_API void Nri_CmdCopyTexture(nri::CommandBuffer* commandBuffer, nri::Texture* dst, nri::Texture* src)
@@ -7662,3 +7792,11 @@ extern "C"
         NRI.CmdCopyTexture(*commandBuffer, *dst, nullptr, *src, nullptr);
     }
 }
+
+#if defined(__ANDROID__)
+// nri_openxr.cpp's: the activity the app runs in now (null between two), for OpenXR's loader and instance.
+ANativeActivity* NriInterop_AndroidActivity()
+{
+    return g_AndroidApp ? g_AndroidApp->activity : nullptr;
+}
+#endif

@@ -38,8 +38,9 @@ struct BirdVaryings
     float shows : SHOWS;
 };
 
-void bird_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID, out BirdVaryings o)
+void bird_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID, out BirdVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float4 local = t_shape[vertex];
     float4 iPos = t_birds[instance * 3];
     float4 iDir = t_birds[instance * 3 + 1];
@@ -78,8 +79,9 @@ void bird_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID, out BirdV
     o.position = mul(g.worldToClip, float4(world, 1));
 }
 
-float4 bird_ps(BirdVaryings i) : SV_Target
+float4 bird_ps(BirdVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     // Dark plumage with a breath of sky on whatever faces up toward the camera, a little of the air's haze
     // over it (a bird is so thin that at a distance the light scattered round it fills it in), and then
     // the scene's fog as over everything.

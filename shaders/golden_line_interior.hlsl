@@ -193,8 +193,9 @@ struct CabVertex
     float2 uv : TEXCOORD;    // gauge faces in the lettering atlas; x < 0 means none
 };
 
-void cab_vs(CabVertex i, out InteriorVaryings o)
+void cab_vs(CabVertex i, out InteriorVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     o = placeInterior(i.position, i.normal);
     o.color = i.color;
     o.surf = i.cm;
@@ -252,8 +253,9 @@ float cabSunOpen(float3 P, float3 L)
     return open;
 }
 
-float4 cab_ps(InteriorVaryings i) : SV_Target
+float4 cab_ps(InteriorVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     float3 P = i.local;
     float4 cm = i.surf;
@@ -508,8 +510,9 @@ struct SaloonVertex
     float2 sr : SR;          // roughness, reflectance at normal incidence
 };
 
-void saloon_vs(SaloonVertex i, out InteriorVaryings o)
+void saloon_vs(SaloonVertex i, out InteriorVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     o = placeInterior(i.position, i.normal);
     o.color = i.color;
     o.surf = i.bake;
@@ -541,8 +544,9 @@ float lampPool(float3 P, float3 n)
     return lampOne(1.16, bayZ, P, n) + lampOne(-1.16, bayZ, P, n) + sconce;
 }
 
-float4 saloon_ps(InteriorVaryings i, bool front : SV_IsFrontFace) : SV_Target
+float4 saloon_ps(InteriorVaryings i, bool front : SV_IsFrontFace GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     uint fin = draw.mode;
     float3 P = i.local;
@@ -736,8 +740,9 @@ float4 saloon_ps(InteriorVaryings i, bool front : SV_IsFrontFace) : SV_Target
 // ---------------------------------------------------------------------------------------------
 // Wine glasses, tumblers and decanters (blended, no depth write)
 
-float4 crystal_ps(InteriorVaryings i) : SV_Target
+float4 crystal_ps(InteriorVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     float3 p = i.local;
     float lamps = o.lamps;
@@ -772,8 +777,9 @@ struct ClearVertex
     float3 normal : NORMAL;     // (the panes' window data, GL, is not needed in here)
 };
 
-void clear_vs(ClearVertex i, out InteriorVaryings o)
+void clear_vs(ClearVertex i, out InteriorVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     o = placeInterior(i.position, i.normal);
 }
 
@@ -802,8 +808,9 @@ float lampTwin(float x, float3 P, float3 R)
     return (silkLight + wires + fringe + stem + glow) * step(0, tl) * step(abs(h.z), 7.1);
 }
 
-float4 clear_ps(InteriorVaryings i) : SV_Target
+float4 clear_ps(InteriorVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     TrainObject o = loadObject(draw.object);
     float lamps = o.lamps;
     float3 P = i.local;

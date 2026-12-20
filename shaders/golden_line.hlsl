@@ -93,8 +93,9 @@ struct SkyVaryings
     float2 ndc : TEXCOORD0;
 };
 
-void sky_vs(uint id : SV_VertexID, out SkyVaryings o)
+void sky_vs(uint id : SV_VertexID, out SkyVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float2 uv = float2((id << 1) & 2, id & 2);
     o.ndc = float2(uv.x * 2 - 1, 1 - uv.y * 2);
     // Reversed depth: the far plane is 0.
@@ -103,8 +104,9 @@ void sky_vs(uint id : SV_VertexID, out SkyVaryings o)
     o.ndc -= g.cloudShift.zw;
 }
 
-float4 sky_ps(SkyVaryings i) : SV_Target
+float4 sky_ps(SkyVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float3 rd = g.cameraForward.xyz + g.cameraRight.xyz * i.ndc.x + g.cameraUp.xyz * i.ndc.y;
     return float4(skyColor(rd, true, true, false, true, true, g.cameraForward.w), 1);
 }
@@ -134,8 +136,9 @@ struct TerrainVaryings
     float clip : SV_ClipDistance;
 };
 
-void terrain_vs(TerrainVertex v, out TerrainVaryings o)
+void terrain_vs(TerrainVertex v, out TerrainVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float3 world = v.position + draw.offset.xyz;
     o.position = mul(g.worldToClip, float4(world, 1));
     o.world = world;
@@ -294,8 +297,9 @@ float3 terrainAlbedo(TerrainVaryings i, float viewDepth)
 }
 
 
-float4 terrain_ps(TerrainVaryings i) : SV_Target
+float4 terrain_ps(TerrainVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float3 toCamera = g.cameraPos.xyz - i.world;
     float viewDepth = dot(-toCamera, g.cameraForward.xyz);
     float2 xz = i.world.xz;

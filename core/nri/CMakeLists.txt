@@ -266,6 +266,40 @@ if (MSVC)
 else()
     set_source_files_properties(nri_audio.cpp PROPERTIES COMPILE_OPTIONS -w)
 endif()
+# OpenXR (nri_openxr.cpp: golden_line_nri_vr's -vr, openxr_nri): Khronos OpenXR-SDK release-1.1.65 (Apache-2.0),
+# its headers for nri_interop and its loader built as a shared library beside it (openxr_loader.dll,
+# libopenxr_loader.so), which nri_openxr.cpp loads at run time: the examples without OpenXR need nothing of it.
+# Built with nri_interop (Android's build makes the nri_interop target alone). No Meta code.
+FetchContent_Declare(openxr_sdk
+    GIT_REPOSITORY https://github.com/KhronosGroup/OpenXR-SDK.git
+    GIT_TAG release-1.1.65
+    GIT_SHALLOW TRUE)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(DYNAMIC_LOADER ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(openxr_sdk)
+target_sources(nri_interop PRIVATE nri_openxr.cpp)
+target_include_directories(nri_interop PRIVATE "${openxr_sdk_SOURCE_DIR}/include")
+FetchContent_GetProperties(vulkan_headers)
+if (vulkan_headers_SOURCE_DIR)
+    target_include_directories(nri_interop PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
+endif()
+add_dependencies(nri_interop openxr_loader)
+# (one name in every configuration: the SDK gives Debug a 'd' postfix, which nri_openxr.cpp wouldn't find)
+set_target_properties(openxr_loader PROPERTIES DEBUG_POSTFIX "")
+# A scripted OpenXR runtime for the tests (openxr_stub.cpp; XR_RUNTIME_JSON=<bin>/openxr_stub.json): the session,
+# the swapchain and the frame loop run headless, without a headset or a desktop runtime's windows. Desktop only.
+if (NOT ANDROID)
+    add_library(openxr_stub SHARED openxr_stub.cpp)
+    target_include_directories(openxr_stub PRIVATE "${openxr_sdk_SOURCE_DIR}/include")
+    if (vulkan_headers_SOURCE_DIR)
+        target_include_directories(openxr_stub PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
+    endif()
+    set_target_properties(openxr_stub PROPERTIES DEBUG_POSTFIX "")
+    file(GENERATE OUTPUT "${NRI_OUTPUT_DIR}/openxr_stub.json" CONTENT
+        "{\"file_format_version\": \"1.0.0\", \"runtime\": {\"name\": \"native_ts_graphics test stub\", \"library_path\": \"./$<TARGET_FILE_NAME:openxr_stub>\"}}\n")
+    add_dependencies(nri_interop openxr_stub)
+endif()
+
 # Donut's header-only math and its shaders' constant structs (nri_donut_constants.cpp,
 # nri_donut_scene.cpp), for the ports of the Donut examples that draw with Donut's passes or scenes.
 target_include_directories(nri_interop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../external/Donut/include")

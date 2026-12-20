@@ -353,8 +353,9 @@ struct BuiltVaryings
     float clip : SV_ClipDistance;
 };
 
-void built_vs(BuiltVertex v, out BuiltVaryings o)
+void built_vs(BuiltVertex v, out BuiltVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     uint i = (uint(draw.p.x) + v.instance) * 4;
     float4 r0 = t_instances[i], r1 = t_instances[i + 1], r2 = t_instances[i + 2];
     float4 data = t_instances[i + 3];
@@ -379,8 +380,9 @@ void built_vs(BuiltVertex v, out BuiltVaryings o)
     o.clip = mirrorClip(world);
 }
 
-float4 built_ps(BuiltVaryings i, bool front : SV_IsFrontFace) : SV_Target
+float4 built_ps(BuiltVaryings i, bool front : SV_IsFrontFace GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float3 nw = normalize(i.normal);
     float mode = draw.p.z;
     Surface s = newSurface();
@@ -505,8 +507,9 @@ struct MergedVertex
     float4 info : INFO;
 };
 
-void merged_vs(MergedVertex v, out BuiltVaryings o)
+void merged_vs(MergedVertex v, out BuiltVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float3 world = v.position;
     world.z += draw.p.y;
     o.position = mul(g.worldToClip, float4(world, 1));
@@ -520,8 +523,9 @@ void merged_vs(MergedVertex v, out BuiltVaryings o)
 }
 
 // materials.js's masonry: weathered ashlar for the viaducts and bridges (streaks, moss, soot)
-float4 masonry_ps(BuiltVaryings i) : SV_Target
+float4 masonry_ps(BuiltVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     // aStone: x = metres below the ledge above (streaks), y = metres above ground (damp), z = occlusion, w = soot
     // aWall:  x = warmth 0..1, y = horizon tangent, z = part (0 wall, 1 dressed stone, 2 coping, 3 deck,
     //         4 pitching, 5 arch reveal, 7 rock-faced stone and natural rock)
@@ -642,8 +646,9 @@ struct TrackVaryings
     float clip : SV_ClipDistance;
 };
 
-void track_vs(TrackVertex v, out TrackVaryings o)
+void track_vs(TrackVertex v, out TrackVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float3 world = v.position;
     world.z += draw.p.y;
     // A rail narrower than a pixel is widened to about one, and dimmed in proportion: one steady line.
@@ -668,8 +673,9 @@ void track_shadow_vs(float3 at : POSITION, out float4 position : SV_Position)
     position = mul(g.worldToClip, float4(world, 1));
 }
 
-float4 track_ps(TrackVaryings i) : SV_Target
+float4 track_ps(TrackVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float kind = i.track.x;
     bool isBallast = kind < 0.5;
     bool isTop = abs(kind - 1) < 0.5;
@@ -795,8 +801,9 @@ struct WireVaryings
     float clip : SV_ClipDistance;
 };
 
-void wire_vs(uint id : SV_VertexID, uint instance : SV_InstanceID, out WireVaryings o)
+void wire_vs(uint id : SV_VertexID, uint instance : SV_InstanceID, out WireVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float4 A = t_wires[instance * 2], B = t_wires[instance * 2 + 1];
     float t = float(id >> 1) / 12.0;
     float s = (id & 1) ? 1.0 : -1.0;
@@ -816,8 +823,9 @@ void wire_vs(uint id : SV_VertexID, uint instance : SV_InstanceID, out WireVaryi
     o.clip = mirrorClip(world);
 }
 
-float4 wire_ps(WireVaryings i) : SV_Target
+float4 wire_ps(WireVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     Surface s = newSurface();
     // (materials.js: the world direction (0, 0.8, -0.6), up and away from the sun, as the normal)
     float3 n = normalize(float3(0, 0.8, -0.6));
@@ -879,8 +887,9 @@ struct LiningVaryings
     float part : PART;
 };
 
-void lining_vs(LiningVertex v, out LiningVaryings o)
+void lining_vs(LiningVertex v, out LiningVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float3 world = v.position;
     world.z += draw.p.y;
     o.position = mul(g.worldToClip, float4(world, 1));
@@ -910,8 +919,9 @@ float2 mouthLight(float dz, float forward, float strength, float4 l, float3 n, f
 
 static const float LAMP_FREE = 100;   // tunnel.js's LAMP_FREE
 
-float4 lining_ps(LiningVaryings i) : SV_Target
+float4 lining_ps(LiningVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float4 l = i.ln;
     float part = i.part;
     bool rib = abs(part - 1) < 0.5, floor_ = abs(part - 2) < 0.5, pipe = abs(part - 3) < 0.5;
@@ -1050,8 +1060,9 @@ struct LeafVaryings
     float4 extra : EXTRA;
 };
 
-void leaf_vs(LeafVertex v, out LeafVaryings o)
+void leaf_vs(LeafVertex v, out LeafVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float3 world = v.position;
     world.z += draw.p.y;
     o.position = mul(g.worldToClip, float4(world, 1));
@@ -1061,8 +1072,9 @@ void leaf_vs(LeafVertex v, out LeafVaryings o)
     o.extra = float4(v.extra, 0, 0);
 }
 
-void bank_vs(BankVertex v, out LeafVaryings o)
+void bank_vs(BankVertex v, out LeafVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float3 world = v.position;
     world.z += draw.p.y;
     o.position = mul(g.worldToClip, float4(world, 1));
@@ -1082,8 +1094,9 @@ void ivy_shadow_ps(LeafVaryings i)
 }
 
 // materials.js's ivy (double sided, alpha tested): deep green, gold-green or rust, lit through by a low sun
-float4 ivy_ps(LeafVaryings i, bool front : SV_IsFrontFace) : SV_Target
+float4 ivy_ps(LeafVaryings i, bool front : SV_IsFrontFace GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     // (a canvas texture: rows from the top)
     float4 tex = t_ivy.Sample(s_aniso, float2(i.uv.x, 1 - i.uv.y));
     float alpha = coverageAlpha(tex.a, 0.45);
@@ -1110,8 +1123,9 @@ float4 ivy_ps(LeafVaryings i, bool front : SV_IsFrontFace) : SV_Target
 }
 
 // materials.js's turf: rough grass on the slopes of the cutting, worn through where the cover thins
-float4 turf_ps(LeafVaryings i) : SV_Target
+float4 turf_ps(LeafVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float2 st = i.uv;   // metres along the line, metres down the slope
     // pushed about so that nothing in it ever lines up into a weave
     float2 bent = st + (N(st / float2(1.7, 2.3) + float2(0.07, 0.41)).rg - 0.5) * 0.9;
@@ -1140,8 +1154,9 @@ float4 turf_ps(LeafVaryings i) : SV_Target
 
 // materials.js's straw: long grass hanging on the cutting banks (double sided, one soft normal for both
 // faces: a blade is lit through, whichever side is seen)
-float4 strawbank_ps(LeafVaryings i) : SV_Target
+float4 strawbank_ps(LeafVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float3 tone = saturate(i.extra.xyz);
     float along = saturate(i.uv.y);
     float3 nw = normalize(i.normal);
@@ -1186,8 +1201,9 @@ struct PlainVaryings
     float clip : SV_ClipDistance;
 };
 
-void plain_vs(PlainVertex v, out PlainVaryings o)
+void plain_vs(PlainVertex v, out PlainVaryings o GL_VIEW_PARAM)
 {
+    GL_VIEW_BEGIN
     float3 world = v.position;
     world.z += draw.p.y;
     o.position = mul(g.worldToClip, float4(world, 1));
@@ -1267,8 +1283,9 @@ float3 signBoard(float2 uv, uint slot)
     return srgbLin(c);
 }
 
-float4 sign_ps(PlainVaryings i, bool front : SV_IsFrontFace) : SV_Target
+float4 sign_ps(PlainVaryings i, bool front : SV_IsFrontFace GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float3 tex = signBoard(i.uv, uint(draw.p.z));
     float lamps = g.mirror.z;
     Surface s = newSurface();
@@ -1283,8 +1300,9 @@ float4 sign_ps(PlainVaryings i, bool front : SV_IsFrontFace) : SV_Target
 }
 
 // The pools of lamp light: added over the ground, faded by the air between (never fogged).
-float4 glow_ps(PlainVaryings i) : SV_Target
+float4 glow_ps(PlainVaryings i GL_VIEW_PARAM) : SV_Target
 {
+    GL_VIEW_BEGIN
     float r = length((i.uv - 0.5) * 2);
     float fall = pow(max(1 - r * r, 0), 2.2);
     float4 air = aerialAt(i.world);
