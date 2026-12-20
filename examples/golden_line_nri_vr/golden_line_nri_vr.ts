@@ -1888,7 +1888,8 @@ namespace GoldenLineNri {
         cullEye(): number[] {
             const eye = this.cameraEye;
             if (!this.vrSim || this.ipd == 0.0) {
-                return eye;
+                // (a copy: -mm=own lets a member's array be borrowed, not returned)
+                return [eye[0], eye[1], eye[2]];
             }
             const target = this.cameraTarget;
             const fx = target[0] - eye[0];
