@@ -521,6 +521,12 @@ set(SHADERMAKE_DXC_LINUX_DATE "2026_11_25" CACHE STRING "DXC Linux release archi
 add_subdirectory(external/Donut)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 unset(CMAKE_PROJECT_zstd_INCLUDE_BEFORE)
+# Donut's float.cpp calls the F16C intrinsics on x86-64, and Donut adds -mf16c only when
+# CMAKE_CXX_COMPILER_ARCHITECTURE_ID says x86_64. CMake before 4.1 leaves that empty for GCC (the Linux
+# runners), so GCC refused to inline _mm_cvtps_ph. (Whether the CPU has F16C is still checked at run time.)
+if (NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    target_compile_options(donut_core PRIVATE -mf16c)
+endif()
 
 # RTX Mega Geometry's library (RTXMG_DIR/rtxmg: subdivision surfaces, cluster tessellation, cluster LOD,
 # HiZ, its scene), built from the checkout against this Donut (the version RTXMG pins), for examples/rtxmg_demo/rtxmg.cpp.
