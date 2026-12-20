@@ -119,6 +119,11 @@ On Android the app starts in `-vr`; `-novr` gives the flat ride on a phone or th
 | `golden_line_nri_vr.vrsim_seat.vk` | the window seat's anchor over 300 frames (`tools/vr_pose_check.py`): the head moves under 1 mm in the coach's roll-free frame, the view doesn't roll or turn, and the coach travels |
 | `golden_line_nri_vr.vr_no_runtime.vk` | `-vr` with no OpenXR runtime: `OpenXR: no runtime` |
 | `openxr_nri.no_runtime.vk` | the same for the smallest OpenXR example |
+| `openxr_nri.stub.vk` | on the stub runtime (below), READY half a second in: both layers cleared, read back |
+| `openxr_nri.stub_exit.vk` | the stub asks the app to exit after 20 frames: it ends the session and closes |
+| `golden_line_nri_vr.vr_stub.vk` | `-vr -test` on the stub, READY 5 s in, after the loading: 30 frames rendered and checked |
+| `golden_line_nri_vr.vr_stub_recentre.vk` | `-vr` on the stub, the head off LOCAL's origin and turned, then LOCAL recentred by the system after 60 frames: the head stays in the seat, level and facing the same way (`tools/vr_pose_check.py`) |
+| `golden_line_nri_vr.vr_stub_profile.vk` | `-vr -profile` on the stub: the frame times are logged |
 
 The comparison tests exit 77 (skipped) when the device has no layer-based multiview. Swapping the eyes fails `vrsim_eyes` (71% of the pixels differ). Drawing the right eye's steam with the
 left eye's constants fails `vrsim_eyes_train` (15% of the right eye's pixels differ). Flipping the sign
@@ -126,7 +131,12 @@ of the frustum's offset fails `vrsim_fov` (20%); a head looking backwards fails 
 anchor that rolls with the coach fails `vrsim_seat` (19.7 mm of drift).
 
 The default tests never start a real OpenXR runtime: a desktop runtime such as SteamVR opens windows. They
-point `XR_RUNTIME_JSON` at a file that isn't there. To run `-vr` and `openxr_nri` on the system's runtime
+point `XR_RUNTIME_JSON` at a file that isn't there, or at `openxr_stub.json`: `core/nri/openxr_stub.cpp`, a
+scripted runtime built beside `nri_interop` on the desktop. The Khronos loader loads it like any runtime. It
+plays a session out headless: READY late, the focus lost and back, LOCAL recentred, an exit request (the
+`NTG_XR_STUB` variable says when). It makes real two-layer Vulkan images and prints `OpenXR stub: misuse: ...`
+for a frame begun outside the session, an image released unwaited, a view that isn't the one located, and
+the like. It doesn't composite: what reaches the layers is checked by the app's own `-test` readback. To run `-vr` and `openxr_nri` on the system's runtime
 as well, with a headset connected (or a simulator runtime):
 
 ```powershell
@@ -151,6 +161,8 @@ The first run on a Quest 3, with developer mode on and the headset connected by 
 3. Head tracking: look around and lean. The seat stays put and the world doesn't swim.
 4. The horizon stays level while the coach rocks and climbs.
 5. Take the headset off for a few seconds, then put it back on: the ride and the sound paused meanwhile.
+   Open the Meta menu: the picture keeps updating behind it (the ride held), and closing it goes on with the
+   ride. Quit from the menu: the app goes.
 6. Sound plays (the train, the rails).
 7. Frame times: start it with `-profile`, which logs the GPU's milliseconds per pass every 120 frames, and
    read them with `adb logcat -s golden_line_nri_vr` while riding. Note them for the performance stage.
