@@ -1992,6 +1992,8 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     # (each place, held)
     add_vr_places_test(vr_stub_cab "ready_ms=200" "--expect=1" -hiddenWindow 300 -shot cab)
     add_vr_places_test(vr_stub_lineside "ready_ms=200" "--expect=2" -hiddenWindow 300 -shot trackside)
+    # (the right stick pushed right twice, then left: 30 degrees each, about the head)
+    add_vr_places_test(vr_stub_turn "ready_ms=200;turn=60,120,-180" "--expect=0;--turns=-30,-30,30" -hiddenWindow 260)
 endif()
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.

@@ -20,6 +20,7 @@ import { NriMotes } from "./golden_line_nri_vr_motes";
 import { NriHud } from "./golden_line_nri_vr_hud";
 import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "./golden_line_nri_vr_multiview";
 import { PlaceAnchor, PLACE_CAB, PLACE_LINESIDE, PLACE_SEAT, placeOfShot, placeShot } from "./golden_line_nri_vr_anchor";
+import { SnapTurn } from "./golden_line_nri_vr_places";
 import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatRotate, quatYawOf, quatPitchOf } from "./golden_line_nri_vr_eyes";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_line_sound";
 import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
@@ -467,6 +468,9 @@ namespace GoldenLineNri {
         private poseFrame: int = 0;
         // -vr: how much of the view shows (1 all, 0 black)
         private fadeLevel = 1.0;
+        // the turn stick, and the turn it asked for since the last views (radians, positive to the left)
+        private snapTurn = new SnapTurn();
+        private turnBy = 0.0;
         // -vrSim: the eyes' views this frame (updateEyeViews), and the frustum holding both (cullEye; its
         // half-angles' tangents, its vertical field of view in degrees)
         private eyeViews: EyeView[] = [];
@@ -2124,7 +2128,10 @@ namespace GoldenLineNri {
             const right = EyeView.fromFloats(f, 11);
             if (!this.recentre.done) {
                 this.recentre.set(left, right);
+            } else if (this.turnBy != 0.0) {
+                this.recentre.turn(left, right, this.turnBy);
             }
+            this.turnBy = 0.0;
             const place = this.place();
             if (place == PLACE_LINESIDE) {
                 this.cameraman.tracksideStand(this.standing);
@@ -2540,6 +2547,12 @@ namespace GoldenLineNri {
             this.frames.wait(frameIndex);
         }
 
+        // -vr: the controllers: the right stick turns the view.
+        readControllers() {
+            Nri.xrSyncInput();
+            this.turnBy += this.snapTurn.step(Nri.xrTurnAxis());
+        }
+
         // -vr: the session's events (the ride and the sound held while it isn't focused), then a frame if the runtime
         // wants one: its views, its image rendered (record), given back, the frame ended; a frame begun but not to be
         // rendered is ended empty.
@@ -2573,6 +2586,7 @@ namespace GoldenLineNri {
                 }
             } else {
                 this.xrIdle = 0;
+                this.readControllers();
             }
             if (begun == 1) {
                 const index = Nri.xrAcquireImage();
