@@ -1978,6 +1978,20 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(golden_line_nri_vr.vr_stub_profile.vk PROPERTIES LABELS vk TIMEOUT 600
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
         PASS_REGULAR_EXPRESSION "Profile: frame" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    # The places (tools/vr_places_check.py, on the stub): <name> <the stub's script> <the checker's arguments> <the
+    # example's>
+    function(add_vr_places_test name script expect)
+        add_test(NAME golden_line_nri_vr.${name}.vk
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_places_check.py" $<TARGET_FILE:golden_line_nri_vr>
+                ${expect} -- -vk -vr -nosound -vrPoseDump ${ARGN}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        string(REPLACE ";" "\\;" script "${script}")
+        set_tests_properties(golden_line_nri_vr.${name}.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600
+            ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=${script}")
+    endfunction()
+    # (each place, held)
+    add_vr_places_test(vr_stub_cab "ready_ms=200" "--expect=1" -hiddenWindow 300 -shot cab)
+    add_vr_places_test(vr_stub_lineside "ready_ms=200" "--expect=2" -hiddenWindow 300 -shot trackside)
 endif()
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.

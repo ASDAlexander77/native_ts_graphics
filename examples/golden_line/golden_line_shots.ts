@@ -47,6 +47,9 @@ const SH_CHASE_ANCHOR = 5.0;              // metres behind the front buffer: the
 const SH_POLE_AHEAD = 17.0;               // the trackside camera sets up this far beyond a telegraph pole
 const SH_CAB_EYE: number[] = [1.74, 3.18, -4.92];
 const SH_CAB_AIM: number[] = [0.9, 2.05, 6.0];
+// somebody standing beside the line (metres): the eye above the ground, and how far up the line they look
+const SH_STANDING_EYE = 1.65;
+const SH_STANDING_LOOK = 45.0;
 
 /** The train's length (consist.js's TRAIN_LENGTH). */
 export function shTrainLength(): number {
@@ -549,9 +552,29 @@ class TracksideRig {
         this.primed = false;
     }
 
+    /** The train is well past the camera. */
+    passed(c: ShotContext): boolean {
+        return c.sFront - shTrainLength() > this.spot + 55.0;
+    }
+
+    /** Somebody standing where the camera is, level, looking up the line the train comes along (golden_line_nri_vr's lineside). */
+    stand(terrain: Terrain, out: ShotPose) {
+        const track = terrain.track;
+        const p = this.p;
+        shPointAlong(track, this.f, this.spot, 0.0, this.side * this.lateral, 0.0, p);
+        out.px = p[0];
+        out.py = this.ground + SH_STANDING_EYE;
+        out.pz = p[2];
+        shPointAlong(track, this.f, this.spot, SH_STANDING_LOOK, 0.0, 0.0, p);
+        out.tx = p[0];
+        out.ty = out.py;
+        out.tz = p[2];
+        out.vehicle = -1;
+    }
+
     /** Manual mode: once the train is well past, set up again further down the line. */
     rearm(terrain: Terrain, rng: Rng, c: ShotContext): boolean {
-        if (c.sFront - shTrainLength() > this.spot + 55.0) {
+        if (this.passed(c)) {
             const s = shBesidePole(terrain, this.f, c.sFront + shTracksideLead(c.speed));
             if (shTracksideSpot(terrain, this.f, s).length > 0) {
                 this.arm(terrain, rng, s);
@@ -1125,6 +1148,17 @@ class CabRig {
     }
 }
 
+/** The driver's view, still: no shake, no roll (golden_line_nri_vr's cab). */
+export function shCabBasePose(out: ShotPose) {
+    out.vehicle = 0;
+    out.px = SH_CAB_EYE[0];
+    out.py = SH_CAB_EYE[1];
+    out.pz = SH_CAB_EYE[2];
+    out.tx = SH_CAB_AIM[0];
+    out.ty = SH_CAB_AIM[1];
+    out.tz = SH_CAB_AIM[2];
+}
+
 // --- The cameraman (manual) ----------------------------------------------------------------------------
 
 /** Holds the running rig: composes a shot and plays it, frame by frame. */
@@ -1138,6 +1172,9 @@ export class Cameraman {
     duration = 9.0;
     cuts: int = 0;
     readonly pose = new ShotPose();
+    // the trackside camera stays where it is once passed, until a shot is chosen (golden_line_nri_vr moves the
+    // player itself, behind black)
+    holdTrackside = false;
     // Director mode (cameraman.js): cuts from take to take, sending the train on where the next one needs it.
     director = false;
     private planShot: int = -1;             // the take after this one, -1 until decided
@@ -1282,7 +1319,7 @@ export class Cameraman {
             }
         }
         const trackside = this.trackside;
-        if (trackside && !this.director && this.pendingShot < 0) {
+        if (trackside && !this.holdTrackside && !this.director && this.pendingShot < 0) {
             const seeded = this.seeded;
             const terrain = this.world.value.terrain;
             const rearmed = seeded ? trackside.rearm(terrain, seeded, c) : trackside.rearm(terrain, this.rng, c);
@@ -1290,6 +1327,22 @@ export class Cameraman {
                 this.elapsed = 0.0;
             }
         }
+    }
+
+    /** The trackside camera runs and the train is well past it. */
+    tracksidePassed(c: ShotContext): boolean {
+        const trackside = this.trackside;
+        return trackside ? trackside.passed(c) : false;
+    }
+
+    /** Where somebody stands at the trackside camera's spot (TracksideRig.stand); false when it isn't running. */
+    tracksideStand(out: ShotPose): boolean {
+        const trackside = this.trackside;
+        if (!trackside) {
+            return false;
+        }
+        trackside.stand(this.world.value.terrain, out);
+        return true;
     }
 
     /** The camera for this frame, once the train has been placed (cameraman.js's frame). */

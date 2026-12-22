@@ -19,13 +19,13 @@ import { NriBirds } from "./golden_line_nri_vr_birds";
 import { NriMotes } from "./golden_line_nri_vr_motes";
 import { NriHud } from "./golden_line_nri_vr_hud";
 import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "./golden_line_nri_vr_multiview";
-import { SeatAnchor } from "./golden_line_nri_vr_anchor";
+import { PlaceAnchor, PLACE_CAB, PLACE_LINESIDE, PLACE_SEAT, placeOfShot, placeShot } from "./golden_line_nri_vr_anchor";
 import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatRotate, quatYawOf, quatPitchOf } from "./golden_line_nri_vr_eyes";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_line_sound";
 import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
 import { RideCore, RideOptions, RIDE_OPTION_NAMES, RIDE_OPTION_VALUES, VIEW_OUTSIDE, VIEW_SEAT, MAX_SPEED } from "../golden_line/golden_line_ride";
-import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB, SHOT_NAMES, shTrainLength } from "../golden_line/golden_line_shots";
+import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB, SHOT_NAMES, ShotPose, shTrainLength } from "../golden_line/golden_line_shots";
 import { VEG_CLEAR_NONE, VEG_CLEAR_BRIDGE, VEG_CLEAR_TRACKSIDE, VEG_CLEAR_DRONE } from "../golden_line/golden_line_treecore";
 import { SteamLight } from "../golden_line/golden_line_steamcore";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
@@ -262,8 +262,9 @@ namespace GoldenLineNri {
                 }
             }
             if (this.vr) {
-                // the window seat, held: no director, no cuts
-                this.ride.shot = SHOT_INTERIOR;
+                // the place it starts in: the window seat, or with -shot the cab or the lineside; no director
+                this.ride.shot = placeShot(placeOfShot(this.ride.shot));
+                this.ride.director = false;
                 this.mobile = !this.desktop;
                 if (this.scale < 0.0) {
                     this.scale = 0.6;
@@ -444,8 +445,9 @@ namespace GoldenLineNri {
         private vrSimHead: number[] = [];
         private vrSimSeat = false;
         private vrPoseDump = false;
-        // the window seat's anchor (-vrSimSeat)
-        private seatAnchor = new SeatAnchor();
+        // the place's anchor (-vr; -vrSimSeat: the window seat's), and where the player stands at the lineside
+        private anchor = new PlaceAnchor();
+        private standing = new ShotPose();
         // -vr: OpenXR; the views of the frame (Nri_XrViews: 11 floats an eye), the head's recentre (once, on the
         // first views), each swapchain image's two layers as colour attachments (image i's eye k at 2i + k), the
         // swapchain's size, -test's read-back layers, the frames rendered, and whether the session has lost the
@@ -463,6 +465,8 @@ namespace GoldenLineNri {
         private xrIdle: int = 0;
         private xrExitLogged = false;
         private poseFrame: int = 0;
+        // -vr: how much of the view shows (1 all, 0 black)
+        private fadeLevel = 1.0;
         // -vrSim: the eyes' views this frame (updateEyeViews), and the frustum holding both (cullEye; its
         // half-angles' tangents, its vertical field of view in degrees)
         private eyeViews: EyeView[] = [];
@@ -668,6 +672,7 @@ namespace GoldenLineNri {
             this.msaa = args.vrSim || args.vr ? 1 : args.msaa;
             this.stereo = args.vrSim || args.vr;
             this.vr = args.vr;
+            this.cameraman.holdTrackside = args.vr;
             for (let i = 0; i < 22; i++) {
                 this.xrViewFloats.push(<f32>0.0);
             }
@@ -2041,9 +2046,9 @@ namespace GoldenLineNri {
             let anchorAt = copyNumbers(eye);
             if (this.vrSimSeat) {
                 // the window seat, carried by the coach without its roll
-                this.seatAnchor.update(this.train.vehicleMatrix(SeatAnchor.coach()));
-                anchor = this.seatAnchor.orientation();
-                anchorAt = this.seatAnchor.position();
+                this.anchor.ride(PLACE_SEAT, this.train.vehicleMatrix(PlaceAnchor.vehicle(PLACE_SEAT)));
+                anchor = this.anchor.orientation();
+                anchorAt = this.anchor.position();
             }
             let head: number[] = [0.0, 0.0, 0.0, 1.0];
             if (this.vrSimHead.length == 2) {
@@ -2082,10 +2087,17 @@ namespace GoldenLineNri {
             }
         }
 
-        // -vrPoseDump: the frame's POSE line: the camera coach's pose (3 x 4 by rows), the head's centre, and the
-        // first eye's right, up and forward, true world (tools/vr_pose_check.py).
+        // The place the player is in (-vr): the running shot's.
+        place(): int {
+            return this.vr ? placeOfShot(this.cameraman.shot) : PLACE_SEAT;
+        }
+
+        // -vrPoseDump: the frame's POSE line: the place's vehicle's pose (the camera coach's at the lineside; 3 x 4 by
+        // rows), the head's centre, the first eye's right, up and forward, true world, the place and the fade
+        // (tools/vr_pose_check.py, tools/vr_places_check.py).
         dumpPose() {
-            const m = this.train.vehicleMatrix(SeatAnchor.coach());
+            const place = this.place();
+            const m = this.train.vehicleMatrix(PlaceAnchor.vehicle(place == PLACE_LINESIDE ? PLACE_SEAT : place));
             const q = this.eyeViews[0].orientation();
             const vectors = [copyNumbers(this.cameraEye), quatRotate(q, [1.0, 0.0, 0.0]), quatRotate(q, [0.0, 1.0, 0.0]), quatRotate(q, [0.0, 0.0, -1.0])];
             let line = `POSE ${this.poseFrame}`;
@@ -2095,12 +2107,14 @@ namespace GoldenLineNri {
             for (const v of vectors) {
                 line += ` ${v[0]} ${v[1]} ${v[2]}`;
             }
+            line += ` ${place} ${this.fadeLevel}`;
             console.log(line);
             this.poseFrame++;
         }
 
         // -vr: the headset's views (in its LOCAL space) recentred once, on the first ones (the head's centre and
-        // heading then map onto the seat's eye), and carried to the window seat in the coach (SeatAnchor).
+        // heading then map onto the place's eye), and carried to the place: the seat, the cab or the lineside
+        // (PlaceAnchor).
         updateXrEyeViews() {
             const f: number[] = [];
             for (let i = 0; i < 22; i++) {
@@ -2111,9 +2125,15 @@ namespace GoldenLineNri {
             if (!this.recentre.done) {
                 this.recentre.set(left, right);
             }
-            this.seatAnchor.update(this.train.vehicleMatrix(SeatAnchor.coach()));
-            const at = this.seatAnchor.position();
-            const turn = this.seatAnchor.orientation();
+            const place = this.place();
+            if (place == PLACE_LINESIDE) {
+                this.cameraman.tracksideStand(this.standing);
+                this.anchor.stand(this.standing);
+            } else {
+                this.anchor.ride(place, this.train.vehicleMatrix(PlaceAnchor.vehicle(place)));
+            }
+            const at = this.anchor.position();
+            const turn = this.anchor.orientation();
             this.eyeViews = [composeView(at, turn, left, this.recentre), composeView(at, turn, right, this.recentre)];
             this.setCentreFromEyes();
             if (this.vrPoseDump) {
