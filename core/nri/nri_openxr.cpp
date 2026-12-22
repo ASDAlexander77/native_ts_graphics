@@ -8,13 +8,14 @@
 // (Nri_CreateDevice, through NriXr_VulkanExtensions), then Nri_XrCreateSession on the device's graphics queue,
 // Nri_XrCreateSwapchain (both eyes in one 2-layer swapchain, its images wrapped as NRI textures), and each frame
 // Nri_XrPollEvents, Nri_XrBeginFrame (wait, begin, locate the views), Nri_XrAcquireImage, rendering into it,
-// Nri_XrReleaseImage, Nri_XrEndFrame. XR_KHR_vulkan_enable (version 1); a LOCAL reference space.
+// Nri_XrReleaseImage, Nri_XrEndFrame; the controllers are read by Nri_XrSyncInput, once a frame. XR_KHR_vulkan_enable (version 1); a LOCAL reference space.
 //
 // The Vulkan binding asks the images to be in VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL when acquired and when
 // released: NriTextureState.ColorAttachment on both sides of the frame's work.
 
 #if defined(_WIN32)
 #define NOMINMAX
+#include <cmath>
 #include <windows.h>
 #define NRI_INTEROP_API __declspec(dllexport)
 #else
@@ -63,6 +64,18 @@ namespace
     // The head's frame changed under the app (LOCAL recentred by the system, or a session begun): its recentre
     // should be made again on the next views (Nri_XrRecentreRequested).
     bool g_RecentreRequested = false;
+
+    // The controllers (CreateInput): the place button and the turn stick, null without them.
+    XrActionSet g_ActionSet = XR_NULL_HANDLE;
+    XrAction g_PlaceAction = XR_NULL_HANDLE;
+    XrAction g_TurnAction = XR_NULL_HANDLE;
+    float g_TurnAxis = 0.0f;
+    // The stick is let go under this much travel (0..1).
+    const float TURN_LET_GO = 0.3f;
+    // The button is down, the stick pushed, as of the last read. Both hold from the start and while the session isn't
+    // focused, so that what is held when the focus comes back does nothing until it is let go.
+    bool g_PlaceHeld = true;
+    bool g_TurnHeld = true;
 
     // the views' recommended size, the swapchain's size and format
     uint32_t g_RecommendedWidth = 0;
@@ -161,6 +174,102 @@ namespace
     bool ViewsLocated(const XrViewState& state)
     {
         return (state.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) && (state.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT);
+    }
+
+    // ---- the controllers
+    XrAction CreateAction(const char* name, const char* localized, XrActionType type, XrResult& result)
+    {
+        XrActionCreateInfo info = { XR_TYPE_ACTION_CREATE_INFO };
+        strncpy(info.actionName, name, XR_MAX_ACTION_NAME_SIZE - 1);
+        strncpy(info.localizedActionName, localized, XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
+        info.actionType = type;
+        XrAction action = XR_NULL_HANDLE;
+        result = Proc<PFN_xrCreateAction>("xrCreateAction")(g_ActionSet, &info, &action);
+        return XR_SUCCEEDED(result) ? action : XR_NULL_HANDLE;
+    }
+
+    void DestroyInput()
+    {
+        if (g_ActionSet != XR_NULL_HANDLE)
+            Proc<PFN_xrDestroyActionSet>("xrDestroyActionSet")(g_ActionSet);
+        g_ActionSet = XR_NULL_HANDLE;
+        g_PlaceAction = XR_NULL_HANDLE;
+        g_TurnAction = XR_NULL_HANDLE;
+        g_TurnAxis = 0.0f;
+    }
+
+    // The action set of the ride, its two actions bound for the controllers known here (the runtime maps others
+    // onto them, and lets the player bind them otherwise), attached to the session.
+    XrResult CreateInput()
+    {
+        auto createSet = Proc<PFN_xrCreateActionSet>("xrCreateActionSet");
+        auto toPath = Proc<PFN_xrStringToPath>("xrStringToPath");
+        auto suggest = Proc<PFN_xrSuggestInteractionProfileBindings>("xrSuggestInteractionProfileBindings");
+        auto attach = Proc<PFN_xrAttachSessionActionSets>("xrAttachSessionActionSets");
+        if (!createSet || !toPath || !suggest || !attach || !Proc<PFN_xrCreateAction>("xrCreateAction")
+            || !Proc<PFN_xrDestroyActionSet>("xrDestroyActionSet") || !Proc<PFN_xrSyncActions>("xrSyncActions")
+            || !Proc<PFN_xrGetActionStateBoolean>("xrGetActionStateBoolean") || !Proc<PFN_xrGetActionStateFloat>("xrGetActionStateFloat"))
+            return XR_ERROR_FUNCTION_UNSUPPORTED;
+        XrActionSetCreateInfo set = { XR_TYPE_ACTION_SET_CREATE_INFO };
+        strncpy(set.actionSetName, "ride", XR_MAX_ACTION_SET_NAME_SIZE - 1);
+        strncpy(set.localizedActionSetName, "The ride", XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE - 1);
+        XrResult result = createSet(g_Instance, &set, &g_ActionSet);
+        if (XR_FAILED(result))
+        {
+            g_ActionSet = XR_NULL_HANDLE;
+            return result;
+        }
+        g_PlaceAction = CreateAction("change_place", "Change place", XR_ACTION_TYPE_BOOLEAN_INPUT, result);
+        if (XR_FAILED(result))
+            return result;
+        g_TurnAction = CreateAction("turn", "Turn", XR_ACTION_TYPE_FLOAT_INPUT, result);
+        if (XR_FAILED(result))
+            return result;
+
+        // (the right hand's inputs)
+        struct Profile
+        {
+            const char* profile;
+            const char* place;
+            const char* turn;
+        };
+        const Profile profiles[] = {
+            { "/interaction_profiles/oculus/touch_controller", "a/click", "thumbstick/x" },
+            { "/interaction_profiles/valve/index_controller", "a/click", "thumbstick/x" },
+            { "/interaction_profiles/htc/vive_controller", "menu/click", "trackpad/x" },
+            { "/interaction_profiles/khr/simple_controller", "select/click", nullptr },
+        };
+        bool any = false;
+        for (const Profile& profile : profiles)
+        {
+            XrActionSuggestedBinding bindings[2] = {};
+            uint32_t count = 0;
+            for (int k = 0; k < 2; k++)
+            {
+                const char* input = k == 0 ? profile.place : profile.turn;
+                if (!input)
+                    continue;
+                bindings[count].action = k == 0 ? g_PlaceAction : g_TurnAction;
+                if (XR_SUCCEEDED(toPath(g_Instance, (std::string("/user/hand/right/input/") + input).c_str(), &bindings[count].binding)))
+                    count++;
+            }
+            XrInteractionProfileSuggestedBinding suggested = { XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING };
+            suggested.countSuggestedBindings = count;
+            suggested.suggestedBindings = bindings;
+            XrResult suggestedResult = toPath(g_Instance, profile.profile, &suggested.interactionProfile);
+            if (XR_SUCCEEDED(suggestedResult))
+                suggestedResult = suggest(g_Instance, &suggested);
+            if (XR_SUCCEEDED(suggestedResult))
+                any = true;
+            else
+                result = suggestedResult;
+        }
+        if (!any)
+            return result;
+        XrSessionActionSetsAttachInfo info = { XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO };
+        info.countActionSets = 1;
+        info.actionSets = &g_ActionSet;
+        return attach(g_Session, &info);
     }
 
     void DestroySwapchain()
@@ -395,6 +504,13 @@ extern "C"
             Fail("no LOCAL space", result);
             return 0;
         }
+        // the controllers: the session goes on without them
+        result = CreateInput();
+        if (XR_FAILED(result))
+        {
+            printf("OpenXR: no controller input (%s)\n", ResultString(result).c_str());
+            DestroyInput();
+        }
         return 1;
     }
 
@@ -564,6 +680,46 @@ extern "C"
         return g_ExitRequested ? 1 : 0;
     }
 
+    // The controllers, read once a frame: 1 when the place button went down since the last read, else 0 (0 too
+    // while the session isn't focused, or without controllers).
+    NRI_INTEROP_API int Nri_XrSyncInput()
+    {
+        g_TurnAxis = 0.0f;
+        if (g_ActionSet == XR_NULL_HANDLE || g_Session == XR_NULL_HANDLE)
+            return 0;
+        XrActiveActionSet active = { g_ActionSet, XR_NULL_PATH };
+        XrActionsSyncInfo sync = { XR_TYPE_ACTIONS_SYNC_INFO };
+        sync.countActiveActionSets = 1;
+        sync.activeActionSets = &active;
+        if (Proc<PFN_xrSyncActions>("xrSyncActions")(g_Session, &sync) != XR_SUCCESS)
+        {
+            g_PlaceHeld = g_TurnHeld = true;
+            return 0;
+        }
+        XrActionStateGetInfo get = { XR_TYPE_ACTION_STATE_GET_INFO };
+        get.action = g_TurnAction;
+        XrActionStateFloat turn = { XR_TYPE_ACTION_STATE_FLOAT };
+        if (XR_SUCCEEDED(Proc<PFN_xrGetActionStateFloat>("xrGetActionStateFloat")(g_Session, &get, &turn)) && turn.isActive)
+        {
+            g_TurnHeld = g_TurnHeld && fabsf(turn.currentState) > TURN_LET_GO;
+            g_TurnAxis = g_TurnHeld ? 0.0f : turn.currentState;
+        }
+        get.action = g_PlaceAction;
+        XrActionStateBoolean place = { XR_TYPE_ACTION_STATE_BOOLEAN };
+        if (XR_FAILED(Proc<PFN_xrGetActionStateBoolean>("xrGetActionStateBoolean")(g_Session, &get, &place)))
+            return 0;
+        const bool down = place.isActive && place.currentState;
+        const bool pressed = down && !g_PlaceHeld;
+        g_PlaceHeld = down;
+        return pressed ? 1 : 0;
+    }
+
+    // The turn stick as Nri_XrSyncInput read it: -1 full left to 1 full right, 0 without one.
+    NRI_INTEROP_API float Nri_XrTurnAxis()
+    {
+        return g_TurnAxis;
+    }
+
     // A frame: waits for the runtime's pace, begins it and locates both views at its display time. Returns 1
     // when it should be rendered (the views known); 0 otherwise, the frame still to be ended (Nri_XrEndFrame 0).
     // -1 when no frame was begun (the session isn't running, or the wait failed): nothing to end.
@@ -681,6 +837,7 @@ extern "C"
     NRI_INTEROP_API void Nri_XrDestroy()
     {
         DestroySwapchain();
+        DestroyInput();
         if (g_Space != XR_NULL_HANDLE)
         {
             Proc<PFN_xrDestroySpace>("xrDestroySpace")(g_Space);

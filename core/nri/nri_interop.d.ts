@@ -667,6 +667,11 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // 1 once after the head's frame changed under the app (LOCAL recentred by the system, the session begun again):
 // the app's recentre is to be made again on the next views.
 @nodrops declare function Nri_XrRecentreRequested(): int;
+// The controllers, read once a frame: 1 when the place button (the right A) went down since the last read, else
+// 0; 0 while the session isn't focused, or without controllers.
+@nodrops declare function Nri_XrSyncInput(): int;
+// The turn stick (the right one, left to right) as Nri_XrSyncInput read it: -1 to 1.
+@nodrops declare function Nri_XrTurnAxis(): f32;
 // A frame waited for, begun and its views located: 1 render it; 0 don't (end it with 0); -1 none begun.
 @nodrops declare function Nri_XrBeginFrame(): int;
 // The frame's views into dst[0..21]: per eye (left, right) position (3), orientation (x y z w), angles left,

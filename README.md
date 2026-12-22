@@ -43,6 +43,13 @@ build/bin/rt_particles.exe -vk
 `-dx12`, `-vk` (and `-dx11` where an example supports it) pick the graphics API, `-debug` enables
 the debug and validation layers.
 
+To ride [The Golden Line in VR](docs/golden_line_vr.md) on a PC headset, start SteamVR (or another OpenXR
+runtime), build the `release` preset and run:
+
+```
+build-release/bin/golden_line_nri_vr.exe -vk -vr -desktop -scale 1
+```
+
 More presets add [DLSS and DLSS 5](docs/dlss.md), the [RTX SDK samples](docs/rtx_samples.md) and
 [Android](docs/android.md). Some examples need [external assets](docs/external_assets.md).
 
@@ -65,7 +72,7 @@ More presets add [DLSS and DLSS 5](docs/dlss.md), the [RTX SDK samples](docs/rtx
 | [DLSS and DLSS 5](docs/dlss.md) | building with them, their switches, pictures with DLSS 5 off and on |
 | [RTX SDK samples](docs/rtx_samples.md) | `rtxcr_pathtracer`, `rtxcr_raster`, `rtxpt`, `rtxmg_demo`, `rtxdi_minimal`, `streamline_demo` |
 | [The Golden Line's RTX showcase](docs/golden_line_rtx.md) | `golden_line -rtx`: switches, how it works, its cost, the portable path for AMD |
-| [The Golden Line in VR](docs/golden_line_vr.md) | `golden_line_nri_vr`: both eyes in one multiview pass, `-vrSim` on the desktop, the road to the Quest 3 |
+| [The Golden Line in VR](docs/golden_line_vr.md) | `golden_line_nri_vr`: both eyes in one multiview pass, in a PC headset through SteamVR, the controls, `-vrSim` on the desktop, the road to the Quest 3 |
 | [How the TypeScript build works](docs/build_system.md) | the CMake `TSLANG` language, the JIT, compiler flags, memory models |
 | [Calling NVRHI directly](docs/nvrhi_direct.md) | `core/nvrhi.ts`: NVRHI's C++ interfaces called from TypeScript |
 | [Android](docs/android.md) | what to install, building, testing and running on a device or emulator |

@@ -61,6 +61,20 @@ export class Recentre {
         this.yaw = quatYaw(left.orientation());
         this.done = true;
     }
+
+    /**
+     * Turns the view by angle (radians, positive to the left) about the head, which stays where it is: the yaw
+     * recentred by that much less, and the centre moved so that the head's place from it comes out the same.
+     */
+    turn(left: EyeView, right: EyeView, angle: number) {
+        const hx = (left.px + right.px) * 0.5;
+        const hz = (left.pz + right.pz) * 0.5;
+        const from = quatRotate(quatYawOf(-this.yaw), [hx - this.cx, 0.0, hz - this.cz]);
+        this.yaw -= angle;
+        const back = quatRotate(quatYawOf(this.yaw), from);
+        this.cx = hx - back[0];
+        this.cz = hz - back[2];
+    }
 }
 
 /** q * r (Hamilton product, x y z w). */

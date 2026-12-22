@@ -6,7 +6,7 @@ namespace OpenXrNri {
     // OpenXR with NRI (core/nri/nri_openxr.cpp): the instance before the device (which then gets the Vulkan
     // extensions the runtime needs), the session on the device's graphics queue, one 2-layer swapchain for both
     // eyes, and each frame the left eye cleared red and the right green into the headset. What
-    // golden_line_nri_vr's -vr stands on. -test reads both layers of the last frame rendered back; without a
+    // golden_line_nri_vr's -vr stands on. The controllers' button and stick are said on the console. -test reads both layers of the last frame rendered back; without a
     // runtime or a headset it says why (OpenXR: ...) and exits as SKIPPED.
 
     const TEST_FRAMES = 30;
@@ -19,6 +19,8 @@ namespace OpenXrNri {
     const TEST_SKIPPED = 77;
     const WINDOW_TITLE = "NRI Example: OpenXR";
     const EYES = 2;
+    // the turn stick pushed: past this, either way
+    const STICK_PUSHED = 0.7;
 
     let retainedInitializeCallbacks: NriInitializeCallback[] = [];
     let retainedFrameCallbacks: NriFrameCallback[] = [];
@@ -55,6 +57,8 @@ namespace OpenXrNri {
         // turns of the loop in a row with no frame begun (the session not running yet)
         private idle: int = 0;
         private exitLogged = false;
+        // which way the turn stick was pushed at the last frame: -1 left, 1 right, 0 neither
+        private pushed: int = 0;
 
         constructor(private sample: NriSample) {
         }
@@ -145,6 +149,19 @@ namespace OpenXrNri {
             this.frames.wait(frameIndex);
         }
 
+        // The controllers: a press of the place button and a push of the turn stick, each said once.
+        logInput() {
+            if (Nri.xrSyncInput() != 0) {
+                console.log("Input: button");
+            }
+            const axis = Nri.xrTurnAxis();
+            const pushed: int = axis > STICK_PUSHED ? 1 : axis < -STICK_PUSHED ? -1 : 0;
+            if (pushed != this.pushed && pushed != 0) {
+                console.log(pushed > 0 ? "Input: turn right" : "Input: turn left");
+            }
+            this.pushed = pushed;
+        }
+
         renderFrame(frameIndex: int) {
             Nri.xrPollEvents();
             if (Nri.xrExitRequested() != 0) {
@@ -167,6 +184,7 @@ namespace OpenXrNri {
                 }
             } else {
                 this.idle = 0;
+                this.logInput();
             }
             if (begun == 1) {
                 const index = Nri.xrAcquireImage();

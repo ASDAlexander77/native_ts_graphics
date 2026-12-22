@@ -1836,6 +1836,17 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(openxr_nri.stub_exit.vk PROPERTIES LABELS vk TIMEOUT 60
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;exit_frame=20"
         PASS_REGULAR_EXPRESSION "OpenXR: the runtime asked the app to exit" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    # The controllers: a scripted press of the place button and two pushes of the turn stick reach the app; a
+    # runtime that gives no input leaves the session working.
+    add_test(NAME openxr_nri.stub_input.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -hiddenWindow 100000
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_input.vk PROPERTIES LABELS vk TIMEOUT 60
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;press=20\\;turn=40,-80\\;exit_frame=130"
+        PASS_REGULAR_EXPRESSION "Input: button[^I]*Input: turn right[^I]*Input: turn left" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    add_test(NAME openxr_nri.stub_no_input.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_no_input.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;no_input=1"
+        PASS_REGULAR_EXPRESSION "OpenXR: no controller input.*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
 endif()
 
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
@@ -1967,6 +1978,41 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(golden_line_nri_vr.vr_stub_profile.vk PROPERTIES LABELS vk TIMEOUT 600
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
         PASS_REGULAR_EXPRESSION "Profile: frame" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    # The places (tools/vr_places_check.py, on the stub): <name> <the stub's script> <the checker's arguments> <the
+    # example's>
+    function(add_vr_places_test name script expect)
+        add_test(NAME golden_line_nri_vr.${name}.vk
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_places_check.py" $<TARGET_FILE:golden_line_nri_vr>
+                ${expect} -- -vk -vr -nosound -vrPoseDump ${ARGN}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        string(REPLACE ";" "\\;" script "${script}")
+        set_tests_properties(golden_line_nri_vr.${name}.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 600
+            ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=${script}")
+    endfunction()
+    # (each place, held)
+    add_vr_places_test(vr_stub_cab "ready_ms=200" "--expect=1" -hiddenWindow 300 -shot cab)
+    add_vr_places_test(vr_stub_lineside "ready_ms=200" "--expect=2" -hiddenWindow 300 -shot trackside)
+    # (the right stick pushed right twice, then left: 30 degrees each, about the head)
+    add_vr_places_test(vr_stub_turn "ready_ms=200;turn=60,120,-180" "--expect=0;--turns=-30,-30,30" -hiddenWindow 260)
+    # (the button: through the places and back; pressed again inside the fade, ignored; the focus lost inside the
+    # fade; the system's recentre in the cab, the player back in the cab; the train gone by at the lineside, the player
+    # set down ahead of it; -vrFade 0: black, every pixel)
+    add_vr_places_test(vr_stub_places "ready_ms=200;press=60,200,340" "--expect=0,1,2,0" -hiddenWindow 700)
+    add_vr_places_test(vr_stub_press_twice "ready_ms=200;press=20,26" "--expect=0,1" -hiddenWindow 200)
+    add_vr_places_test(vr_stub_fade_unfocus "ready_ms=200;press=60;unfocus_frame=66;refocus_frame=120" "--expect=0,1;--held=68,119" -hiddenWindow 260)
+    # (the button and the stick held while the focus comes back: nothing until they are let go; the train standing in
+    # a tunnel, the lineside asked for: the train sent on to where one can stand; -trainz there, which never sends it
+    # on: the view comes back all the same)
+    add_vr_places_test(vr_stub_held "ready_ms=200;turn=110;press=116;unfocus_frame=60;refocus_frame=118" "--expect=0" -hiddenWindow 260)
+    add_vr_places_test(vr_stub_standing "ready_ms=200;press=60" "--expect=1,2;--standing;--sent=150" -hiddenWindow 700 -shot cab -base 7350 -speed 0)
+    add_vr_places_test(vr_stub_never_there "ready_ms=200;press=20" "--expect=2,0;--standing" -hiddenWindow 1200 -shot trackside -trainz 7350)
+    add_vr_places_test(vr_stub_cab_recentre "ready_ms=200;press=60;recentre_frame=200" "--expect=0,1" -hiddenWindow 300)
+    add_vr_places_test(vr_stub_passed "ready_ms=200" "--expect=2;--jumps=1" -hiddenWindow 1200 -shot trackside -speed 36)
+    add_test(NAME golden_line_nri_vr.vr_black.vk COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -test -vrFade 0
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_black.vk PROPERTIES LABELS vk TIMEOUT 300
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
+        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
 endif()
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.
