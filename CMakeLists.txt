@@ -1836,6 +1836,17 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(openxr_nri.stub_exit.vk PROPERTIES LABELS vk TIMEOUT 60
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;exit_frame=20"
         PASS_REGULAR_EXPRESSION "OpenXR: the runtime asked the app to exit" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    # The controllers: a scripted press of the place button and two pushes of the turn stick reach the app; a
+    # runtime that gives no input leaves the session working.
+    add_test(NAME openxr_nri.stub_input.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -hiddenWindow 100000
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_input.vk PROPERTIES LABELS vk TIMEOUT 60
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;press=20\\;turn=40,-80\\;exit_frame=130"
+        PASS_REGULAR_EXPRESSION "Input: button[^I]*Input: turn right[^I]*Input: turn left" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    add_test(NAME openxr_nri.stub_no_input.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_no_input.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;no_input=1"
+        PASS_REGULAR_EXPRESSION "OpenXR: no controller input.*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
 endif()
 
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of

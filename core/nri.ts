@@ -306,6 +306,19 @@ export class Nri {
         return Nri_XrSwapchainFormat();
     }
 
+    // The controllers, read once a frame: 1 when the place button (the right A) went down since the last read, else
+    // 0; 0 while the session isn't focused, or without controllers.
+    // (Nri_XrSyncInput)
+    static xrSyncInput(): int {
+        return Nri_XrSyncInput();
+    }
+
+    // The turn stick (the right one, left to right) as Nri_XrSyncInput read it: -1 to 1.
+    // (Nri_XrTurnAxis)
+    static xrTurnAxis(): f32 {
+        return Nri_XrTurnAxis();
+    }
+
     // The frame's views into dst[0..21]: per eye (left, right) position (3), orientation (x y z w), angles left,
     // right, up, down (radians).
     // (Nri_XrViews)

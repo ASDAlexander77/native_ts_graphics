@@ -13,11 +13,15 @@
 //                        head's pose in LOCAL jumps (moved 0.4 m right, 0.3 m forward, turned 40 degrees left)
 //   exit_frame=<n>       after n frames ended, the runtime asks the app to exit: VISIBLE, SYNCHRONIZED,
 //                        STOPPING; then, after xrEndSession, IDLE and EXITING
+//   press=<n>[,<n>...]   the right hand's button is down for the 5 frames after n frames ended
+//   turn=<n>[,-<n>...]   the right hand's stick is full right (-n: full left) for the 30 frames after n frames ended
+//   no_input=1           xrCreateActionSet fails (a runtime without controller input)
 // The head starts off LOCAL's origin, turned (0.1, 0.05, -0.08 m, 25 degrees left), as a real head is.
 // The eyes are 0.063 m apart with Quest-like asymmetric angles.
 //
 // Each misuse (a frame begun outside a running session, a frame begun twice or ended unbegun, an image
-// released unwaited, a projection view not matching the views located, xrEndSession not in STOPPING) is
+// released unwaited, a projection view not matching the views located, xrEndSession not in STOPPING, bindings
+// suggested or action sets attached after the attaching, an action read unsynced) is
 // printed at once as "OpenXR stub: misuse: ..."; at xrDestroyInstance it prints
 // "OpenXR stub: frames <ended> (layers <with a projection>), misuse <count>".
 
@@ -56,7 +60,29 @@ namespace
         int refocusFrame = -1;
         int recentreFrame = -1;
         int exitFrame = -1;
+        std::vector<int> presses;
+        std::vector<int> turns;
+        bool noInput = false;
     };
+
+    // How long a scripted press and a scripted push of the stick last, in frames.
+    const int PRESS_FRAMES = 5;
+    const int TURN_FRAMES = 30;
+
+    std::vector<int> ReadList(const std::string& text)
+    {
+        std::vector<int> list;
+        size_t start = 0;
+        while (start < text.size())
+        {
+            size_t end = text.find(',', start);
+            if (end == std::string::npos)
+                end = text.size();
+            list.push_back(atoi(text.substr(start, end - start).c_str()));
+            start = end + 1;
+        }
+        return list;
+    }
 
     Script ReadScript()
     {
@@ -85,6 +111,12 @@ namespace
                     s.recentreFrame = value;
                 else if (key == "exit_frame")
                     s.exitFrame = value;
+                else if (key == "press")
+                    s.presses = ReadList(pair.substr(eq + 1));
+                else if (key == "turn")
+                    s.turns = ReadList(pair.substr(eq + 1));
+                else if (key == "no_input")
+                    s.noInput = value != 0;
                 else
                     fprintf(stderr, "OpenXR stub: unknown script key %s\n", key.c_str());
             }
@@ -120,6 +152,19 @@ namespace
     bool g_Recentred = false;
     XrTime g_DisplayTime = 0;
     XrFovf g_LocatedFov[2] = {};
+
+    // the controllers' actions: the set attached, the states as of the last xrSyncActions
+    Object g_ActionSetObject = { 5 };
+    Object g_ButtonObject = { 6 };
+    Object g_StickObject = { 7 };
+    std::vector<std::string> g_Paths;
+    bool g_ActionsAttached = false;
+    bool g_ActionsSynced = false;
+    bool g_ActionsActive = false;
+    bool g_ButtonDown = false;
+    bool g_ButtonChanged = false;
+    float g_Stick = 0.0f;
+    bool g_StickChanged = false;
 
     // the swapchain's images, which acquired (-1: none), waited for
     int g_Acquired = -1;
@@ -784,6 +829,130 @@ namespace
         return XR_SUCCESS;
     }
 
+    // ---- the controllers: one action set with a boolean and a float action, both the right hand's
+    XrResult XRAPI_CALL StringToPath(XrInstance, const char* text, XrPath* path)
+    {
+        for (size_t i = 0; i < g_Paths.size(); i++)
+        {
+            if (g_Paths[i] == text)
+            {
+                *path = i + 1;
+                return XR_SUCCESS;
+            }
+        }
+        g_Paths.push_back(text);
+        *path = g_Paths.size();
+        return XR_SUCCESS;
+    }
+
+    XrResult XRAPI_CALL CreateActionSet(XrInstance, const XrActionSetCreateInfo*, XrActionSet* set)
+    {
+        if (g_Script.noInput)
+            return XR_ERROR_RUNTIME_FAILURE;
+        *set = reinterpret_cast<XrActionSet>(&g_ActionSetObject);
+        return XR_SUCCESS;
+    }
+
+    XrResult XRAPI_CALL DestroyActionSet(XrActionSet)
+    {
+        return XR_SUCCESS;
+    }
+
+    XrResult XRAPI_CALL CreateAction(XrActionSet, const XrActionCreateInfo* info, XrAction* action)
+    {
+        if (g_ActionsAttached)
+        {
+            Misuse("xrCreateAction after the action set was attached");
+            return XR_ERROR_ACTIONSETS_ALREADY_ATTACHED;
+        }
+        if (info->actionType == XR_ACTION_TYPE_BOOLEAN_INPUT)
+            *action = reinterpret_cast<XrAction>(&g_ButtonObject);
+        else if (info->actionType == XR_ACTION_TYPE_FLOAT_INPUT)
+            *action = reinterpret_cast<XrAction>(&g_StickObject);
+        else
+            return XR_ERROR_VALIDATION_FAILURE;
+        return XR_SUCCESS;
+    }
+
+    XrResult XRAPI_CALL SuggestInteractionProfileBindings(XrInstance, const XrInteractionProfileSuggestedBinding* suggested)
+    {
+        if (g_ActionsAttached)
+        {
+            Misuse("xrSuggestInteractionProfileBindings after the action set was attached");
+            return XR_ERROR_ACTIONSETS_ALREADY_ATTACHED;
+        }
+        for (uint32_t i = 0; i < suggested->countSuggestedBindings; i++)
+        {
+            const XrPath path = suggested->suggestedBindings[i].binding;
+            if (path == XR_NULL_PATH || path > g_Paths.size() || g_Paths[path - 1].rfind("/user/hand/right/input/", 0) != 0)
+                Misuse("a suggested binding isn't one of the right hand's inputs");
+        }
+        return XR_SUCCESS;
+    }
+
+    XrResult XRAPI_CALL AttachSessionActionSets(XrSession, const XrSessionActionSetsAttachInfo*)
+    {
+        if (g_ActionsAttached)
+        {
+            Misuse("xrAttachSessionActionSets twice");
+            return XR_ERROR_ACTIONSETS_ALREADY_ATTACHED;
+        }
+        g_ActionsAttached = true;
+        return XR_SUCCESS;
+    }
+
+    XrResult XRAPI_CALL SyncActions(XrSession, const XrActionsSyncInfo*)
+    {
+        if (!g_ActionsAttached)
+        {
+            Misuse("xrSyncActions without an attached action set");
+            return XR_ERROR_ACTIONSET_NOT_ATTACHED;
+        }
+        g_ActionsSynced = true;
+        g_ActionsActive = g_State == XR_SESSION_STATE_FOCUSED;
+        bool down = false;
+        float stick = 0.0f;
+        if (g_ActionsActive)
+        {
+            for (int n : g_Script.presses)
+                down = down || (g_FramesEnded >= n && g_FramesEnded < n + PRESS_FRAMES);
+            for (int n : g_Script.turns)
+                if (g_FramesEnded >= abs(n) && g_FramesEnded < abs(n) + TURN_FRAMES)
+                    stick = n < 0 ? -1.0f : 1.0f;
+        }
+        g_ButtonChanged = down != g_ButtonDown;
+        g_ButtonDown = down;
+        g_StickChanged = stick != g_Stick;
+        g_Stick = stick;
+        return g_ActionsActive ? XR_SUCCESS : XR_SESSION_NOT_FOCUSED;
+    }
+
+    XrResult XRAPI_CALL GetActionStateBoolean(XrSession, const XrActionStateGetInfo* info, XrActionStateBoolean* state)
+    {
+        if (!g_ActionsSynced)
+            Misuse("xrGetActionStateBoolean before xrSyncActions");
+        if (info->action != reinterpret_cast<XrAction>(&g_ButtonObject))
+            return XR_ERROR_ACTION_TYPE_MISMATCH;
+        state->isActive = g_ActionsActive ? XR_TRUE : XR_FALSE;
+        state->currentState = g_ActionsActive && g_ButtonDown ? XR_TRUE : XR_FALSE;
+        state->changedSinceLastSync = g_ActionsActive && g_ButtonChanged ? XR_TRUE : XR_FALSE;
+        state->lastChangeTime = Now();
+        return XR_SUCCESS;
+    }
+
+    XrResult XRAPI_CALL GetActionStateFloat(XrSession, const XrActionStateGetInfo* info, XrActionStateFloat* state)
+    {
+        if (!g_ActionsSynced)
+            Misuse("xrGetActionStateFloat before xrSyncActions");
+        if (info->action != reinterpret_cast<XrAction>(&g_StickObject))
+            return XR_ERROR_ACTION_TYPE_MISMATCH;
+        state->isActive = g_ActionsActive ? XR_TRUE : XR_FALSE;
+        state->currentState = g_ActionsActive ? g_Stick : 0.0f;
+        state->changedSinceLastSync = g_ActionsActive && g_StickChanged ? XR_TRUE : XR_FALSE;
+        state->lastChangeTime = Now();
+        return XR_SUCCESS;
+    }
+
     XrResult XRAPI_CALL GetInstanceProcAddr(XrInstance instance, const char* name, PFN_xrVoidFunction* function);
 
     struct Entry
@@ -823,6 +992,15 @@ namespace
         STUB_ENTRY("xrWaitSwapchainImage", WaitSwapchainImage),
         STUB_ENTRY("xrReleaseSwapchainImage", ReleaseSwapchainImage),
         STUB_ENTRY("xrEndFrame", EndFrame),
+        STUB_ENTRY("xrStringToPath", StringToPath),
+        STUB_ENTRY("xrCreateActionSet", CreateActionSet),
+        STUB_ENTRY("xrDestroyActionSet", DestroyActionSet),
+        STUB_ENTRY("xrCreateAction", CreateAction),
+        STUB_ENTRY("xrSuggestInteractionProfileBindings", SuggestInteractionProfileBindings),
+        STUB_ENTRY("xrAttachSessionActionSets", AttachSessionActionSets),
+        STUB_ENTRY("xrSyncActions", SyncActions),
+        STUB_ENTRY("xrGetActionStateBoolean", GetActionStateBoolean),
+        STUB_ENTRY("xrGetActionStateFloat", GetActionStateFloat),
     };
 #undef STUB_ENTRY
 
