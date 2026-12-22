@@ -157,7 +157,8 @@ namespace GoldenLineNri {
         // -vrPoseDump: a POSE line a frame (tools/vr_pose_check.py)
         vrSimSeat = false;
         vrPoseDump = false;
-        // -vr: in an OpenXR headset (Vulkan): the window seat, the head tracked, both eyes in one multiview pass into
+        // -vr: in an OpenXR headset (Vulkan): the window seat, the cab or the lineside (the controller's button, or
+        // the keys 4, C and 2; -shot for the first), the head tracked, both eyes in one multiview pass into
         // the headset's 2-layer swapchain, at -scale (0.6 by default) of its recommended size, with -mobile's
         // settings unless -desktop is given; no HUD or panel, the window left unpresented. On Android (the Quest
         // 3 APK) on by default: -novr for the flat ride on the panel
@@ -2691,12 +2692,46 @@ namespace GoldenLineNri {
             }
         }
 
+        // -vr's keys: 4 the window seat, C the driver's cab, 2 the lineside (through the fade, as the controller's
+        // button), M the sound, W/S the throttle while held.
+        pollVrInput(dt: number) {
+            const sample = this.sample;
+            if (sample.isKeyToggled(NriKey.Digit4) != 0) {
+                this.requestPlace(PLACE_SEAT);
+            }
+            if (sample.isKeyToggled(NriKey.C) != 0) {
+                this.requestPlace(PLACE_CAB);
+            }
+            if (sample.isKeyToggled(NriKey.Digit2) != 0) {
+                this.requestPlace(PLACE_LINESIDE);
+            }
+            if (sample.isKeyToggled(NriKey.M) != 0 && this.sound.state != SOUND_NONE) {
+                this.sound.toggleMute();
+            }
+            const throttle = (sample.isKeyPressed(NriKey.W) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.S) != 0 ? 1.0 : 0.0);
+            if (throttle != 0.0) {
+                this.setSpeed(this.trainSpeed + throttle * THROTTLE * dt);
+            }
+        }
+
+        // A place asked for by its key: nothing when the player is there already.
+        requestPlace(place: int) {
+            if (place != this.place()) {
+                this.fade.request(place);
+            }
+        }
+
         // The original's keys (controls.js, the Donut example's onKey): 1-5 the cameras, C into the driver's cab
         // and back out to the drone, D director mode, W/S the throttle while held (7.5 m/s every second); and
         // dragging with the left button (or a finger) looks about (onMouseButton/onMousePos: 0.0023 and
         // 0.0021 radians a pixel, from the cursor's first move after the press).
+        // With -vr the places' keys alone (pollVrInput).
         pollInput(dt: number) {
             const sample = this.sample;
+            if (this.vr) {
+                this.pollVrInput(dt);
+                return;
+            }
             const hud = this.hud;
             for (let k = 0; k < GL_SHOT_KEYS.length; k++) {
                 if (sample.isKeyToggled(GL_SHOT_KEYS[k]) != 0) {
