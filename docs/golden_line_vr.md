@@ -6,9 +6,8 @@
 standalone VR app for the Meta Quest 3. Stage 1 renders the scene for two eyes in one multiview pass,
 checked on the desktop with `-vrSim`. Stage 2 puts it in a headset through OpenXR: `-vr`, the head tracked,
 and an APK for the Quest 3. Stage 3 adds the controllers: a button goes between the window seat, the driver's
-cab and the lineside, and a stick turns the view. The window seat has run on a PC headset through SteamVR
-(2026-12-22). The controllers have only been tested on a scripted runtime so far, and the APK has not run on a
-Quest yet: see the [headset checklist](#headset-checklist). The designs are in
+cab and the lineside, and a stick turns the view. It has run on a PC headset through SteamVR,
+controllers included (2026-12-22). The APK has not run on a Quest yet: see the [headset checklist](#headset-checklist). The designs are in
 [2026-12-19-golden-line-nri-vr-design.md](superpowers/specs/2026-12-19-golden-line-nri-vr-design.md) and, for
 SteamVR, the controllers and the places,
 [2026-12-22-golden-line-steamvr-design.md](superpowers/specs/2026-12-22-golden-line-steamvr-design.md).
