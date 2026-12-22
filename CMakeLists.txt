@@ -1994,6 +1994,19 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     add_vr_places_test(vr_stub_lineside "ready_ms=200" "--expect=2" -hiddenWindow 300 -shot trackside)
     # (the right stick pushed right twice, then left: 30 degrees each, about the head)
     add_vr_places_test(vr_stub_turn "ready_ms=200;turn=60,120,-180" "--expect=0;--turns=-30,-30,30" -hiddenWindow 260)
+    # (the button: through the places and back; pressed again inside the fade, ignored; the focus lost inside the
+    # fade; the system's recentre in the cab, the player back in the cab; the train gone by at the lineside, the player
+    # set down ahead of it; -vrFade 0: black, every pixel)
+    add_vr_places_test(vr_stub_places "ready_ms=200;press=60,200,340" "--expect=0,1,2,0" -hiddenWindow 700)
+    add_vr_places_test(vr_stub_press_twice "ready_ms=200;press=20,26" "--expect=0,1" -hiddenWindow 200)
+    add_vr_places_test(vr_stub_fade_unfocus "ready_ms=200;press=60;unfocus_frame=66;refocus_frame=120" "--expect=0,1" -hiddenWindow 260)
+    add_vr_places_test(vr_stub_cab_recentre "ready_ms=200;press=60;recentre_frame=200" "--expect=0,1" -hiddenWindow 300)
+    add_vr_places_test(vr_stub_passed "ready_ms=200" "--expect=2;--jumps=1" -hiddenWindow 1200 -shot trackside -speed 36)
+    add_test(NAME golden_line_nri_vr.vr_black.vk COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -test -vrFade 0
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_black.vk PROPERTIES LABELS vk TIMEOUT 300
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
+        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
 endif()
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.

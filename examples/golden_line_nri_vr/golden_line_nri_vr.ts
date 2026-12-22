@@ -19,8 +19,8 @@ import { NriBirds } from "./golden_line_nri_vr_birds";
 import { NriMotes } from "./golden_line_nri_vr_motes";
 import { NriHud } from "./golden_line_nri_vr_hud";
 import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "./golden_line_nri_vr_multiview";
-import { PlaceAnchor, PLACE_CAB, PLACE_LINESIDE, PLACE_SEAT, placeOfShot, placeShot } from "./golden_line_nri_vr_anchor";
-import { SnapTurn } from "./golden_line_nri_vr_places";
+import { PlaceAnchor, PLACES, PLACE_CAB, PLACE_LINESIDE, PLACE_SEAT, placeOfShot, placeShot } from "./golden_line_nri_vr_anchor";
+import { PlaceFade, SnapTurn } from "./golden_line_nri_vr_places";
 import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatRotate, quatYawOf, quatPitchOf } from "./golden_line_nri_vr_eyes";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_line_sound";
 import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
@@ -162,6 +162,9 @@ namespace GoldenLineNri {
         // settings unless -desktop is given; no HUD or panel, the window left unpresented. On Android (the Quest
         // 3 APK) on by default: -novr for the flat ride on the panel
         vr = Nri.isMobile() != 0;
+        // -vrFade <0..1>: -vr's view held at that much of its brightness (0: black; -test then wants every pixel
+        // black); -1: not given
+        vrFade = -1.0;
         // (-desktop given: -vr keeps the full settings)
         desktop = false;
 
@@ -197,6 +200,7 @@ namespace GoldenLineNri {
             sample.addExampleOptionWithValues("-vrSimHead", 2);
             sample.addExampleOption("-vrSimSeat");
             sample.addExampleOption("-vrPoseDump");
+            sample.addExampleOptionWithValues("-vrFade", 1);
             sample.addExampleOption("-vr");
             sample.addExampleOption("-novr");
             for (let i = 1; i < argc; i++) {
@@ -254,6 +258,9 @@ namespace GoldenLineNri {
                     this.vrSimSeat = true;
                 } else if (arg == "-vrPoseDump") {
                     this.vrPoseDump = true;
+                } else if (arg == "-vrFade" && i + 1 < argc) {
+                    this.vrFade = Math.min(1.0, Math.max(0.0, parseFloat(Nri.getArg(argc, argv, i + 1))));
+                    i++;
                 } else if (arg == "-vrSimHead" && i + 2 < argc) {
                     this.vrSimHead = [parseFloat(Nri.getArg(argc, argv, i + 1)), parseFloat(Nri.getArg(argc, argv, i + 2))];
                     i += 2;
@@ -330,6 +337,20 @@ namespace GoldenLineNri {
             return "the sky and the ground are the same";
         }
         return "";
+    }
+
+    // -test -vr -vrFade 0: every pixel black, in both eyes.
+    function checkBlack(pixels: int[]) {
+        if (pixels.length == 0) {
+            return "cannot read the back buffer";
+        }
+        let lit = 0;
+        for (let i = 0; i < pixels.length; i++) {
+            if ((pixels[i] & 0xFFFFFF) != 0) {
+                lit++;
+            }
+        }
+        return lit == 0 ? "" : `-vrFade 0: ${lit} pixels aren't black`;
     }
 
     // -test -vrSim: each eye's half as checkFrame checks a frame; with the eyes the same (-ipd 0, their angles
@@ -466,8 +487,13 @@ namespace GoldenLineNri {
         private xrIdle: int = 0;
         private xrExitLogged = false;
         private poseFrame: int = 0;
-        // -vr: how much of the view shows (1 all, 0 black)
+        // -vr: the change of place, the cameraman's cuts when it was asked for and when the head was last recentred,
+        // how much of the view shows (1 all, 0 black), and -vrFade
+        private fade = new PlaceFade();
+        private fadeCuts: int = 0;
+        private recentredCuts: int = 0;
         private fadeLevel = 1.0;
+        private vrFade = -1.0;
         // the turn stick, and the turn it asked for since the last views (radians, positive to the left)
         private snapTurn = new SnapTurn();
         private turnBy = 0.0;
@@ -676,6 +702,7 @@ namespace GoldenLineNri {
             this.msaa = args.vrSim || args.vr ? 1 : args.msaa;
             this.stereo = args.vrSim || args.vr;
             this.vr = args.vr;
+            this.vrFade = args.vrFade;
             this.cameraman.holdTrackside = args.vr;
             for (let i = 0; i < 22; i++) {
                 this.xrViewFloats.push(<f32>0.0);
@@ -792,7 +819,7 @@ namespace GoldenLineNri {
                 console.log(this.water.describe());
                 const pixels = this.readBack();
                 let failure = this.vr && this.xrRendered == 0 ? "no frame was rendered (the session never ran)" : "";
-                failure = failure != "" ? failure : this.stereo ? checkVrFrame(pixels, this.width, this.height,
+                failure = failure != "" ? failure : this.vr && this.vrFade == 0.0 ? checkBlack(pixels) : this.stereo ? checkVrFrame(pixels, this.width, this.height,
                     this.ipd == 0.0 && this.vrSimFov.length != 8) : checkFrame(pixels, this.width, this.height);
                 if (failure == "" && this.hud.still && !this.hud.photo && !this.director) {
                     failure = checkHud(pixels, this.width, this.height);
@@ -2116,7 +2143,7 @@ namespace GoldenLineNri {
             this.poseFrame++;
         }
 
-        // -vr: the headset's views (in its LOCAL space) recentred once, on the first ones (the head's centre and
+        // -vr: the headset's views (in its LOCAL space) recentred on the first ones (the head's centre and
         // heading then map onto the place's eye), and carried to the place: the seat, the cab or the lineside
         // (PlaceAnchor).
         updateXrEyeViews() {
@@ -2126,7 +2153,9 @@ namespace GoldenLineNri {
             }
             const left = EyeView.fromFloats(f, 0);
             const right = EyeView.fromFloats(f, 11);
-            if (!this.recentre.done) {
+            // (and again whenever the place changes)
+            if (!this.recentre.done || this.cameraman.cuts != this.recentredCuts) {
+                this.recentredCuts = this.cameraman.cuts;
                 this.recentre.set(left, right);
             } else if (this.turnBy != 0.0) {
                 this.recentre.turn(left, right, this.turnBy);
@@ -2193,6 +2222,8 @@ namespace GoldenLineNri {
                     e[i] = c[i];
                 }
                 this.setEyeView(e, this.eyeViews[k]);
+                // (-vr: the fade, on the exposure the tone mapping reads: black at 0)
+                e[G_TONE] = <f32>(c[G_TONE] * this.fadeLevel);
             }
             const cull = this.cullConstants;
             for (let i = 0; i < G_FLOATS; i++) {
@@ -2547,10 +2578,29 @@ namespace GoldenLineNri {
             this.frames.wait(frameIndex);
         }
 
-        // -vr: the controllers: the right stick turns the view.
+        // -vr: the controllers: the button asks for the next place, the right stick turns the view.
         readControllers() {
-            Nri.xrSyncInput();
+            if (Nri.xrSyncInput() != 0) {
+                this.fade.request((this.place() + 1) % PLACES);
+            }
             this.turnBy += this.snapTurn.step(Nri.xrTurnAxis());
+        }
+
+        // -vr: the change of place, before a frame is drawn: the fade moved on by the frame's real time (none while
+        // the session isn't focused), and on a black frame the ride's camera changed. At the lineside, once the train
+        // is well past, the player is set down ahead of it again the same way.
+        stepPlaces() {
+            if (this.place() == PLACE_LINESIDE && this.cameraman.tracksidePassed(this.shotContext)) {
+                this.fade.request(PLACE_LINESIDE);
+            }
+            const dt = this.held ? 0.0 : this.test ? 1.0 / 60.0 : Math.min(this.sample.getFrameTime(), MAX_FRAME_DT);
+            const arrived = !this.cameraman.travelling && this.cameraman.cuts != this.fadeCuts;
+            const place = this.fade.step(dt, arrived);
+            if (place >= 0) {
+                this.fadeCuts = this.cameraman.cuts;
+                this.setShot(placeShot(place));
+            }
+            this.fadeLevel = this.vrFade >= 0.0 ? this.vrFade : this.fade.level;
         }
 
         // -vr: the session's events (the ride and the sound held while it isn't focused), then a frame if the runtime
@@ -2592,6 +2642,7 @@ namespace GoldenLineNri {
                 const index = Nri.xrAcquireImage();
                 if (index >= 0) {
                     Nri.xrViews(Ref(this.xrViewFloats[0]));
+                    this.stepPlaces();
                     this.record(frameIndex, index);
                     Nri.xrReleaseImage();
                 }
