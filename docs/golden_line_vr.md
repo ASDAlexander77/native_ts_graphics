@@ -105,8 +105,9 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
   train as it comes.
 - **Changing place.** The view fades to black in a quarter of a second, the place changes, and the view fades back
   (`PlaceFade`, in `golden_line_nri_vr_places.ts`). If the ride has to go somewhere else for it, the view stays
-  black until that country has streamed in. Once the train has gone by at the lineside, the player is set down
-  ahead of it again in the same way. A press during a change is ignored.
+  black until that country has streamed in, 10 seconds at most. Once the train has gone by at the lineside, the player is set down
+  ahead of it again in the same way. A press during a change is ignored, and so
+  is anything still held down when the focus comes back.
 - **Turning.** A push of the stick turns the view about the head, which stays where it is (`SnapTurn`,
   `Recentre.turn`). Changing place, or recentring by the system, faces the place's own way again.
 - **The head.** The headset's views come in its LOCAL space. On the first frame, and
@@ -168,7 +169,10 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
 | `golden_line_nri_vr.vr_stub_turn.vk` | the stick pushed right twice and left once: 30 degrees each, the head unmoved |
 | `golden_line_nri_vr.vr_stub_places.vk` | the button through all three places and back: each change on a black frame after a black frame |
 | `golden_line_nri_vr.vr_stub_press_twice.vk` | a second press inside the fade is ignored |
-| `golden_line_nri_vr.vr_stub_fade_unfocus.vk` | the focus lost inside the fade: it finishes once the focus is back |
+| `golden_line_nri_vr.vr_stub_fade_unfocus.vk` | the focus lost inside the fade: it waits, and finishes once the focus is back |
+| `golden_line_nri_vr.vr_stub_held.vk` | the button and the stick held while the focus comes back do nothing |
+| `golden_line_nri_vr.vr_stub_standing.vk` | the lineside asked for with the train standing in a tunnel: the train is sent on to where one can stand |
+| `golden_line_nri_vr.vr_stub_never_there.vk` | a place that never gets there (`-trainz` in a tunnel): the view comes back after 10 seconds |
 | `golden_line_nri_vr.vr_stub_cab_recentre.vk` | the system recentres in the cab: the head stays in the cab |
 | `golden_line_nri_vr.vr_stub_passed.vk` | the train gone by at the lineside: the player is set down ahead of it, behind black |
 | `golden_line_nri_vr.vr_black.vk` | the fade at 0: every pixel of both eyes is black |

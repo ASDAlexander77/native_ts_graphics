@@ -1999,7 +1999,13 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     # set down ahead of it; -vrFade 0: black, every pixel)
     add_vr_places_test(vr_stub_places "ready_ms=200;press=60,200,340" "--expect=0,1,2,0" -hiddenWindow 700)
     add_vr_places_test(vr_stub_press_twice "ready_ms=200;press=20,26" "--expect=0,1" -hiddenWindow 200)
-    add_vr_places_test(vr_stub_fade_unfocus "ready_ms=200;press=60;unfocus_frame=66;refocus_frame=120" "--expect=0,1" -hiddenWindow 260)
+    add_vr_places_test(vr_stub_fade_unfocus "ready_ms=200;press=60;unfocus_frame=66;refocus_frame=120" "--expect=0,1;--held=68,119" -hiddenWindow 260)
+    # (the button and the stick held while the focus comes back: nothing until they are let go; the train standing in
+    # a tunnel, the lineside asked for: the train sent on to where one can stand; -trainz there, which never sends it
+    # on: the view comes back all the same)
+    add_vr_places_test(vr_stub_held "ready_ms=200;turn=110;press=116;unfocus_frame=60;refocus_frame=118" "--expect=0" -hiddenWindow 260)
+    add_vr_places_test(vr_stub_standing "ready_ms=200;press=60" "--expect=1,2;--standing;--sent=150" -hiddenWindow 700 -shot cab -base 7350 -speed 0)
+    add_vr_places_test(vr_stub_never_there "ready_ms=200;press=20" "--expect=2,0;--standing" -hiddenWindow 1200 -shot trackside -trainz 7350)
     add_vr_places_test(vr_stub_cab_recentre "ready_ms=200;press=60;recentre_frame=200" "--expect=0,1" -hiddenWindow 300)
     add_vr_places_test(vr_stub_passed "ready_ms=200" "--expect=2;--jumps=1" -hiddenWindow 1200 -shot trackside -speed 36)
     add_test(NAME golden_line_nri_vr.vr_black.vk COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -test -vrFade 0

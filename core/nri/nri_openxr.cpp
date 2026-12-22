@@ -15,6 +15,7 @@
 
 #if defined(_WIN32)
 #define NOMINMAX
+#include <cmath>
 #include <windows.h>
 #define NRI_INTEROP_API __declspec(dllexport)
 #else
@@ -69,6 +70,12 @@ namespace
     XrAction g_PlaceAction = XR_NULL_HANDLE;
     XrAction g_TurnAction = XR_NULL_HANDLE;
     float g_TurnAxis = 0.0f;
+    // The stick is let go under this much travel (0..1).
+    const float TURN_LET_GO = 0.3f;
+    // The button is down, the stick pushed, as of the last read. Both hold from the start and while the session isn't
+    // focused, so that what is held when the focus comes back does nothing until it is let go.
+    bool g_PlaceHeld = true;
+    bool g_TurnHeld = true;
 
     // the views' recommended size, the swapchain's size and format
     uint32_t g_RecommendedWidth = 0;
@@ -685,17 +692,26 @@ extern "C"
         sync.countActiveActionSets = 1;
         sync.activeActionSets = &active;
         if (Proc<PFN_xrSyncActions>("xrSyncActions")(g_Session, &sync) != XR_SUCCESS)
+        {
+            g_PlaceHeld = g_TurnHeld = true;
             return 0;
+        }
         XrActionStateGetInfo get = { XR_TYPE_ACTION_STATE_GET_INFO };
         get.action = g_TurnAction;
         XrActionStateFloat turn = { XR_TYPE_ACTION_STATE_FLOAT };
         if (XR_SUCCEEDED(Proc<PFN_xrGetActionStateFloat>("xrGetActionStateFloat")(g_Session, &get, &turn)) && turn.isActive)
-            g_TurnAxis = turn.currentState;
+        {
+            g_TurnHeld = g_TurnHeld && fabsf(turn.currentState) > TURN_LET_GO;
+            g_TurnAxis = g_TurnHeld ? 0.0f : turn.currentState;
+        }
         get.action = g_PlaceAction;
         XrActionStateBoolean place = { XR_TYPE_ACTION_STATE_BOOLEAN };
         if (XR_FAILED(Proc<PFN_xrGetActionStateBoolean>("xrGetActionStateBoolean")(g_Session, &get, &place)))
             return 0;
-        return place.isActive && place.changedSinceLastSync && place.currentState ? 1 : 0;
+        const bool down = place.isActive && place.currentState;
+        const bool pressed = down && !g_PlaceHeld;
+        g_PlaceHeld = down;
+        return pressed ? 1 : 0;
     }
 
     // The turn stick as Nri_XrSyncInput read it: -1 full left to 1 full right, 0 without one.

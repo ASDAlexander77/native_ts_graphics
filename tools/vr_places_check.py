@@ -2,7 +2,7 @@
 """Checks golden_line_nri_vr's places in VR: the window seat (0), the driver's cab (1), the lineside (2).
 
     python tools/vr_places_check.py <exe> --expect <place>[,<place>...] [--turns <degrees>[,...]] [--jumps <n>]
-        -- <args for the run>
+        [--held <first>,<last>] [--standing] [--sent <metres>] -- <args for the run>
 
 Runs the example (its args should include -vrPoseDump, which prints one line a frame:
 `POSE <frame> <vehicle's 3 x 4 matrix by rows, 12 floats> <head centre 3> <right 3> <up 3> <forward 3> <place> <fade>`,
@@ -16,7 +16,9 @@ asserts:
 - the view's heading only ever steps by --turns, in order, each within 0.1 degrees (positive to the left);
 - the place changes, and a lineside move happens, only behind black: the frame before and the frame itself both
   have fade 0; the last frame has fade 1;
-- the vehicles travel more than 10 m in all (the train ran).
+- the vehicles travel more than 10 m in all (the train ran); with --standing, it needn't;
+- --held: from frame <first> to frame <last> the fade is part way and stays as it is, and so does the place;
+- --sent: at the last change of place the train went at least that far down the line.
 A run that skips (exit 77) makes this exit 77. Run from the folder the example runs in (its bin/).
 """
 
@@ -50,6 +52,9 @@ def main():
     parser.add_argument("--expect", required=True)
     parser.add_argument("--turns", default="")
     parser.add_argument("--jumps", type=int, default=0)
+    parser.add_argument("--held", default="")
+    parser.add_argument("--standing", action="store_true")
+    parser.add_argument("--sent", type=float, default=0.0)
     options = parser.parse_args(own)
     expected = numbers(options.expect, int)
     expected_turns = numbers(options.turns, float)
@@ -69,6 +74,7 @@ def main():
     places = []
     turns = []
     jumps = 0
+    sent = 0.0
     worst_drift = 0.0
     worst_roll = 0.0
     travelled = 0.0
@@ -93,6 +99,8 @@ def main():
                             f"(fade {before['fade']} then {fade})")
         if before is None or changed:
             places.append(place)
+        if changed:
+            sent = distance(origin, before["origin"])
         if before is None or changed or moved:
             anchor = local
         else:
@@ -117,7 +125,14 @@ def main():
         failures.append("the head drifted")
     if worst_roll > 1e-4:
         failures.append("the view rolled")
-    if travelled <= 10.0:
+    if options.held:
+        first, last = numbers(options.held, int)
+        held = {(int(v[25]), v[26]) for v in frames if first <= int(v[0]) <= last}
+        if len(held) != 1 or not 0.0 < next(iter(held))[1] < 1.0:
+            failures.append(f"frames {first} to {last}: the fade wasn't held part way: {sorted(held)[:4]}")
+    if sent < options.sent:
+        failures.append(f"the train was sent {sent:.1f} m at the change of place, not {options.sent} or more")
+    if travelled <= 10.0 and not options.standing:
         failures.append("the train didn't run")
     if before["fade"] != 1.0:
         failures.append("the view didn't come back")

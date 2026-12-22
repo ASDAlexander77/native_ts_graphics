@@ -26,7 +26,7 @@ import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_
 import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
 import { RideCore, RideOptions, RIDE_OPTION_NAMES, RIDE_OPTION_VALUES, VIEW_OUTSIDE, VIEW_SEAT, MAX_SPEED } from "../golden_line/golden_line_ride";
-import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB, SHOT_NAMES, ShotPose, shTrainLength } from "../golden_line/golden_line_shots";
+import { SHOT_DRONE, SHOT_TRACKSIDE, SHOT_BRIDGE, SHOT_INTERIOR, SHOT_TUNNEL, SHOT_CAB, SHOT_NAMES, ShotOptions, ShotPose, shTrainLength } from "../golden_line/golden_line_shots";
 import { VEG_CLEAR_NONE, VEG_CLEAR_BRIDGE, VEG_CLEAR_TRACKSIDE, VEG_CLEAR_DRONE } from "../golden_line/golden_line_treecore";
 import { SteamLight } from "../golden_line/golden_line_steamcore";
 import { ShadowFit, SH_CASCADES, SH_SIZE } from "../golden_line/golden_line_shadowfit";
@@ -2600,6 +2600,10 @@ namespace GoldenLineNri {
             if (place >= 0) {
                 this.fadeCuts = this.cameraman.cuts;
                 this.setShot(placeShot(place));
+            }
+            if (this.fade.overdue && !arrived) {
+                // (-trainz holds the ride's step, so the train is never sent on: the place where the train is)
+                this.cameraman.compose(this.shotContext, this.cameraman.targetShot, new ShotOptions());
             }
             this.fadeLevel = this.vrFade >= 0.0 ? this.vrFade : this.fade.level;
         }

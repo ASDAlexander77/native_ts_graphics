@@ -10,6 +10,9 @@ const STICK_RESTS = 0.3;
 
 // The fade to black, and back: seconds each way.
 const FADE_TIME = 0.25;
+// The longest the view stays black for a place that isn't there yet, seconds: longer than the cameraman's longest
+// wait for the country to stream in.
+const FADE_LONGEST_WAIT = 10.0;
 
 const FADE_CLEAR: int = 0;
 const FADE_OUT: int = 1;
@@ -46,6 +49,12 @@ export class PlaceFade {
     level = 1.0;
     private state: int = FADE_CLEAR;
     private place: int = 0;
+    private waited = 0.0;
+
+    /** The place has been waited for too long: it isn't going to be there by itself. */
+    get overdue(): boolean {
+        return this.state == FADE_WAIT && this.waited > FADE_LONGEST_WAIT;
+    }
 
     /** Asks for a place: only when the view is clear (a press during a change is ignored). */
     request(place: int) {
@@ -70,8 +79,10 @@ export class PlaceFade {
             }
         } else if (this.state == FADE_CHANGE) {
             this.state = FADE_WAIT;
+            this.waited = 0.0;
             return this.place;
         } else if (this.state == FADE_WAIT) {
+            this.waited += dt;
             if (arrived) {
                 this.state = FADE_IN;
             }

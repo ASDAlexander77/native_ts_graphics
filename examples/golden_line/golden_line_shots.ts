@@ -507,6 +507,13 @@ function shTracksideFits(terrain: Terrain, c: ShotContext): boolean {
     return c.speed > 3.0 && shTracksideSpot(terrain, f, c.sFront + shTracksideLead(c.speed)).length > 0;
 }
 
+// Whether somebody can stand at the camera's spot (golden_line_nri_vr's lineside): the spot the rig takes itself, and
+// at any speed (a train standing still too).
+function shStandingFits(terrain: Terrain, c: ShotContext): boolean {
+    const f = new ShFrame();
+    return shTracksideSpot(terrain, f, shTracksideSpotFor(terrain, c.sFront, c.speed)).length > 0;
+}
+
 @final
 class TracksideRig {
     spot = 0.0;
@@ -1206,7 +1213,7 @@ export class Cameraman {
     fits(shot: int, c: ShotContext): boolean {
         const terrain = this.world.value.terrain;
         if (shot == SHOT_DRONE) return shDroneFits(terrain, c);
-        if (shot == SHOT_TRACKSIDE) return shTracksideFits(terrain, c);
+        if (shot == SHOT_TRACKSIDE) return this.holdTrackside ? shStandingFits(terrain, c) : shTracksideFits(terrain, c);
         if (shot == SHOT_BRIDGE) return shBridgeFits(terrain, c);
         if (shot == SHOT_TUNNEL) return shTunnelFits(terrain, c);
         if (shot == SHOT_INTERIOR) {
@@ -1230,7 +1237,7 @@ export class Cameraman {
         if (shot == SHOT_TRACKSIDE) {
             for (let s = c.sFront + 300.0; s < c.sFront + 6000.0; s += 45.0) {
                 probe.sFront = s;
-                if (shTracksideFits(terrain, probe)) return s;
+                if (this.fits(shot, probe)) return s;
             }
             return NaN;
         }
