@@ -6127,7 +6127,7 @@ donut_compile_shaders_all_platforms(
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
 )
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
-    examples/humanoit_viewer/character_face.ts
+    examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 add_tslang_example_test(humanoit_viewer)
@@ -6141,6 +6141,11 @@ add_tslang_example_test(humanoit_viewer SUFFIX expression ARGS --scene ${HUMANOI
     -litMin 49 -litMax 51)
 add_tslang_example_test(humanoit_viewer SUFFIX expression_clip ARGS --scene ${HUMANOIT_MORPH_BALL} -time 1.5
     -litMin 54 -litMax 56)
+# Eyes that follow the cursor: the ball's stretch and flatten it.
+add_tslang_example_test(humanoit_viewer SUFFIX eyes_up ARGS --scene ${HUMANOIT_MORPH_BALL} -eyes cursor -cursor 0.5,0
+    -litMin 56 -litMax 58)
+add_tslang_example_test(humanoit_viewer SUFFIX eyes_down ARGS --scene ${HUMANOIT_MORPH_BALL} -eyes cursor -cursor 0.5,1
+    -litMin 41 -litMax 44)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     # (Fails for exports without expressions.)
