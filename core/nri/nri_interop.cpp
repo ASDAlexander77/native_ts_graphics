@@ -53,6 +53,9 @@ void ReportVulkanDevice();
 #include <csignal>
 #include <cstring>
 #include <unordered_map>
+#if defined(_MSC_VER)
+#include <crtdbg.h>
+#endif
 
 #if defined(_WIN32)
 #define NRI_INTEROP_API __declspec(dllexport)
@@ -465,6 +468,22 @@ namespace
         fflush(stdout);
         if (g_CreatingDevice && messageType == nri::Message::ERROR && g_DeviceError.empty() && message)
             g_DeviceError = message;
+    }
+
+    // A headless run (-test, -hiddenWindow) opens no window, not the Debug runtime's either: a failed assertion or an
+    // abort says so on the console and ends the run, which would wait for a click otherwise.
+    void NoAbortDialogs()
+    {
+#if defined(_MSC_VER)
+        _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#if defined(_DEBUG)
+        for (int kind : { _CRT_ASSERT, _CRT_ERROR })
+        {
+            _CrtSetReportMode(kind, _CRTDBG_MODE_FILE);
+            _CrtSetReportFile(kind, _CRTDBG_FILE_STDERR);
+        }
+#endif
+#endif
     }
 
     // NRI's AbortExecution, which it calls after reporting a failure. While Nri_CreateDevice makes
@@ -927,6 +946,8 @@ public:
     // Nri_SetAlwaysActive: frames run whether or not the window is active (an OpenXR app, whose session says
     // when to pause); Nri_RequestClose: the loop ends before its next frame.
     bool m_KeepActive = false;
+    // Nri_SetSwapChainVsync: 0 or 1, or -1: the command line's.
+    int m_SwapChainVsync = -1;
     bool m_CloseRequested = false;
     // The window's size unless the command line says otherwise (Nri_SetWindowSize).
     int m_WindowWidth = 1280;
@@ -1027,13 +1048,14 @@ public:
         // A resizable window (Nri_UseResizableWindow): its framebuffer's size is the output size the
         // example sees this frame (Nri_GetOutputWidth/Height), so it recreates its swap chain and the
         // targets of that size when they differ. While it has no area (minimized) this waits for it
-        // to have one again: the frame still runs, so the example's frame fence keeps counting.
+        // to have one again: the frame still runs, so the example's frame fence keeps counting. With
+        // Nri_SetAlwaysActive it doesn't wait (the headset's frames go on), and the size stays the last one.
         if (m_Resizable && m_Window)
         {
             int width = 0;
             int height = 0;
             glfwGetFramebufferSize(m_Window, &width, &height);
-            while ((width <= 0 || height <= 0) && !glfwWindowShouldClose(m_Window))
+            while ((width <= 0 || height <= 0) && !m_KeepActive && !glfwWindowShouldClose(m_Window))
             {
                 glfwWaitEvents();
                 glfwGetFramebufferSize(m_Window, &width, &height);
@@ -1089,7 +1111,18 @@ public:
     uint32_t AdapterIndex() const { return m_AdapterIndex; }
     bool DebugAPI() const { return m_DebugAPI; }
     bool DebugNRI() const { return m_DebugNRI; }
-    bool Vsync() const { return m_Vsync; }
+    bool Vsync() const { return m_SwapChainVsync >= 0 ? m_SwapChainVsync != 0 : m_Vsync; }
+
+    bool PresentsUnsynced(nri::Device* device) const { return m_Window && NriXr_PresentsUnsynced(device, m_Window); }
+
+    bool Minimized() const
+    {
+        int width = 1;
+        int height = 1;
+        if (m_Window)
+            glfwGetFramebufferSize(m_Window, &width, &height);
+        return m_Iconified || width <= 0 || height <= 0;
+    }
     GLFWwindow* Window() const { return m_Window; }
     float FrameTime() const { return m_Timer.GetFrameTime(); }
 };
@@ -1192,6 +1225,26 @@ extern "C"
         sample->m_KeepActive = on != 0;
     }
 
+    // Whether the swap chains made after this wait for the monitor, whatever the command line says of v-sync (which
+    // goes on saying how many frames are queued): 0 for an OpenXR app's window beside the headset.
+    NRI_INTEROP_API void Nri_SetSwapChainVsync(TsSample* sample, int on)
+    {
+        sample->m_SwapChainVsync = on != 0 ? 1 : 0;
+    }
+
+    // 1 if the device (Vulkan) can present in the window without waiting for the monitor, else 0: a swap chain waits
+    // then, whatever Nri_SetSwapChainVsync says. Before the window's swap chain is made.
+    NRI_INTEROP_API int Nri_CanPresentUnsynced(TsSample* sample, nri::Device* device)
+    {
+        return sample->PresentsUnsynced(device) ? 1 : 0;
+    }
+
+    // 1 while the window is minimized or has no area, else 0. (With Nri_SetAlwaysActive the frames go on then.)
+    NRI_INTEROP_API int Nri_IsMinimized(TsSample* sample)
+    {
+        return sample->Minimized() ? 1 : 0;
+    }
+
     // The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.
     NRI_INTEROP_API void Nri_RequestClose(TsSample* sample)
     {
@@ -1281,6 +1334,7 @@ extern "C"
         {
             sample->SetResizable(false);
             sample->SetHiddenWindow(true);
+            NoAbortDialogs();
         }
         bool created = sample->Create((int32_t)pointers.size(), pointers.data(), title);
         fflush(stdout);
@@ -1645,12 +1699,22 @@ extern "C"
         if ((nri::GraphicsAPI)graphicsAPI == nri::GraphicsAPI::D3D12)
             UseAgilitySdk();
 #endif
-        nri::AdapterDesc adapterDescs[2] = {};
+        nri::AdapterDesc adapterDescs[16] = {};
         uint32_t adapterDescNum = helper::GetCountOf(adapterDescs);
         if (nri::nriEnumerateAdapters(adapterDescs, adapterDescNum) != nri::Result::SUCCESS || adapterDescNum == 0)
         {
             g_DeviceError = "No graphics adapter";
             return nullptr;
+        }
+        // (the command line's --adapter counts among the first two)
+        uint32_t adapter = std::min(sample->AdapterIndex(), std::min(adapterDescNum, 2u) - 1);
+        // With OpenXR, the headset's GPU: its session runs on no other.
+        nri::Uid_t wanted = {};
+        if ((nri::GraphicsAPI)graphicsAPI == nri::GraphicsAPI::VK && NriXr_WantedAdapter(&wanted))
+        {
+            for (uint32_t i = 0; i < adapterDescNum; i++)
+                if (adapterDescs[i].uid.low == wanted.low && adapterDescs[i].uid.high == wanted.high)
+                    adapter = i;
         }
 
         nri::DeviceCreationDesc desc = {};
@@ -1679,8 +1743,12 @@ extern "C"
         // The register shifts the examples' SPIR-V is compiled with (Donut's compileshaders.cmake:
         // t 0, s 128, b 256, u 384), not NRIFramework's.
         desc.vkBindingOffsets = { 128, 0, 256, 384 };
-        desc.adapterDesc = &adapterDescs[std::min(sample->AdapterIndex(), adapterDescNum - 1)];
+        desc.adapterDesc = &adapterDescs[adapter];
         desc.allocationCallbacks = sample->AllocationCallbacks();
+        // Debug builds: NRI's objects are counted (one left at exit aborts), not the Vulkan driver's memory. NVIDIA's
+        // driver never frees a semaphore it makes in vkCreateSwapchainKHR without v-sync.
+        if ((nri::GraphicsAPI)graphicsAPI == nri::GraphicsAPI::VK)
+            desc.allocationCallbacks.disable3rdPartyAllocationCallbacks = true;
         desc.callbackInterface.MessageCallback = MessageCallback;
         desc.callbackInterface.AbortExecution = AbortExecution;
         // The Vulkan extensions OpenXR asked for (Nri_XrCreateInstance, before this), if it did.

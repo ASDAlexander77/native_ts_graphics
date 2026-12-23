@@ -549,6 +549,14 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Frames run whether or not the window is active: an OpenXR app, whose loop must go on polling and ending the
 // session's frames (the session's state says when to pause). Before Nri_RunSample.
 @nodrops declare function Nri_SetAlwaysActive(sample: NriSampleHandle, on: int): void;
+// Whether the swap chains made after this wait for the monitor, whatever the command line says of v-sync (which
+// goes on saying how many frames are queued): 0 for an OpenXR app's window beside the headset.
+@nodrops declare function Nri_SetSwapChainVsync(sample: NriSampleHandle, on: int): void;
+// 1 if the device (Vulkan) can present in the window without waiting for the monitor, else 0: a swap chain waits then,
+// whatever Nri_SetSwapChainVsync says. Before the window's swap chain is made.
+@nodrops declare function Nri_CanPresentUnsynced(sample: NriSampleHandle, device: NriDeviceHandle): int;
+// 1 while the window is minimized or has no area, else 0. (With Nri_SetAlwaysActive the frames go on then.)
+@nodrops declare function Nri_IsMinimized(sample: NriSampleHandle): int;
 // The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.
 @nodrops declare function Nri_RequestClose(sample: NriSampleHandle): void;
 // Sleeps this thread for ms milliseconds (a loop with nothing to do: an OpenXR session not running yet).
@@ -648,6 +656,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // The views' recommended size (pixels), after Nri_XrCreateInstance.
 @nodrops declare function Nri_XrRecommendedWidth(): int;
 @nodrops declare function Nri_XrRecommendedHeight(): int;
+// The largest image the runtime takes for a view (pixels), after Nri_XrCreateInstance.
+@nodrops declare function Nri_XrMaxWidth(): int;
+@nodrops declare function Nri_XrMaxHeight(): int;
 // The session on the device and its graphics queue, a LOCAL reference space: 1, or 0 (Nri_XrGetError).
 @nodrops declare function Nri_XrCreateSession(device: NriDeviceHandle, queue: NriQueueHandle): int;
 // Both eyes' swapchain, width x height, 2 layers (layer 0 the left eye), RGBA8_SRGB or BGRA8_SRGB: its image

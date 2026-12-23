@@ -47,8 +47,10 @@ To ride [The Golden Line in VR](docs/golden_line_vr.md) on a PC headset, start S
 runtime), build the `release` preset and run:
 
 ```
-build-release/bin/golden_line_nri_vr.exe -vk -vr -desktop -scale 1
+.\run_golden_line_steamvr.bat
 ```
+
+It runs `build-release/bin/golden_line_nri_vr.exe -vk -vr`, with any arguments you add.
 
 More presets add [DLSS and DLSS 5](docs/dlss.md), the [RTX SDK samples](docs/rtx_samples.md) and
 [Android](docs/android.md). Some examples need [external assets](docs/external_assets.md).
