@@ -6121,6 +6121,8 @@ donut_compile_shaders_all_platforms(
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer.cfg
     SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_anime.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_common.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_post.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
 )
@@ -6131,6 +6133,7 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
 add_tslang_example_test(humanoit_viewer)
 add_tslang_example_test(humanoit_viewer SUFFIX resize ARGS -resizeAt 10)
 add_tslang_example_test(humanoit_viewer SUFFIX ui ARGS -ui)
+add_tslang_example_test(humanoit_viewer SUFFIX anime ARGS -view anime)
 # Expressions, on a generated ball that covers 41% of the frame at rest: a sparse morph target asked for, and one a
 # clip animates (tools/generate_morph_ball.py).
 set(HUMANOIT_MORPH_BALL ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/morph_ball.gltf)
@@ -6142,6 +6145,7 @@ if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     # (Fails for exports without expressions.)
     add_tslang_example_test(humanoit_viewer SUFFIX character_smile ARGS --scene ${HUMANOIT_CHARACTER} -face -expression Smile)
+    add_tslang_example_test(humanoit_viewer SUFFIX character_anime ARGS --scene ${HUMANOIT_CHARACTER} -view anime)
 endif()
 
 # environment_map with NRI and NRIFramework: Donut's passes' shaders (shaders/framework), Sponza

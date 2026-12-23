@@ -43,7 +43,7 @@ namespace HumanoitViewer {
     const MATRIX_SIZE = 64;
 
     // Constant buffers, in floats (shaders/humanoit_viewer.hlsl's c_Frame and c_Material).
-    const FRAME_FLOATS = 128;
+    const FRAME_FLOATS = 192;
     const FRAME_VIEW_PROJ = 0;
     const FRAME_SHADOW_VIEW_PROJ = 16;
     const FRAME_CLIP_TO_WORLD = 32;
@@ -57,6 +57,10 @@ namespace HumanoitViewer {
     const FRAME_BACKDROP_EDGE = 100;
     const FRAME_FOCUS = 104;
     const FRAME_VIEW_MODE = 108;
+    const FRAME_VIEW_RIGHT = 112;
+    const FRAME_VIEW_UP = 116;
+    const FRAME_HEAD_CENTER = 120;
+    const FRAME_ANIME = 124;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
@@ -94,7 +98,8 @@ namespace HumanoitViewer {
     enum ViewMode {
         Full = 0,
         Clay = 1,
-        Normals = 2
+        Normals = 2,
+        Anime = 3
     }
 
     enum CameraShot {
@@ -118,9 +123,18 @@ namespace HumanoitViewer {
     const BACKDROP_CENTER = [66, 76, 94];
     const BACKDROP_EDGE = [21, 24, 33];
 
+    // Humanoit's Anime fill: its key light, in degrees, and a light studio behind it.
+    const ANIME_AZIMUTH = -14.0;
+    const ANIME_ELEVATION = 45.0;
+    const ANIME_BACKDROP_CENTER = [250, 242, 236];
+    const ANIME_BACKDROP_EDGE = [201, 193, 196];
+    // From between the eyes to the middle of the skull, and the head's radius, for a character 1.69 m tall.
+    const HEAD_OFFSET = [0.0, 0.04, -0.105];
+    const HEAD_RADIUS = 0.135;
+
     // -test: checks the last frame: a lit character in the middle, the backdrop in the top right corner
     // (the settings window is in the left one).
-    function checkFrame(app: App, litMin: number, litMax: number) {
+    function checkFrame(app: App, litMin: number, litMax: number, anime: boolean) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -129,6 +143,16 @@ namespace HumanoitViewer {
         const height = check.height;
         // The backdrop's colors aren't brighter than this anywhere.
         const bright = check.countInRange(110, 255, 0, 255, 0, 255, 0, 0, width, height);
+        if (anime) {
+            // On a light backdrop: what's darker than it is anywhere.
+            const painted = check.countInRange(0, 255, 0, 175, 0, 255, 0, 0, width, height);
+            const missing = check.share(painted, width * height, litMin, litMax, "Painted character");
+            if (missing != "") {
+                return missing;
+            }
+            const light = check.countInRange(185, 255, 180, 255, 180, 255, width - 16, 0, 16, 16);
+            return check.share(light, 256, 100.0, 100.0, "Light backdrop in the corner");
+        }
         // More than the limbs left in the frame when the pose is wrong.
         const failure = check.share(bright, width * height, litMin, litMax, "Lit character");
         if (failure != "") {
@@ -181,6 +205,14 @@ namespace HumanoitViewer {
         scattering = 1.0;
         exposure = 1.0;
         lightAngle = 0.0;
+        // The anime look's, Humanoit's defaults: 0 to 1.
+        animeShadow = 0.5;
+        animeSoftness = 0.5;
+        animeWarmth = 0.5;
+        animeInk = 0.5;
+        animeHighlight = 0.5;
+        animeBands = 0.5;
+        animeDetailInk = 0.5;
         shadows = true;
         turntable = false;
         idle = true;
@@ -329,6 +361,7 @@ namespace HumanoitViewer {
         private backdropPS: ShaderHandle;
         private characterVS: ShaderHandle;
         private characterPS: ShaderHandle;
+        private animePS: ShaderHandle;
         private screenVS: ShaderHandle;
         private scatterPS: ShaderHandle;
         private compositePS: ShaderHandle;
@@ -354,7 +387,7 @@ namespace HumanoitViewer {
         private scatterSets: BindingSet[] = [];
         private compositeSet: BindingSet;
         private backdropPipeline: GraphicsPipelineHandle;
-        // By draw pass, single sided then double sided.
+        // By draw pass, single sided then double sided: the realistic look's, then the anime look's.
         private characterPipelines: GraphicsPipelineHandle[] = [];
         private scatterPipeline: GraphicsPipelineHandle;
         private compositePipeline: GraphicsPipelineHandle;
@@ -363,6 +396,8 @@ namespace HumanoitViewer {
         private boundsMin: number[] = [1.0e30, 1.0e30, 1.0e30];
         private boundsMax: number[] = [-1.0e30, -1.0e30, -1.0e30];
         private faceCenter: number[] = [0.0, 0.0, 0.0];
+        // The middle of the skull, attached to the head.
+        private headCenter: number[] = [0.0, 0.0, 0.0];
 
         constructor(app: App, settings: Settings) {
             this.app = app;
@@ -381,12 +416,13 @@ namespace HumanoitViewer {
             const shadowPS = this.app.createShader(shader, "shadow_ps", ShaderType.Pixel);
             this.characterVS = this.app.createShader(shader, "character_vs", ShaderType.Vertex);
             this.characterPS = this.app.createShader(shader, "character_ps", ShaderType.Pixel);
+            this.animePS = this.app.createShader("humanoit_viewer_anime.hlsl", "anime_ps", ShaderType.Pixel);
             this.backdropVS = this.app.createShader(shader, "backdrop_vs", ShaderType.Vertex);
             this.backdropPS = this.app.createShader(shader, "backdrop_ps", ShaderType.Pixel);
             this.screenVS = this.app.createShader(postShader, "screen_vs", ShaderType.Vertex);
             this.scatterPS = this.app.createShader(postShader, "scatter_ps", ShaderType.Pixel);
             this.compositePS = this.app.createShader(postShader, "composite_ps", ShaderType.Pixel);
-            if (!shadowVS || !shadowPS || !this.characterVS || !this.characterPS || !this.backdropVS || !this.backdropPS
+            if (!shadowVS || !shadowPS || !this.characterVS || !this.characterPS || !this.animePS || !this.backdropVS || !this.backdropPS
                 || !this.screenVS || !this.scatterPS || !this.compositePS) {
                 return false;
             }
@@ -616,6 +652,8 @@ namespace HumanoitViewer {
             // The eyes are where the first frame has them.
             this.rig.update(this.settings.animation, 0.0, false);
             this.growBounds(character);
+            this.headCenter = this.rig.attach([this.faceCenter[0] + HEAD_OFFSET[0], this.faceCenter[1] + HEAD_OFFSET[1],
+                this.faceCenter[2] + HEAD_OFFSET[2]]);
         }
 
         // Grows the box by the character as the rig has it now, and finds its face.
@@ -769,26 +807,31 @@ namespace HumanoitViewer {
             backdrop.setRasterState(CullMode.None, FillMode.Solid, 1);
             this.backdropPipeline = this.own(this.app.createGraphicsPipelineFromDesc(backdrop, this.characterFramebuffer));
 
-            for (let pass = 0; pass < 3; pass++) {
-                for (let sides = 0; sides < 2; sides++) {
-                    const desc = GraphicsPipelineDesc.create(this.characterVS, this.characterPS);
-                    desc.setInputLayout(this.inputLayout);
-                    desc.addBindingLayout(this.characterLayout);
-                    desc.setDepthState(1, pass == DrawPass.Blend ? 0 : 1, ComparisonFunc.Greater);
-                    desc.setDepthClip(true);
-                    desc.setRasterState(sides == 0 ? CullMode.Back : CullMode.None, FillMode.Solid, 1);
-                    if (pass == DrawPass.Blend) {
-                        // Over the colors; the skin keeps its distance in the diffuse target's alpha.
-                        desc.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add,
-                            BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
-                    }
-                    this.characterPipelines.push(this.own(this.app.createGraphicsPipelineFromDesc(desc, this.characterFramebuffer)));
-                }
+            for (let i = 0; i < 6; i++) {
+                this.createCharacterPipelines(i < 3 ? 0 : 1, i % 3);
             }
 
             this.scatterPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.scatterPS),
                 this.scatterFramebuffers[0]));
             this.compositePipeline = this.own(this.app.createGraphicsPipelineFromDescForFrame(this.postPipeline(this.compositePS), frame));
+        }
+
+        // A look's (0 realistic, 1 anime) pipelines of a draw pass.
+        private createCharacterPipelines(look: int, pass: DrawPass) {
+            for (let sides = 0; sides < 2; sides++) {
+                const desc = GraphicsPipelineDesc.create(this.characterVS, look == 0 ? this.characterPS : this.animePS);
+                desc.setInputLayout(this.inputLayout);
+                desc.addBindingLayout(this.characterLayout);
+                desc.setDepthState(1, pass == DrawPass.Blend ? 0 : 1, ComparisonFunc.Greater);
+                desc.setDepthClip(true);
+                desc.setRasterState(sides == 0 ? CullMode.Back : CullMode.None, FillMode.Solid, 1);
+                if (pass == DrawPass.Blend) {
+                    // Over the colors; the skin keeps its distance in the diffuse target's alpha.
+                    desc.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add,
+                        BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
+                }
+                this.characterPipelines.push(this.own(this.app.createGraphicsPipelineFromDesc(desc, this.characterFramebuffer)));
+            }
         }
 
         private createPostSet(diffuse: TextureHandle): BindingSet {
@@ -824,6 +867,8 @@ namespace HumanoitViewer {
             const viewProj = multiply(projection, camera.view());
             const clipToWorld = inverse(viewProj);
 
+            const anime = settings.viewMode == ViewMode.Anime;
+
             // The lights, and the shadow map over a sphere around the character.
             const center: number[] = [0.0, 0.0, 0.0];
             let radius = 0.0;
@@ -840,7 +885,12 @@ namespace HumanoitViewer {
                 const cos = Math.cos(angle);
                 const sin = Math.sin(angle);
                 const d = LIGHT_DIRECTIONS[l];
-                const direction = normalize([d[0] * cos + d[2] * sin, d[1], d[2] * cos - d[0] * sin]);
+                let direction = normalize([d[0] * cos + d[2] * sin, d[1], d[2] * cos - d[0] * sin]);
+                if (anime && l == 0) {
+                    const azimuth = (ANIME_AZIMUTH + settings.lightAngle) * Math.PI / 180.0;
+                    const elevation = ANIME_ELEVATION * Math.PI / 180.0;
+                    direction = [Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth)];
+                }
                 if (l == 0) {
                     key = [direction[0], direction[1], direction[2]];
                 }
@@ -878,14 +928,29 @@ namespace HumanoitViewer {
             c[FRAME_FOCUS + 3] = settings.shadows ? 1.0 : 0.0;
             this.setColor(FRAME_SKY, SKY_COLOR, HEMISPHERE_INTENSITY / Math.PI);
             this.setColor(FRAME_GROUND, GROUND_COLOR, HEMISPHERE_INTENSITY / Math.PI);
-            this.setColor(FRAME_BACKDROP_CENTER, BACKDROP_CENTER, 1.0);
-            this.setColor(FRAME_BACKDROP_EDGE, BACKDROP_EDGE, 1.0);
+            this.setColor(FRAME_BACKDROP_CENTER, anime ? ANIME_BACKDROP_CENTER : BACKDROP_CENTER, 1.0);
+            this.setColor(FRAME_BACKDROP_EDGE, anime ? ANIME_BACKDROP_EDGE : BACKDROP_EDGE, 1.0);
+            const head = this.rig.follow(this.headCenter);
+            for (let i = 0; i < 3; i++) {
+                c[FRAME_VIEW_RIGHT + i] = camera.right[i];
+                c[FRAME_VIEW_UP + i] = camera.up[i];
+                c[FRAME_HEAD_CENTER + i] = head[i];
+            }
+            c[FRAME_HEAD_CENTER + 3] = HEAD_RADIUS;
+            c[FRAME_ANIME] = settings.animeShadow;
+            c[FRAME_ANIME + 1] = settings.animeSoftness;
+            c[FRAME_ANIME + 2] = settings.animeWarmth;
+            c[FRAME_ANIME + 3] = settings.animeInk;
+            c[FRAME_ANIME + 4] = settings.animeHighlight;
+            c[FRAME_ANIME + 5] = settings.animeBands;
+            c[FRAME_ANIME + 6] = settings.animeDetailInk;
             c[FRAME_BACKDROP_CENTER + 3] = this.boundsMin[1];
             c[FRAME_BACKDROP_EDGE + 3] = 2.5 * radius;
             commandList.writeBuffer(this.frameBuffer, Ref(c[0]), FRAME_FLOATS * 4);
         }
 
         private drawCharacter(frame: Frame, pass: DrawPass, framebuffer: FramebufferHandle, shadow: boolean) {
+            const look = this.settings.viewMode == ViewMode.Anime ? 1 : 0;
             const push: int[] = [0, pass == DrawPass.Solid ? 1 : 0, 0, 0];
             for (let d = 0; d < this.drawIndexCount.length; d++) {
                 const material = this.drawMaterial[d];
@@ -898,7 +963,7 @@ namespace HumanoitViewer {
                     frame.beginDrawToFramebuffer(this.shadowPipelines[sides], framebuffer);
                     frame.drawAddBindingSet(this.shadowSets[material]);
                 } else {
-                    frame.beginDrawToFramebuffer(this.characterPipelines[pass * 2 + sides], framebuffer);
+                    frame.beginDrawToFramebuffer(this.characterPipelines[look * 6 + pass * 2 + sides], framebuffer);
                     frame.drawAddBindingSet(this.characterSets[material]);
                 }
                 frame.drawSetIndexBuffer(this.indexBuffer);
@@ -971,6 +1036,9 @@ namespace HumanoitViewer {
             post[0] = 0.0;
             post[1] = 0.0;
             post[3] = format == Format.SRGBA8_UNORM || format == Format.SBGRA8_UNORM ? 0.0 : 1.0;
+            if (settings.viewMode == ViewMode.Anime) {
+                post[3] += 2.0;
+            }
             frame.beginDraw(this.compositePipeline);
             frame.drawAddBindingSet(this.compositeSet);
             frame.drawVerticesWithPushConstants(3, Ref(post[0]), 16);
@@ -1011,8 +1079,18 @@ namespace HumanoitViewer {
             }
             s.turntable = ImGui.checkbox("Turntable (T)", s.turntable);
             ImGui.separator();
-            s.viewMode = ImGui.combo("View", s.viewMode, "Full|Clay|Normals");
-            s.scattering = ImGui.sliderFloat("Skin scattering", s.scattering, 0.0, 3.0);
+            s.viewMode = ImGui.combo("View", s.viewMode, "Realistic|Clay|Normals|Anime");
+            if (s.viewMode == ViewMode.Anime) {
+                s.animeShadow = ImGui.sliderFloat("Shadow strength", s.animeShadow, 0.0, 1.0);
+                s.animeBands = ImGui.sliderFloat("Shadow bands", s.animeBands, 0.0, 1.0);
+                s.animeSoftness = ImGui.sliderFloat("Edge softness", s.animeSoftness, 0.0, 1.0);
+                s.animeWarmth = ImGui.sliderFloat("Shadow warmth", s.animeWarmth, 0.0, 1.0);
+                s.animeHighlight = ImGui.sliderFloat("Highlights", s.animeHighlight, 0.0, 1.0);
+                s.animeInk = ImGui.sliderFloat("Line weight", s.animeInk, 0.0, 1.0);
+                s.animeDetailInk = ImGui.sliderFloat("Inner lines", s.animeDetailInk, 0.0, 1.0);
+            } else {
+                s.scattering = ImGui.sliderFloat("Skin scattering", s.scattering, 0.0, 3.0);
+            }
             s.exposure = ImGui.sliderFloat("Exposure", s.exposure, 0.1, 4.0);
             s.lightAngle = ImGui.sliderFloat("Light angle", s.lightAngle, -180.0, 180.0);
             s.shadows = ImGui.checkbox("Shadows", s.shadows);
@@ -1073,7 +1151,7 @@ namespace HumanoitViewer {
     class HumanoitViewerArgs extends Args {
         // -face: starts at the face.
         face = false;
-        // -view full|clay|normals.
+        // -view full (the realistic look)|clay|normals|anime.
         viewMode: int = ViewMode.Full;
         // -scattering <scale>: the skin's scattering, 0 for none.
         scattering = 1.0;
@@ -1098,6 +1176,8 @@ namespace HumanoitViewer {
                 this.viewMode = ViewMode.Clay;
             } else if (view == "normals") {
                 this.viewMode = ViewMode.Normals;
+            } else if (view == "anime") {
+                this.viewMode = ViewMode.Anime;
             }
             this.scattering = parseFloat(this.optionValue("-scattering", "1.0"));
             this.time = parseFloat(this.optionValue("-time", "-1.0"));
@@ -1152,7 +1232,7 @@ namespace HumanoitViewer {
         app.run();
         let result = 0;
         if (args.test) {
-            result = app.finishTest(checkFrame(app, args.litMin, args.litMax));
+            result = app.finishTest(checkFrame(app, args.litMin, args.litMax, args.viewMode == ViewMode.Anime));
         }
         app.destroy();
         return result;

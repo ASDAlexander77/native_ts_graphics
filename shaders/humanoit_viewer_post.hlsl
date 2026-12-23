@@ -33,7 +33,9 @@ struct PostConstants
 {
     float2 step;    // scatter_ps: a kernel unit in texture coordinates at distance 1, along one axis
     float exposure;
-    float encode;   // composite_ps: 1 to write sRGB values (the back buffer's format doesn't)
+    // composite_ps: 1 to write sRGB values (the back buffer's format doesn't), plus 2 for colors that are the
+    // image's already (the anime look's), not light to tone map.
+    float encode;
 };
 DECLARE_PUSH_CONSTANTS(PostConstants, g_Post, 0, 0);
 
@@ -113,8 +115,9 @@ float3 ToneMap(float3 color)
 float4 composite_ps(PSInput input) : SV_Target0
 {
     const float3 light = t_Color.SampleLevel(s_Linear, input.uv, 0).rgb + t_Diffuse.SampleLevel(s_Linear, input.uv, 0).rgb;
-    float3 color = saturate(ToneMap(light * g_Post.exposure));
-    if (g_Post.encode != 0)
+    const bool painted = g_Post.encode > 1.5;
+    float3 color = saturate(painted ? light * g_Post.exposure : ToneMap(light * g_Post.exposure));
+    if (g_Post.encode == 1 || g_Post.encode == 3)
         color = lerp(1.055 * pow(color, 1 / 2.4) - 0.055, color * 12.92, step(color, 0.0031308));
     return float4(color, 1);
 }

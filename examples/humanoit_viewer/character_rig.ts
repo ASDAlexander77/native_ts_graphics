@@ -136,7 +136,7 @@ export class CharacterRig {
                 this.chest = n;
             } else if (name == "neck_01") {
                 this.neck = n;
-            } else if (name == "head") {
+            } else if (name == "head" || name == "mixamorigHead") {
                 this.head = n;
             }
         }
@@ -147,6 +147,39 @@ export class CharacterRig {
     // Whether the skeleton has the bones the idle motion moves.
     canIdle(): boolean {
         return this.chest >= 0 && this.head >= 0;
+    }
+
+    // A point of the world as one that moves with the head, for follow.
+    attach(point: number[]): number[] {
+        if (this.head < 0) {
+            return [point[0], point[1], point[2]];
+        }
+        const m = (this.nodesFirstMatrix + this.head) * MATRIX_FLOATS;
+        const x = point[0] - this.palette[m + 12];
+        const y = point[1] - this.palette[m + 13];
+        const z = point[2] - this.palette[m + 14];
+        const local: number[] = [];
+        for (let i = 0; i < 3; i++) {
+            const a = this.palette[m + i * 4];
+            const b = this.palette[m + i * 4 + 1];
+            const c = this.palette[m + i * 4 + 2];
+            local.push((a * x + b * y + c * z) / (a * a + b * b + c * c));
+        }
+        return local;
+    }
+
+    // Where the head has taken an attached point.
+    follow(local: number[]): number[] {
+        if (this.head < 0) {
+            return [local[0], local[1], local[2]];
+        }
+        const m = (this.nodesFirstMatrix + this.head) * MATRIX_FLOATS;
+        const point: number[] = [];
+        for (let i = 0; i < 3; i++) {
+            point.push(this.palette[m + i] * local[0] + this.palette[m + 4 + i] * local[1] + this.palette[m + 8 + i] * local[2]
+                + this.palette[m + 12 + i]);
+        }
+        return point;
     }
 
     // A time in seconds as one within a clip, which loops.
