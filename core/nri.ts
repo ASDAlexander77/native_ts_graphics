@@ -263,6 +263,17 @@ export class Nri {
         return Nri_XrGetError();
     }
 
+    // (Nri_XrMaxHeight)
+    static xrMaxHeight(): int {
+        return Nri_XrMaxHeight();
+    }
+
+    // The largest image the runtime takes for a view (pixels), after Nri_XrCreateInstance.
+    // (Nri_XrMaxWidth)
+    static xrMaxWidth(): int {
+        return Nri_XrMaxWidth();
+    }
+
     // The session's events (begins and ends it as the runtime asks): its state (XrSessionState: 5 FOCUSED,
     // 4 VISIBLE, 3 SYNCHRONIZED, ...).
     // (Nri_XrPollEvents)

@@ -1998,7 +1998,7 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     # fade; the system's recentre in the cab, the player back in the cab; the train gone by at the lineside, the player
     # set down ahead of it; -vrFade 0: black, every pixel)
     add_vr_places_test(vr_stub_places "ready_ms=200;press=60,200,340" "--expect=0,1,2,0" -hiddenWindow 700)
-    add_vr_places_test(vr_stub_press_twice "ready_ms=200;press=20,26" "--expect=0,1" -hiddenWindow 200)
+    add_vr_places_test(vr_stub_press_twice "ready_ms=200;press=20,23" "--expect=0,1" -hiddenWindow 200)
     add_vr_places_test(vr_stub_fade_unfocus "ready_ms=200;press=60;unfocus_frame=66;refocus_frame=120" "--expect=0,1;--held=68,119" -hiddenWindow 260)
     # (the button and the stick held while the focus comes back: nothing until they are let go; the train standing in
     # a tunnel, the lineside asked for: the train sent on to where one can stand; -trainz there, which never sends it
@@ -2013,6 +2013,24 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(golden_line_nri_vr.vr_black.vk PROPERTIES LABELS vk TIMEOUT 300
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
         PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
+    # -vr's settings, by the line it says them in (on the stub, whose eyes are 512 x 512): <name> <the stub's script>
+    # <the line> <the example's arguments>
+    function(add_vr_line_test name script line)
+        add_test(NAME golden_line_nri_vr.${name}.vk
+            COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -nosound -hiddenWindow 30 ${ARGN}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        string(REPLACE ";" "\\;" script "${script}")
+        set_tests_properties(golden_line_nri_vr.${name}.vk PROPERTIES LABELS vk TIMEOUT 300
+            ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=${script}"
+            PASS_REGULAR_EXPRESSION "${line}" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    endfunction()
+    # (the full settings at the headset's size; the Quest's with -mobile; above 1 supersampled, up to the runtime's
+    # largest image)
+    add_vr_line_test(vr_settings_default "ready_ms=200" "images of 512 x 512 an eye, desktop settings")
+    add_vr_line_test(vr_settings_mobile "ready_ms=200" "images of 307 x 307 an eye, mobile settings" -mobile)
+    add_vr_line_test(vr_settings_mobile_scale "ready_ms=200" "images of 512 x 512 an eye, mobile settings" -mobile -scale 1)
+    add_vr_line_test(vr_settings_supersampled "ready_ms=200" "images of 768 x 768 an eye, desktop settings" -scale 1.5)
+    add_vr_line_test(vr_settings_max "ready_ms=200;max_size=600" "images of 600 x 600 an eye, desktop settings" -scale 2)
 endif()
 
 # Port of Donut-Samples' meshlets. D3D11 has no mesh shaders, so no DXBC.

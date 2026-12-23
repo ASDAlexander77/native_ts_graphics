@@ -15,6 +15,7 @@
 //                        STOPPING; then, after xrEndSession, IDLE and EXITING
 //   press=<n>[,<n>...]   the right hand's button is down for the 5 frames after n frames ended
 //   turn=<n>[,-<n>...]   the right hand's stick is full right (-n: full left) for the 30 frames after n frames ended
+//   max_size=<n>         an eye's largest image is n x n (1024)
 //   no_input=1           xrCreateActionSet fails (a runtime without controller input)
 // The head starts off LOCAL's origin, turned (0.1, 0.05, -0.08 m, 25 degrees left), as a real head is.
 // The eyes are 0.063 m apart with Quest-like asymmetric angles.
@@ -63,6 +64,7 @@ namespace
         std::vector<int> presses;
         std::vector<int> turns;
         bool noInput = false;
+        int maxSize = 0;
     };
 
     // How long a scripted press and a scripted push of the stick last, in frames.
@@ -117,6 +119,8 @@ namespace
                     s.turns = ReadList(pair.substr(eq + 1));
                 else if (key == "no_input")
                     s.noInput = value != 0;
+                else if (key == "max_size")
+                    s.maxSize = value;
                 else
                     fprintf(stderr, "OpenXR stub: unknown script key %s\n", key.c_str());
             }
@@ -518,8 +522,8 @@ namespace
         {
             views[k].recommendedImageRectWidth = VIEW_WIDTH;
             views[k].recommendedImageRectHeight = VIEW_HEIGHT;
-            views[k].maxImageRectWidth = VIEW_WIDTH * 2;
-            views[k].maxImageRectHeight = VIEW_HEIGHT * 2;
+            views[k].maxImageRectWidth = g_Script.maxSize > 0 ? (uint32_t)g_Script.maxSize : VIEW_WIDTH * 2;
+            views[k].maxImageRectHeight = g_Script.maxSize > 0 ? (uint32_t)g_Script.maxSize : VIEW_HEIGHT * 2;
             views[k].recommendedSwapchainSampleCount = 1;
             views[k].maxSwapchainSampleCount = 1;
         }

@@ -15,7 +15,6 @@
 
 #if defined(_WIN32)
 #define NOMINMAX
-#include <cmath>
 #include <windows.h>
 #define NRI_INTEROP_API __declspec(dllexport)
 #else
@@ -38,6 +37,7 @@
 #include "Extensions/NRIRayTracing.h"
 #include "Extensions/NRIWrapperVK.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -80,6 +80,8 @@ namespace
     // the views' recommended size, the swapchain's size and format
     uint32_t g_RecommendedWidth = 0;
     uint32_t g_RecommendedHeight = 0;
+    uint32_t g_MaxWidth = 0;
+    uint32_t g_MaxHeight = 0;
     uint32_t g_Width = 0;
     uint32_t g_Height = 0;
     nri::Format g_Format = nri::Format::UNKNOWN;
@@ -391,6 +393,8 @@ extern "C"
         }
         g_RecommendedWidth = views[0].recommendedImageRectWidth;
         g_RecommendedHeight = views[0].recommendedImageRectHeight;
+        g_MaxWidth = views[0].maxImageRectWidth;
+        g_MaxHeight = views[0].maxImageRectHeight;
 
         // the Vulkan extensions it needs, for the device
         for (int k = 0; k < 2; k++)
@@ -435,6 +439,17 @@ extern "C"
     NRI_INTEROP_API int Nri_XrRecommendedHeight()
     {
         return (int)g_RecommendedHeight;
+    }
+
+    // The largest image the runtime takes for a view (pixels), after Nri_XrCreateInstance.
+    NRI_INTEROP_API int Nri_XrMaxWidth()
+    {
+        return (int)g_MaxWidth;
+    }
+
+    NRI_INTEROP_API int Nri_XrMaxHeight()
+    {
+        return (int)g_MaxHeight;
     }
 
     // The session on the device (made after Nri_XrCreateInstance, with its extensions) and its graphics queue,
