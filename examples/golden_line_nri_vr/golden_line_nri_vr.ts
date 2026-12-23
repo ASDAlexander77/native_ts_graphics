@@ -130,8 +130,10 @@ namespace GoldenLineNri {
         test = false;
         hud = false;
         noHud = false;
-        // -nomirror: -vr's window stays empty
+        // -nomirror: -vr's window stays empty; -mirrorForceVsync: as on a system whose window can only wait for the
+        // monitor (a test)
         noMirror = false;
+        mirrorForceVsync = false;
         noUi = false;
         // -nosound: no sound (a -test never has any)
         noSound = false;
@@ -206,6 +208,7 @@ namespace GoldenLineNri {
             sample.addExampleOption("-vr");
             sample.addExampleOption("-novr");
             sample.addExampleOption("-nomirror");
+            sample.addExampleOption("-mirrorForceVsync");
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -231,6 +234,8 @@ namespace GoldenLineNri {
                     this.profile = true;
                 } else if (arg == "-nomirror") {
                     this.noMirror = true;
+                } else if (arg == "-mirrorForceVsync") {
+                    this.mirrorForceVsync = true;
                 } else if (arg == "-mobile") {
                     this.mobile = true;
                 } else if (arg == "-desktop") {
@@ -733,6 +738,7 @@ namespace GoldenLineNri {
                 this.cullConstants.push(<f32>0.0);
             }
             this.mobile = args.mobile;
+            this.windowMirror.forceVsync = args.mirrorForceVsync;
             this.windowMirrorOn = args.vr && !args.noMirror && Nri.isMobile() == 0;
             if (args.mobile) {
                 this.shadowSize = 1024;
@@ -878,6 +884,18 @@ namespace GoldenLineNri {
             return true;
         }
 
+        // -vr's window on the desktop: without it the ride goes on.
+        createWindowMirror(queuedFrameNum: int) {
+            const device = this.device;
+            const layout = this.tonemapLayout;
+            let ready = false;
+            if (device && layout) {
+                ready = this.windowMirror.init(this.sample, new NriDevice(device.handle), this.queue, this.shaders,
+                    new NriPipelineLayout(layout.handle), queuedFrameNum);
+            }
+            this.windowMirrorOn = ready;
+        }
+
         initialize(graphicsAPI: NriGraphicsAPI): int {
             if (this.vr) {
                 // OpenXR's instance before the device: the device gets the Vulkan extensions it asks for
@@ -972,10 +990,8 @@ namespace GoldenLineNri {
             if (!this.createQueuedFrames(device, queuedFrameNum)) {
                 return 0;
             }
-            const mirrorLayout = this.tonemapLayout;
-            if (this.windowMirrorOn && mirrorLayout && !this.windowMirror.init(this.sample, new NriDevice(device.handle), this.queue, this.shaders,
-                mirrorLayout, queuedFrameNum)) {
-                console.log("Cannot create the window's mirror: -nomirror");
+            if (this.windowMirrorOn) {
+                this.createWindowMirror(queuedFrameNum);
             }
             // The HUD's words and the panel (ImGui), and its shapes' pass: its target comes with the frame's size.
             if (this.ui) {

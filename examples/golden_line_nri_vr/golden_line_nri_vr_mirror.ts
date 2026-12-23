@@ -2,7 +2,7 @@
 // to its shape. draw tone-maps the eye again into a texture of the window's size, in the headset's command buffer;
 // present copies that texture into the window in a command buffer of its own, after the headset's frame has ended.
 // So the headset's work waits for nothing of the window's, whose swap chain has no v-sync; and whatever fails here
-// costs the mirror, not the ride.
+// costs the mirror, not the ride. Where the window can only be presented at the monitor's pace there is no mirror.
 //
 // Imported with `import { Mirror } from "./golden_line_nri_vr_mirror";` (from examples/golden_line_nri_vr/).
 
@@ -22,6 +22,8 @@ const TOLERANCE = 1;
 export class Mirror {
     /** The frames shown in the window. */
     presented: int = 0;
+    /** As if the window could only wait for the monitor (before init): a test. */
+    forceVsync = false;
 
     private sample: NriSample;
     private device: NriDevice;
@@ -45,6 +47,11 @@ export class Mirror {
         this.sample = new NriSample(sample.handle);
         this.device = new NriDevice(device.handle);
         this.queue = new NriQueue(queue.handle);
+        // A swap chain that waits for the monitor holds the queue, and so the headset, to the monitor's rate.
+        if (this.forceVsync || this.sample.canPresentUnsynced(this.device) == 0) {
+            console.log("The window waits for the monitor: no mirror");
+            return false;
+        }
         this.sample.setSwapChainVsync(0);
         this.swapChain.init(this.sample, this.device, this.queue, true);
         const desc = NriPipelineDesc.create();
@@ -64,6 +71,9 @@ export class Mirror {
             const alignment = this.device.getUploadBufferTextureRowAlignment();
             this.rowPitch = Math.floor((this.swapChain.width() * 4 + alignment - 1) / alignment) * alignment;
             this.readback = this.device.createReadbackBuffer(this.rowPitch * this.swapChain.height());
+        }
+        if (!this.ready) {
+            console.log("Cannot create the window's mirror");
         }
         return this.ready;
     }

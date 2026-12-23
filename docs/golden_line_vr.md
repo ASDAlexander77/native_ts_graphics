@@ -8,7 +8,7 @@ checked on the desktop with `-vrSim`. Stage 2 puts it in a headset through OpenX
 and an APK for the Quest 3. Stage 3 adds the controllers: a button goes between the window seat, the driver's
 cab and the lineside, and a stick turns the view. It has run on a PC headset through SteamVR,
 controllers included (2026-12-22). On a PC it then got desktop settings by default, the headset's own GPU, and the
-left eye shown in the window. The APK has not run on a Quest yet: see the [headset checklist](#headset-checklist). The designs are in
+left eye shown in the window; those have been tested on the stub runtime only. The APK has not run on a Quest yet: see the [headset checklist](#headset-checklist). The designs are in
 [2026-12-19-golden-line-nri-vr-design.md](superpowers/specs/2026-12-19-golden-line-nri-vr-design.md) and, for
 SteamVR, the controllers and the places,
 [2026-12-22-golden-line-steamvr-design.md](superpowers/specs/2026-12-22-golden-line-steamvr-design.md).
@@ -104,7 +104,7 @@ installed, choose it in either:
 - SteamVR: Settings, show the advanced settings, OpenXR, "Set SteamVR as OpenXR runtime".
 - Meta Horizon Link: Settings, General, "OpenXR Runtime", "Set as active".
 
-Both work with a Quest over Link. The names of these settings change now and then. The active one is the file named by
+The app has been ridden on SteamVR only, not on Meta's runtime. The names of these settings change now and then. The active one is the file named by
 `ActiveRuntime` in the registry, under `HKEY_LOCAL_MACHINE\SOFTWARE\Khronos\OpenXR\1`.
 
 **What it costs.** On an RTX 5080, in the seat, on the stub runtime with 512 x 512 an eye, a frame takes 2.55 ms of GPU
@@ -160,7 +160,8 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
 - **The mirror.** On a PC the left eye is tone-mapped once more, into a texture of the window's size, filling it and
   cropped to its shape (`golden_line_nri_vr_mirror.ts`). Once the headset's frame has ended, a submission of its own
   copies it into the window, whose swap chain has no v-sync. While the window is minimised there is no mirror and
-  the headset's frames go on. While you hold the window's title bar or edge with the mouse, Windows keeps the app's
+  the headset's frames go on. On a system whose window can only be presented at the monitor's pace there is no mirror,
+  since it would hold the headset to that pace. While you hold the window's title bar or edge with the mouse, Windows keeps the app's
   loop, and the headset gets no new frames until you let go.
 - **Paused when the headset is off.** While the session isn't focused (the headset taken off, the system
   menu open), the ride's clock and the sound hold.
@@ -216,7 +217,8 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
 | `golden_line_nri_vr.vr_stub_passed.vk` | the train gone by at the lineside: the player is set down ahead of it, behind black |
 | `golden_line_nri_vr.vr_black.vk` | the fade at 0: every pixel of both eyes, and of the mirror, is black |
 | `golden_line_nri_vr.vr_settings_*.vk` | the settings and the size of the eyes' images: by default, with `-mobile`, with `-scale` above 1, and past the runtime's largest image |
-| `golden_line_nri_vr.vr_mirror.vk`, `vr_mirror_wide.vk`, `vr_mirror_tall.vk` | the window's pixels are the left eye's, or the middle of them, within 1/255 |
+| `golden_line_nri_vr.vr_mirror.vk`, `vr_mirror_wide.vk`, `vr_mirror_tall.vk` | the mirror's image, as it is copied into the window, is the left eye's, or the middle of it, within 1/255 |
+| `golden_line_nri_vr.vr_mirror_waits.vk` | a window that can only wait for the monitor (`-mirrorForceVsync`): no mirror, and the ride goes on |
 | `golden_line_nri_vr.vr_nomirror.vk` | `-nomirror`: no frame presented in the window |
 | `golden_line_nri_vr.vr_mirror_minimised.vk` | the window told it's minimised, then restored: the headset's frames go on, and the mirror comes back (`tools/vr_mirror_minimise.py`) |
 | `golden_line_nri_vr.vr_script.vk` | `run_golden_line_steamvr.bat` starts the ride |

@@ -3413,6 +3413,13 @@ export class NriSample {
         Nri_AddExampleOptionWithValues(this.handle, option, valueNum);
     }
 
+    // 1 if the device (Vulkan) can present in the window without waiting for the monitor, else 0: a swap chain waits then,
+    // whatever Nri_SetSwapChainVsync says. Before the window's swap chain is made.
+    // (Nri_CanPresentUnsynced)
+    canPresentUnsynced(device: NriDevice): int {
+        return Nri_CanPresentUnsynced(this.handle, device.handle);
+    }
+
     // (Nri_CmdCopyImguiData)
     copyImguiData(commandBuffer: NriCommandBuffer) {
         Nri_CmdCopyImguiData(this.handle, commandBuffer.handle);

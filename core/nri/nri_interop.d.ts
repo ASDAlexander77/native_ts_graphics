@@ -552,6 +552,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Whether the swap chains made after this wait for the monitor, whatever the command line says of v-sync (which
 // goes on saying how many frames are queued): 0 for an OpenXR app's window beside the headset.
 @nodrops declare function Nri_SetSwapChainVsync(sample: NriSampleHandle, on: int): void;
+// 1 if the device (Vulkan) can present in the window without waiting for the monitor, else 0: a swap chain waits then,
+// whatever Nri_SetSwapChainVsync says. Before the window's swap chain is made.
+@nodrops declare function Nri_CanPresentUnsynced(sample: NriSampleHandle, device: NriDeviceHandle): int;
 // 1 while the window is minimized or has no area, else 0. (With Nri_SetAlwaysActive the frames go on then.)
 @nodrops declare function Nri_IsMinimized(sample: NriSampleHandle): int;
 // The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.

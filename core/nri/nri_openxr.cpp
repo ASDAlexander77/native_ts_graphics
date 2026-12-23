@@ -43,6 +43,9 @@
 #include <string>
 #include <vector>
 
+#define GLFW_INCLUDE_NONE
+#include "GLFW/glfw3.h" // (after vulkan.h: glfwCreateWindowSurface)
+
 #include "nri_openxr.h"
 
 namespace
@@ -390,6 +393,32 @@ bool NriXr_WantedAdapter(nri::Uid_t* uid)
         destroy(instance, nullptr);
     return known;
 #endif
+}
+
+// (nri_openxr.h) On a surface of its own, gone again before NRI's.
+bool NriXr_PresentsUnsynced(nri::Device* device, GLFWwindow* window)
+{
+    nri::WrapperVKInterface wrapper = {};
+    nri::CoreInterface core = {};
+    PFN_vkGetInstanceProcAddr loader = VulkanLoader();
+    if (!loader || nri::nriGetInterface(*device, NRI_INTERFACE(nri::WrapperVKInterface), &wrapper) != nri::Result::SUCCESS
+        || nri::nriGetInterface(*device, NRI_INTERFACE(nri::CoreInterface), &core) != nri::Result::SUCCESS)
+        return false;
+    VkInstance instance = (VkInstance)wrapper.GetInstanceVK(*device);
+    VkPhysicalDevice physicalDevice = (VkPhysicalDevice)wrapper.GetPhysicalDeviceVK(*device);
+    auto getModes = (PFN_vkGetPhysicalDeviceSurfacePresentModesKHR)loader(instance, "vkGetPhysicalDeviceSurfacePresentModesKHR");
+    auto destroySurface = (PFN_vkDestroySurfaceKHR)loader(instance, "vkDestroySurfaceKHR");
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    if (!getModes || !destroySurface || glfwCreateWindowSurface(instance, window, nullptr, &surface) != VK_SUCCESS)
+        return false;
+    VkPresentModeKHR modes[16] = {};
+    uint32_t count = 16;
+    const VkResult result = getModes(physicalDevice, surface, &count, modes);
+    destroySurface(instance, surface, nullptr);
+    bool unsynced = false;
+    for (uint32_t i = 0; result >= 0 && i < count; i++)
+        unsynced = unsynced || modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR;
+    return unsynced;
 }
 
 extern "C"

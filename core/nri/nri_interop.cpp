@@ -1094,6 +1094,8 @@ public:
     bool DebugNRI() const { return m_DebugNRI; }
     bool Vsync() const { return m_SwapChainVsync >= 0 ? m_SwapChainVsync != 0 : m_Vsync; }
 
+    bool PresentsUnsynced(nri::Device* device) const { return m_Window && NriXr_PresentsUnsynced(device, m_Window); }
+
     bool Minimized() const
     {
         int width = 1;
@@ -1209,6 +1211,13 @@ extern "C"
     NRI_INTEROP_API void Nri_SetSwapChainVsync(TsSample* sample, int on)
     {
         sample->m_SwapChainVsync = on != 0 ? 1 : 0;
+    }
+
+    // 1 if the device (Vulkan) can present in the window without waiting for the monitor, else 0: a swap chain waits
+    // then, whatever Nri_SetSwapChainVsync says. Before the window's swap chain is made.
+    NRI_INTEROP_API int Nri_CanPresentUnsynced(TsSample* sample, nri::Device* device)
+    {
+        return sample->PresentsUnsynced(device) ? 1 : 0;
     }
 
     // 1 while the window is minimized or has no area, else 0. (With Nri_SetAlwaysActive the frames go on then.)

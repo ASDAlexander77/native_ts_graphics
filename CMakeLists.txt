@@ -2041,6 +2041,13 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
             ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
             PASS_REGULAR_EXPRESSION "the mirror matches.*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
     endforeach()
+    # (a window that can only wait for the monitor, which would hold the headset to its rate: no mirror)
+    add_test(NAME golden_line_nri_vr.vr_mirror_waits.vk
+        COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -nosound -mirrorForceVsync -hiddenWindow 60
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_mirror_waits.vk PROPERTIES LABELS vk TIMEOUT 300
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
+        PASS_REGULAR_EXPRESSION "The window waits for the monitor: no mirror.*Mirror: 0 frames presented" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
     add_test(NAME golden_line_nri_vr.vr_nomirror.vk
         COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -nosound -nomirror -hiddenWindow 60
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
