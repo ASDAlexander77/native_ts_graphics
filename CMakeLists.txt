@@ -2053,6 +2053,13 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line_nri_vr.vr_mirror_minimised.vk PROPERTIES LABELS vk TIMEOUT 300
             ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200")
+        # run_golden_line_steamvr.bat, on this build's folder: the ride starts, with the arguments given
+        file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/run_golden_line_steamvr.bat" steamvr_script)
+        add_test(NAME golden_line_nri_vr.vr_script.vk COMMAND "${steamvr_script}" -test
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        set_tests_properties(golden_line_nri_vr.vr_script.vk PROPERTIES LABELS vk TIMEOUT 300
+            ENVIRONMENT "D=${CMAKE_RUNTIME_OUTPUT_DIRECTORY};XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
+            PASS_REGULAR_EXPRESSION "desktop settings.*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
     endif()
     # -vr's settings, by the line it says them in (on the stub, whose eyes are 512 x 512): <name> <the stub's script>
     # <the line> <the example's arguments>

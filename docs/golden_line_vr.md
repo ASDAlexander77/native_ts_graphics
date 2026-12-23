@@ -7,7 +7,8 @@ standalone VR app for the Meta Quest 3. Stage 1 renders the scene for two eyes i
 checked on the desktop with `-vrSim`. Stage 2 puts it in a headset through OpenXR: `-vr`, the head tracked,
 and an APK for the Quest 3. Stage 3 adds the controllers: a button goes between the window seat, the driver's
 cab and the lineside, and a stick turns the view. It has run on a PC headset through SteamVR,
-controllers included (2026-12-22). The APK has not run on a Quest yet: see the [headset checklist](#headset-checklist). The designs are in
+controllers included (2026-12-22). On a PC it then got desktop settings by default, the headset's own GPU, and the
+left eye shown in the window. The APK has not run on a Quest yet: see the [headset checklist](#headset-checklist). The designs are in
 [2026-12-19-golden-line-nri-vr-design.md](superpowers/specs/2026-12-19-golden-line-nri-vr-design.md) and, for
 SteamVR, the controllers and the places,
 [2026-12-22-golden-line-steamvr-design.md](superpowers/specs/2026-12-22-golden-line-steamvr-design.md).
@@ -15,6 +16,7 @@ SteamVR, the controllers and the places,
 - [Build and run](#build-and-run)
 - [Switches](#switches)
 - [How it works](#how-it-works)
+- [On a PC headset (SteamVR)](#on-a-pc-headset-steamvr)
 - [In a headset (`-vr`)](#in-a-headset--vr)
 - [Tests](#tests)
 - [Headset checklist](#headset-checklist)
@@ -27,11 +29,7 @@ cmake --build build-release-rtx --target golden_line_nri_vr
 build-release-rtx\bin\golden_line_nri_vr.exe -vk -vrSim
 ```
 
-In a PC headset, with SteamVR (or another OpenXR runtime) running and the headset connected:
-
-```powershell
-build-release-rtx\bin\golden_line_nri_vr.exe -vk -vr -desktop -scale 1
-```
+In a PC headset, see [below](#on-a-pc-headset-steamvr).
 
 Without `-vrSim` or `-vr` it is the same ride as `golden_line_nri`, on D3D12 and Vulkan. The Quest 3 APK:
 
@@ -54,6 +52,10 @@ On Android the app starts in `-vr`; `-novr` gives the flat ride on a phone or th
 | `-vrSimSeat` | the eyes carried by the window seat's anchor in the coach (with `-shot seat`) |
 | `-vrPoseDump` | prints a `POSE` line a frame: the coach's matrix and the centre camera (for `tools/vr_pose_check.py`) |
 | `-vr` | in an OpenXR headset (Vulkan only): see [below](#in-a-headset--vr). The default on Android. |
+| `-scale <s>` | with `-vr`, the size of each eye's image against the one the runtime recommends: 0.25 to 2, no larger than the runtime takes. 1 by default on a PC, 0.6 with `-mobile` and on Android. Above 1 the image is supersampled, which smooths the edges. |
+| `-mobile` | the Quest's settings on a PC: smaller shadow maps and mirror, scale 0.6. The default on Android. |
+| `-desktop` | the full settings on Android too, at scale 0.6 (on a PC they're the default) |
+| `-nomirror` | with `-vr` on a PC, the window stays empty |
 | `-shot seat`, `cab`, `trackside` | with `-vr`, the place to start in (the window seat by default) |
 | `-vrFade <0..1>` | with `-vr`, the view held at that much of its brightness; at 0, `-test` checks that every pixel is black |
 | `-novr` | the flat ride, on Android too |
@@ -81,6 +83,34 @@ On Android the app starts in `-vr`; `-novr` gives the flat ride on a phone or th
   between the eyes.
 - **Interop.** `core/nri/nri_interop.cpp` adds pipeline and rendering view masks, layered depth, per-layer
   copies and views, and a layer readback. `examples/nri/multiview_nri.ts` is the smallest test of these.
+
+## On a PC headset (SteamVR)
+
+Connect the headset, start SteamVR and run, from the repository's root:
+
+```powershell
+.\run_golden_line_steamvr.bat
+```
+
+It runs `build-release\bin\golden_line_nri_vr.exe -vk -vr`, and its arguments go to the example (`-scale 0.7`,
+`-shot cab`). For another build, set `D` to its `bin` folder first. It doesn't start SteamVR or change any setting.
+
+**If the frame rate is too low,** try `-scale 0.7`, then `-mobile`. SteamVR shows the frame times under Settings,
+Developer, "Performance graph". `-profile` logs the GPU's time a pass.
+
+**Two runtimes.** A PC has one active OpenXR runtime, and the app uses that one. With both SteamVR and Meta's Link app
+installed, choose it in either:
+
+- SteamVR: Settings, show the advanced settings, OpenXR, "Set SteamVR as OpenXR runtime".
+- Meta Horizon Link: Settings, General, "OpenXR Runtime", "Set as active".
+
+Both work with a Quest over Link. The names of these settings change now and then. The active one is the file named by
+`ActiveRuntime` in the registry, under `HKEY_LOCAL_MACHINE\SOFTWARE\Khronos\OpenXR\1`.
+
+**What it costs.** On an RTX 5080, in the seat, on the stub runtime with 512 x 512 an eye, a frame takes 2.55 ms of GPU
+time with the mirror and 2.32 ms with `-nomirror` (a 1280 x 720 window). A headset's eyes are many times larger, so
+its frames take longer. The mirror depends on the window's size, not the eyes'. Its copy into the window, a
+separate submission, isn't in these numbers.
 
 ## In a headset (`-vr`)
 
@@ -121,8 +151,17 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
   layers, layer 0 for the left eye. Each frame: wait, begin, locate the views, acquire an image, render both
   eyes, tone-map eye k into layer k, release, and end the frame with one projection layer. A frame the
   runtime doesn't want drawn is ended empty.
-- **Size and settings.** The scene is drawn at `-scale` (0.6 by default) of the runtime's recommended size,
-  at the swapchain's size (no upscale), with `-mobile`'s settings unless `-desktop` is given.
+- **Size and settings.** The scene is drawn at `-scale` of the runtime's recommended size, at the swapchain's size
+  (no upscale): at 1 with the full settings on a PC, at 0.6 with `-mobile`'s on the Quest.
+- **The GPU.** On a PC with two GPUs the headset is on one of them, and an OpenXR session runs on no other. So before
+  the device is made, a Vulkan instance of its own asks the runtime which one, and NRI's adapter with the same LUID
+  (or UUID) is taken (`NriXr_WantedAdapter`). If the runtime doesn't answer, the adapter is chosen as in the other
+  examples; if it then turns out to be the wrong one, the app names both and stops.
+- **The mirror.** On a PC the left eye is tone-mapped once more, into a texture of the window's size, filling it and
+  cropped to its shape (`golden_line_nri_vr_mirror.ts`). Once the headset's frame has ended, a submission of its own
+  copies it into the window, whose swap chain has no v-sync. While the window is minimised there is no mirror and
+  the headset's frames go on. While you hold the window's title bar or edge with the mouse, Windows keeps the app's
+  loop, and the headset gets no new frames until you let go.
 - **Paused when the headset is off.** While the session isn't focused (the headset taken off, the system
   menu open), the ride's clock and the sound hold.
 - **The controllers.** One action set with a button and an axis, read once a frame while the session has the
@@ -160,10 +199,11 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
 | `openxr_nri.stub_exit.vk` | the stub asks the app to exit after 20 frames: it ends the session and closes |
 | `openxr_nri.stub_input.vk` | a scripted press of the button and pushes of the stick reach the app |
 | `openxr_nri.stub_no_input.vk` | a runtime that gives no controller input: the frames go on |
+| `openxr_nri.stub_gpu.vk` | the headset on the second GPU: the device is made on it (skipped on a PC with one GPU) |
+| `openxr_nri.stub_gpu_unanswered.vk` | the same, the runtime not saying so in time: the app stops and names both GPUs |
 | `golden_line_nri_vr.vr_stub.vk` | `-vr -test` on the stub, READY 5 s in, after the loading: 30 frames rendered and checked |
 | `golden_line_nri_vr.vr_stub_recentre.vk` | `-vr` on the stub, the head off LOCAL's origin and turned, then LOCAL recentred by the system after 60 frames: the head stays in the seat, level and facing the same way (`tools/vr_pose_check.py`) |
 | `golden_line_nri_vr.vr_stub_profile.vk` | `-vr -profile` on the stub: the frame times are logged |
-
 | `golden_line_nri_vr.vr_stub_cab.vk`, `vr_stub_lineside.vk` | the cab and the lineside held for 300 frames: the head stays put within 1 mm and level (`tools/vr_places_check.py`, as the rest) |
 | `golden_line_nri_vr.vr_stub_turn.vk` | the stick pushed right twice and left once: 30 degrees each, the head unmoved |
 | `golden_line_nri_vr.vr_stub_places.vk` | the button through all three places and back: each change on a black frame after a black frame |
@@ -174,7 +214,12 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
 | `golden_line_nri_vr.vr_stub_never_there.vk` | a place that never gets there (`-trainz` in a tunnel): the view comes back after 10 seconds |
 | `golden_line_nri_vr.vr_stub_cab_recentre.vk` | the system recentres in the cab: the head stays in the cab |
 | `golden_line_nri_vr.vr_stub_passed.vk` | the train gone by at the lineside: the player is set down ahead of it, behind black |
-| `golden_line_nri_vr.vr_black.vk` | the fade at 0: every pixel of both eyes is black |
+| `golden_line_nri_vr.vr_black.vk` | the fade at 0: every pixel of both eyes, and of the mirror, is black |
+| `golden_line_nri_vr.vr_settings_*.vk` | the settings and the size of the eyes' images: by default, with `-mobile`, with `-scale` above 1, and past the runtime's largest image |
+| `golden_line_nri_vr.vr_mirror.vk`, `vr_mirror_wide.vk`, `vr_mirror_tall.vk` | the window's pixels are the left eye's, or the middle of them, within 1/255 |
+| `golden_line_nri_vr.vr_nomirror.vk` | `-nomirror`: no frame presented in the window |
+| `golden_line_nri_vr.vr_mirror_minimised.vk` | the window told it's minimised, then restored: the headset's frames go on, and the mirror comes back (`tools/vr_mirror_minimise.py`) |
+| `golden_line_nri_vr.vr_script.vk` | `run_golden_line_steamvr.bat` starts the ride |
 
 The comparison tests exit 77 (skipped) when the device has no layer-based multiview. Swapping the eyes fails `vrsim_eyes` (71% of the pixels differ). Drawing the right eye's steam with the
 left eye's constants fails `vrsim_eyes_train` (15% of the right eye's pixels differ). Flipping the sign
@@ -203,7 +248,7 @@ python tools/apk_check.py build-android-arm64/bin/golden_line_nri_vr.apk --has-l
 
 ## Headset checklist
 
-**On SteamVR,** with the headset connected and the command above:
+**On SteamVR,** with the headset connected and `run_golden_line_steamvr.bat`:
 
 1. The right A button goes from the seat to the cab, to the lineside and back to the seat, each through black.
 2. The right thumbstick turns the view 30 degrees a push, right for right, without moving you.
@@ -212,6 +257,11 @@ python tools/apk_check.py build-android-arm64/bin/golden_line_nri_vr.apk --has-l
    ahead of it again.
 5. Open SteamVR's menu during a fade and close it: the fade finishes.
 6. If a button does nothing, look at the app's bindings in SteamVR's controller settings.
+7. The window shows what the left eye sees, fades included.
+8. Minimise the window during the ride: the headset doesn't stop. Restore it: the mirror is back.
+9. Resize the window: when you let go, the ride goes on and the mirror fills the new shape.
+10. With SteamVR's performance graph open, compare the default, `-scale 0.7` and `-mobile`. Note which one keeps the
+    headset's frame rate.
 
 **On a Quest 3,** the first run, with developer mode on and the headset connected by USB:
 
@@ -238,8 +288,6 @@ If it fails, `adb logcat` holds the `OpenXR:` line saying why.
 
 Later stages, each with its own plan:
 
-1. SteamVR: desktop settings by default with `-vr`, the left eye mirrored in the window, the GPU the headset wants,
-   and a script to start it.
-2. Walking with the left thumbstick, kept inside the vehicle.
-3. Performance on the headset: render scale, view distance, grass, tree detail, cascades. Steam, birds,
+1. Walking with the left thumbstick, kept inside the vehicle.
+2. Performance on the headset: render scale, view distance, grass, tree detail, cascades. Steam, birds,
    motes, the lake mirror and sound are kept.
