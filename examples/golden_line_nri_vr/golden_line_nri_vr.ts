@@ -17,6 +17,7 @@ import { NriSteam } from "./golden_line_nri_vr_steam";
 import { NriBloom } from "./golden_line_nri_vr_bloom";
 import { NriBirds } from "./golden_line_nri_vr_birds";
 import { NriMotes } from "./golden_line_nri_vr_motes";
+import { Mirror } from "./golden_line_nri_vr_mirror";
 import { NriHud } from "./golden_line_nri_vr_hud";
 import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "./golden_line_nri_vr_multiview";
 import { PlaceAnchor, PLACES, PLACE_CAB, PLACE_LINESIDE, PLACE_SEAT, placeOfShot, placeShot } from "./golden_line_nri_vr_anchor";
@@ -129,6 +130,8 @@ namespace GoldenLineNri {
         test = false;
         hud = false;
         noHud = false;
+        // -nomirror: -vr's window stays empty
+        noMirror = false;
         noUi = false;
         // -nosound: no sound (a -test never has any)
         noSound = false;
@@ -160,7 +163,7 @@ namespace GoldenLineNri {
         // -vr: in an OpenXR headset (Vulkan): the window seat, the cab or the lineside (the controller's button, or
         // the keys 4, C and 2; -shot for the first), the head tracked, both eyes in one multiview pass into
         // the headset's 2-layer swapchain, at -scale of its recommended size: 0.25 to 2, by default 1 with the full
-        // settings, 0.6 with -mobile's; no HUD or panel, the window left unpresented. On Android (the Quest 3
+        // settings, 0.6 with -mobile's; no HUD or panel; the window shows the left eye, unless -nomirror. On Android (the Quest 3
         // APK) on by default, with -mobile's settings, at 0.6 with -desktop's too: -novr for the flat ride on the panel
         vr = Nri.isMobile() != 0;
         // -vrFade <0..1>: -vr's view held at that much of its brightness (0: black; -test then wants every pixel
@@ -202,6 +205,7 @@ namespace GoldenLineNri {
             sample.addExampleOptionWithValues("-vrFade", 1);
             sample.addExampleOption("-vr");
             sample.addExampleOption("-novr");
+            sample.addExampleOption("-nomirror");
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 const values: string[] = [];
@@ -225,6 +229,8 @@ namespace GoldenLineNri {
                     this.noSound = true;
                 } else if (arg == "-profile") {
                     this.profile = true;
+                } else if (arg == "-nomirror") {
+                    this.noMirror = true;
                 } else if (arg == "-mobile") {
                     this.mobile = true;
                 } else if (arg == "-desktop") {
@@ -606,6 +612,9 @@ namespace GoldenLineNri {
         private renderScale = 1.0;
         // -mobile's settings
         private mobile = false;
+        // -vr on the desktop, without -nomirror: the left eye in the window
+        private windowMirrorOn = false;
+        private windowMirror: Mirror = new Mirror();
         // -mobile: the shadow maps' side, the mirror's size (the scene's >> mirrorShift), and the far cascades in turn
         private shadowSize: int = SH_SIZE;
         private mirrorShift: int = 1;
@@ -724,6 +733,7 @@ namespace GoldenLineNri {
                 this.cullConstants.push(<f32>0.0);
             }
             this.mobile = args.mobile;
+            this.windowMirrorOn = args.vr && !args.noMirror && Nri.isMobile() == 0;
             if (args.mobile) {
                 this.shadowSize = 1024;
                 this.mirrorShift = 2;
@@ -812,6 +822,9 @@ namespace GoldenLineNri {
             if (result == 0 && this.profiling) {
                 console.log(this.rideLine());
             }
+            if (result == 0 && this.vr) {
+                console.log(`Mirror: ${this.windowMirror.presented} frames presented`);
+            }
             if (result == 0 && this.test) {
                 console.log(`Ride: cuts ${this.cameraman.cuts}, jumps ${this.cameraman.jumps}, s ${this.s}, origin ${this.originZ}, chunks ${this.chunks.length}`);
                 console.log(`Input: shot ${this.targetShot}, director ${this.director}, speed ${this.trainSpeed}, look ${this.lookX} ${this.lookY}, photo ${this.hud.photo}, sound ${this.sound.state}`);
@@ -824,6 +837,9 @@ namespace GoldenLineNri {
                     this.ipd == 0.0 && this.vrSimFov.length != 8) : checkFrame(pixels, this.width, this.height);
                 if (failure == "" && this.hud.still && !this.hud.photo && !this.director) {
                     failure = checkHud(pixels, this.width, this.height);
+                }
+                if (failure == "" && this.windowMirrorOn) {
+                    failure = this.windowMirror.check(pixels, this.xrWidth, this.xrHeight, this.vrFade == 0.0);
                 }
                 console.log(failure == "" ? "Test PASSED" : `Test FAILED: ${failure}`);
                 result = failure == "" ? 0 : 1;
@@ -893,15 +909,16 @@ namespace GoldenLineNri {
             }
 
             const queuedFrameNum = this.sample.getQueuedFrameNum();
-            this.swapChain.init(this.sample, device, this.queue, true);
-            this.width = this.swapChain.width();
-            this.height = this.swapChain.height();
-            this.viewFormat = this.swapChain.viewFormat();
             if (this.vr) {
                 // the output is the headset's swapchain, its two layers side by side as -vrSim's window halves
                 this.width = 2 * this.xrWidth;
                 this.height = this.xrHeight;
                 this.viewFormat = Nri.xrSwapchainFormat();
+            } else {
+                this.swapChain.init(this.sample, device, this.queue, true);
+                this.width = this.swapChain.width();
+                this.height = this.swapChain.height();
+                this.viewFormat = this.swapChain.viewFormat();
             }
             this.frames.init(device, this.queue, queuedFrameNum);
 
@@ -954,6 +971,11 @@ namespace GoldenLineNri {
             }
             if (!this.createQueuedFrames(device, queuedFrameNum)) {
                 return 0;
+            }
+            const mirrorLayout = this.tonemapLayout;
+            if (this.windowMirrorOn && mirrorLayout && !this.windowMirror.init(this.sample, new NriDevice(device.handle), this.queue, this.shaders,
+                mirrorLayout, queuedFrameNum)) {
+                console.log("Cannot create the window's mirror: -nomirror");
             }
             // The HUD's words and the panel (ImGui), and its shapes' pass: its target comes with the frame's size.
             if (this.ui) {
@@ -2656,6 +2678,9 @@ namespace GoldenLineNri {
                     Nri.xrReleaseImage();
                 }
                 Nri.xrEndFrame(index >= 0 ? 1 : 0);
+                if (index >= 0 && this.windowMirrorOn) {
+                    this.windowMirror.present(frameIndex);
+                }
             } else if (begun == 0) {
                 Nri.xrEndFrame(0);
             }
@@ -3237,6 +3262,10 @@ namespace GoldenLineNri {
                 if (eye + 1 < eyes) {
                     commandBuffer.endRendering();
                 }
+                if (eye == 0 && this.windowMirrorOn) {
+                    // (while hdr and the glow are still the left eye's)
+                    this.windowMirror.draw(commandBuffer, pool, tonemapLayout, queuedFrame.tonemapSet, this.xrWidth, this.xrHeight);
+                }
             }
             if (shapes) {
                 commandBuffer.endRendering();
@@ -3458,6 +3487,7 @@ namespace GoldenLineNri {
                     texture.destroy();
                 }
                 this.swapChain.destroy();
+                this.windowMirror.destroy();
                 destroyBuffer(this.readbackBuffer);
                 for (const attachment of this.xrAttachments) {
                     attachment.destroy();

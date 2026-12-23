@@ -3569,6 +3569,12 @@ export class NriSample {
         return Nri_IsKeyToggled(this.handle, key);
     }
 
+    // 1 while the window is minimized or has no area, else 0. (With Nri_SetAlwaysActive the frames go on then.)
+    // (Nri_IsMinimized)
+    isMinimized(): int {
+        return Nri_IsMinimized(this.handle);
+    }
+
     // -test was given: Nri_RunSample rendered the test's frames.
     // (Nri_IsTest)
     isTest(): int {
@@ -3641,6 +3647,13 @@ export class NriSample {
     // (Nri_SetRenderFrameCallback)
     setRenderFrameCallback(handler: NriFrameCallback) {
         Nri_SetRenderFrameCallback(this.handle, handler);
+    }
+
+    // Whether the swap chains made after this wait for the monitor, whatever the command line says of v-sync (which
+    // goes on saying how many frames are queued): 0 for an OpenXR app's window beside the headset.
+    // (Nri_SetSwapChainVsync)
+    setSwapChainVsync(on: int) {
+        Nri_SetSwapChainVsync(this.handle, on);
     }
 
     // The window's size (1280 x 720 unless this is called, before Nri_RunSample).

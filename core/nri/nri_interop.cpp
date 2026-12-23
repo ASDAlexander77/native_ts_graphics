@@ -927,6 +927,8 @@ public:
     // Nri_SetAlwaysActive: frames run whether or not the window is active (an OpenXR app, whose session says
     // when to pause); Nri_RequestClose: the loop ends before its next frame.
     bool m_KeepActive = false;
+    // Nri_SetSwapChainVsync: 0 or 1, or -1: the command line's.
+    int m_SwapChainVsync = -1;
     bool m_CloseRequested = false;
     // The window's size unless the command line says otherwise (Nri_SetWindowSize).
     int m_WindowWidth = 1280;
@@ -1027,13 +1029,14 @@ public:
         // A resizable window (Nri_UseResizableWindow): its framebuffer's size is the output size the
         // example sees this frame (Nri_GetOutputWidth/Height), so it recreates its swap chain and the
         // targets of that size when they differ. While it has no area (minimized) this waits for it
-        // to have one again: the frame still runs, so the example's frame fence keeps counting.
+        // to have one again: the frame still runs, so the example's frame fence keeps counting. With
+        // Nri_SetAlwaysActive it doesn't wait (the headset's frames go on), and the size stays the last one.
         if (m_Resizable && m_Window)
         {
             int width = 0;
             int height = 0;
             glfwGetFramebufferSize(m_Window, &width, &height);
-            while ((width <= 0 || height <= 0) && !glfwWindowShouldClose(m_Window))
+            while ((width <= 0 || height <= 0) && !m_KeepActive && !glfwWindowShouldClose(m_Window))
             {
                 glfwWaitEvents();
                 glfwGetFramebufferSize(m_Window, &width, &height);
@@ -1089,7 +1092,16 @@ public:
     uint32_t AdapterIndex() const { return m_AdapterIndex; }
     bool DebugAPI() const { return m_DebugAPI; }
     bool DebugNRI() const { return m_DebugNRI; }
-    bool Vsync() const { return m_Vsync; }
+    bool Vsync() const { return m_SwapChainVsync >= 0 ? m_SwapChainVsync != 0 : m_Vsync; }
+
+    bool Minimized() const
+    {
+        int width = 1;
+        int height = 1;
+        if (m_Window)
+            glfwGetFramebufferSize(m_Window, &width, &height);
+        return m_Iconified || width <= 0 || height <= 0;
+    }
     GLFWwindow* Window() const { return m_Window; }
     float FrameTime() const { return m_Timer.GetFrameTime(); }
 };
@@ -1190,6 +1202,19 @@ extern "C"
     NRI_INTEROP_API void Nri_SetAlwaysActive(TsSample* sample, int on)
     {
         sample->m_KeepActive = on != 0;
+    }
+
+    // Whether the swap chains made after this wait for the monitor, whatever the command line says of v-sync (which
+    // goes on saying how many frames are queued): 0 for an OpenXR app's window beside the headset.
+    NRI_INTEROP_API void Nri_SetSwapChainVsync(TsSample* sample, int on)
+    {
+        sample->m_SwapChainVsync = on != 0 ? 1 : 0;
+    }
+
+    // 1 while the window is minimized or has no area, else 0. (With Nri_SetAlwaysActive the frames go on then.)
+    NRI_INTEROP_API int Nri_IsMinimized(TsSample* sample)
+    {
+        return sample->Minimized() ? 1 : 0;
     }
 
     // The frame loop ends before its next frame (Nri_RunSample returns): the app closing itself.

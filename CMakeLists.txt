@@ -2026,6 +2026,34 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(golden_line_nri_vr.vr_black.vk PROPERTIES LABELS vk TIMEOUT 300
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
         PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
+    # The window's mirror of the left eye (512 x 512 on the stub): the same pixels in a window of its size, and the
+    # middle of them in a wide or a tall one; off with -nomirror; left out while the window is minimised, the
+    # headset's frames going on.
+    foreach (mirror "vr_mirror 512 512" "vr_mirror_wide 512 256" "vr_mirror_tall 256 512")
+        separate_arguments(mirror)
+        list(GET mirror 0 name)
+        list(GET mirror 1 width)
+        list(GET mirror 2 height)
+        add_test(NAME golden_line_nri_vr.${name}.vk
+            COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -test -windowSize ${width} ${height}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line_nri_vr.${name}.vk PROPERTIES LABELS vk TIMEOUT 300
+            ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
+            PASS_REGULAR_EXPRESSION "the mirror matches.*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
+    endforeach()
+    add_test(NAME golden_line_nri_vr.vr_nomirror.vk
+        COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -nosound -nomirror -hiddenWindow 60
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(golden_line_nri_vr.vr_nomirror.vk PROPERTIES LABELS vk TIMEOUT 300
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
+        PASS_REGULAR_EXPRESSION "Mirror: 0 frames presented" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    if (WIN32)
+        add_test(NAME golden_line_nri_vr.vr_mirror_minimised.vk
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_mirror_minimise.py" $<TARGET_FILE:golden_line_nri_vr>
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(golden_line_nri_vr.vr_mirror_minimised.vk PROPERTIES LABELS vk TIMEOUT 300
+            ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200")
+    endif()
     # -vr's settings, by the line it says them in (on the stub, whose eyes are 512 x 512): <name> <the stub's script>
     # <the line> <the example's arguments>
     function(add_vr_line_test name script line)
