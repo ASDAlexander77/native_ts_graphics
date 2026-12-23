@@ -1645,12 +1645,22 @@ extern "C"
         if ((nri::GraphicsAPI)graphicsAPI == nri::GraphicsAPI::D3D12)
             UseAgilitySdk();
 #endif
-        nri::AdapterDesc adapterDescs[2] = {};
+        nri::AdapterDesc adapterDescs[16] = {};
         uint32_t adapterDescNum = helper::GetCountOf(adapterDescs);
         if (nri::nriEnumerateAdapters(adapterDescs, adapterDescNum) != nri::Result::SUCCESS || adapterDescNum == 0)
         {
             g_DeviceError = "No graphics adapter";
             return nullptr;
+        }
+        // (the command line's --adapter counts among the first two)
+        uint32_t adapter = std::min(sample->AdapterIndex(), std::min(adapterDescNum, 2u) - 1);
+        // With OpenXR, the headset's GPU: its session runs on no other.
+        nri::Uid_t wanted = {};
+        if ((nri::GraphicsAPI)graphicsAPI == nri::GraphicsAPI::VK && NriXr_WantedAdapter(&wanted))
+        {
+            for (uint32_t i = 0; i < adapterDescNum; i++)
+                if (adapterDescs[i].uid.low == wanted.low && adapterDescs[i].uid.high == wanted.high)
+                    adapter = i;
         }
 
         nri::DeviceCreationDesc desc = {};
@@ -1679,7 +1689,7 @@ extern "C"
         // The register shifts the examples' SPIR-V is compiled with (Donut's compileshaders.cmake:
         // t 0, s 128, b 256, u 384), not NRIFramework's.
         desc.vkBindingOffsets = { 128, 0, 256, 384 };
-        desc.adapterDesc = &adapterDescs[std::min(sample->AdapterIndex(), adapterDescNum - 1)];
+        desc.adapterDesc = &adapterDescs[adapter];
         desc.allocationCallbacks = sample->AllocationCallbacks();
         desc.callbackInterface.MessageCallback = MessageCallback;
         desc.callbackInterface.AbortExecution = AbortExecution;

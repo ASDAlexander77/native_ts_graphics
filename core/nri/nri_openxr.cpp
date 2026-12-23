@@ -172,6 +172,41 @@ namespace
         return g_GetProcAddr != nullptr;
     }
 
+    PFN_vkGetInstanceProcAddr VulkanLoader()
+    {
+#if defined(_WIN32)
+        HMODULE module = LoadLibraryA("vulkan-1.dll");
+        return module ? (PFN_vkGetInstanceProcAddr)(void*)GetProcAddress(module, "vkGetInstanceProcAddr") : nullptr;
+#else
+        void* module = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+        return module ? (PFN_vkGetInstanceProcAddr)dlsym(module, "vkGetInstanceProcAddr") : nullptr;
+#endif
+    }
+
+    // The GPU's name, through the instance it is of.
+    std::string GpuName(VkInstance instance, VkPhysicalDevice device)
+    {
+        PFN_vkGetInstanceProcAddr loader = VulkanLoader();
+        auto get = loader ? (PFN_vkGetPhysicalDeviceProperties)loader(instance, "vkGetPhysicalDeviceProperties") : nullptr;
+        if (!get || device == VK_NULL_HANDLE)
+            return "an unknown GPU";
+        VkPhysicalDeviceProperties properties = {};
+        get(device, &properties);
+        return properties.deviceName;
+    }
+
+    // The runtime's Vulkan requirements (which it wants asked for first), then the headset's GPU in instance.
+    XrResult HeadsetGpu(VkInstance instance, VkPhysicalDevice* device)
+    {
+        XrGraphicsRequirementsVulkanKHR requirements = { XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN_KHR };
+        auto getRequirements = Proc<PFN_xrGetVulkanGraphicsRequirementsKHR>("xrGetVulkanGraphicsRequirementsKHR");
+        auto getDevice = Proc<PFN_xrGetVulkanGraphicsDeviceKHR>("xrGetVulkanGraphicsDeviceKHR");
+        if (!getRequirements || !getDevice)
+            return XR_ERROR_FUNCTION_UNSUPPORTED;
+        const XrResult result = getRequirements(g_Instance, g_System, &requirements);
+        return XR_FAILED(result) ? result : getDevice(g_Instance, g_System, instance, device);
+    }
+
     // The views' state of the last xrLocateViews: both poses known.
     bool ViewsLocated(const XrViewState& state)
     {
@@ -301,6 +336,60 @@ void NriXr_VulkanExtensions(const char* const** instance, uint32_t* instanceNum,
     *instanceNum = (uint32_t)g_InstanceExtensionPointers.size();
     *device = g_DeviceExtensionPointers.empty() ? nullptr : g_DeviceExtensionPointers.data();
     *deviceNum = (uint32_t)g_DeviceExtensionPointers.size();
+}
+
+// (nri_openxr.h) On an instance of its own, gone again before the device's is made.
+bool NriXr_WantedAdapter(nri::Uid_t* uid)
+{
+#if defined(__ANDROID__)
+    return false; // (one GPU)
+#else
+    if (g_Instance == XR_NULL_HANDLE || g_System == XR_NULL_SYSTEM_ID)
+        return false;
+    PFN_vkGetInstanceProcAddr loader = VulkanLoader();
+    auto createInstance = loader ? (PFN_vkCreateInstance)loader(VK_NULL_HANDLE, "vkCreateInstance") : nullptr;
+    if (!createInstance)
+        return false;
+    VkApplicationInfo application = { VK_STRUCTURE_TYPE_APPLICATION_INFO };
+    application.apiVersion = VK_API_VERSION_1_1;
+    VkInstanceCreateInfo create = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
+    create.pApplicationInfo = &application;
+    create.enabledExtensionCount = (uint32_t)g_InstanceExtensionPointers.size();
+    create.ppEnabledExtensionNames = g_InstanceExtensionPointers.data();
+    VkInstance instance = VK_NULL_HANDLE;
+    const VkResult created = createInstance(&create, nullptr, &instance);
+    if (created != VK_SUCCESS)
+    {
+        printf("OpenXR: the headset's GPU isn't known yet (vkCreateInstance %d)\n", (int)created);
+        return false;
+    }
+    VkPhysicalDevice device = VK_NULL_HANDLE;
+    const XrResult result = HeadsetGpu(instance, &device);
+    auto getProperties = (PFN_vkGetPhysicalDeviceProperties2)loader(instance, "vkGetPhysicalDeviceProperties2");
+    const bool known = XR_SUCCEEDED(result) && device != VK_NULL_HANDLE && getProperties;
+    if (known)
+    {
+        VkPhysicalDeviceIDProperties id = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES };
+        VkPhysicalDeviceProperties2 properties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+        properties.pNext = &id;
+        getProperties(device, &properties);
+        // (NRI's ConstructUid)
+        *uid = {};
+        if (id.deviceLUIDValid)
+            memcpy(&uid->low, id.deviceLUID, sizeof(uid->low));
+        else
+        {
+            memcpy(&uid->low, id.deviceUUID, sizeof(uid->low));
+            memcpy(&uid->high, id.deviceUUID + sizeof(uid->low), sizeof(uid->high));
+        }
+        printf("OpenXR: the headset is on %s\n", properties.properties.deviceName);
+    }
+    else
+        printf("OpenXR: the headset's GPU isn't known yet (%s)\n", ResultString(result).c_str());
+    if (auto destroy = (PFN_vkDestroyInstance)loader(instance, "vkDestroyInstance"))
+        destroy(instance, nullptr);
+    return known;
+#endif
 }
 
 extern "C"
@@ -473,16 +562,9 @@ extern "C"
         VkPhysicalDevice vkPhysicalDevice = (VkPhysicalDevice)wrapper.GetPhysicalDeviceVK(*device);
         VkDevice vkDevice = (VkDevice)g_Core.GetDeviceNativeObject(device);
 
-        // the runtime's requirements (asked for before the session, as the extension wants), and its GPU NRI's
-        XrGraphicsRequirementsVulkanKHR requirements = { XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN_KHR };
-        XrResult result = Proc<PFN_xrGetVulkanGraphicsRequirementsKHR>("xrGetVulkanGraphicsRequirementsKHR")(g_Instance, g_System, &requirements);
-        if (XR_FAILED(result))
-        {
-            Fail("no Vulkan requirements", result);
-            return 0;
-        }
+        // the headset's GPU must be the device's (asked for on this instance too, as the extension wants)
         VkPhysicalDevice wanted = VK_NULL_HANDLE;
-        result = Proc<PFN_xrGetVulkanGraphicsDeviceKHR>("xrGetVulkanGraphicsDeviceKHR")(g_Instance, g_System, vkInstance, &wanted);
+        XrResult result = HeadsetGpu(vkInstance, &wanted);
         if (XR_FAILED(result))
         {
             Fail("no Vulkan device", result);
@@ -490,7 +572,8 @@ extern "C"
         }
         if (wanted != vkPhysicalDevice)
         {
-            g_XrError = "OpenXR: the headset wants another GPU than the device's";
+            g_XrError = "OpenXR: the headset wants " + GpuName(vkInstance, wanted) + ", not the device's "
+                + GpuName(vkInstance, vkPhysicalDevice);
             return 0;
         }
 

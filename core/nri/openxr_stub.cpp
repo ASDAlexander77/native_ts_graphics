@@ -16,6 +16,8 @@
 //   press=<n>[,<n>...]   the right hand's button is down for the 5 frames after n frames ended
 //   turn=<n>[,-<n>...]   the right hand's stick is full right (-n: full left) for the 30 frames after n frames ended
 //   max_size=<n>         an eye's largest image is n x n (1024)
+//   gpu=<n>              the headset is on the n-th real GPU, the best first (0)
+//   gpu_early_fail=1     the first xrGetVulkanGraphicsDeviceKHR fails
 //   no_input=1           xrCreateActionSet fails (a runtime without controller input)
 // The head starts off LOCAL's origin, turned (0.1, 0.05, -0.08 m, 25 degrees left), as a real head is.
 // The eyes are 0.063 m apart with Quest-like asymmetric angles.
@@ -41,6 +43,7 @@
 #include <openxr/openxr_platform.h>
 #include <openxr/openxr_loader_negotiation.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -65,6 +68,8 @@ namespace
         std::vector<int> turns;
         bool noInput = false;
         int maxSize = 0;
+        int gpu = 0;
+        bool gpuEarlyFail = false;
     };
 
     // How long a scripted press and a scripted push of the stick last, in frames.
@@ -121,6 +126,10 @@ namespace
                     s.noInput = value != 0;
                 else if (key == "max_size")
                     s.maxSize = value;
+                else if (key == "gpu")
+                    s.gpu = value;
+                else if (key == "gpu_early_fail")
+                    s.gpuEarlyFail = value != 0;
                 else
                     fprintf(stderr, "OpenXR stub: unknown script key %s\n", key.c_str());
             }
@@ -301,7 +310,8 @@ namespace
         return g_vkGetInstanceProcAddr != nullptr;
     }
 
-    // The GPU NRI picks: a real one (not a layered D3D12 one), discrete first, the most device-local memory.
+    // The headset's GPU: the script's gpu=<n>-th of the real ones (not a layered D3D12 one), as NRI ranks them:
+    // discrete first, then by device-local memory.
     VkPhysicalDevice ChoosePhysicalDevice(VkInstance instance)
     {
         g_VkInstance = instance;
@@ -312,30 +322,39 @@ namespace
         enumerate(instance, &count, nullptr);
         std::vector<VkPhysicalDevice> devices(count);
         enumerate(instance, &count, devices.data());
-        VkPhysicalDevice best = VK_NULL_HANDLE;
-        int bestRank = -1;
-        VkDeviceSize bestMemory = 0;
+        struct Ranked
+        {
+            VkPhysicalDevice device;
+            int rank;
+            VkDeviceSize memory;
+        };
+        std::vector<Ranked> ranked;
+        std::vector<Ranked> layered;
         for (VkPhysicalDevice device : devices)
         {
             VkPhysicalDeviceProperties p = {};
             properties(device, &p);
             int rank = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
-            if (strncmp(p.deviceName, "Microsoft Direct3D12", 20) == 0)
-                rank = 0;
             VkPhysicalDeviceMemoryProperties m = {};
             memory(device, &m);
             VkDeviceSize local = 0;
             for (uint32_t i = 0; i < m.memoryHeapCount; i++)
                 if (m.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
                     local += m.memoryHeaps[i].size;
-            if (rank > bestRank || (rank == bestRank && local > bestMemory))
-            {
-                best = device;
-                bestRank = rank;
-                bestMemory = local;
-            }
+            (strncmp(p.deviceName, "Microsoft Direct3D12", 20) == 0 ? layered : ranked).push_back({ device, rank, local });
         }
-        return best;
+        if (ranked.empty())
+            ranked = layered;
+        if (ranked.empty())
+            return VK_NULL_HANDLE;
+        std::stable_sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b)
+            { return a.rank != b.rank ? a.rank > b.rank : a.memory > b.memory; });
+        if (g_Script.gpu < 0 || (size_t)g_Script.gpu >= ranked.size())
+        {
+            fprintf(stderr, "OpenXR stub: no GPU %d\n", g_Script.gpu);
+            return ranked[0].device;
+        }
+        return ranked[g_Script.gpu].device;
     }
 
     void DestroyImages()
@@ -548,7 +567,8 @@ namespace
 
     XrResult XRAPI_CALL GetVulkanGraphicsDevice(XrInstance, XrSystemId, VkInstance instance, VkPhysicalDevice* device)
     {
-        if (!LoadVulkan())
+        static int calls = 0;
+        if ((calls++ == 0 && g_Script.gpuEarlyFail) || !LoadVulkan())
             return XR_ERROR_RUNTIME_FAILURE;
         *device = ChoosePhysicalDevice(instance);
         return *device ? XR_SUCCESS : XR_ERROR_RUNTIME_FAILURE;

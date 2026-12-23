@@ -1847,6 +1847,19 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(openxr_nri.stub_no_input.vk PROPERTIES LABELS vk TIMEOUT 120
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;no_input=1"
         PASS_REGULAR_EXPRESSION "OpenXR: no controller input.*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+    # The headset on the second GPU (skipped where there is only one): the device is made on it; and when the runtime
+    # doesn't say so before the device is made, the session says which GPU it wants.
+    add_test(NAME openxr_nri.stub_gpu.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_gpu.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;gpu=1"
+        PASS_REGULAR_EXPRESSION "OpenXR: the headset is on .*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse"
+        SKIP_REGULAR_EXPRESSION "OpenXR stub: no GPU 1")
+    add_test(NAME openxr_nri.stub_gpu_unanswered.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_gpu_unanswered.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;gpu=1\\;gpu_early_fail=1"
+        PASS_REGULAR_EXPRESSION "OpenXR: the headset wants .+, not the device's .+" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse"
+        SKIP_REGULAR_EXPRESSION "OpenXR stub: no GPU 1")
 endif()
 
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
