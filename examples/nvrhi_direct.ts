@@ -2974,11 +2974,9 @@ namespace NvrhiDirect {
         const noGeometries: nvrhi.GeometryDesc[] = [];
         const tlasDesc = nvrhi.accelStructDesc(noGeometries, 1, nvrhi.ACCEL_STRUCT_BUILD_PREFER_FAST_TRACE, "TLAS", false);
         const tlas = nvrhi.createAccelStruct(device, tlasDesc);
-        let copyDesc = tlasDesc;
-        copyDesc.debugName = nvrhi.stdString("TLAS copy");
+        const copyDesc = nvrhi.accelStructDesc(noGeometries, 1, nvrhi.ACCEL_STRUCT_BUILD_PREFER_FAST_TRACE, "TLAS copy", false);
         const tlasCopy = nvrhi.createAccelStruct(device, copyDesc);
-        let placedDesc = tlasDesc;
-        placedDesc.debugName = nvrhi.stdString("Placed TLAS");
+        let placedDesc = nvrhi.accelStructDesc(noGeometries, 1, nvrhi.ACCEL_STRUCT_BUILD_PREFER_FAST_TRACE, "Placed TLAS", false);
         placedDesc.isVirtual = true;
         const placedTlas = nvrhi.createAccelStruct(device, placedDesc);
         if (!blas || !tlas || !tlasCopy || !placedTlas) {
