@@ -131,6 +131,7 @@ HANDLES = {
     "SdkMesh": "SdkMeshHandle",
     "MeshletModel": "MeshletModelHandle",
     "ObjModel": "ObjModelHandle",
+    "GltfCharacter": "GltfCharacterHandle",
     "PbrtScene": "PbrtSceneHandle",
     "RtxcrScene": "RtxcrSceneHandle",
     "RtxmgDemo": "RtxmgDemoHandle",

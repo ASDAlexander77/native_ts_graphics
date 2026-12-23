@@ -20,6 +20,7 @@
 /// <reference path="interop/video_player.d.ts" />
 /// <reference path="interop/sdkmesh.d.ts" />
 /// <reference path="interop/obj_model.d.ts" />
+/// <reference path="interop/gltf_character.d.ts" />
 /// <reference path="interop/meshlet_model.d.ts" />
 /// <reference path="interop/paged_images.d.ts" />
 /// <reference path="interop/omm_bake.d.ts" />
