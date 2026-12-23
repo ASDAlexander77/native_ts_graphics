@@ -44,16 +44,6 @@ endif()
 set(TSLANG_MEMORY_MODEL "gc" CACHE STRING "Memory model of compiled code: gc, rc, own or none")
 set(TSLANG_OWN_MEMORY_MODEL_FALLBACK "error" CACHE STRING "where inference cannot prove a move or a borrow, report an error (error) or keep rc's count for that object, with a warning (count)")
 set_property(CACHE TSLANG_MEMORY_MODEL PROPERTY STRINGS gc rc own none)
-# Modules compiled with --own-fallback=error even when the fallback above is count. Inference proves
-# them under error, but count reports a borrow of `this.world` as used after release (TypeScriptCompiler
-# #2005). Paths are relative to this directory. Drop an entry once a tslang release fixes the issue.
-set(TSLANG_OWN_FALLBACK_ERROR_SOURCES
-    examples/golden_line/golden_line.ts
-    examples/golden_line_nri/golden_line_nri.ts
-    examples/golden_line_nri_vr/golden_line_nri_vr.ts
-    examples/golden_line/golden_line_portal.ts
-    examples/golden_line/golden_line_watercore.ts)
-list(TRANSFORM TSLANG_OWN_FALLBACK_ERROR_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 
 # Android (the NDK's toolchain file, see the android-* presets): the TypeScript is compiled for the
 # toolchain's ABI and API level, the same triple the C++ is compiled for, and that triple also picks
@@ -1491,8 +1481,6 @@ function(tslang_own_facts_object source out)
     endif()
     set_property(GLOBAL APPEND PROPERTY TSLANG_OWN_FACTS_OBJECTS "${object}")
     tslang_own_facts_of("${source}" options depends)
-    tslang_own_fallback_of("${source}" fallback)
-    list(APPEND options ${fallback})
     separate_arguments(flags NATIVE_COMMAND "${CMAKE_TSLANG_FLAGS}")
     get_filename_component(object_dir "${object}" DIRECTORY)
     add_custom_command(OUTPUT "${object}"
@@ -1502,15 +1490,6 @@ function(tslang_own_facts_object source out)
         DEPENDS "${source}" ${depends} ${TSLANG_DONUT_DECLARATIONS}
         COMMENT "Compiling ${relative} for its -mm=own facts"
         VERBATIM)
-endfunction()
-
-# --own-fallback=error for a module of TSLANG_OWN_FALLBACK_ERROR_SOURCES (after the global flag, so it wins), else nothing.
-function(tslang_own_fallback_of source out)
-    set(option)
-    if (TSLANG_OWN_MEMORY_MODEL_FALLBACK STREQUAL "count" AND source IN_LIST TSLANG_OWN_FALLBACK_ERROR_SOURCES)
-        set(option "--own-fallback=error")
-    endif()
-    set(${out} ${option} PARENT_SCOPE)
 endfunction()
 
 # What a module is compiled with to know its imports' facts: --own-facts options, and the objects.
@@ -1536,12 +1515,7 @@ function(tslang_own_facts)
     foreach(source IN LISTS ARGN)
         get_filename_component(source "${source}" ABSOLUTE)
         tslang_own_facts_of("${source}" options objects)
-        tslang_own_fallback_of("${source}" fallback)
-        list(APPEND options ${fallback})
         if (NOT objects)
-            if (fallback)
-                set_source_files_properties("${source}" PROPERTIES COMPILE_OPTIONS "${options}")
-            endif()
             continue()
         endif()
         get_source_file_property(depends "${source}" OBJECT_DEPENDS)
@@ -4188,9 +4162,9 @@ donut_compile_shaders_all_platforms(
 )
 add_tslang_example(hologram examples/hologram/hologram_teapot.ts)
 if (TSLANG_MEMORY_MODEL STREQUAL "own")
-    # -mm=own refuses the icosphere builder keeping a borrowed array element in a field of a
-    # temporary (TSLANG_ISSUES.md 228): count that object until tslang accepts it. After the global
-    # --own-fallback, so this one wins.
+    # -mm=own refuses the icosphere builder made on a borrowed array element, and an animation's matrix
+    # read through a for...of variable (TypeScriptCompiler#2412, #2411): count those objects until
+    # tslang accepts them. After the global --own-fallback, so this one wins.
     target_compile_options(hologram PRIVATE $<$<COMPILE_LANGUAGE:TSLANG>:--own-fallback=count>)
 endif()
 add_tslang_example_test(hologram)
