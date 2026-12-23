@@ -974,6 +974,7 @@ endif()
 # the pinned Agility SDK, not the preview: Vulkan only), and (Windows) the video player.
 set(JIT_MODULE_SOURCES
     examples/sakura_forest_ser/obj_model.cpp
+    examples/humanoit_viewer/gltf_character.cpp
     core/sdkmesh.cpp
     core/meshlet_model.cpp
     core/directx_collision.cpp
@@ -6108,6 +6109,45 @@ add_custom_command(OUTPUT "${output}"
     VERBATIM)
 add_custom_target(environment_map_media DEPENDS "${output}")
 add_dependencies(environment_map environment_map_media)
+# A viewer for the characters Humanoit (github.com/azakhary/humanoit, MIT), a browser character editor,
+# exports as GLB files: skinning, a shadowed studio light rig, skin with separable subsurface scattering,
+# eyes, brows, lashes and hair cards, and clip playback. The exports hold Epic Games' character data,
+# under Epic's terms, so none is here: pass one with --scene <file.glb>. Without it (and in the test) it
+# shows glTF-Sample-Assets' BrainStem. HUMANOIT_CHARACTER, an exported .glb, adds a test of that file.
+set(HUMANOIT_CHARACTER "" CACHE FILEPATH "A character .glb exported from Humanoit, for humanoit_viewer's character test")
+donut_compile_shaders_all_platforms(
+    TARGET humanoit_viewer_shaders
+    PROJECT_NAME "Humanoit Viewer"
+    CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer.cfg
+    SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_anime.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_common.hlsli
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_post.hlsl
+    OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
+)
+add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
+    examples/humanoit_viewer/character_face.ts
+    examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
+    MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
+add_tslang_example_test(humanoit_viewer)
+add_tslang_example_test(humanoit_viewer SUFFIX resize ARGS -resizeAt 10)
+add_tslang_example_test(humanoit_viewer SUFFIX ui ARGS -ui)
+add_tslang_example_test(humanoit_viewer SUFFIX anime ARGS -view anime)
+# Expressions, on a generated ball that covers 41% of the frame at rest: a sparse morph target asked for, and one a
+# clip animates (tools/generate_morph_ball.py).
+set(HUMANOIT_MORPH_BALL ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/morph_ball.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX expression ARGS --scene ${HUMANOIT_MORPH_BALL} -time 0 -expression lift=1
+    -litMin 49 -litMax 51)
+add_tslang_example_test(humanoit_viewer SUFFIX expression_clip ARGS --scene ${HUMANOIT_MORPH_BALL} -time 1.5
+    -litMin 54 -litMax 56)
+if (HUMANOIT_CHARACTER)
+    add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
+    # (Fails for exports without expressions.)
+    add_tslang_example_test(humanoit_viewer SUFFIX character_smile ARGS --scene ${HUMANOIT_CHARACTER} -face -expression Smile)
+    add_tslang_example_test(humanoit_viewer SUFFIX character_anime ARGS --scene ${HUMANOIT_CHARACTER} -view anime)
+endif()
+
 # environment_map with NRI and NRIFramework: Donut's passes' shaders (shaders/framework), Sponza
 # loaded as Donut's engine loads it (core/nri/nri_donut_scene.cpp); the DDS environment map only.
 add_tslang_nri_example(environment_map_nri core/matrix.ts core/donut_first_person_camera.ts core/nri_donut_textures.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)

@@ -1,0 +1,1245 @@
+import { InputPass } from "../../core/input_pass";
+import { Args } from "../../core/args";
+import { TestCheck } from "../../core/test_check";
+import { inverse, multiply, perspProjD3DStyleReverse } from "../../core/matrix";
+import {
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
+    InputLayoutDesc, Program
+} from "../../core/donut";
+import { GltfCharacter } from "./gltf_character";
+import { CharacterRig } from "./character_rig";
+import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
+
+// A viewer for the characters Humanoit (github.com/azakhary/humanoit), a character editor for the browser,
+// exports as GLB files (Export > Rigged model, Animation rig, Game-ready GLB): run with --scene <file.glb>.
+// The exports hold Epic Games' character data, under Epic's terms, so none comes with this repository; without
+// --scene it shows glTF-Sample-Assets' BrainStem, as any other rigged glTF model can be.
+//
+// The character is skinned in the vertex shader (character_rig.ts poses the skeleton) and drawn with 4x MSAA
+// under a studio's lights, the key light casting a shadow. What the editor adds to the materials live isn't in
+// the files, so the viewer has its own: skin whose diffuse light, drawn to a target of its own, scatters under
+// the surface (Separable SSS), eyes under a clear cornea, brows and lashes, hair cards with a highlight along
+// the strands (from their anisotropy map), and fabric. The files' morph targets are its facial expressions
+// (character_face.ts), blended on the CPU into a second vertex stream. Materials are told apart by the names Humanoit gives them.
+namespace HumanoitViewer {
+    const WINDOW_TITLE = "Humanoit Character Viewer";
+    const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
+
+    // Test mode: the frames rendered.
+    const TEST_FRAMES = 30;
+    // and the time each takes, so that how long loading does has no say in the pose.
+    const TEST_FRAME_SECONDS = 1.0 / 60.0;
+
+    // -resizeAt's size.
+    const RESIZED_WIDTH = 960;
+    const RESIZED_HEIGHT = 720;
+
+    const SAMPLE_COUNT = 4;
+    const SHADOW_MAP_SIZE = 4096;
+    const COLOR_FORMAT = Format.RGBA16_FLOAT;
+    const VERTEX_SIZE = 88;
+    // What the expressions add to a vertex: position and normal.
+    const MORPH_SIZE = 24;
+    const MATRIX_SIZE = 64;
+
+    // Constant buffers, in floats (shaders/humanoit_viewer.hlsl's c_Frame and c_Material).
+    const FRAME_FLOATS = 192;
+    const FRAME_VIEW_PROJ = 0;
+    const FRAME_SHADOW_VIEW_PROJ = 16;
+    const FRAME_CLIP_TO_WORLD = 32;
+    const FRAME_CAMERA_POSITION = 48;
+    const FRAME_CAMERA_FORWARD = 52;
+    const FRAME_LIGHT_DIRECTION = 56;
+    const FRAME_LIGHT_COLOR = 72;
+    const FRAME_SKY = 88;
+    const FRAME_GROUND = 92;
+    const FRAME_BACKDROP_CENTER = 96;
+    const FRAME_BACKDROP_EDGE = 100;
+    const FRAME_FOCUS = 104;
+    const FRAME_VIEW_MODE = 108;
+    const FRAME_VIEW_RIGHT = 112;
+    const FRAME_VIEW_UP = 116;
+    const FRAME_HEAD_CENTER = 120;
+    const FRAME_ANIME = 124;
+    const MATERIAL_FLOATS = 64;
+    const MATERIAL_FACTORS = 10;
+    const MATERIAL_MAPS = 4;
+    const MATERIAL_TRANSFORMS = 16;
+
+    // The poses of each clip the character's extent is taken from.
+    const CLIP_BOUNDS_SAMPLES = 32;
+
+    // The lens: Humanoit's default vertical field of view, in degrees.
+    const FIELD_OF_VIEW = 18.0;
+    const Z_NEAR = 0.02;
+
+    // How far light travels under the skin: metres a unit of the scattering kernel (its reach is 2).
+    const SCATTER_METRES = 0.0048;
+
+    // humanoit_viewer.hlsl's classes of materials.
+    enum MaterialClass {
+        Standard = 0,
+        Skin = 1,
+        Eye = 2,
+        Fiber = 3,
+        Hair = 4,
+        Fabric = 5,
+        Teeth = 6
+    }
+
+    // glTF's alpha modes.
+    enum AlphaMode {
+        Opaque = 0,
+        Mask = 1,
+        Blend = 2
+    }
+
+    // humanoit_viewer.hlsl's views.
+    enum ViewMode {
+        Full = 0,
+        Clay = 1,
+        Normals = 2,
+        Anime = 3
+    }
+
+    enum CameraShot {
+        Body = 0,
+        Face = 1
+    }
+
+    // Humanoit's portrait light rig (src/studio/rig-light.js, MIT): the key light at 34 degrees up, then the
+    // fill, edge and back lights; directions towards them, sRGB colors, intensities.
+    const LIGHTS = 4;
+    const LIGHT_DIRECTIONS = [
+        [-2.45, 2.7452, 3.25], [3.4, 0.9, 2.85], [2.2, 1.4, -3.3], [-2.0, 2.0, -2.9],
+    ];
+    // Degrees about y the rig turns each by.
+    const LIGHT_TURNS = [6.0, 12.0, 12.0, 12.0];
+    const LIGHT_COLORS = [[255, 245, 238], [211, 227, 255], [255, 235, 220], [219, 229, 255]];
+    const LIGHT_INTENSITIES = [3.18, 0.57, 2.42, 1.23];
+    const SKY_COLOR = [243, 246, 255];
+    const GROUND_COLOR = [255, 223, 214];
+    const HEMISPHERE_INTENSITY = 0.91;
+    const BACKDROP_CENTER = [66, 76, 94];
+    const BACKDROP_EDGE = [21, 24, 33];
+
+    // Humanoit's Anime fill: its key light, in degrees, and a light studio behind it.
+    const ANIME_AZIMUTH = -14.0;
+    const ANIME_ELEVATION = 45.0;
+    const ANIME_BACKDROP_CENTER = [250, 242, 236];
+    const ANIME_BACKDROP_EDGE = [201, 193, 196];
+    // From between the eyes to the middle of the skull, and the head's radius, for a character 1.69 m tall.
+    const HEAD_OFFSET = [0.0, 0.04, -0.105];
+    const HEAD_RADIUS = 0.135;
+
+    // -test: checks the last frame: a lit character in the middle, the backdrop in the top right corner
+    // (the settings window is in the left one).
+    function checkFrame(app: App, litMin: number, litMax: number, anime: boolean) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const width = check.width;
+        const height = check.height;
+        // The backdrop's colors aren't brighter than this anywhere.
+        const bright = check.countInRange(110, 255, 0, 255, 0, 255, 0, 0, width, height);
+        if (anime) {
+            // On a light backdrop: what's darker than it is anywhere.
+            const painted = check.countInRange(0, 255, 0, 175, 0, 255, 0, 0, width, height);
+            const missing = check.share(painted, width * height, litMin, litMax, "Painted character");
+            if (missing != "") {
+                return missing;
+            }
+            const light = check.countInRange(185, 255, 180, 255, 180, 255, width - 16, 0, 16, 16);
+            return check.share(light, 256, 100.0, 100.0, "Light backdrop in the corner");
+        }
+        // More than the limbs left in the frame when the pose is wrong.
+        const failure = check.share(bright, width * height, litMin, litMax, "Lit character");
+        if (failure != "") {
+            return failure;
+        }
+        const corner = check.countInRange(0, 80, 0, 90, 0, 110, width - 16, 0, 16, 16);
+        return check.share(corner, 256, 100.0, 100.0, "Backdrop in the corner");
+    }
+
+    function srgbToLinear(value: number) {
+        const c = value / 255.0;
+        return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    function normalize(v: number[]) {
+        const scale = 1.0 / Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        return [v[0] * scale, v[1] * scale, v[2] * scale];
+    }
+
+    function cross(a: number[], b: number[]) {
+        return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    }
+
+    function dot(a: number[], b: number[]) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    }
+
+    function classOf(name: string, realistic: boolean): MaterialClass {
+        if (name == "Character surface") {
+            return MaterialClass.Skin;
+        }
+        if (name == "Cornea and iris") {
+            return MaterialClass.Eye;
+        }
+        if (name == "Eyebrows" || name == "Lashes") {
+            return MaterialClass.Fiber;
+        }
+        if (name == "Hair contour" || name == "Hair volume" || name == "Fitted cards") {
+            return MaterialClass.Hair;
+        }
+        if (name == "Enamel and gums") {
+            return MaterialClass.Teeth;
+        }
+        // The rest of a Humanoit character is what they wear.
+        return realistic ? MaterialClass.Fabric : MaterialClass.Standard;
+    }
+
+    class Settings {
+        viewMode: int = ViewMode.Full;
+        scattering = 1.0;
+        exposure = 1.0;
+        lightAngle = 0.0;
+        // The anime look's, Humanoit's defaults: 0 to 1.
+        animeShadow = 0.5;
+        animeSoftness = 0.5;
+        animeWarmth = 0.5;
+        animeInk = 0.5;
+        animeHighlight = 0.5;
+        animeBands = 0.5;
+        animeDetailInk = 0.5;
+        shadows = true;
+        turntable = false;
+        idle = true;
+        animation: int = 0;
+        playing = true;
+        speed = 1.0;
+        time = 0.0;
+        frameSeconds = 0.0;
+        // -expression's are there at once, and there's no blinking.
+        stillFace = false;
+        // Test mode: every frame takes as long.
+        fixedStep = false;
+        // The frame before which the back buffers are resized, -1 for none (testing that).
+        resizeAt: int = -1;
+    }
+
+    // --- Camera -------------------------------------------------------------------------------
+
+    // Orbits a point: the left button turns, the right or middle one moves it, the wheel comes closer.
+    @final
+    class OrbitCamera {
+        target: number[] = [0.0, 1.0, 0.0];
+        yaw = 0.0;
+        pitch = 0.0;
+        distance = 5.0;
+        // The unit axes and position update makes of them.
+        right: number[] = [1.0, 0.0, 0.0];
+        up: number[] = [0.0, 1.0, 0.0];
+        forward: number[] = [0.0, 0.0, -1.0];
+        position: number[] = [0.0, 1.0, 5.0];
+
+        private button: int = -1;
+        private mouseX = 0.0;
+        private mouseY = 0.0;
+
+        update() {
+            const cp = Math.cos(this.pitch);
+            const sp = Math.sin(this.pitch);
+            const cy = Math.cos(this.yaw);
+            const sy = Math.sin(this.yaw);
+            this.forward = [-sy * cp, -sp, -cy * cp];
+            this.right = [cy, 0.0, -sy];
+            this.up = cross(this.right, this.forward);
+            for (let i = 0; i < 3; i++) {
+                this.position[i] = this.target[i] - this.forward[i] * this.distance;
+            }
+        }
+
+        mouseButton(button: int, pressed: boolean) {
+            if (pressed) {
+                this.button = button;
+            } else if (this.button == button) {
+                this.button = -1;
+            }
+        }
+
+        mouseMove(x: number, y: number) {
+            const dx = x - this.mouseX;
+            const dy = y - this.mouseY;
+            this.mouseX = x;
+            this.mouseY = y;
+            if (this.button == MouseButton.Left) {
+                this.yaw -= dx * 0.006;
+                this.pitch += dy * 0.006;
+                if (this.pitch > 1.5) {
+                    this.pitch = 1.5;
+                }
+                if (this.pitch < -1.5) {
+                    this.pitch = -1.5;
+                }
+            } else if (this.button >= 0) {
+                const scale = this.distance * 0.0004;
+                for (let i = 0; i < 3; i++) {
+                    this.target[i] += (this.up[i] * dy - this.right[i] * dx) * scale;
+                }
+            }
+        }
+
+        zoom(notches: number) {
+            this.distance *= Math.pow(0.88, notches);
+            if (this.distance < 0.08) {
+                this.distance = 0.08;
+            }
+        }
+
+        // The view matrix (z forward), by columns.
+        view(): number[] {
+            const m: number[] = [];
+            for (let i = 0; i < 3; i++) {
+                m.push(this.right[i]);
+                m.push(this.up[i]);
+                m.push(this.forward[i]);
+                m.push(0.0);
+            }
+            m.push(-dot(this.right, this.position));
+            m.push(-dot(this.up, this.position));
+            m.push(-dot(this.forward, this.position));
+            m.push(1.0);
+            return m;
+        }
+    }
+
+    // --- Passes -------------------------------------------------------------------------------
+
+    // A draw's pipelines: the cull mode, and what it does with the alpha.
+    enum DrawPass {
+        // Opaque and masked materials.
+        Opaque = 0,
+        // The opaque part of the blended ones, with depth, so that hair hides the hair behind it.
+        Solid = 1,
+        // Their soft edges over everything.
+        Blend = 2
+    }
+
+    @final
+    class Viewer {
+        private app: App;
+        settings: Settings;
+        rig: CharacterRig;
+        face: CharacterFace;
+        camera: OrbitCamera;
+
+        // The draws, first index, index count, base vertex, material, and first matrix in the palette of each.
+        private drawFirstIndex: int[] = [];
+        private drawIndexCount: int[] = [];
+        private drawBaseVertex: int[] = [];
+        private drawMaterial: int[] = [];
+        private drawFirstMatrix: int[] = [];
+        // The materials' alpha modes, sidedness (0 or 1), and binding sets for the shadow and the character pass.
+        private materialAlpha: int[] = [];
+        private materialDoubleSided: int[] = [];
+        private materialClass: int[] = [];
+        private shadowSets: BindingSet[] = [];
+        private characterSets: BindingSet[] = [];
+
+        private vertexBuffer: BufferHandle;
+        private morphBuffer: BufferHandle;
+        private indexBuffer: BufferHandle;
+        private paletteBuffer: BufferHandle;
+        private frameBuffer: BufferHandle;
+        private frameConstants: f32[] = [];
+        private shadowMap: TextureHandle;
+        private shadowFramebuffer: FramebufferHandle;
+
+        private backdropVS: ShaderHandle;
+        private backdropPS: ShaderHandle;
+        private characterVS: ShaderHandle;
+        private characterPS: ShaderHandle;
+        private animePS: ShaderHandle;
+        private screenVS: ShaderHandle;
+        private scatterPS: ShaderHandle;
+        private compositePS: ShaderHandle;
+        private inputLayout: InputLayoutHandle;
+        private characterLayout: BindingLayoutHandle;
+        private postLayout: BindingLayoutHandle;
+        // Culling back faces, then double sided.
+        private shadowPipelines: GraphicsPipelineHandle[] = [];
+        private linearClamp: SamplerHandle;
+
+        // Frame-sized, made on the first frame and again after a resize.
+        private targets: ResourceHandle[] = [];
+        private targetWidth: int = 0;
+        private targetHeight: int = 0;
+        private msColor: TextureHandle;
+        private msDiffuse: TextureHandle;
+        private msDepth: TextureHandle;
+        private color: TextureHandle;
+        private diffuse: TextureHandle;
+        private characterFramebuffer: FramebufferHandle;
+        // The scattering's two passes: across into the first, down into the second.
+        private scatterFramebuffers: FramebufferHandle[] = [];
+        private scatterSets: BindingSet[] = [];
+        private compositeSet: BindingSet;
+        private backdropPipeline: GraphicsPipelineHandle;
+        // By draw pass, single sided then double sided: the realistic look's, then the anime look's.
+        private characterPipelines: GraphicsPipelineHandle[] = [];
+        private scatterPipeline: GraphicsPipelineHandle;
+        private compositePipeline: GraphicsPipelineHandle;
+
+        // The character's box in the file's pose, and the middle of the eyes (or where the face would be).
+        private boundsMin: number[] = [1.0e30, 1.0e30, 1.0e30];
+        private boundsMax: number[] = [-1.0e30, -1.0e30, -1.0e30];
+        private faceCenter: number[] = [0.0, 0.0, 0.0];
+        // The middle of the skull, attached to the head.
+        private headCenter: number[] = [0.0, 0.0, 0.0];
+
+        constructor(app: App, settings: Settings) {
+            this.app = app;
+            this.settings = settings;
+            this.camera = new OrbitCamera();
+            this.compositeSet = new BindingSet(null);
+            for (let i = 0; i < FRAME_FLOATS; i++) {
+                this.frameConstants.push(0.0);
+            }
+        }
+
+        init(scenePath: string) {
+            const shader = "humanoit_viewer.hlsl";
+            const postShader = "humanoit_viewer_post.hlsl";
+            const shadowVS = this.app.createShader(shader, "shadow_vs", ShaderType.Vertex);
+            const shadowPS = this.app.createShader(shader, "shadow_ps", ShaderType.Pixel);
+            this.characterVS = this.app.createShader(shader, "character_vs", ShaderType.Vertex);
+            this.characterPS = this.app.createShader(shader, "character_ps", ShaderType.Pixel);
+            this.animePS = this.app.createShader("humanoit_viewer_anime.hlsl", "anime_ps", ShaderType.Pixel);
+            this.backdropVS = this.app.createShader(shader, "backdrop_vs", ShaderType.Vertex);
+            this.backdropPS = this.app.createShader(shader, "backdrop_ps", ShaderType.Pixel);
+            this.screenVS = this.app.createShader(postShader, "screen_vs", ShaderType.Vertex);
+            this.scatterPS = this.app.createShader(postShader, "scatter_ps", ShaderType.Pixel);
+            this.compositePS = this.app.createShader(postShader, "composite_ps", ShaderType.Pixel);
+            if (!shadowVS || !shadowPS || !this.characterVS || !this.characterPS || !this.animePS || !this.backdropVS || !this.backdropPS
+                || !this.screenVS || !this.scatterPS || !this.compositePS) {
+                return false;
+            }
+
+            const character = GltfCharacter.load(scenePath);
+            if (character.isNull()) {
+                console.log(`Cannot load the character ${scenePath}`);
+                return false;
+            }
+            this.rig = new CharacterRig(character);
+            this.face = new CharacterFace(character);
+            if (this.rig.animationNames.length == 0) {
+                this.settings.animation = -1;
+            }
+
+            const shadowInputLayout = this.createCharacterInputLayout(shadowVS, false);
+            this.inputLayout = this.createCharacterInputLayout(this.characterVS, true);
+
+            const shadowLayout = this.createCharacterLayout(false);
+            this.characterLayout = this.createCharacterLayout(true);
+            const postLayoutDesc = BindingLayoutDesc.create();
+            postLayoutDesc.layoutPushConstants(0, 16);
+            postLayoutDesc.layoutTextureSRV(0);
+            postLayoutDesc.layoutTextureSRV(1);
+            postLayoutDesc.layoutSampler(0);
+            this.postLayout = this.app.createBindingLayout(postLayoutDesc, ShaderType.All);
+
+            // Donut's common passes, behind the common samplers, use a command list of their own: before ours.
+            this.linearClamp = this.app.getCommonSampler(CommonSampler.LinearClamp);
+
+            this.shadowMap = this.app.createDepthTexture(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, Format.D32, 1.0, "Shadow Map");
+            this.shadowFramebuffer = this.app.createDepthFramebuffer(this.shadowMap);
+            for (let sides = 0; sides < 2; sides++) {
+                const desc = GraphicsPipelineDesc.create(shadowVS, shadowPS);
+                desc.setInputLayout(shadowInputLayout);
+                desc.addBindingLayout(shadowLayout);
+                desc.setDepthState(1, 1, ComparisonFunc.Less);
+                desc.setDepthBias(0, 0.0, 1.5);
+                desc.setRasterState(sides == 0 ? CullMode.Back : CullMode.None, FillMode.Solid, 1);
+                this.shadowPipelines.push(this.app.createGraphicsPipelineFromDesc(desc, this.shadowFramebuffer));
+            }
+
+            this.frameBuffer = this.app.createVolatileConstantBuffer(FRAME_FLOATS * 4, "Frame Constants");
+            this.paletteBuffer = this.app.createStructuredBuffer(16, this.rig.matrixCount * 4, "Matrix Palette");
+
+            const commandList = this.app.createCommandList();
+            commandList.open();
+            this.vertexBuffer = this.app.createStaticVertexBuffer(commandList, character.getVertices(),
+                character.getCount(GltfCharacterCount.Vertices) * VERTEX_SIZE, "Character Vertices");
+            const morphBytes = character.getCount(GltfCharacterCount.Vertices) * MORPH_SIZE;
+            this.morphBuffer = this.app.createDynamicVertexBuffer(morphBytes, "Expressions");
+            commandList.writeBuffer(this.morphBuffer, character.getMorphs(0), morphBytes);
+            this.indexBuffer = this.app.createStaticIndexBuffer(commandList, character.getIndices(),
+                character.getCount(GltfCharacterCount.Indices) * 4, "Character Indices");
+            this.createMaterials(commandList, character, shadowLayout);
+            commandList.close();
+            this.app.executeCommandList(commandList);
+            this.app.waitForIdle();
+            this.app.releaseResource(commandList.handle);
+
+            this.addDraws(character);
+            console.log(`${scenePath}: ${character.getCount(GltfCharacterCount.Vertices)} vertices, ${this.drawIndexCount.length} draws, ${this.rig.nodesFirstMatrix} joints, ${this.rig.animationNames.length} clips, ${this.face.names.length} expressions`);
+            character.releaseUploads();
+            this.frameShot(CameraShot.Body);
+
+            const pass = this.app.addPass();
+            pass.setKeyboardCallback(this.onKey);
+            pass.setMousePosCallback(this.onMousePos);
+            pass.setMouseButtonCallback(this.onMouseButton);
+            pass.setMouseScrollCallback(this.onMouseScroll);
+            pass.setAnimateCallback(this.onAnimate);
+            pass.setBackBufferResizingCallback(this.onBackBufferResizing);
+            pass.setRenderCallback(this.onRender);
+            return true;
+        }
+
+        // A vertex as gltf_character.cpp lays it out; the shadow pass reads no normals and tangents.
+        private createCharacterInputLayout(vertexShader: ShaderHandle, withNormals: boolean): InputLayoutHandle {
+            const desc = InputLayoutDesc.create();
+            desc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, VERTEX_SIZE);
+            if (withNormals) {
+                desc.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, VERTEX_SIZE);
+                desc.addVertexAttribute("TANGENT", Format.RGBA32_FLOAT, 24, 0, VERTEX_SIZE);
+            }
+            desc.addVertexAttribute("TEXCOORD", Format.RG32_FLOAT, 40, 0, VERTEX_SIZE);
+            desc.addVertexAttribute("COLOR", Format.RGBA32_FLOAT, 48, 0, VERTEX_SIZE);
+            desc.addVertexAttribute("JOINTS", Format.RGBA16_UINT, 64, 0, VERTEX_SIZE);
+            desc.addVertexAttribute("WEIGHTS", Format.RGBA32_FLOAT, 72, 0, VERTEX_SIZE);
+            desc.addVertexAttribute("MORPHPOSITION", Format.RGB32_FLOAT, 0, 1, MORPH_SIZE);
+            if (withNormals) {
+                desc.addVertexAttribute("MORPHNORMAL", Format.RGB32_FLOAT, 12, 1, MORPH_SIZE);
+            }
+            return this.app.createInputLayout(desc, vertexShader);
+        }
+
+        // The character shaders' bindings; the shadow pass's without the shadow map it draws.
+        private createCharacterLayout(withShadow: boolean): BindingLayoutHandle {
+            const desc = BindingLayoutDesc.create();
+            desc.layoutVolatileConstantBuffer(0);
+            desc.layoutConstantBuffer(1);
+            desc.layoutPushConstants(2, 16);
+            desc.layoutStructuredBufferSRV(0);
+            const textures = withShadow ? 6 : 2;
+            for (let i = 1; i < textures; i++) {
+                desc.layoutTextureSRV(i);
+            }
+            desc.layoutSampler(0);
+            if (withShadow) {
+                desc.layoutSampler(1);
+            }
+            return this.app.createBindingLayout(desc, ShaderType.All);
+        }
+
+        // A texture of one texel, for the maps a material doesn't have.
+        private createTexel(commandList: CommandList, rgba: int, name: string): TextureHandle {
+            const texture = this.app.createTextureWithLevels(1, 1, 1, Format.RGBA8_UNORM, name);
+            const texel: int[] = [rgba];
+            commandList.writeTextureLevel(texture, 0, Ref(texel[0]), 4);
+            return texture;
+        }
+
+        private createMaterials(commandList: CommandList, character: GltfCharacter, shadowLayout: BindingLayoutHandle) {
+            const white = this.createTexel(commandList, -1, "White");
+            // The strand direction along x, at no strength.
+            const flat = this.createTexel(commandList, 0x0080FF | (255 << 24), "Flat");
+
+            const textures: TextureHandle[] = [];
+            const repeats: int[] = [];
+            const info: int[] = [0, 0, 0, 0, 0];
+            const textureCount = character.getCount(GltfCharacterCount.Textures);
+            for (let t = 0; t < textureCount; t++) {
+                character.copyTexture(t, Ref(info[0]));
+                const texture = this.app.createTextureWithLevels(info[0], info[1], info[2],
+                    info[3] != 0 ? Format.SRGBA8_UNORM : Format.RGBA8_UNORM, "Character Texture");
+                for (let level = 0; level < info[2]; level++) {
+                    let width = info[0] >> level;
+                    if (width < 1) {
+                        width = 1;
+                    }
+                    commandList.writeTextureLevel(texture, level, character.getTextureLevel(t, level), width * 4);
+                }
+                textures.push(texture);
+                repeats.push(info[4]);
+            }
+            const anisotropy = Math.min(16.0, this.app.getMaxSamplerAnisotropy());
+            const clampSampler = this.app.createSamplerWithDesc(1, 1, 1, SamplerAddressMode.Clamp, 0.0, 0.0, 1000.0, anisotropy);
+            const wrapSampler = this.app.createSamplerWithDesc(1, 1, 1, SamplerAddressMode.Wrap, 0.0, 0.0, 1000.0, anisotropy);
+
+            const materialCount = character.getCount(GltfCharacterCount.Materials);
+            let realistic = false;
+            for (let m = 0; m < materialCount; m++) {
+                if (character.getMaterialName(m) == "Character surface") {
+                    realistic = true;
+                }
+            }
+            const factors: f32[] = [];
+            for (let i = 0; i < MATERIAL_FACTORS + MATERIAL_MAPS * 6; i++) {
+                factors.push(0.0);
+            }
+            const state: int[] = [0, 0, 0, 0, 0, 0];
+            for (let m = 0; m < materialCount; m++) {
+                character.copyMaterial(m, Ref(factors[0]), Ref(state[0]));
+                const materialClass = classOf(character.getMaterialName(m), realistic);
+                this.materialAlpha.push(state[0]);
+                this.materialDoubleSided.push(state[1]);
+                this.materialClass.push(materialClass);
+
+                const constants: f32[] = [];
+                for (let i = 0; i < MATERIAL_FLOATS; i++) {
+                    constants.push(i < MATERIAL_FACTORS ? factors[i] : 0.0);
+                }
+                // Two rows of three a map, four floats apart.
+                for (let row = 0; row < MATERIAL_MAPS * 2; row++) {
+                    for (let i = 0; i < 3; i++) {
+                        constants[MATERIAL_TRANSFORMS + row * 4 + i] = factors[MATERIAL_FACTORS + row * 3 + i];
+                    }
+                }
+                const buffer = this.app.createConstantBuffer(MATERIAL_FLOATS * 4, "Material Constants");
+                commandList.writeBuffer(buffer, Ref(constants[0]), MATERIAL_FLOATS * 4);
+                const ints: int[] = [materialClass, state[4] >= 0 ? 1 : 0, state[0]];
+                commandList.writeBufferAt(buffer, 40, Ref(ints[0]), 12);
+
+                const base = state[2] >= 0 ? textures[state[2]] : white;
+                const repeat = state[2] >= 0 ? repeats[state[2]] != 0 : true;
+                for (let pass = 0; pass < 2; pass++) {
+                    const desc = BindingSetDesc.create();
+                    desc.bindEntireConstantBuffer(0, this.frameBuffer);
+                    desc.bindEntireConstantBuffer(1, buffer);
+                    desc.bindPushConstants(2, 16);
+                    desc.bindStructuredBufferSRV(0, this.paletteBuffer);
+                    desc.bindTextureSRV(1, base);
+                    desc.bindSampler(0, repeat ? wrapSampler : clampSampler);
+                    if (pass == 0) {
+                        this.shadowSets.push(this.app.createBindingSetForLayout(desc, shadowLayout));
+                    } else {
+                        desc.bindTextureSRV(2, state[3] >= 0 ? textures[state[3]] : white);
+                        desc.bindTextureSRV(3, state[4] >= 0 ? textures[state[4]] : white);
+                        desc.bindTextureSRV(4, state[5] >= 0 ? textures[state[5]] : flat);
+                        desc.bindTextureSRV(5, this.shadowMap);
+                        desc.bindSampler(1, this.linearClamp);
+                        this.characterSets.push(this.app.createBindingSetForLayout(desc, this.characterLayout));
+                    }
+                }
+            }
+        }
+
+        // The draws, and the character's extent.
+        private addDraws(character: GltfCharacter) {
+            const draw: int[] = [0, 0, 0, 0, 0, 0];
+            const count = character.getCount(GltfCharacterCount.Draws);
+            for (let d = 0; d < count; d++) {
+                character.copyDraw(d, Ref(draw[0]));
+                this.drawFirstMatrix.push(draw[1] >= 0 ? this.rig.skinFirstMatrix[draw[1]] : this.rig.nodesFirstMatrix + draw[0]);
+                this.drawMaterial.push(draw[2]);
+                this.drawFirstIndex.push(draw[3]);
+                this.drawIndexCount.push(draw[4]);
+                this.drawBaseVertex.push(draw[5]);
+            }
+
+            // Wherever its clips take it, at a few times of each.
+            for (let clip = 0; clip < this.rig.animationNames.length; clip++) {
+                for (let i = 0; i < CLIP_BOUNDS_SAMPLES; i++) {
+                    this.rig.update(clip, this.rig.animationDurations[clip] * i / CLIP_BOUNDS_SAMPLES, false);
+                    this.growBounds(character);
+                }
+            }
+            // The eyes are where the first frame has them.
+            this.rig.update(this.settings.animation, 0.0, false);
+            this.growBounds(character);
+            this.headCenter = this.rig.attach([this.faceCenter[0] + HEAD_OFFSET[0], this.faceCenter[1] + HEAD_OFFSET[1],
+                this.faceCenter[2] + HEAD_OFFSET[2]]);
+        }
+
+        // Grows the box by the character as the rig has it now, and finds its face.
+        private growBounds(character: GltfCharacter) {
+            const box: f32[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            const eyes: number[] = [0.0, 0.0, 0.0];
+            let eyeCount = 0;
+            for (let d = 0; d < this.drawIndexCount.length; d++) {
+                character.copyDrawBounds(d, Ref(this.rig.palette[0]), this.drawFirstMatrix[d], Ref(box[0]));
+                const isEye = this.materialClass[this.drawMaterial[d]] == MaterialClass.Eye;
+                for (let i = 0; i < 3; i++) {
+                    if (box[i] < this.boundsMin[i]) {
+                        this.boundsMin[i] = box[i];
+                    }
+                    if (box[3 + i] > this.boundsMax[i]) {
+                        this.boundsMax[i] = box[3 + i];
+                    }
+                    if (isEye) {
+                        eyes[i] += 0.5 * (box[i] + box[3 + i]);
+                    }
+                }
+                if (isEye) {
+                    eyeCount++;
+                }
+            }
+            for (let i = 0; i < 3; i++) {
+                this.faceCenter[i] = eyeCount > 0 ? eyes[i] / eyeCount : 0.5 * (this.boundsMin[i] + this.boundsMax[i]);
+            }
+            if (eyeCount == 0) {
+                this.faceCenter[1] = this.boundsMax[1] - 0.08 * (this.boundsMax[1] - this.boundsMin[1]);
+            }
+        }
+
+        // Places the camera in front of the whole character or its face.
+        frameShot(shot: CameraShot) {
+            const height = this.boundsMax[1] - this.boundsMin[1];
+            const tangent = Math.tan(0.5 * FIELD_OF_VIEW * Math.PI / 180.0);
+            const camera = this.camera;
+            if (shot == CameraShot.Face) {
+                // The eyes a little above the middle.
+                camera.target = [this.faceCenter[0], this.faceCenter[1] - 0.012 * height, this.faceCenter[2]];
+                camera.distance = 0.095 * height / tangent;
+                camera.yaw = 0.35;
+                camera.pitch = 0.02;
+            } else {
+                camera.target = [0.5 * (this.boundsMin[0] + this.boundsMax[0]), 0.5 * (this.boundsMin[1] + this.boundsMax[1]),
+                    0.5 * (this.boundsMin[2] + this.boundsMax[2])];
+                camera.distance = 0.6 * height / tangent;
+                camera.yaw = 0.35;
+                camera.pitch = 0.08;
+            }
+        }
+
+        onKey(key: Key, scancode: ScanCode, action: Action, mods: KeyMods) {
+            if (action != Action.Press) {
+                return 0;
+            }
+            if (key == Key.B) {
+                this.frameShot(CameraShot.Body);
+            } else if (key == Key.F) {
+                this.frameShot(CameraShot.Face);
+            } else if (key == Key.T) {
+                this.settings.turntable = !this.settings.turntable;
+            } else if (key == Key.Space) {
+                this.settings.playing = !this.settings.playing;
+            } else {
+                return 0;
+            }
+            return 1;
+        }
+
+        onMousePos(x: number, y: number) {
+            this.camera.mouseMove(x, y);
+            return 1;
+        }
+
+        onMouseButton(button: MouseButton, action: Action, mods: KeyMods) {
+            this.camera.mouseButton(button, action == Action.Press);
+            return 1;
+        }
+
+        onMouseScroll(xOffset: number, yOffset: number) {
+            this.camera.zoom(yOffset);
+            return 1;
+        }
+
+        onAnimate(elapsedSeconds: number) {
+            const settings = this.settings;
+            settings.frameSeconds = elapsedSeconds;
+            if (settings.playing) {
+                settings.time += (settings.fixedStep ? TEST_FRAME_SECONDS : elapsedSeconds) * settings.speed;
+            }
+            if (settings.turntable) {
+                this.camera.yaw += elapsedSeconds * 0.5;
+            }
+            if (settings.resizeAt >= 0) {
+                if (settings.resizeAt == 0) {
+                    this.app.resizeBackBuffers(RESIZED_WIDTH, RESIZED_HEIGHT);
+                }
+                settings.resizeAt--;
+            }
+            this.app.setInformativeWindowTitle(WINDOW_TITLE);
+        }
+
+        onBackBufferResizing() {
+            this.releaseTargets();
+        }
+
+        private releaseTargets() {
+            for (const target of this.targets) {
+                this.app.releaseResource(target);
+            }
+            this.targets = [];
+            this.characterPipelines = [];
+            this.scatterFramebuffers = [];
+            this.scatterSets = [];
+            this.targetWidth = 0;
+            this.targetHeight = 0;
+        }
+
+        private own<T extends ResourceHandle>(resource: T) {
+            this.targets.push(resource);
+            return resource;
+        }
+
+        private createTargets(frame: Frame, width: int, height: int) {
+            this.app.waitForIdle();
+            this.releaseTargets();
+            this.targetWidth = width;
+            this.targetHeight = height;
+
+            this.msColor = this.own(this.app.createMultisampledTexture(width, height, COLOR_FORMAT, SAMPLE_COUNT, 0.0, "Color (MSAA)"));
+            this.msDiffuse = this.own(this.app.createMultisampledTexture(width, height, COLOR_FORMAT, SAMPLE_COUNT, 0.0,
+                "Skin Diffuse (MSAA)"));
+            this.msDepth = this.own(this.app.createMultisampledTexture(width, height, Format.D32, SAMPLE_COUNT, 0.0, "Depth (MSAA)"));
+            this.color = this.own(this.app.createMultisampledTexture(width, height, COLOR_FORMAT, 1, 0.0, "Color"));
+            this.diffuse = this.own(this.app.createMultisampledTexture(width, height, COLOR_FORMAT, 1, 0.0, "Skin Diffuse"));
+            const scattered0 = this.own(this.app.createMultisampledTexture(width, height, COLOR_FORMAT, 1, 0.0, "Scattered Across"));
+            const scattered1 = this.own(this.app.createMultisampledTexture(width, height, COLOR_FORMAT, 1, 0.0, "Scattered"));
+            this.characterFramebuffer = this.own(this.app.createFramebufferWithTwoTargets(this.msColor, this.msDiffuse, this.msDepth));
+            this.scatterFramebuffers.push(this.own(this.app.createFramebuffer(scattered0, null)));
+            this.scatterFramebuffers.push(this.own(this.app.createFramebuffer(scattered1, null)));
+
+            this.scatterSets.push(this.createPostSet(this.diffuse));
+            this.scatterSets.push(this.createPostSet(scattered0));
+            this.compositeSet = this.createPostSet(scattered1);
+
+            const backdrop = GraphicsPipelineDesc.create(this.backdropVS, this.backdropPS);
+            backdrop.addBindingLayout(this.characterLayout);
+            backdrop.setDepthState(0, 0, ComparisonFunc.Always);
+            backdrop.setRasterState(CullMode.None, FillMode.Solid, 1);
+            this.backdropPipeline = this.own(this.app.createGraphicsPipelineFromDesc(backdrop, this.characterFramebuffer));
+
+            for (let i = 0; i < 6; i++) {
+                this.createCharacterPipelines(i < 3 ? 0 : 1, i % 3);
+            }
+
+            this.scatterPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.scatterPS),
+                this.scatterFramebuffers[0]));
+            this.compositePipeline = this.own(this.app.createGraphicsPipelineFromDescForFrame(this.postPipeline(this.compositePS), frame));
+        }
+
+        // A look's (0 realistic, 1 anime) pipelines of a draw pass.
+        private createCharacterPipelines(look: int, pass: DrawPass) {
+            for (let sides = 0; sides < 2; sides++) {
+                const desc = GraphicsPipelineDesc.create(this.characterVS, look == 0 ? this.characterPS : this.animePS);
+                desc.setInputLayout(this.inputLayout);
+                desc.addBindingLayout(this.characterLayout);
+                desc.setDepthState(1, pass == DrawPass.Blend ? 0 : 1, ComparisonFunc.Greater);
+                desc.setDepthClip(true);
+                desc.setRasterState(sides == 0 ? CullMode.Back : CullMode.None, FillMode.Solid, 1);
+                if (pass == DrawPass.Blend) {
+                    // Over the colors; the skin keeps its distance in the diffuse target's alpha.
+                    desc.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add,
+                        BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
+                }
+                this.characterPipelines.push(this.own(this.app.createGraphicsPipelineFromDesc(desc, this.characterFramebuffer)));
+            }
+        }
+
+        private createPostSet(diffuse: TextureHandle): BindingSet {
+            const desc = BindingSetDesc.create();
+            desc.bindPushConstants(0, 16);
+            desc.bindTextureSRV(0, this.color);
+            desc.bindTextureSRV(1, diffuse);
+            desc.bindSampler(0, this.linearClamp);
+            const bindingSet = this.app.createBindingSetForLayout(desc, this.postLayout);
+            this.targets.push(bindingSet.handle);
+            return bindingSet;
+        }
+
+        private postPipeline(pixelShader: ShaderHandle): GraphicsPipelineDesc {
+            const desc = GraphicsPipelineDesc.create(this.screenVS, pixelShader);
+            desc.addBindingLayout(this.postLayout);
+            desc.setDepthState(0, 0, ComparisonFunc.Always);
+            desc.setRasterState(CullMode.None, FillMode.Solid, 1);
+            return desc;
+        }
+
+        private setColor(at: int, rgb: int[], scale: number) {
+            for (let i = 0; i < 3; i++) {
+                this.frameConstants[at + i] = srgbToLinear(rgb[i]) * scale;
+            }
+        }
+
+        private updateConstants(commandList: CommandList, projection: number[]) {
+            const c = this.frameConstants;
+            const settings = this.settings;
+            const camera = this.camera;
+            camera.update();
+            const viewProj = multiply(projection, camera.view());
+            const clipToWorld = inverse(viewProj);
+
+            const anime = settings.viewMode == ViewMode.Anime;
+
+            // The lights, and the shadow map over a sphere around the character.
+            const center: number[] = [0.0, 0.0, 0.0];
+            let radius = 0.0;
+            for (let i = 0; i < 3; i++) {
+                center[i] = 0.5 * (this.boundsMin[i] + this.boundsMax[i]);
+                const half = 0.5 * (this.boundsMax[i] - this.boundsMin[i]);
+                radius += half * half;
+            }
+            // A little room for what's between the samples of the clips.
+            radius = Math.sqrt(radius) * 1.08;
+            let key: number[] = [0.0, 1.0, 0.0];
+            for (let l = 0; l < LIGHTS; l++) {
+                const angle = (LIGHT_TURNS[l] + settings.lightAngle) * Math.PI / 180.0;
+                const cos = Math.cos(angle);
+                const sin = Math.sin(angle);
+                const d = LIGHT_DIRECTIONS[l];
+                let direction = normalize([d[0] * cos + d[2] * sin, d[1], d[2] * cos - d[0] * sin]);
+                if (anime && l == 0) {
+                    const azimuth = (ANIME_AZIMUTH + settings.lightAngle) * Math.PI / 180.0;
+                    const elevation = ANIME_ELEVATION * Math.PI / 180.0;
+                    direction = [Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth)];
+                }
+                if (l == 0) {
+                    key = [direction[0], direction[1], direction[2]];
+                }
+                for (let i = 0; i < 3; i++) {
+                    c[FRAME_LIGHT_DIRECTION + l * 4 + i] = direction[i];
+                }
+                c[FRAME_LIGHT_DIRECTION + l * 4 + 3] = LIGHT_INTENSITIES[l] / Math.PI;
+                this.setColor(FRAME_LIGHT_COLOR + l * 4, LIGHT_COLORS[l], 1.0);
+            }
+            const lightForward = [-key[0], -key[1], -key[2]];
+            const lightRight = normalize(cross(lightForward, [0.0, 1.0, 0.0]));
+            const lightUp = cross(lightRight, lightForward);
+            for (let i = 0; i < 3; i++) {
+                const m = FRAME_SHADOW_VIEW_PROJ + i * 4;
+                c[m] = lightRight[i] / radius;
+                c[m + 1] = lightUp[i] / radius;
+                c[m + 2] = lightForward[i] / (2.0 * radius);
+                c[m + 3] = 0.0;
+            }
+            c[FRAME_SHADOW_VIEW_PROJ + 12] = -dot(lightRight, center) / radius;
+            c[FRAME_SHADOW_VIEW_PROJ + 13] = -dot(lightUp, center) / radius;
+            c[FRAME_SHADOW_VIEW_PROJ + 14] = 0.5 - dot(lightForward, center) / (2.0 * radius);
+            c[FRAME_SHADOW_VIEW_PROJ + 15] = 1.0;
+
+            for (let i = 0; i < 16; i++) {
+                c[FRAME_VIEW_PROJ + i] = viewProj[i];
+                c[FRAME_CLIP_TO_WORLD + i] = clipToWorld[i];
+            }
+            for (let i = 0; i < 3; i++) {
+                c[FRAME_CAMERA_POSITION + i] = camera.position[i];
+                c[FRAME_CAMERA_FORWARD + i] = camera.forward[i];
+                c[FRAME_FOCUS + i] = center[i];
+            }
+            c[FRAME_CAMERA_FORWARD + 3] = 2.0 * radius / SHADOW_MAP_SIZE;
+            c[FRAME_FOCUS + 3] = settings.shadows ? 1.0 : 0.0;
+            this.setColor(FRAME_SKY, SKY_COLOR, HEMISPHERE_INTENSITY / Math.PI);
+            this.setColor(FRAME_GROUND, GROUND_COLOR, HEMISPHERE_INTENSITY / Math.PI);
+            this.setColor(FRAME_BACKDROP_CENTER, anime ? ANIME_BACKDROP_CENTER : BACKDROP_CENTER, 1.0);
+            this.setColor(FRAME_BACKDROP_EDGE, anime ? ANIME_BACKDROP_EDGE : BACKDROP_EDGE, 1.0);
+            const head = this.rig.follow(this.headCenter);
+            for (let i = 0; i < 3; i++) {
+                c[FRAME_VIEW_RIGHT + i] = camera.right[i];
+                c[FRAME_VIEW_UP + i] = camera.up[i];
+                c[FRAME_HEAD_CENTER + i] = head[i];
+            }
+            c[FRAME_HEAD_CENTER + 3] = HEAD_RADIUS;
+            c[FRAME_ANIME] = settings.animeShadow;
+            c[FRAME_ANIME + 1] = settings.animeSoftness;
+            c[FRAME_ANIME + 2] = settings.animeWarmth;
+            c[FRAME_ANIME + 3] = settings.animeInk;
+            c[FRAME_ANIME + 4] = settings.animeHighlight;
+            c[FRAME_ANIME + 5] = settings.animeBands;
+            c[FRAME_ANIME + 6] = settings.animeDetailInk;
+            c[FRAME_BACKDROP_CENTER + 3] = this.boundsMin[1];
+            c[FRAME_BACKDROP_EDGE + 3] = 2.5 * radius;
+            commandList.writeBuffer(this.frameBuffer, Ref(c[0]), FRAME_FLOATS * 4);
+        }
+
+        private drawCharacter(frame: Frame, pass: DrawPass, framebuffer: FramebufferHandle, shadow: boolean) {
+            const look = this.settings.viewMode == ViewMode.Anime ? 1 : 0;
+            const push: int[] = [0, pass == DrawPass.Solid ? 1 : 0, 0, 0];
+            for (let d = 0; d < this.drawIndexCount.length; d++) {
+                const material = this.drawMaterial[d];
+                const blended = this.materialAlpha[material] == AlphaMode.Blend;
+                if (!shadow && blended != (pass != DrawPass.Opaque)) {
+                    continue;
+                }
+                const sides = this.materialDoubleSided[material];
+                if (shadow) {
+                    frame.beginDrawToFramebuffer(this.shadowPipelines[sides], framebuffer);
+                    frame.drawAddBindingSet(this.shadowSets[material]);
+                } else {
+                    frame.beginDrawToFramebuffer(this.characterPipelines[look * 6 + pass * 2 + sides], framebuffer);
+                    frame.drawAddBindingSet(this.characterSets[material]);
+                }
+                frame.drawSetIndexBuffer(this.indexBuffer);
+                frame.drawAddVertexBuffer(this.vertexBuffer, 0, 0);
+                frame.drawAddVertexBuffer(this.morphBuffer, 1, 0);
+                push[0] = this.drawFirstMatrix[d];
+                frame.drawIndexedRangeWithPushConstants(this.drawIndexCount[d], this.drawFirstIndex[d], this.drawBaseVertex[d],
+                    Ref(push[0]), 16);
+            }
+        }
+
+        onRender(frameHandle: FrameHandle) {
+            const frame = new Frame(frameHandle);
+            const width = frame.getWidth();
+            const height = frame.getHeight();
+            const commandList = frame.getCommandList();
+            const settings = this.settings;
+            if (this.targetWidth != width || this.targetHeight != height) {
+                this.createTargets(frame, width, height);
+            }
+
+            this.rig.update(settings.animation, settings.time, settings.idle && settings.animation < 0);
+            commandList.writeBuffer(this.paletteBuffer, Ref(this.rig.palette[0]), this.rig.matrixCount * MATRIX_SIZE);
+            const clipSeconds = settings.animation >= 0 ? this.rig.clipTime(settings.animation, settings.time) : 0.0;
+            const faceSeconds = settings.stillFace ? 0.0 : settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
+            if (this.face.update(settings.animation, clipSeconds, faceSeconds, settings.stillFace)) {
+                const first = this.face.firstVertex;
+                commandList.writeBufferAt(this.morphBuffer, first * MORPH_SIZE, this.face.morphs(), this.face.vertexCount * MORPH_SIZE);
+            }
+            const projection = perspProjD3DStyleReverse(FIELD_OF_VIEW * Math.PI / 180.0, width / height, Z_NEAR);
+            this.frameConstants[FRAME_VIEW_MODE] = settings.viewMode;
+            this.updateConstants(commandList, projection);
+
+            commandList.beginMarker("Shadow Map");
+            commandList.clearDepth(this.shadowMap, 1.0);
+            if (settings.shadows) {
+                this.drawCharacter(frame, DrawPass.Opaque, this.shadowFramebuffer, true);
+            }
+            commandList.endMarker();
+
+            commandList.beginMarker("Character");
+            commandList.clearTextureFloat(this.msColor, 0.0, 0.0, 0.0, 0.0);
+            commandList.clearTextureFloat(this.msDiffuse, 0.0, 0.0, 0.0, 0.0);
+            commandList.clearDepth(this.msDepth, 0.0);
+            const push: int[] = [0, 0, 0, 0];
+            frame.beginDrawToFramebuffer(this.backdropPipeline, this.characterFramebuffer);
+            frame.drawAddBindingSet(this.characterSets[0]);
+            frame.drawVerticesWithPushConstants(3, Ref(push[0]), 16);
+            this.drawCharacter(frame, DrawPass.Opaque, this.characterFramebuffer, false);
+            this.drawCharacter(frame, DrawPass.Solid, this.characterFramebuffer, false);
+            this.drawCharacter(frame, DrawPass.Blend, this.characterFramebuffer, false);
+            commandList.resolveTexture(this.color, this.msColor);
+            commandList.resolveTexture(this.diffuse, this.msDiffuse);
+            commandList.endMarker();
+
+            commandList.beginMarker("Scattering");
+            const reach = SCATTER_METRES * settings.scattering * 0.5;
+            const post: f32[] = [0.0, 0.0, settings.exposure, 0.0];
+            for (let axis = 0; axis < 2; axis++) {
+                post[0] = axis == 0 ? reach * projection[0] : 0.0;
+                post[1] = axis == 1 ? reach * projection[5] : 0.0;
+                frame.beginDrawToFramebuffer(this.scatterPipeline, this.scatterFramebuffers[axis]);
+                frame.drawAddBindingSet(this.scatterSets[axis]);
+                frame.drawVerticesWithPushConstants(3, Ref(post[0]), 16);
+            }
+            commandList.endMarker();
+
+            commandList.beginMarker("Composite");
+            const format = this.app.getBackBufferFormat();
+            post[0] = 0.0;
+            post[1] = 0.0;
+            post[3] = format == Format.SRGBA8_UNORM || format == Format.SBGRA8_UNORM ? 0.0 : 1.0;
+            if (settings.viewMode == ViewMode.Anime) {
+                post[3] += 2.0;
+            }
+            frame.beginDraw(this.compositePipeline);
+            frame.drawAddBindingSet(this.compositeSet);
+            frame.drawVerticesWithPushConstants(3, Ref(post[0]), 16);
+            commandList.endMarker();
+        }
+    }
+
+    // --- Settings window -----------------------------------------------------------------------
+
+    class UserInterface {
+        private viewer: Viewer;
+        private clips: string;
+
+        constructor(viewer: Viewer) {
+            this.viewer = viewer;
+            // The combo box's items: the file's pose, then its clips.
+            this.clips = "Rest pose";
+            for (const name of viewer.rig.animationNames) {
+                this.clips += "|" + name;
+            }
+        }
+
+        init(app: App) {
+            return !app.addImGuiPass(this.buildUI).isNull();
+        }
+
+        buildUI() {
+            const s = this.viewer.settings;
+            const rig = this.viewer.rig;
+            ImGui.setNextWindowPos(10.0, 10.0);
+            ImGui.begin("Humanoit Character", true);
+            ImGui.text(`${s.frameSeconds > 0.0 ? Math.round(1.0 / s.frameSeconds) : 0} FPS`);
+            if (ImGui.button("Body (B)")) {
+                this.viewer.frameShot(CameraShot.Body);
+            }
+            if (ImGui.button("Face (F)")) {
+                this.viewer.frameShot(CameraShot.Face);
+            }
+            s.turntable = ImGui.checkbox("Turntable (T)", s.turntable);
+            ImGui.separator();
+            s.viewMode = ImGui.combo("View", s.viewMode, "Realistic|Clay|Normals|Anime");
+            if (s.viewMode == ViewMode.Anime) {
+                s.animeShadow = ImGui.sliderFloat("Shadow strength", s.animeShadow, 0.0, 1.0);
+                s.animeBands = ImGui.sliderFloat("Shadow bands", s.animeBands, 0.0, 1.0);
+                s.animeSoftness = ImGui.sliderFloat("Edge softness", s.animeSoftness, 0.0, 1.0);
+                s.animeWarmth = ImGui.sliderFloat("Shadow warmth", s.animeWarmth, 0.0, 1.0);
+                s.animeHighlight = ImGui.sliderFloat("Highlights", s.animeHighlight, 0.0, 1.0);
+                s.animeInk = ImGui.sliderFloat("Line weight", s.animeInk, 0.0, 1.0);
+                s.animeDetailInk = ImGui.sliderFloat("Inner lines", s.animeDetailInk, 0.0, 1.0);
+            } else {
+                s.scattering = ImGui.sliderFloat("Skin scattering", s.scattering, 0.0, 3.0);
+            }
+            s.exposure = ImGui.sliderFloat("Exposure", s.exposure, 0.1, 4.0);
+            s.lightAngle = ImGui.sliderFloat("Light angle", s.lightAngle, -180.0, 180.0);
+            s.shadows = ImGui.checkbox("Shadows", s.shadows);
+            ImGui.separator();
+            if (rig.animationNames.length > 0) {
+                const animation = ImGui.combo("Clip", s.animation + 1, this.clips) - 1;
+                if (animation != s.animation) {
+                    s.animation = animation;
+                    s.time = 0.0;
+                }
+            }
+            if (s.animation >= 0) {
+                const duration = rig.animationDurations[s.animation];
+                s.playing = ImGui.checkbox("Play (Space)", s.playing);
+                s.speed = ImGui.sliderFloat("Speed", s.speed, 0.0, 2.0);
+                const time = s.time - Math.floor(s.time / duration) * duration;
+                const scrubbed = ImGui.sliderFloat("Time", time, 0.0, duration);
+                if (scrubbed != time) {
+                    s.time = scrubbed;
+                }
+            } else if (rig.canIdle()) {
+                s.idle = ImGui.checkbox("Breathe", s.idle);
+            }
+            this.buildExpressions();
+            ImGui.end();
+        }
+
+        private buildExpressions() {
+            const face = this.viewer.face;
+            if (face.names.length == 0) {
+                return;
+            }
+            ImGui.separator();
+            if (face.hasPresets()) {
+                const preset = ImGui.combo("Expression", face.preset, EXPRESSION_PRESETS);
+                if (preset != face.preset) {
+                    face.setPreset(preset);
+                }
+            }
+            if (face.canBlink()) {
+                face.blinking = ImGui.checkbox("Blink", face.blinking);
+            }
+            if (ImGui.collapsingHeader("All expressions")) {
+                if (ImGui.button("Reset")) {
+                    face.setPreset(0);
+                }
+                ImGui.beginChild("Expressions", 330.0, 320.0, true);
+                ImGui.pushItemWidth(130.0);
+                for (let i = 0; i < face.names.length; i++) {
+                    face.targets[i] = ImGui.sliderFloat(face.names[i], face.targets[i], 0.0, 1.0);
+                }
+                ImGui.popItemWidth();
+                ImGui.endChild();
+            }
+        }
+    }
+
+    class HumanoitViewerArgs extends Args {
+        // -face: starts at the face.
+        face = false;
+        // -view full (the realistic look)|clay|normals|anime.
+        viewMode: int = ViewMode.Full;
+        // -scattering <scale>: the skin's scattering, 0 for none.
+        scattering = 1.0;
+        // -time <seconds>: stops the clip at this time.
+        time = -1.0;
+        // -ui: the settings window under -test too.
+        showUI = false;
+        // -expression <preset or name=weight,name=weight...>: holds a facial expression.
+        expression = "";
+        // -litMin, -litMax <percent>: how much of the frame -test wants the lit character to cover.
+        litMin = 4.0;
+        litMax = 60.0;
+
+        protected parseOptions() {
+            this.face = this.hasFlag("-face");
+            this.showUI = this.hasFlag("-ui");
+            this.expression = this.optionValue("-expression", "");
+            this.litMin = parseFloat(this.optionValue("-litMin", "4.0"));
+            this.litMax = parseFloat(this.optionValue("-litMax", "60.0"));
+            const view = this.optionValue("-view", "full");
+            if (view == "clay") {
+                this.viewMode = ViewMode.Clay;
+            } else if (view == "normals") {
+                this.viewMode = ViewMode.Normals;
+            } else if (view == "anime") {
+                this.viewMode = ViewMode.Anime;
+            }
+            this.scattering = parseFloat(this.optionValue("-scattering", "1.0"));
+            this.time = parseFloat(this.optionValue("-time", "-1.0"));
+        }
+    }
+
+    export function main(argc: int, argv: Ref<string>) {
+        // Under the JIT the shaders can't be found from the executable's name (see Donut_SetAppName).
+        Program.setAppName("humanoit_viewer");
+
+        const args = new HumanoitViewerArgs(argc, argv, TEST_FRAMES);
+        args.parseArgs();
+
+        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 960, args.options);
+        if (app.isNull()) {
+            console.log("Cannot initialize a graphics device with the requested parameters");
+            return 1;
+        }
+        console.log(`Renderer: ${app.getRendererString()}`);
+
+        const settings = new Settings();
+        settings.viewMode = args.viewMode;
+        settings.scattering = args.scattering;
+        settings.fixedStep = args.test;
+        settings.resizeAt = args.resizeAt;
+        settings.stillFace = args.expression != "" || args.time >= 0.0;
+        if (args.time >= 0.0) {
+            settings.time = args.time;
+            settings.playing = false;
+        }
+        const viewer = new Viewer(app, settings);
+        if (!viewer.init(args.scenePath != "" ? args.scenePath : DEFAULT_SCENE)) {
+            app.destroy();
+            return 1;
+        }
+        if (args.expression != "" && !viewer.face.set(args.expression)) {
+            console.log(`The character has no expression ${args.expression}`);
+            app.destroy();
+            return 1;
+        }
+        if (args.face) {
+            viewer.frameShot(CameraShot.Face);
+        }
+        const ui = new UserInterface(viewer);
+        if (!args.noUI && (!args.test || args.showUI) && !ui.init(app)) {
+            app.destroy();
+            return 1;
+        }
+
+        const input = new InputPass(app.handle);
+
+        app.run();
+        let result = 0;
+        if (args.test) {
+            result = app.finishTest(checkFrame(app, args.litMin, args.litMax, args.viewMode == ViewMode.Anime));
+        }
+        app.destroy();
+        return result;
+    }
+}
+
+// tslang starts the program at a global main.
+function main(argc: int, argv: Ref<string>) {
+    return HumanoitViewer.main(argc, argv);
+}

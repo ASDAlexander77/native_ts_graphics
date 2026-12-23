@@ -12,6 +12,7 @@ build time:
 | `VULKAN_SAMPLES_ASSETS_DIR` | Khronos Vulkan-Samples `assets` folder | most Vulkan-Samples ports |
 | `XBOX_ATG_SAMPLES_DIR` | Xbox-ATG-Samples checkout | `fast_block_compress`, `bokeh`, `raytracing_ao`, `simple_pbr`, `mouse_cursor`, `video_texture` |
 | `DIRECTX_GRAPHICS_SAMPLES_DIR` | DirectX-Graphics-Samples checkout | `opacity_micromaps`, `meshlet_render`, `meshlet_cull`, `meshlet_instancing`, `dynamic_lod`, `dynamic_indexing`, `denoised_rtao`, `multithreading`, `bundles`, `sakura_forest_ser` (a checkout from August 2025 or later), `memory_management` (its TileGrid.dds; without it, only the generated images) |
+| `HUMANOIT_CHARACTER` | A character `.glb` exported from [Humanoit](https://github.com/azakhary/humanoit) (holds Epic Games' data under Epic's terms: keep it out of the repository) | `humanoit_viewer`'s `character` test; the viewer opens any with `--scene <file.glb>` and shows BrainStem without |
 
 ```
 cmake --preset default -DVULKAN_SAMPLES_ASSETS_DIR=E:/Vulkan-Samples/assets
@@ -51,3 +52,5 @@ characters in a checkout below a deep folder (a worktree, for example).
 
 Without those checkouts, `tools/fetch_media.py` gets just the files the build reads (see
 [Media without the sample checkouts](testing.md#media-without-the-sample-checkouts)).
+
+`humanoit_viewer`'s skin: Uses Separable SSS. Copyright (C) 2012 by Jorge Jimenez and Diego Gutierrez.

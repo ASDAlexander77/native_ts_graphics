@@ -1,0 +1,78 @@
+/// <reference path="../donut_handles.d.ts" />
+// glTF characters (examples/humanoit_viewer/gltf_character.cpp)
+
+// Handles of the module's objects (see donut_handles.d.ts).
+@cpp declare class GltfCharacterHandle { private readonly __gltfCharacter: index; }
+
+// What Donut_GetGltfCharacterCount counts.
+enum GltfCharacterCount {
+    Vertices = 0,
+    Indices = 1,
+    Draws = 2,
+    Materials = 3,
+    Textures = 4,
+    Nodes = 5,
+    Skins = 6,
+    Animations = 7,
+    Keys = 8,
+    Expressions = 9
+}
+
+// A rigged glTF model (examples/humanoit_viewer/gltf_character.cpp, linked only into the examples that list it):
+// a .glb or .gltf file, its path relative to the executable's directory or absolute, flattened for drawing.
+// Null (after logging why) on failure; free it with Donut_DestroyGltfCharacter. Strings and data are
+// valid as long as it is.
+@nodrops declare function Donut_LoadGltfCharacter(path: string): GltfCharacterHandle;
+@nodrops declare function Donut_DestroyGltfCharacter(gltfCharacter: GltfCharacterHandle): void;
+@nodrops declare function Donut_GetGltfCharacterCount(gltfCharacter: GltfCharacterHandle, what: GltfCharacterCount): int;
+// Every draw's vertices, 88 bytes each: position and normal (float3), tangent (float4, w 0 for none),
+// texture coordinates (float2), color (float4), joints (ushort4) and weights (float4); and
+// the 32-bit indices.
+@nodrops declare function Donut_GetGltfCharacterVertices(gltfCharacter: GltfCharacterHandle): Opaque;
+@nodrops declare function Donut_GetGltfCharacterIndices(gltfCharacter: GltfCharacterHandle): Opaque;
+// Frees what only the upload to the GPU needs: the vertices, indices and texels (their counts are 0 then).
+@nodrops declare function Donut_ReleaseGltfCharacterUploads(gltfCharacter: GltfCharacterHandle): void;
+// Expressions: the morph targets, meshes sharing those of the same name. Their weights, a float each: the
+// file's; an animation's at a time in seconds (over those it has keys for).
+@nodrops declare function Donut_GetGltfCharacterExpressionName(gltfCharacter: GltfCharacterHandle, expression: int): string;
+@nodrops declare function Donut_CopyGltfCharacterExpressionWeights(gltfCharacter: GltfCharacterHandle, weights: Ref<f32>): void;
+@nodrops declare function Donut_SampleGltfCharacterExpressions(gltfCharacter: GltfCharacterHandle, animation: int, time: number, weights: Ref<f32>): void;
+// Blends the expressions by their weights; false if they are the last blend's (at first all 0).
+@nodrops declare function Donut_BlendGltfCharacterExpressions(gltfCharacter: GltfCharacterHandle, weights: Ref<f32>): boolean;
+// 2 ints into dst: the first vertex any expression moves, and how many there are from it to the last.
+@nodrops declare function Donut_CopyGltfCharacterMorphRange(gltfCharacter: GltfCharacterHandle, dst: Ref<int>): void;
+// What the blend adds to the vertices from firstVertex on, 24 bytes each: position and normal (float3).
+@nodrops declare function Donut_GetGltfCharacterMorphs(gltfCharacter: GltfCharacterHandle, firstVertex: int): Opaque;
+// 6 ints into dst (Ref of an int array element): node, skin (-1 for none), material, first index, index
+// count, base vertex.
+@nodrops declare function Donut_CopyGltfCharacterDraw(gltfCharacter: GltfCharacterHandle, draw: int, dst: Ref<int>): void;
+// The box around a draw's vertices as skinned by the matrices of palette (16 floats each, by columns) from
+// firstJoint on: 6 floats into dst, least then greatest corner.
+@nodrops declare function Donut_CopyGltfCharacterDrawBounds(gltfCharacter: GltfCharacterHandle, draw: int, palette: Ref<f32>, firstJoint: int, dst: Ref<f32>): void;
+// Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
+// (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
+// base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v
+// + [2], v' = [3] u + [4] v + [5]), 6 ints
+// into state (alpha mode: 0 opaque, 1 mask, 2 blend; double sided; the base color, metallic-roughness,
+// normal and anisotropy textures, -1 for none).
+@nodrops declare function Donut_GetGltfCharacterMaterialName(gltfCharacter: GltfCharacterHandle, material: int): string;
+@nodrops declare function Donut_CopyGltfCharacterMaterial(gltfCharacter: GltfCharacterHandle, material: int, factors: Ref<f32>, state: Ref<int>): void;
+// 5 ints into dst: width, height, level count, 1 for sRGB, 1 for repeating. A level's RGBA8 texels, its
+// rows unpadded.
+@nodrops declare function Donut_CopyGltfCharacterTexture(gltfCharacter: GltfCharacterHandle, texture: int, dst: Ref<int>): void;
+@nodrops declare function Donut_GetGltfCharacterTextureLevel(gltfCharacter: GltfCharacterHandle, texture: int, level: int): Opaque;
+@nodrops declare function Donut_GetGltfCharacterNodeName(gltfCharacter: GltfCharacterHandle, node: int): string;
+// Per node: its parent (-1 for none); the nodes with parents before children; 10 floats each of
+// translation, rotation (x, y, z, w) and scale.
+@nodrops declare function Donut_CopyGltfCharacterNodes(gltfCharacter: GltfCharacterHandle, parents: Ref<int>, order: Ref<int>, transforms: Ref<f32>): void;
+@nodrops declare function Donut_GetGltfCharacterSkinJointCount(gltfCharacter: GltfCharacterHandle, skin: int): int;
+// A skin's joints (nodes) and their inverse bind matrices, 16 floats each by columns.
+@nodrops declare function Donut_CopyGltfCharacterSkin(gltfCharacter: GltfCharacterHandle, skin: int, joints: Ref<int>, inverseBind: Ref<f32>): void;
+@nodrops declare function Donut_GetGltfCharacterAnimationName(gltfCharacter: GltfCharacterHandle, animation: int): string;
+@nodrops declare function Donut_GetGltfCharacterAnimationDuration(gltfCharacter: GltfCharacterHandle, animation: int): number;
+@nodrops declare function Donut_GetGltfCharacterAnimationChannelCount(gltfCharacter: GltfCharacterHandle, animation: int): int;
+// 6 ints into dst: node, path (0 translation, 1 rotation, 2 scale), interpolation (0 linear, 1 step, 2 cubic
+// spline), key count, and where in the keys (Donut_CopyGltfCharacterKeys, every channel's) its times and
+// values start.
+@nodrops declare function Donut_CopyGltfCharacterAnimationChannel(gltfCharacter: GltfCharacterHandle, animation: int, channel: int, dst: Ref<int>): void;
+@nodrops declare function Donut_CopyGltfCharacterKeys(gltfCharacter: GltfCharacterHandle, dst: Ref<f32>): void;
