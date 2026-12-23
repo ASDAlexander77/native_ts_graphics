@@ -53,6 +53,9 @@ void ReportVulkanDevice();
 #include <csignal>
 #include <cstring>
 #include <unordered_map>
+#if defined(_MSC_VER)
+#include <crtdbg.h>
+#endif
 
 #if defined(_WIN32)
 #define NRI_INTEROP_API __declspec(dllexport)
@@ -465,6 +468,22 @@ namespace
         fflush(stdout);
         if (g_CreatingDevice && messageType == nri::Message::ERROR && g_DeviceError.empty() && message)
             g_DeviceError = message;
+    }
+
+    // A headless run (-test, -hiddenWindow) opens no window, not the Debug runtime's either: a failed assertion or an
+    // abort says so on the console and ends the run, which would wait for a click otherwise.
+    void NoAbortDialogs()
+    {
+#if defined(_MSC_VER)
+        _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#if defined(_DEBUG)
+        for (int kind : { _CRT_ASSERT, _CRT_ERROR })
+        {
+            _CrtSetReportMode(kind, _CRTDBG_MODE_FILE);
+            _CrtSetReportFile(kind, _CRTDBG_FILE_STDERR);
+        }
+#endif
+#endif
     }
 
     // NRI's AbortExecution, which it calls after reporting a failure. While Nri_CreateDevice makes
@@ -1315,6 +1334,7 @@ extern "C"
         {
             sample->SetResizable(false);
             sample->SetHiddenWindow(true);
+            NoAbortDialogs();
         }
         bool created = sample->Create((int32_t)pointers.size(), pointers.data(), title);
         fflush(stdout);
@@ -1725,6 +1745,10 @@ extern "C"
         desc.vkBindingOffsets = { 128, 0, 256, 384 };
         desc.adapterDesc = &adapterDescs[adapter];
         desc.allocationCallbacks = sample->AllocationCallbacks();
+        // Debug builds: NRI's objects are counted (one left at exit aborts), not the Vulkan driver's memory. NVIDIA's
+        // driver never frees a semaphore it makes in vkCreateSwapchainKHR without v-sync.
+        if ((nri::GraphicsAPI)graphicsAPI == nri::GraphicsAPI::VK)
+            desc.allocationCallbacks.disable3rdPartyAllocationCallbacks = true;
         desc.callbackInterface.MessageCallback = MessageCallback;
         desc.callbackInterface.AbortExecution = AbortExecution;
         // The Vulkan extensions OpenXR asked for (Nri_XrCreateInstance, before this), if it did.

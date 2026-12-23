@@ -1830,35 +1830,35 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     add_test(NAME openxr_nri.stub.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(openxr_nri.stub.vk PROPERTIES LABELS vk TIMEOUT 120
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=500"
-        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     add_test(NAME openxr_nri.stub_exit.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -hiddenWindow 100000
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(openxr_nri.stub_exit.vk PROPERTIES LABELS vk TIMEOUT 60
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;exit_frame=20"
-        PASS_REGULAR_EXPRESSION "OpenXR: the runtime asked the app to exit" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+        PASS_REGULAR_EXPRESSION "OpenXR: the runtime asked the app to exit" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     # The controllers: a scripted press of the place button and two pushes of the turn stick reach the app; a
     # runtime that gives no input leaves the session working.
     add_test(NAME openxr_nri.stub_input.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -hiddenWindow 100000
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(openxr_nri.stub_input.vk PROPERTIES LABELS vk TIMEOUT 60
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;press=20\\;turn=40,-80\\;exit_frame=130"
-        PASS_REGULAR_EXPRESSION "Input: button[^I]*Input: turn right[^I]*Input: turn left" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+        PASS_REGULAR_EXPRESSION "Input: button[^I]*Input: turn right[^I]*Input: turn left" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     add_test(NAME openxr_nri.stub_no_input.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(openxr_nri.stub_no_input.vk PROPERTIES LABELS vk TIMEOUT 120
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;no_input=1"
-        PASS_REGULAR_EXPRESSION "OpenXR: no controller input.*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+        PASS_REGULAR_EXPRESSION "OpenXR: no controller input.*Test PASSED" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     # The headset on the second GPU (skipped where there is only one): the device is made on it; and when the runtime
     # doesn't say so before the device is made, the session says which GPU it wants.
     add_test(NAME openxr_nri.stub_gpu.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(openxr_nri.stub_gpu.vk PROPERTIES LABELS vk TIMEOUT 120
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;gpu=1"
-        PASS_REGULAR_EXPRESSION "OpenXR: the headset is on .*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse"
+        PASS_REGULAR_EXPRESSION "OpenXR: the headset is on .*Test PASSED" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse"
         SKIP_REGULAR_EXPRESSION "OpenXR stub: no GPU 1")
     add_test(NAME openxr_nri.stub_gpu_unanswered.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(openxr_nri.stub_gpu_unanswered.vk PROPERTIES LABELS vk TIMEOUT 120
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;gpu=1\\;gpu_early_fail=1"
-        PASS_REGULAR_EXPRESSION "OpenXR: the headset wants .+, not the device's .+" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse"
+        PASS_REGULAR_EXPRESSION "OpenXR: the headset wants .+, not the device's .+" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse"
         SKIP_REGULAR_EXPRESSION "OpenXR stub: no GPU 1")
 endif()
 
@@ -1979,7 +1979,7 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line_nri_vr.vr_stub.vk PROPERTIES LABELS vk TIMEOUT 300
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
-        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
+        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse;Test FAILED")
     add_test(NAME golden_line_nri_vr.vr_stub_recentre.vk
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_pose_check.py" $<TARGET_FILE:golden_line_nri_vr>
             -- -vk -vr -hiddenWindow 300 -vrPoseDump
@@ -1990,7 +1990,7 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line_nri_vr.vr_stub_profile.vk PROPERTIES LABELS vk TIMEOUT 600
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
-        PASS_REGULAR_EXPRESSION "Profile: frame" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+        PASS_REGULAR_EXPRESSION "Profile: frame" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     # The places (tools/vr_places_check.py, on the stub): <name> <the stub's script> <the checker's arguments> <the
     # example's>
     function(add_vr_places_test name script expect)
@@ -2025,7 +2025,7 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line_nri_vr.vr_black.vk PROPERTIES LABELS vk TIMEOUT 300
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
-        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
+        PASS_REGULAR_EXPRESSION "Test PASSED" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse;Test FAILED")
     # The window's mirror of the left eye (512 x 512 on the stub): the same pixels in a window of its size, and the
     # middle of them in a wide or a tall one; off with -nomirror; left out while the window is minimised, the
     # headset's frames going on.
@@ -2039,7 +2039,7 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(golden_line_nri_vr.${name}.vk PROPERTIES LABELS vk TIMEOUT 300
             ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=5000"
-            PASS_REGULAR_EXPRESSION "the mirror matches.*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
+            PASS_REGULAR_EXPRESSION "the mirror matches.*Test PASSED" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse;Test FAILED")
     endforeach()
     # (a window that can only wait for the monitor, which would hold the headset to its rate: no mirror)
     add_test(NAME golden_line_nri_vr.vr_mirror_waits.vk
@@ -2047,13 +2047,13 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line_nri_vr.vr_mirror_waits.vk PROPERTIES LABELS vk TIMEOUT 300
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
-        PASS_REGULAR_EXPRESSION "The window waits for the monitor: no mirror.*Mirror: 0 frames presented" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+        PASS_REGULAR_EXPRESSION "The window waits for the monitor: no mirror.*Mirror: 0 frames presented" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     add_test(NAME golden_line_nri_vr.vr_nomirror.vk
         COMMAND $<TARGET_FILE:golden_line_nri_vr> -vk -vr -nosound -nomirror -hiddenWindow 60
         WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(golden_line_nri_vr.vr_nomirror.vk PROPERTIES LABELS vk TIMEOUT 300
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
-        PASS_REGULAR_EXPRESSION "Mirror: 0 frames presented" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+        PASS_REGULAR_EXPRESSION "Mirror: 0 frames presented" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     if (WIN32)
         add_test(NAME golden_line_nri_vr.vr_mirror_minimised.vk
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_mirror_minimise.py" $<TARGET_FILE:golden_line_nri_vr>
@@ -2066,7 +2066,7 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         set_tests_properties(golden_line_nri_vr.vr_script.vk PROPERTIES LABELS vk TIMEOUT 300
             ENVIRONMENT "D=${CMAKE_RUNTIME_OUTPUT_DIRECTORY};XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200"
-            PASS_REGULAR_EXPRESSION "desktop settings.*Test PASSED" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse;Test FAILED")
+            PASS_REGULAR_EXPRESSION "desktop settings.*Test PASSED" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse;Test FAILED")
     endif()
     # -vr's settings, by the line it says them in (on the stub, whose eyes are 512 x 512): <name> <the stub's script>
     # <the line> <the example's arguments>
@@ -2077,7 +2077,7 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
         string(REPLACE ";" "\\;" script "${script}")
         set_tests_properties(golden_line_nri_vr.${name}.vk PROPERTIES LABELS vk TIMEOUT 300
             ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=${script}"
-            PASS_REGULAR_EXPRESSION "${line}" FAIL_REGULAR_EXPRESSION "OpenXR stub: misuse")
+            PASS_REGULAR_EXPRESSION "${line}" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     endfunction()
     # (the full settings at the headset's size; the Quest's with -mobile; above 1 supersampled, up to the runtime's
     # largest image)
