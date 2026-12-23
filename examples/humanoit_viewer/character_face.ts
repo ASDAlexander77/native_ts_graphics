@@ -1,19 +1,21 @@
-// A glTF character's facial expressions, its morph targets: presets, easing from one to the next, blinking and the
-// clips' own. Humanoit names them as ARKit does.
+// A glTF character's facial expressions, its morph targets: presets, easing from one to the next, the eyes' own
+// movements (character_eyes.ts) and the clips'. Humanoit names them as ARKit does.
 //
 // Imported with `import { CharacterFace } from "./character_face";` and listed in humanoit_viewer's sources.
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
 import { GltfCharacter } from "./gltf_character";
+import { EyeMotion } from "./character_eyes";
 
 // A combo box's items; recipe gives each one's weights.
 export const EXPRESSION_PRESETS = "Neutral|Smile|Laugh|Surprise|Sad|Angry|Kiss|Wink";
 
 // Seconds an expression takes to come (to within a third of the way).
 const EASE_SECONDS = 0.09;
-const BLINK_EVERY_SECONDS = 3.7;
-const BLINK_SECONDS = 0.18;
+// The eyes' random streams (Humanoit's for seed 1).
+const AIM_SEED = 1.0;
+const LID_SEED = 10771686.0;
 
 function recipe(preset: string): string {
     if (preset == "Smile") {
@@ -40,6 +42,35 @@ function recipe(preset: string): string {
     return "";
 }
 
+// The expressions an eye moves by, by their indices (-1: not there), each eye with its own names for left and right.
+@final
+class EyeShapes {
+    toRight: int;
+    toLeft: int;
+    up: int;
+    down: int;
+    blink: int;
+    wide: int;
+    squint: int;
+    cheek: int;
+
+    constructor(names: string[], side: string) {
+        const isRight = side == "Right";
+        this.toRight = names.indexOf((isRight ? "eyeLookOut" : "eyeLookIn") + side);
+        this.toLeft = names.indexOf((isRight ? "eyeLookIn" : "eyeLookOut") + side);
+        this.up = names.indexOf("eyeLookUp" + side);
+        this.down = names.indexOf("eyeLookDown" + side);
+        this.blink = names.indexOf("eyeBlink" + side);
+        this.wide = names.indexOf("eyeWide" + side);
+        this.squint = names.indexOf("eyeSquint" + side);
+        this.cheek = names.indexOf("cheekSquint" + side);
+    }
+
+    canLook(): boolean {
+        return (this.toRight >= 0 && this.toLeft >= 0) || (this.up >= 0 && this.down >= 0);
+    }
+}
+
 @final
 export class CharacterFace {
     names: string[];
@@ -48,6 +79,12 @@ export class CharacterFace {
     // The preset last set (by its index in EXPRESSION_PRESETS).
     preset: int = 0;
     blinking = true;
+    // Whether the eyes move by themselves, and the point they follow, if any: towards the character's right and up,
+    // in the weights of the shapes that turn them.
+    glancing = true;
+    pointed = false;
+    pointX = 0.0;
+    pointY = 0.0;
     // The vertices the expressions move.
     firstVertex: int;
     vertexCount: int;
@@ -56,9 +93,8 @@ export class CharacterFace {
     private rest: number[];
     private eased: number[];
     private weights: f32[];
-    private blinkLeft: int;
-    private blinkRight: int;
-    private seconds = 0.0;
+    private eyes: EyeShapes[];
+    private motion: EyeMotion;
 
     constructor(character: GltfCharacter) {
         this.character = character;
@@ -84,8 +120,8 @@ export class CharacterFace {
         character.copyMorphRange(Ref(range[0]));
         this.firstVertex = range[0];
         this.vertexCount = range[1];
-        this.blinkLeft = this.find("eyeBlinkLeft");
-        this.blinkRight = this.find("eyeBlinkRight");
+        this.eyes = [new EyeShapes(this.names, "Left"), new EyeShapes(this.names, "Right")];
+        this.motion = new EyeMotion(AIM_SEED, LID_SEED);
     }
 
     // The index of an expression, -1 if the character doesn't have it.
@@ -99,7 +135,12 @@ export class CharacterFace {
     }
 
     canBlink(): boolean {
-        return this.blinkLeft >= 0 && this.blinkRight >= 0;
+        return this.eyes[0].blink >= 0 && this.eyes[1].blink >= 0;
+    }
+
+    // Whether the character's eyes can turn.
+    canLook(): boolean {
+        return this.eyes[0].canLook() || this.eyes[1].canLook();
     }
 
     // Whether the presets' names are the character's.
@@ -146,13 +187,12 @@ export class CharacterFace {
     }
 
     // Moves the face on by some seconds, over a clip's (-1 for none) at a time in it; at once: without easing or
-    // blinking. True if what morphs gives has changed.
+    // the eyes' own movements. True if what morphs gives has changed.
     update(animation: int, clipSeconds: number, seconds: number, atOnce: boolean): boolean {
         const count = this.names.length;
         if (count == 0) {
             return false;
         }
-        this.seconds += seconds;
         for (let i = 0; i < count; i++) {
             this.weights[i] = 0.0;
         }
@@ -166,22 +206,59 @@ export class CharacterFace {
             this.eased[i] = Math.abs(left) < 0.001 ? this.targets[i] : this.eased[i] + left * step;
             this.weights[i] = this.weights[i] + this.eased[i];
         }
-        if (this.blinking && !atOnce && this.canBlink()) {
-            const phase = (this.seconds - Math.floor(this.seconds / BLINK_EVERY_SECONDS) * BLINK_EVERY_SECONDS)
-                - (BLINK_EVERY_SECONDS - BLINK_SECONDS);
-            if (phase > 0.0) {
-                const closed = Math.sin(Math.PI * phase / BLINK_SECONDS);
-                this.close(this.blinkLeft, closed);
-                this.close(this.blinkRight, closed);
+        if (!atOnce) {
+            this.motion.step(seconds, this.pointed, this.pointX, this.pointY);
+            for (let i = 0; i < this.eyes.length; i++) {
+                this.moveEye(i);
             }
         }
         return this.character.blendExpressions(Ref(this.weights[0]));
     }
 
-    // Closes an eye at least as far.
-    private close(eye: int, closed: number) {
-        if (this.weights[eye] < closed) {
-            this.weights[eye] = closed;
+    // Adds the eyes' own movements to the expression's, the less the further it closes the eye.
+    private moveEye(index: int) {
+        const shapes = this.eyes[index];
+        const blink = this.blinking ? this.motion.blink : 0.0;
+        const closed = shapes.blink < 0 ? 0.0 : this.weights[shapes.blink];
+        const open = closed < 1.0 ? 1.0 - closed : 0.0;
+        if (this.glancing) {
+            this.steer(shapes.toLeft, shapes.toRight, this.motion.x * open);
+            this.steer(shapes.down, shapes.up, (this.motion.y - 0.055 * blink) * open);
+        }
+        if (blink == 0.0 || shapes.blink < 0) {
+            return;
+        }
+        this.weights[shapes.blink] = this.weights[shapes.blink] + open * blink;
+        // These move the lids too: with them a closed eye's would stay open, or go past each other.
+        this.release(shapes.wide, blink);
+        this.release(shapes.up, blink);
+        this.release(shapes.down, blink);
+        const effort = open * this.motion.squeeze;
+        this.tense(shapes.cheek, 0.12 * effort);
+        this.tense(shapes.squint, 0.09 * effort);
+    }
+
+    // Turns an eye by a pair of shapes that turn it in opposite directions.
+    private steer(negative: int, positive: int, offset: number) {
+        if (negative < 0 || positive < 0) {
+            return;
+        }
+        const turned = this.weights[positive] - this.weights[negative] + offset;
+        this.weights[negative] = turned < 0.0 ? -turned : 0.0;
+        this.weights[positive] = turned > 0.0 ? turned : 0.0;
+    }
+
+    // Takes a share of an expression away.
+    private release(expression: int, share: number) {
+        if (expression >= 0) {
+            this.weights[expression] = this.weights[expression] * (1.0 - share);
+        }
+    }
+
+    // Takes an expression a share of the rest of its way.
+    private tense(expression: int, share: number) {
+        if (expression >= 0) {
+            this.weights[expression] = this.weights[expression] + (1.0 - this.weights[expression]) * share;
         }
     }
 

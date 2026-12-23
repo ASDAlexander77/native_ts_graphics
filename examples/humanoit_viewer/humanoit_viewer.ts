@@ -20,7 +20,8 @@ import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
 // the files, so the viewer has its own: skin whose diffuse light, drawn to a target of its own, scatters under
 // the surface (Separable SSS), eyes under a clear cornea, brows and lashes, hair cards with a highlight along
 // the strands (from their anisotropy map), and fabric. The files' morph targets are its facial expressions
-// (character_face.ts), blended on the CPU into a second vertex stream. Materials are told apart by the names Humanoit gives them.
+// (character_face.ts), blended on the CPU into a second vertex stream; the eyes glance around or follow the cursor
+// by them (character_eyes.ts). Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -68,6 +69,16 @@ namespace HumanoitViewer {
 
     // The poses of each clip the character's extent is taken from.
     const CLIP_BOUNDS_SAMPLES = 32;
+
+    // How far an eye turns by the whole of its shapes, in degrees (as measured in an export), and the furthest it
+    // follows the cursor, as weights.
+    const EYE_TURN_SIDE = 40.0;
+    const EYE_TURN_UP = 30.0;
+    const EYE_TURN_DOWN = 40.0;
+    const FARTHEST_LOOK_SIDE = 0.66;
+    const FARTHEST_LOOK_UP = 0.47;
+    // Where the cursor is between the camera and the eyes.
+    const CURSOR_DEPTH = 0.75;
 
     // The lens: Humanoit's default vertical field of view, in degrees.
     const FIELD_OF_VIEW = 18.0;
@@ -180,6 +191,10 @@ namespace HumanoitViewer {
         return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     }
 
+    function clamp(x: number, low: number, high: number) {
+        return x < low ? low : x > high ? high : x;
+    }
+
     function classOf(name: string, realistic: boolean): MaterialClass {
         if (name == "Character surface") {
             return MaterialClass.Skin;
@@ -200,7 +215,15 @@ namespace HumanoitViewer {
         return realistic ? MaterialClass.Fabric : MaterialClass.Standard;
     }
 
+    // What the eyes do by themselves.
+    enum EyeMode {
+        Still = 0,
+        Glance = 1,
+        FollowCursor = 2
+    }
+
     class Settings {
+        eyeMode: int = EyeMode.Glance;
         viewMode: int = ViewMode.Full;
         scattering = 1.0;
         exposure = 1.0;
@@ -221,7 +244,7 @@ namespace HumanoitViewer {
         speed = 1.0;
         time = 0.0;
         frameSeconds = 0.0;
-        // -expression's are there at once, and there's no blinking.
+        // -expression's are there at once, and there are no movements of the eyes' own.
         stillFace = false;
         // Test mode: every frame takes as long.
         fixedStep = false;
@@ -398,6 +421,11 @@ namespace HumanoitViewer {
         private faceCenter: number[] = [0.0, 0.0, 0.0];
         // The middle of the skull, attached to the head.
         private headCenter: number[] = [0.0, 0.0, 0.0];
+        // The middle of the eyes and points a meter to the character's left, above and ahead of it, attached to the head.
+        private eyeFrame: number[][] = [];
+        // The cursor, in the window's width and height from its top left; outside of it, there's none.
+        cursorX = -1.0;
+        cursorY = -1.0;
 
         constructor(app: App, settings: Settings) {
             this.app = app;
@@ -654,6 +682,48 @@ namespace HumanoitViewer {
             this.growBounds(character);
             this.headCenter = this.rig.attach([this.faceCenter[0] + HEAD_OFFSET[0], this.faceCenter[1] + HEAD_OFFSET[1],
                 this.faceCenter[2] + HEAD_OFFSET[2]]);
+            const eyes = this.faceCenter;
+            this.eyeFrame = [this.rig.attach(eyes), this.rig.attach([eyes[0] + 1.0, eyes[1], eyes[2]]),
+                this.rig.attach([eyes[0], eyes[1] + 1.0, eyes[2]]), this.rig.attach([eyes[0], eyes[1], eyes[2] + 1.0])];
+        }
+
+        // Points the eyes at the cursor, taken to be between them and the camera: over the face, it makes them look
+        // at the viewer.
+        private followCursor(aspect: number) {
+            const face = this.face;
+            face.glancing = this.settings.eyeMode != EyeMode.Still;
+            face.pointed = false;
+            if (this.settings.eyeMode != EyeMode.FollowCursor || this.cursorX < 0.0 || this.cursorX > 1.0
+                || this.cursorY < 0.0 || this.cursorY > 1.0) {
+                return;
+            }
+            const camera = this.camera;
+            camera.update();
+            const eyes = this.rig.follow(this.eyeFrame[0]);
+            const toEyes = [eyes[0] - camera.position[0], eyes[1] - camera.position[1], eyes[2] - camera.position[2]];
+            const depth = CURSOR_DEPTH * dot(toEyes, camera.forward);
+            const tangent = Math.tan(0.5 * FIELD_OF_VIEW * Math.PI / 180.0);
+            const across = (2.0 * this.cursorX - 1.0) * tangent * aspect * depth;
+            const up = (1.0 - 2.0 * this.cursorY) * tangent * depth;
+            const look: number[] = [];
+            for (let i = 0; i < 3; i++) {
+                look.push(camera.forward[i] * depth + camera.right[i] * across + camera.up[i] * up - toEyes[i]);
+            }
+            // Along the head's axes: left, up and ahead.
+            const along: number[] = [];
+            for (let axis = 1; axis < 4; axis++) {
+                const end = this.rig.follow(this.eyeFrame[axis]);
+                along.push(dot(look, [end[0] - eyes[0], end[1] - eyes[1], end[2] - eyes[2]]));
+            }
+            if (depth <= 0.0 || along[2] <= 0.0) {
+                // Behind the character.
+                return;
+            }
+            const side = Math.atan2(-along[0], along[2]) * 180.0 / Math.PI;
+            const rise = Math.atan2(along[1], Math.sqrt(along[0] * along[0] + along[2] * along[2])) * 180.0 / Math.PI;
+            face.pointed = true;
+            face.pointX = clamp(side / EYE_TURN_SIDE, -FARTHEST_LOOK_SIDE, FARTHEST_LOOK_SIDE);
+            face.pointY = clamp(rise / (rise > 0.0 ? EYE_TURN_UP : EYE_TURN_DOWN), -FARTHEST_LOOK_UP, FARTHEST_LOOK_UP);
         }
 
         // Grows the box by the character as the rig has it now, and finds its face.
@@ -727,6 +797,10 @@ namespace HumanoitViewer {
 
         onMousePos(x: number, y: number) {
             this.camera.mouseMove(x, y);
+            if (this.targetWidth > 0 && this.targetHeight > 0) {
+                this.cursorX = x / this.targetWidth;
+                this.cursorY = y / this.targetHeight;
+            }
             return 1;
         }
 
@@ -989,6 +1063,7 @@ namespace HumanoitViewer {
             commandList.writeBuffer(this.paletteBuffer, Ref(this.rig.palette[0]), this.rig.matrixCount * MATRIX_SIZE);
             const clipSeconds = settings.animation >= 0 ? this.rig.clipTime(settings.animation, settings.time) : 0.0;
             const faceSeconds = settings.stillFace ? 0.0 : settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
+            this.followCursor(width / height);
             if (this.face.update(settings.animation, clipSeconds, faceSeconds, settings.stillFace)) {
                 const first = this.face.firstVertex;
                 commandList.writeBufferAt(this.morphBuffer, first * MORPH_SIZE, this.face.morphs(), this.face.vertexCount * MORPH_SIZE);
@@ -1133,6 +1208,10 @@ namespace HumanoitViewer {
             if (face.canBlink()) {
                 face.blinking = ImGui.checkbox("Blink", face.blinking);
             }
+            if (face.canLook()) {
+                const settings = this.viewer.settings;
+                settings.eyeMode = ImGui.combo("Eyes", settings.eyeMode, "Still|Glance around|Follow the cursor");
+            }
             if (ImGui.collapsingHeader("All expressions")) {
                 if (ImGui.button("Reset")) {
                     face.setPreset(0);
@@ -1161,6 +1240,10 @@ namespace HumanoitViewer {
         showUI = false;
         // -expression <preset or name=weight,name=weight...>: holds a facial expression.
         expression = "";
+        // -eyes still|glance|cursor: what the eyes do by themselves.
+        eyeMode: int = EyeMode.Glance;
+        // -cursor <x,y>: where the cursor is until it moves, in the window's width and height from its top left.
+        cursor = "";
         // -litMin, -litMax <percent>: how much of the frame -test wants the lit character to cover.
         litMin = 4.0;
         litMax = 60.0;
@@ -1169,6 +1252,13 @@ namespace HumanoitViewer {
             this.face = this.hasFlag("-face");
             this.showUI = this.hasFlag("-ui");
             this.expression = this.optionValue("-expression", "");
+            const eyes = this.optionValue("-eyes", "glance");
+            if (eyes == "still") {
+                this.eyeMode = EyeMode.Still;
+            } else if (eyes == "cursor") {
+                this.eyeMode = EyeMode.FollowCursor;
+            }
+            this.cursor = this.optionValue("-cursor", "");
             this.litMin = parseFloat(this.optionValue("-litMin", "4.0"));
             this.litMax = parseFloat(this.optionValue("-litMax", "60.0"));
             const view = this.optionValue("-view", "full");
@@ -1201,6 +1291,7 @@ namespace HumanoitViewer {
         const settings = new Settings();
         settings.viewMode = args.viewMode;
         settings.scattering = args.scattering;
+        settings.eyeMode = args.eyeMode;
         settings.fixedStep = args.test;
         settings.resizeAt = args.resizeAt;
         settings.stillFace = args.expression != "" || args.time >= 0.0;
@@ -1217,6 +1308,11 @@ namespace HumanoitViewer {
             console.log(`The character has no expression ${args.expression}`);
             app.destroy();
             return 1;
+        }
+        const cursor = args.cursor.split(",");
+        if (cursor.length == 2) {
+            viewer.cursorX = parseFloat(cursor[0]);
+            viewer.cursorY = parseFloat(cursor[1]);
         }
         if (args.face) {
             viewer.frameShot(CameraShot.Face);

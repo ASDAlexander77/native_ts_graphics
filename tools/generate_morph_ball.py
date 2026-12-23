@@ -1,5 +1,6 @@
 """Writes examples/humanoit_viewer/test_data/morph_ball.gltf, humanoit_viewer's test of expressions: a ball with
-two morph targets, "stretch" (twice as tall, with normals) and "lift" (its top cap, a sparse accessor without a base),
+the morph targets "stretch" (twice as tall, with normals), "lift" (its top cap, a sparse accessor without a base),
+"eyeLookUpLeft" (as stretch) and "eyeLookDownLeft" (flat), for it to be an eye that follows the cursor,
 and a clip whose keys take stretch from 0 to 1 and back in two seconds.
 
     python tools/generate_morph_ball.py
@@ -14,7 +15,7 @@ import struct
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RINGS, SECTORS = 12, 20
 
-positions, stretch, stretch_normals, lifted, indices = [], [], [], [], []
+positions, stretch, flat, stretch_normals, lifted, indices = [], [], [], [], [], []
 for r in range(RINGS + 1):
     for s in range(SECTORS + 1):
         theta, phi = math.pi * r / RINGS, 2 * math.pi * s / SECTORS
@@ -25,6 +26,7 @@ for r in range(RINGS + 1):
             lifted.append(len(positions))
         positions.append(p)
         stretch.append((0, p[1], 0))
+        flat.append((0, -p[1], 0))
         stretch_normals.append(tuple(a / length - b for a, b in zip(n, p)))
         if r < RINGS and s < SECTORS:
             a, b = r * (SECTORS + 1) + s, (r + 1) * (SECTORS + 1) + s
@@ -60,13 +62,14 @@ normal = accessor(count, "VEC3", bufferView=view(vectors(positions)))
 index = accessor(len(indices), "SCALAR", 5123, bufferView=view(struct.pack(f"<{len(indices)}H", *indices)))
 stretch_position = accessor(count, "VEC3", rows=stretch, bufferView=view(vectors(stretch)))
 stretch_normal = accessor(count, "VEC3", bufferView=view(vectors(stretch_normals)))
+flatten = accessor(count, "VEC3", rows=flat, bufferView=view(vectors(flat)))
 lift = accessor(count, "VEC3", rows=[(0, 0, 0), (0, 1, 0)], sparse={
     "count": len(lifted),
     "indices": {"bufferView": view(struct.pack(f"<{len(lifted)}H", *lifted)), "componentType": 5123},
     "values": {"bufferView": view(vectors([(0, 1, 0)] * len(lifted)))},
 })
 times = accessor(3, "SCALAR", rows=[(0,), (1,), (2,)], bufferView=view(struct.pack("<3f", 0, 1, 2)))
-weights = accessor(6, "SCALAR", bufferView=view(struct.pack("<6f", 0, 0, 1, 0, 0, 0)))
+weights = accessor(12, "SCALAR", bufferView=view(struct.pack("<12f", *[0] * 4, 1, 0, 0, 0, *[0] * 4)))
 
 gltf = {
     "asset": {"version": "2.0", "generator": "tools/generate_morph_ball.py"},
@@ -77,10 +80,11 @@ gltf = {
     "meshes": [{
         "primitives": [{
             "attributes": {"POSITION": position, "NORMAL": normal}, "indices": index, "material": 0,
-            "targets": [{"POSITION": stretch_position, "NORMAL": stretch_normal}, {"POSITION": lift}],
+            "targets": [{"POSITION": stretch_position, "NORMAL": stretch_normal}, {"POSITION": lift},
+                        {"POSITION": stretch_position, "NORMAL": stretch_normal}, {"POSITION": flatten}],
         }],
-        "weights": [0, 0],
-        "extras": {"targetNames": ["stretch", "lift"]},
+        "weights": [0] * 4,
+        "extras": {"targetNames": ["stretch", "lift", "eyeLookUpLeft", "eyeLookDownLeft"]},
     }],
     "animations": [{
         "name": "Breathe",
