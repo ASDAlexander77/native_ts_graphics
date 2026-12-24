@@ -13,6 +13,7 @@ static const float PI = 3.14159265;
 #define CLASS_HAIR 4
 #define CLASS_FABRIC 5
 #define CLASS_TEETH 6
+#define CLASS_LASH 7
 
 // humanoit_viewer.ts' ViewMode.
 #define VIEW_CLAY 1
@@ -89,6 +90,10 @@ struct PSInput
     float4 tangent : TANGENT;
     float2 texCoord : TEXCOORD;
     float4 color : COLOR;
+    float3 rest : REST;         // the position before the skeleton moves it
+    // An eye's right and front.
+    nointerpolation float3 eyeRight : EYERIGHT;
+    nointerpolation float3 eyeFront : EYEFRONT;
 };
 
 // A matrix of the palette. (Read as float4x4, it isn't the same matrix on D3D12 and Vulkan.)

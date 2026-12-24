@@ -24,8 +24,9 @@ import { FINE_STRANDS, HairStrands } from "./hair_strands";
 // The character is skinned in the vertex shader (character_rig.ts poses the skeleton) and drawn with 4x MSAA
 // under a studio's lights, the key light casting a shadow. What the editor adds to the materials live isn't in
 // the files, so the viewer has its own: skin whose diffuse light, drawn to a target of its own, scatters under
-// the surface (Separable SSS), eyes under a clear cornea, brows and lashes, hair (other exports' cards have a
-// highlight along the strands, from their anisotropy map), and fabric. The files' morph targets are its facial expressions
+// the surface (Separable SSS), Humanoit's eyes under a wet cornea (humanoit_viewer_eyes.hlsli), brows and lashes over
+// the finished skin, hair (other exports' cards have a highlight along the strands, from their anisotropy map), and
+// fabric. The files' morph targets are its facial expressions
 // (character_face.ts), blended on the CPU into a second vertex stream; the eyes glance around or follow the cursor
 // by them (character_eyes.ts). The anime look (-view anime) has Humanoit's drawn head in place of the character's own
 // (drawn_head.ts), which isn't in the files either, and the hair cards as solid locks (hair_locks.ts); the realistic one
@@ -53,7 +54,7 @@ namespace HumanoitViewer {
     const MATRIX_SIZE = 64;
 
     // Constant buffers, in floats (shaders/humanoit_viewer.hlsl's c_Frame and c_Material).
-    const FRAME_FLOATS = 256;
+    const FRAME_FLOATS = 448;
     const FRAME_VIEW_PROJ = 0;
     const FRAME_SHADOW_VIEW_PROJ = 16;
     const FRAME_CLIP_TO_WORLD = 32;
@@ -86,6 +87,9 @@ namespace HumanoitViewer {
     const FRAME_HAIR_GRID = 224;
     const FRAME_HAIR_FINISH = 228;
     const FRAME_HAIR_STYLE = 232;
+    const FRAME_EYE_AXES = 236;
+    const FRAME_EYE_SPAN = 260;
+    const FRAME_EYE_LIDS = 268;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
@@ -119,7 +123,8 @@ namespace HumanoitViewer {
         Fiber = 3,
         Hair = 4,
         Fabric = 5,
-        Teeth = 6
+        Teeth = 6,
+        Lash = 7
     }
 
     // glTF's alpha modes.
@@ -158,6 +163,8 @@ namespace HumanoitViewer {
     const STRAND_RADIUS = 0.000168;
     const STRAND_FINISH = [0.45, 0.32, 0.375, 0.65];
     const STRAND_CONTRAST = 1.0;
+    // GltfCharacter.copyEye's.
+    const EYE_FLOATS = 78;
     // The indices of a span between two of a strand's points, drawn in three pieces.
     const SPAN_INDICES = 18;
     const BACKDROP_CENTER = [66, 76, 94];
@@ -227,8 +234,11 @@ namespace HumanoitViewer {
         if (name == "Cornea and iris") {
             return MaterialClass.Eye;
         }
-        if (name == "Eyebrows" || name == "Lashes") {
+        if (name == "Eyebrows") {
             return MaterialClass.Fiber;
+        }
+        if (name == "Lashes") {
+            return MaterialClass.Lash;
         }
         if (name == "Hair contour" || name == "Hair volume" || name == "Fitted cards") {
             return MaterialClass.Hair;
@@ -382,7 +392,9 @@ namespace HumanoitViewer {
         // The opaque part of the blended ones, with depth, so that hair hides the hair behind it.
         Solid = 1,
         // Their soft edges over everything.
-        Blend = 2
+        Blend = 2,
+        // The realistic look's brows and lashes, over the finished skin.
+        Fibers = 3
     }
 
     @final
@@ -441,6 +453,8 @@ namespace HumanoitViewer {
         private strandVS: ShaderHandle;
         private strandPS: ShaderHandle;
         private strandPipeline: GraphicsPipelineHandle;
+        private fiberPS: ShaderHandle;
+        private fiberPipeline: GraphicsPipelineHandle;
         private strandFramebuffer: FramebufferHandle;
         private msStrands: TextureHandle;
         private strandColor: TextureHandle;
@@ -495,6 +509,8 @@ namespace HumanoitViewer {
         private faceCenter: number[] = [0.0, 0.0, 0.0];
         // The middle of the skull, attached to the head.
         private headCenter: number[] = [0.0, 0.0, 0.0];
+        // An eye's, as copied for the constants.
+        private eyeValues: f32[] = [];
         // The middle of the eyes and points a meter to the character's left, above and ahead of it, attached to the head.
         private eyeFrame: number[][] = [];
         // The cursor, in the window's width and height from its top left; outside of it, there's none.
@@ -509,6 +525,9 @@ namespace HumanoitViewer {
             this.drawnSet = new BindingSet(null);
             this.hairSet = new BindingSet(null);
             this.strandSet = new BindingSet(null);
+            for (let i = 0; i < EYE_FLOATS; i++) {
+                this.eyeValues.push(0.0);
+            }
             for (let i = 0; i < FRAME_FLOATS; i++) {
                 this.frameConstants.push(0.0);
             }
@@ -534,6 +553,7 @@ namespace HumanoitViewer {
             this.hairPS.push(this.app.createShader(hairShader, "hair_ps", ShaderType.Pixel));
             this.hairPS.push(this.app.createShader(hairShader, "hair_ink_ps", ShaderType.Pixel));
             this.strandVS = this.app.createShader("humanoit_viewer_strands.hlsl", "strand_vs", ShaderType.Vertex);
+            this.fiberPS = this.app.createShader("humanoit_viewer.hlsl", "fiber_ps", ShaderType.Pixel);
             this.strandPS = this.app.createShader("humanoit_viewer_strands.hlsl", "strand_ps", ShaderType.Pixel);
             this.backdropVS = this.app.createShader(shader, "backdrop_vs", ShaderType.Vertex);
             this.backdropPS = this.app.createShader(shader, "backdrop_ps", ShaderType.Pixel);
@@ -543,7 +563,7 @@ namespace HumanoitViewer {
             if (!shadowVS || !shadowPS || !this.characterVS || !this.characterPS || !this.animePS || !this.backdropVS || !this.backdropPS
                 || !this.screenVS || !this.scatterPS || !this.compositePS || !this.drawnVS || !this.drawnInkVS || !this.drawnPS[0]
                 || !this.drawnPS[1] || !this.drawnPS[2] || !this.hairVS[0] || !this.hairVS[1] || !this.hairPS[0] || !this.hairPS[1]
-                || !this.strandVS || !this.strandPS) {
+                || !this.strandVS || !this.strandPS || !this.fiberPS) {
                 return false;
             }
 
@@ -609,6 +629,7 @@ namespace HumanoitViewer {
 
             this.addDraws(character);
             console.log(`${scenePath}: ${character.getCount(GltfCharacterCount.Vertices)} vertices, ${this.drawIndexCount.length} draws, ${this.rig.nodesFirstMatrix} joints, ${this.rig.animationNames.length} clips, ${this.face.names.length} expressions`);
+            this.findEyes(character);
             character.releaseUploads();
             this.frameShot(CameraShot.Body);
 
@@ -707,6 +728,12 @@ namespace HumanoitViewer {
         private drawsStrands(): boolean {
             const view = this.settings.viewMode;
             return (view == ViewMode.Full || view == ViewMode.Clay) && this.settings.fineHair && this.strands.length > 0;
+        }
+
+        // Whether brows and lashes are blended over the finished skin.
+        private drawsFibersOver(): boolean {
+            const view = this.settings.viewMode;
+            return view == ViewMode.Full || view == ViewMode.Clay;
         }
 
         hasFineHair(): boolean {
@@ -1244,6 +1271,15 @@ namespace HumanoitViewer {
             strands.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add,
                 BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
             this.strandPipeline = this.own(this.app.createGraphicsPipelineFromDesc(strands, this.strandFramebuffer));
+            const fibers = GraphicsPipelineDesc.create(this.characterVS, this.fiberPS);
+            fibers.setInputLayout(this.inputLayout);
+            fibers.addBindingLayout(this.characterLayout);
+            fibers.setDepthState(1, 0, ComparisonFunc.Greater);
+            fibers.setDepthClip(true);
+            fibers.setRasterState(CullMode.None, FillMode.Solid, 1);
+            fibers.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add,
+                BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
+            this.fiberPipeline = this.own(this.app.createGraphicsPipelineFromDesc(fibers, this.strandFramebuffer));
 
             this.scatterPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.scatterPS),
                 this.scatterFramebuffers[0]));
@@ -1389,6 +1425,8 @@ namespace HumanoitViewer {
             }
             c[FRAME_CAMERA_POSITION + 3] = settings.exposure;
             c[FRAME_HAIR_GRID + 3] = 0.0;
+            c[FRAME_HAIR_STYLE + 2] = 0.5 * this.targetHeight * projection[5];
+            this.updateEyes();
             if (this.drawsStrands()) {
                 const strands = this.strands[0];
                 for (let i = 0; i < 3; i++) {
@@ -1400,7 +1438,6 @@ namespace HumanoitViewer {
                 }
                 c[FRAME_HAIR_STYLE] = STRAND_RADIUS;
                 c[FRAME_HAIR_STYLE + 1] = settings.viewMode == ViewMode.Clay ? 0.0 : STRAND_CONTRAST;
-                c[FRAME_HAIR_STYLE + 2] = 0.5 * this.targetHeight * projection[5];
                 c[FRAME_HAIR_STYLE + 3] = settings.exposure;
                 // Towards the viewer, in the hair's space.
                 const towards: number[] = [];
@@ -1416,6 +1453,45 @@ namespace HumanoitViewer {
             c[FRAME_BACKDROP_CENTER + 3] = this.boundsMin[1];
             c[FRAME_BACKDROP_EDGE + 3] = 2.5 * radius;
             commandList.writeBuffer(this.frameBuffer, Ref(c[0]), FRAME_FLOATS * 4);
+        }
+
+        // Finds the lids around the eyes in the skin.
+        private findEyes(character: GltfCharacter) {
+            let found = 0;
+            for (let d = 0; d < this.drawIndexCount.length; d++) {
+                if (this.materialClass[this.drawMaterial[d]] != MaterialClass.Eye) {
+                    continue;
+                }
+                for (let skin = 0; skin < this.drawIndexCount.length; skin++) {
+                    if (this.materialClass[this.drawMaterial[skin]] == MaterialClass.Skin && character.findEye(d, skin)) {
+                        found++;
+                        break;
+                    }
+                }
+            }
+            if (found > 0) {
+                console.log(`Eyes: ${found} with lids`);
+            }
+        }
+
+        // How the eyes are turned and where their lids are, into the constants.
+        private updateEyes() {
+            const c = this.frameConstants;
+            const eye = this.eyeValues;
+            for (let side = 0; side < 2; side++) {
+                this.face.copyEye(side, Ref(eye[0]));
+                for (let axis = 0; axis < 3; axis++) {
+                    for (let i = 0; i < 3; i++) {
+                        c[FRAME_EYE_AXES + (side * 3 + axis) * 4 + i] = eye[axis * 3 + i];
+                    }
+                }
+                for (let i = 0; i < 3; i++) {
+                    c[FRAME_EYE_SPAN + side * 4 + i] = eye[9 + i];
+                }
+                for (let i = 0; i < EYE_FLOATS - 12; i++) {
+                    c[FRAME_EYE_LIDS + side * 68 + i] = eye[12 + i];
+                }
+            }
         }
 
         // A direction of the world in the drawn head's frame, into the constants.
@@ -1521,7 +1597,7 @@ namespace HumanoitViewer {
                 const material = this.drawMaterial[d];
                 const materialClass = this.materialClass[material];
                 if (drawn && (materialClass == MaterialClass.Eye || materialClass == MaterialClass.Fiber
-                    || materialClass == MaterialClass.Teeth)) {
+                    || materialClass == MaterialClass.Lash || materialClass == MaterialClass.Teeth)) {
                     // The drawn head has its own.
                     continue;
                 }
@@ -1532,10 +1608,17 @@ namespace HumanoitViewer {
                 if (!shadow && blended != (pass != DrawPass.Opaque)) {
                     continue;
                 }
+                const fiber = materialClass == MaterialClass.Fiber || materialClass == MaterialClass.Lash;
+                if (pass == DrawPass.Fibers ? !fiber : fiber && !shadow && this.drawsFibersOver()) {
+                    continue;
+                }
                 const sides = this.materialDoubleSided[material];
                 if (shadow) {
                     frame.beginDrawToFramebuffer(this.shadowPipelines[sides], framebuffer);
                     frame.drawAddBindingSet(this.shadowSets[material]);
+                } else if (pass == DrawPass.Fibers) {
+                    frame.beginDrawToFramebuffer(this.fiberPipeline, framebuffer);
+                    frame.drawAddBindingSet(this.characterSets[material]);
                 } else {
                     frame.beginDrawToFramebuffer(this.characterPipelines[look * 6 + pass * 2 + sides], framebuffer);
                     frame.drawAddBindingSet(this.characterSets[material]);
@@ -1605,12 +1688,15 @@ namespace HumanoitViewer {
 
             // Apart from the rest: they are blended as the image's colors, not as light.
             commandList.beginMarker("Strands");
-            if (this.drawsStrands()) {
+            if (this.drawsFibersOver()) {
                 commandList.clearTextureFloat(this.msStrands, 0.0, 0.0, 0.0, 0.0);
-                frame.beginDrawToFramebuffer(this.strandPipeline, this.strandFramebuffer);
-                frame.drawAddBindingSet(this.strandSet);
-                frame.drawSetIndexBuffer(this.strandIndices);
-                frame.drawIndexedInstanced(SPAN_INDICES, this.strands[0].spanCount);
+                this.drawCharacter(frame, DrawPass.Fibers, this.strandFramebuffer, false);
+                if (this.drawsStrands()) {
+                    frame.beginDrawToFramebuffer(this.strandPipeline, this.strandFramebuffer);
+                    frame.drawAddBindingSet(this.strandSet);
+                    frame.drawSetIndexBuffer(this.strandIndices);
+                    frame.drawIndexedInstanced(SPAN_INDICES, this.strands[0].spanCount);
+                }
                 commandList.resolveTexture(this.strandColor, this.msStrands);
             } else {
                 commandList.clearTextureFloat(this.strandColor, 0.0, 0.0, 0.0, 0.0);

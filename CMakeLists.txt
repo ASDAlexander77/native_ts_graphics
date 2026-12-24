@@ -6125,6 +6125,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_anime.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_common.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_drawn.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_eyes.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_hair.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_post.hlsl
@@ -6155,6 +6156,12 @@ add_tslang_example_test(humanoit_viewer SUFFIX eyes_up ARGS --scene ${HUMANOIT_M
     -litMin 56 -litMax 58)
 add_tslang_example_test(humanoit_viewer SUFFIX eyes_down ARGS --scene ${HUMANOIT_MORPH_BALL} -eyes cursor -cursor 0.5,1
     -litMin 41 -litMax 44)
+# Humanoit's wet eyes behind lids (tools/generate_lidded_eyes.py): open, and one closed and the other half.
+set(HUMANOIT_LIDDED_EYES ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/lidded_eyes.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX wet_eyes ARGS --scene ${HUMANOIT_LIDDED_EYES} -yaw 0 -pitch 0 -eyes still
+    -litMin 6.6 -litMax 7.3)
+add_tslang_example_test(humanoit_viewer SUFFIX wet_eyes_blink ARGS --scene ${HUMANOIT_LIDDED_EYES} -yaw 0 -pitch 0 -eyes still
+    -expression eyeBlinkLeft=0.5,eyeBlinkRight=1 -litMin 3.9 -litMax 4.5)
 # The drawn head, on a generated body (tools/generate_drawn_body.py) held turned by a clip: it covers less of the frame
 # than the body's own.
 set(HUMANOIT_DRAWN_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/drawn_body.gltf)

@@ -66,6 +66,12 @@ enum GltfCharacterCount {
 // from behind to the character's right, front and left, by 96 latitudes from below, a float each. The surface is as
 // skinned by palette's matrices from firstJoint on, and hairMatrix is the one there that takes the space to theirs.
 @nodrops declare function Donut_CopyGltfCharacterScalp(gltfCharacter: GltfCharacterHandle, draw: int, palette: Ref<f32>, firstJoint: int, hairMatrix: int, dst: Ref<f32>): void;
+// Finds the lids around an eye from the draws of its ball and of the skin, before the uploads are released: false if it
+// can't. Then as the last blend has them, in the model's own pose, 78 floats of the left (0) or right (1) eye: the axes that turn
+// with the ball (9), the inner corner's |x|, how far the outer one is and a millimetre of Humanoit's (0: no eye found),
+// and the heights of the upper and lower lid at 33 places from corner to corner.
+@nodrops declare function Donut_FindGltfCharacterEye(gltfCharacter: GltfCharacterHandle, eyeDraw: int, skinDraw: int): boolean;
+@nodrops declare function Donut_CopyGltfCharacterEye(gltfCharacter: GltfCharacterHandle, eye: int, dst: Ref<f32>): void;
 // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
 // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
 // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v
