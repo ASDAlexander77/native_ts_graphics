@@ -32,6 +32,7 @@ PSInput character_vs(VSInput input)
     const float morph = g_Draw.withoutMorphs ? 0 : 1;
     PSInput output;
     output.rest = input.position + morph * input.morphPosition;
+    output.neutral = input.position;
     output.world = mul(float4(output.rest, 1), world).xyz;
     output.color = input.color;
     if (g_Class == CLASS_FIBER || g_Class == CLASS_LASH)
@@ -151,6 +152,7 @@ float StrandLobe(float3 strand, float3 v, float3 l, float power)
 #include "humanoit_viewer_eyes.hlsli"
 #include "humanoit_viewer_cloth.hlsli"
 #include "humanoit_viewer_makeup.hlsli"
+#include "humanoit_viewer_skin.hlsli"
 
 // --- Character -----------------------------------------------------------------------------------
 
@@ -253,8 +255,17 @@ PSOutput Shade(PSInput input, bool front)
     float hollow = materialClass == CLASS_SKIN ? saturate((input.color.a - 0.28) / 0.44) : 1;
     Paint paint = (Paint)0;
     float3 painted = color;
+    SkinRelief relief = (SkinRelief)0;
+    float3 shine = n; // the normal of what's reflected
     if (materialClass == CLASS_SKIN)
     {
+        relief = FindRelief(input.neutral, input.shade.xy, MapUV(MAP_NORMAL, input.texCoord), hollow);
+        if (g_SkinDetail > 0)
+        {
+            shine = ReliefNormal(relief, n, input.neutral, input.world);
+            color *= relief.tint;
+            roughness = clamp(roughness + relief.roughness, 0.08, 1);
+        }
         paint = FindPaint(input.shade, hollow);
         color = ColorSkin(paint, color);
         painted = ColorOver(paint, color);
@@ -266,19 +277,24 @@ PSOutput Shade(PSInput input, bool front)
     output.diffuse = 0;
     if (g_ViewMode == VIEW_NORMALS)
     {
-        output.color = float4(pow(n * 0.5 + 0.5, 2.2), base.a);
+        output.color = float4(pow(shine * 0.5 + 0.5, 2.2), base.a);
         return output;
     }
 
     // Normal maps and interpolation can turn a normal away from the viewer.
-    const float nDotV = max(dot(n, v), 1e-3);
+    const float nDotV = max(dot(shine, v), 1e-3);
     float3 f0 = lerp(materialClass == CLASS_SKIN ? 0.028 : 0.04, painted, metallic);
     const float3 albedo = color * (1 - metallic);
     // Humanoit's shadows keep some of the light.
     const float key = lerp(1, KeyLight(input.world, geometric, materialClass == CLASS_EYE ? 5 : 2.5, input.clip.xy), 0.76);
     const float3 reached = lerp(float3(0.05, 0.025, 0.02), 1, hollow * hollow * (3 - 2 * hollow));
 
-    const float oil = 0.3 * BareSkin(paint);
+    // The oil on the skin and the film on the lips, where they're bare; the light goes in through a smoother surface than
+    // the one that reflects it.
+    const float oil = lerp(0.3, 0.94, relief.wet) * BareSkin(paint);
+    const float film = lerp(roughness * 0.6, min(roughness * 0.6, 0.19), relief.wet);
+    if (materialClass == CLASS_SKIN && g_SkinDetail > 0)
+        n = normalize(lerp(n, shine, 0.35));
 
     float access;
     const float4 lamps = HairLight(input.world, geometric, access);
@@ -325,7 +341,7 @@ PSOutput Shade(PSInput input, bool front)
             diffuse += light * saturate(nDotL);
             if (materialClass == CLASS_SKIN)
                 // Two lobes: the skin's surface, and the oil over it where it's bare.
-                specular += light * lerp(Specular(n, v, l, f0, roughness), Specular(n, v, l, f0, roughness * 0.6), oil);
+                specular += light * (1 + 1.52 * relief.wet) * lerp(Specular(shine, v, l, f0, roughness), Specular(shine, v, l, f0, film), oil);
             else if (materialClass != CLASS_EYE)
                 specular += light * Specular(n, v, l, f0, roughness, rim);
             if (detailed && IS_HIDE(cloth.kind))
@@ -336,7 +352,7 @@ PSOutput Shade(PSInput input, bool front)
         }
     }
 
-    const float3 r = reflect(-v, n);
+    const float3 r = reflect(-v, materialClass == CLASS_SKIN ? shine : n);
     // Grazing reflections of what's below the surface.
     const float horizon = saturate(1 + dot(r, geometric));
     if (wetEye)
@@ -365,7 +381,8 @@ PSOutput Shade(PSInput input, bool front)
     else if (detailed && cloth.kind != CLOTH_PLAIN)
         ; // no studio to reflect: only the lights
     else if (materialClass != CLASS_FIBER && materialClass != CLASS_HAIR)
-        specular += access * Studio(r, roughness) * EnvironmentBrdf(f0, roughness, nDotV) * horizon * horizon * (metallic > 0.5 ? 1 : 0.6);
+        specular += access * Studio(r, roughness) * EnvironmentBrdf(f0, roughness, nDotV) * horizon * horizon * (metallic > 0.5 ? 1 : 0.6)
+            * (1 + 0.94 * relief.wet);
 
     // The mouth hides the studio from the teeth: what the key light doesn't reach reflects little.
     if (materialClass == CLASS_TEETH)

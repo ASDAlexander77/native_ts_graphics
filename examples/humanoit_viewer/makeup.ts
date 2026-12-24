@@ -1,4 +1,5 @@
 import { CommandList } from "../../core/donut";
+import { writeLevels } from "./texel_levels";
 
 // The makeup of humanoit_viewer: where eye makeup, blush, lipstick, foundation and concealer are on a chart of the face,
 // 0 to 2048 across and down, with the bridge of the nose at 1024. gltf_character.cpp's PlaceMakeup finds each of the
@@ -59,11 +60,9 @@ export const EYE_STYLES = "None|Thin liner|Soft smokey|Full thin liner|Cat eye|P
 export const BLUSH_STYLES = "None|Angled|Apple|Low sweep|High curve";
 export const LIP_STYLES = "None|Natural|Hollywood|Cupid";
 
-// The chart's texels, those of the foundation's, and their mip levels.
+// The chart's texels, and those of the foundation's.
 export const MAKEUP_SIZE = 2048;
 export const FOUNDATION_SIZE = 1024;
-export const MAKEUP_LEVELS = 12;
-export const FOUNDATION_LEVELS = 11;
 
 function saturate(x: number) {
     return x < 0.0 ? 0.0 : x > 1.0 ? 1.0 : x;
@@ -204,11 +203,11 @@ export class MakeupMasks {
     upload(commandList: CommandList, makeup: Makeup, texture: TextureHandle, foundation: TextureHandle) {
         if (makeup.eyes != this.eyes || makeup.blush != this.blush || makeup.lips != this.lips) {
             this.paint(makeup.eyes, makeup.blush, makeup.lips);
-            this.write(commandList, texture, this.texels, MAKEUP_SIZE, MAKEUP_LEVELS);
+            writeLevels(commandList, texture, this.texels, MAKEUP_SIZE, MAKEUP_SIZE);
         }
         if (makeup.foundation && this.foundationTexels.length == 0) {
             this.paintFoundation();
-            this.write(commandList, foundation, this.foundationTexels, FOUNDATION_SIZE, FOUNDATION_LEVELS);
+            writeLevels(commandList, foundation, this.foundationTexels, FOUNDATION_SIZE, FOUNDATION_SIZE);
         }
     }
 
@@ -243,46 +242,6 @@ export class MakeupMasks {
         if (lips != LipStyle.None) {
             this.paintLips(lips);
         }
-    }
-
-    // A level as wide as size, then those half as wide each, down to a texel.
-    private write(commandList: CommandList, texture: TextureHandle, texels: int[], size: int, levels: int) {
-        commandList.writeTextureLevel(texture, 0, Ref(texels[0]), size * 4);
-        let width = size >> 1;
-        let level = 1;
-        let next = this.halve(texels, size);
-        while (level < levels) {
-            commandList.writeTextureLevel(texture, level, Ref(next[0]), width * 4);
-            level++;
-            if (level < levels) {
-                next = this.halve(next, width);
-                width = width >> 1;
-            }
-        }
-    }
-
-    // The means of a square's texels by fours.
-    private halve(above: int[], width: int): int[] {
-        const half = width >> 1;
-        const next: int[] = [];
-        for (let y = 0; y < half; y++) {
-            for (let x = 0; x < half; x++) {
-                const at = 2 * y * width + 2 * x;
-                const a = above[at];
-                const b = above[at + 1];
-                const c = above[at + width];
-                const d = above[at + width + 1];
-                let mean: int = 0;
-                if ((a | b | c | d) != 0) {
-                    for (let shift = 0; shift < 32; shift += 8) {
-                        const sum = ((a >> shift) & 255) + ((b >> shift) & 255) + ((c >> shift) & 255) + ((d >> shift) & 255);
-                        mean = mean | (((sum + 2) >> 2) << shift);
-                    }
-                }
-                next.push(mean);
-            }
-        }
-        return next;
     }
 
     // A column of the left eye's chart and its mirror image. x is from the bridge to the temple.

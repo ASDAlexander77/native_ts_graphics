@@ -17,9 +17,11 @@ import { CARD_GAIN, HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, S
 import { HairMotion, TORSO_FLOATS } from "./hair_motion";
 import { FINE_STRANDS, HairStrands } from "./hair_strands";
 import {
-    BLUSH_STYLES, BlushStyle, EYE_STYLES, EyeMakeup, FOUNDATION_LEVELS, FOUNDATION_SIZE, LIP_STYLES, LipStyle, MAKEUP_LEVELS, MAKEUP_SIZE,
-    Makeup, MakeupMasks, shiftColor
+    BLUSH_STYLES, BlushStyle, EYE_STYLES, EyeMakeup, FOUNDATION_SIZE, LIP_STYLES, LipStyle, MAKEUP_SIZE, Makeup, MakeupMasks,
+    shiftColor
 } from "./makeup";
+import { GRAIN_SIZE, LIPS_HEIGHT, LIPS_WIDTH, PORES_SIZE, paintGrain, paintLipSurface, paintPores } from "./skin_relief";
+import { levelCount, writeLevels } from "./texel_levels";
 
 // A viewer for the characters Humanoit (github.com/azakhary/humanoit), a character editor for the browser,
 // exports as GLB files (Export > Rigged model, Animation rig, Game-ready GLB): run with --scene <file.glb>.
@@ -38,7 +40,8 @@ import {
 // takes them apart into fine strands (hair_strands.ts), blended over the image as its colors, and lit as Humanoit does or,
 // in builds with a checkout of NVIDIA's RTXCR, by its hair BCSDF (humanoit_viewer_rtxcr.hlsl). Both swing
 // (hair_motion.ts). Makeup (-makeup) is painted as Humanoit does (makeup.ts, humanoit_viewer_makeup.hlsli), on the
-// character's own face. Materials are told apart by the names Humanoit gives them.
+// character's own face. Closer than the exports' maps are fine, the skin has its pores and the lips their folds
+// (skin_relief.ts, humanoit_viewer_skin.hlsli). Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -76,6 +79,7 @@ namespace HumanoitViewer {
     const FRAME_FOCUS = 104;
     const FRAME_VIEW_MODE = 108;
     const FRAME_CLOTH_DETAIL = 109;
+    const FRAME_SKIN_DETAIL = 110;
     const FRAME_VIEW_RIGHT = 112;
     const FRAME_VIEW_UP = 116;
     const FRAME_HEAD_CENTER = 120;
@@ -220,6 +224,33 @@ namespace HumanoitViewer {
         return check.share(red, check.width * check.height, paintMin, paintMax, "Makeup");
     }
 
+    function brightness(rgb: int): int {
+        return (rgb & 255) + ((rgb >> 8) & 255) + ((rgb >> 16) & 255);
+    }
+
+    // -test: how much of the last frame is brighter or darker than what's left and right of it, as fine relief is.
+    function checkRelief(app: App, reliefMin: number, reliefMax: number) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        let rough: int = 0;
+        for (let y = 0; y < check.height; y++) {
+            let left = brightness(check.rgb(0, y));
+            let middle = brightness(check.rgb(1, y));
+            for (let x = 2; x < check.width; x++) {
+                const right = brightness(check.rgb(x, y));
+                const bend = 2 * middle - left - right;
+                if (bend >= 3 || bend <= -3) {
+                    rough++;
+                }
+                left = middle;
+                middle = right;
+            }
+        }
+        return check.share(rough, check.width * check.height, reliefMin, reliefMax, "Fine relief");
+    }
+
     // -test: checks the last frame: a lit character in the middle, the backdrop in the top right corner
     // (the settings window is in the left one).
     function checkFrame(app: App, litMin: number, litMax: number) {
@@ -354,6 +385,8 @@ namespace HumanoitViewer {
         rtxcrHair = false;
         // The garments' yarns, leather and metal, and the shade of their folds.
         clothDetail = true;
+        // How strong the skin's pores and grain and the lips' folds are.
+        skinDetail = 1.0;
         // What is painted on the face.
         makeup: Makeup = new Makeup();
         // Whether the locks and the strands move, and the breeze they do in.
@@ -576,6 +609,13 @@ namespace HumanoitViewer {
         private makeupTexture: TextureHandle;
         private foundationTexture: TextureHandle;
         private takesMakeup = false;
+
+        // The skin's finest relief: the pores, the grain and the lips. Painted once it's seen.
+        private hasSkin = false;
+        private hasRelief = false;
+        private poresTexture: TextureHandle;
+        private grainTexture: TextureHandle;
+        private lipsTexture: TextureHandle;
 
         // Frame-sized, made on the first frame and again after a resize.
         private targets: ResourceHandle[] = [];
@@ -863,11 +903,35 @@ namespace HumanoitViewer {
                 this.settings.makeup.matchSkin(tone[0], tone[1], tone[2]);
             }
             this.makeupTexture = this.takesMakeup
-                ? this.app.createTextureWithLevels(MAKEUP_SIZE, MAKEUP_SIZE, MAKEUP_LEVELS, Format.RGBA8_UNORM, "Makeup")
+                ? this.app.createTextureWithLevels(MAKEUP_SIZE, MAKEUP_SIZE, levelCount(MAKEUP_SIZE, MAKEUP_SIZE), Format.RGBA8_UNORM, "Makeup")
                 : this.app.createTextureWithLevels(1, 1, 1, Format.RGBA8_UNORM, "No Makeup");
             this.foundationTexture = this.takesMakeup
-                ? this.app.createTextureWithLevels(FOUNDATION_SIZE, FOUNDATION_SIZE, FOUNDATION_LEVELS, Format.RGBA8_UNORM, "Foundation")
+                ? this.app.createTextureWithLevels(FOUNDATION_SIZE, FOUNDATION_SIZE, levelCount(FOUNDATION_SIZE, FOUNDATION_SIZE),
+                    Format.RGBA8_UNORM, "Foundation")
                 : this.makeupTexture;
+        }
+
+        private createRelief(name: string, width: int, height: int): TextureHandle {
+            const columns = this.hasSkin ? width : 1;
+            const rows = this.hasSkin ? height : 1;
+            return this.app.createTextureWithLevels(columns, rows, levelCount(columns, rows), Format.RGBA8_UNORM, name);
+        }
+
+        hasSkinDetail(): boolean {
+            return this.hasSkin;
+        }
+
+        // The strength of the skin's relief, into the constants, and the relief to the GPU.
+        private updateRelief(commandList: CommandList) {
+            const settings = this.settings;
+            const seen = this.hasSkin && settings.skinDetail > 0.0 && settings.viewMode != ViewMode.Anime && settings.viewMode != ViewMode.Clay;
+            this.frameConstants[FRAME_SKIN_DETAIL] = seen ? settings.skinDetail : 0.0;
+            if (seen && !this.hasRelief) {
+                writeLevels(commandList, this.poresTexture, paintPores(), PORES_SIZE, PORES_SIZE);
+                writeLevels(commandList, this.grainTexture, paintGrain(), GRAIN_SIZE, GRAIN_SIZE);
+                writeLevels(commandList, this.lipsTexture, paintLipSurface(), LIPS_WIDTH, LIPS_HEIGHT);
+                this.hasRelief = true;
+            }
         }
 
         private setPaintColor(paint: int, r: number, g: number, b: number) {
@@ -1083,13 +1147,14 @@ namespace HumanoitViewer {
             desc.layoutConstantBuffer(1);
             desc.layoutPushConstants(2, 16);
             desc.layoutStructuredBufferSRV(0);
-            const textures = withShadow ? 9 : 2;
+            const textures = withShadow ? 12 : 2;
             for (let i = 1; i < textures; i++) {
                 desc.layoutTextureSRV(i);
             }
             desc.layoutSampler(0);
             if (withShadow) {
                 desc.layoutSampler(1);
+                desc.layoutSampler(2);
             }
             return this.app.createBindingLayout(desc, ShaderType.All);
         }
@@ -1136,6 +1201,10 @@ namespace HumanoitViewer {
                     realistic = true;
                 }
             }
+            this.hasSkin = realistic;
+            this.poresTexture = this.createRelief("Pores", PORES_SIZE, PORES_SIZE);
+            this.grainTexture = this.createRelief("Skin Grain", GRAIN_SIZE, GRAIN_SIZE);
+            this.lipsTexture = this.createRelief("Lips", LIPS_WIDTH, LIPS_HEIGHT);
             const factors: f32[] = [];
             for (let i = 0; i < MATERIAL_FACTORS + MATERIAL_MAPS * 6; i++) {
                 factors.push(0.0);
@@ -1200,7 +1269,11 @@ namespace HumanoitViewer {
                         desc.bindTextureSRV(6, this.strandVolume);
                         desc.bindTextureSRV(7, this.makeupTexture);
                         desc.bindTextureSRV(8, this.foundationTexture);
+                        desc.bindTextureSRV(9, this.poresTexture);
+                        desc.bindTextureSRV(10, this.grainTexture);
+                        desc.bindTextureSRV(11, this.lipsTexture);
                         desc.bindSampler(1, this.linearClamp);
+                        desc.bindSampler(2, wrapSampler);
                         this.characterSets.push(this.app.createBindingSetForLayout(desc, this.characterLayout));
                     }
                 }
@@ -1643,6 +1716,7 @@ namespace HumanoitViewer {
             c[FRAME_HAIR_STYLE + 2] = 0.5 * this.targetHeight * projection[5];
             this.updateEyes();
             this.updateMakeup(commandList);
+            this.updateRelief(commandList);
             if (this.drawsStrands()) {
                 const strands = this.strands[0];
                 for (let i = 0; i < 3; i++) {
@@ -2054,6 +2128,9 @@ namespace HumanoitViewer {
             }
             if (this.viewer.hasGarments()) {
                 s.clothDetail = ImGui.checkbox("Cloth detail", s.clothDetail);
+                if (this.viewer.hasSkinDetail()) {
+                    s.skinDetail = ImGui.sliderFloat("Skin detail", s.skinDetail, 0.0, 2.0);
+                }
             }
             if (this.viewer.hasMakeup() && ImGui.collapsingHeader("Makeup")) {
                 this.buildMakeup();
@@ -2181,6 +2258,8 @@ namespace HumanoitViewer {
         closeUp = "";
         // -plainCloth: the garments as their maps are, without yarns, leather, metal and the shade of their folds.
         plainCloth = false;
+        // -skinDetail <0 to 2>: how strong the skin's pores and grain and the lips' folds are; 0 for the maps alone.
+        skinDetail = 1.0;
         // -makeup off|natural|evening|cat|mod: what is painted on the character's own face.
         makeup = "off";
         // -yaw, -pitch <degrees>: turns the camera around the character, from the front.
@@ -2215,6 +2294,9 @@ namespace HumanoitViewer {
         // -paintMin, -paintMax <percent>: how much of the frame -test wants red makeup on dark skin to cover.
         paintMin = 0.0;
         paintMax = -1.0;
+        // -reliefMin, -reliefMax <percent>: how much of the frame -test wants fine relief to cover.
+        reliefMin = 0.0;
+        reliefMax = -1.0;
 
         protected parseOptions() {
             this.face = this.hasFlag("-face");
@@ -2227,6 +2309,7 @@ namespace HumanoitViewer {
             this.rtxcrHair = this.hasFlag("-rtxcrHair");
             this.closeUp = this.optionValue("-closeUp", "");
             this.plainCloth = this.hasFlag("-plainCloth");
+            this.skinDetail = parseFloat(this.optionValue("-skinDetail", "1.0"));
             this.makeup = this.optionValue("-makeup", "off");
             this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
@@ -2245,6 +2328,8 @@ namespace HumanoitViewer {
             this.swingMax = parseFloat(this.optionValue("-swingMax", "-1.0"));
             this.paintMin = parseFloat(this.optionValue("-paintMin", "0.0"));
             this.paintMax = parseFloat(this.optionValue("-paintMax", "-1.0"));
+            this.reliefMin = parseFloat(this.optionValue("-reliefMin", "0.0"));
+            this.reliefMax = parseFloat(this.optionValue("-reliefMax", "-1.0"));
             const view = this.optionValue("-view", "full");
             if (view == "clay") {
                 this.viewMode = ViewMode.Clay;
@@ -2281,6 +2366,7 @@ namespace HumanoitViewer {
         settings.fineHair = !args.hairCards;
         settings.rtxcrHair = args.rtxcrHair;
         settings.clothDetail = !args.plainCloth;
+        settings.skinDetail = args.skinDetail;
         if (args.rtxcrHair && !GltfCharacter.hasRtxcrHair()) {
             console.log("This build has no RTXCR hair: configure it with HUMANOIT_RTXCR_DIR (CMakeLists.txt)");
             app.destroy();
@@ -2365,6 +2451,12 @@ namespace HumanoitViewer {
                 const paint = checkPaint(app, args.paintMin, args.paintMax);
                 if (failure == "") {
                     failure = paint;
+                }
+            }
+            if (args.reliefMax >= 0.0) {
+                const relief = checkRelief(app, args.reliefMin, args.reliefMax);
+                if (failure == "") {
+                    failure = relief;
                 }
             }
             result = app.finishTest(failure);
