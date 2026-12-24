@@ -6133,11 +6133,12 @@ donut_compile_shaders_all_platforms(
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
 )
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
+    examples/humanoit_viewer/idle_motion.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
     examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
     examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
     examples/humanoit_viewer/hair_clusters.ts examples/humanoit_viewer/hair_locks.ts
-    examples/humanoit_viewer/hair_strands.ts
+    examples/humanoit_viewer/hair_strands.ts examples/humanoit_viewer/hair_motion.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 add_tslang_example_test(humanoit_viewer)
@@ -6180,6 +6181,18 @@ add_tslang_example_test(humanoit_viewer SUFFIX fine_hair ARGS --scene ${HUMANOIT
     -litMin 42.7 -litMax 44.8)
 add_tslang_example_test(humanoit_viewer SUFFIX lit_cards ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
     -hairCards -litMin 52.5 -litMax 54.5)
+# Both in a breeze, which blows them into view from the side.
+add_tslang_example_test(humanoit_viewer SUFFIX fine_hair_sways ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -yaw 60 -pitch 0
+    -warmUp 1 -breeze 1 -swingMin 40 -swingMax 160 -litMin 35.5 -litMax 39)
+add_tslang_example_test(humanoit_viewer SUFFIX solid_hair_sways ARGS --scene ${HUMANOIT_DRAWN_HAIR} -view anime -face -yaw 60
+    -pitch 0 -warmUp 1 -breeze 1 -swingMin 40 -swingMax 160 -litMin 40.8 -litMax 44)
+# The idle motion, on a figure of boxes (tools/generate_idle_body.py): its bright arms hang, seen from the side, and stay
+# out to the sides, a third as large from there, without it.
+set(HUMANOIT_IDLE_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/idle_body.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX idle ARGS --scene ${HUMANOIT_IDLE_BODY} -yaw 90 -pitch 0 -time 3
+    -litMin 1.0 -litMax 1.4)
+add_tslang_example_test(humanoit_viewer SUFFIX still ARGS --scene ${HUMANOIT_IDLE_BODY} -yaw 90 -pitch 0 -still
+    -litMin 0.4 -litMax 0.6)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     # (Fails for exports without expressions.)

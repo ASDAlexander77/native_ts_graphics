@@ -12,8 +12,9 @@ import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
 import { DRAWN_SHELLS, DrawnHead, DrawnPart } from "./drawn_head";
 import { OUTLINE_SAMPLES } from "./drawn_outline";
 import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
-import { STRIDE } from "./hair_clusters";
+import { STATIONS, STRIDE } from "./hair_clusters";
 import { CARD_GAIN, HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, SCALP_WIDTH, growsFromScalp } from "./hair_locks";
+import { HairMotion, TORSO_FLOATS } from "./hair_motion";
 import { FINE_STRANDS, HairStrands } from "./hair_strands";
 
 // A viewer for the characters Humanoit (github.com/azakhary/humanoit), a character editor for the browser,
@@ -21,7 +22,7 @@ import { FINE_STRANDS, HairStrands } from "./hair_strands";
 // The exports hold Epic Games' character data, under Epic's terms, so none comes with this repository; without
 // --scene it shows glTF-Sample-Assets' BrainStem, as any other rigged glTF model can be.
 //
-// The character is skinned in the vertex shader (character_rig.ts poses the skeleton) and drawn with 4x MSAA
+// The character is skinned in the vertex shader (character_rig.ts poses the skeleton, idle_motion.ts has it stand at ease without a clip) and drawn with 4x MSAA
 // under a studio's lights, the key light casting a shadow. What the editor adds to the materials live isn't in
 // the files, so the viewer has its own: skin whose diffuse light, drawn to a target of its own, scatters under
 // the surface (Separable SSS), Humanoit's eyes under a wet cornea (humanoit_viewer_eyes.hlsli), brows and lashes over
@@ -30,7 +31,7 @@ import { FINE_STRANDS, HairStrands } from "./hair_strands";
 // (character_face.ts), blended on the CPU into a second vertex stream; the eyes glance around or follow the cursor
 // by them (character_eyes.ts). The anime look (-view anime) has Humanoit's drawn head in place of the character's own
 // (drawn_head.ts), which isn't in the files either, and the hair cards as solid locks (hair_locks.ts); the realistic one
-// takes them apart into fine strands (hair_strands.ts), blended over the image as its colors. Materials are told
+// takes them apart into fine strands (hair_strands.ts), blended over the image as its colors. Both swing (hair_motion.ts). Materials are told
 // apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
@@ -281,6 +282,9 @@ namespace HumanoitViewer {
         solidHair = true;
         // The realistic look with the hair as fine strands.
         fineHair = true;
+        // Whether the locks and the strands move, and the breeze they do in.
+        hairSways = true;
+        breeze = 0.25;
         shadows = true;
         turntable = false;
         idle = true;
@@ -293,6 +297,8 @@ namespace HumanoitViewer {
         stillFace = false;
         // Test mode: every frame takes as long.
         fixedStep = false;
+        // Seconds the character has moved for when the first frame shows it.
+        warmUp = 0.0;
         // The frame before which the back buffers are resized, -1 for none (testing that).
         resizeAt: int = -1;
     }
@@ -445,6 +451,11 @@ namespace HumanoitViewer {
         private hairPipelines: GraphicsPipelineHandle[] = [];
         // The hair's fine strands (none or one), which share the solid locks' matrix.
         private strands: HairStrands[] = [];
+        // How the solid locks (none or one) and the strands' cards move, and by how much they have.
+        private lockMotion: HairMotion[] = [];
+        private cardMotion: HairMotion[] = [];
+        private lockOffsets: BufferHandle;
+        private cardOffsets: BufferHandle;
         private strandVolume: TextureHandle;
         private strandOrder: BufferHandle;
         private strandIndices: BufferHandle;
@@ -748,6 +759,7 @@ namespace HumanoitViewer {
         private createHair(commandList: CommandList, character: GltfCharacter) {
             const layout = BindingLayoutDesc.create();
             layout.layoutVolatileConstantBuffer(0);
+            layout.layoutStructuredBufferSRV(0);
             this.hairLayout = this.app.createBindingLayout(layout, ShaderType.All);
             const size = HAIR_VERTEX_FLOATS * 4;
             for (let i = 0; i < 2; i++) {
@@ -761,16 +773,14 @@ namespace HumanoitViewer {
                 input.addVertexAttribute("VALUES", Format.RGBA32_FLOAT, 48, 0, size);
                 this.hairInputLayouts.push(this.app.createInputLayout(input, this.hairVS[i]));
             }
-            const set = BindingSetDesc.create();
-            set.bindEntireConstantBuffer(0, this.frameBuffer);
-            this.hairSet = this.app.createBindingSetForLayout(set, this.hairLayout);
-
             const strandLayout = BindingLayoutDesc.create();
             strandLayout.layoutVolatileConstantBuffer(0);
             for (let i = 0; i < 4; i++) {
                 strandLayout.layoutStructuredBufferSRV(i);
             }
             strandLayout.layoutTextureSRV(4);
+            strandLayout.layoutStructuredBufferSRV(5);
+            strandLayout.layoutStructuredBufferSRV(6);
             strandLayout.layoutSampler(0);
             this.strandLayout = this.app.createBindingLayout(strandLayout, ShaderType.All);
             this.strandVolume = this.app.createVolumeTexture(1, 1, 1, Format.RGBA8_UNORM, false, "No Hair Density");
@@ -812,7 +822,9 @@ namespace HumanoitViewer {
                 if (body >= 0) {
                     character.copyScalp(body, Ref(this.rig.palette[0]), bodyMatrix, this.hairMatrix, Ref(scalp[0]));
                 }
-                this.createStrands(commandList, character, d, scalp);
+                const torso = floatZeros(TORSO_FLOATS);
+                character.copyTorso(Ref(this.rig.palette[0]), Ref(torso[0]));
+                this.createStrands(commandList, character, d, scalp, torso);
                 if (body < 0) {
                     return;
                 }
@@ -823,12 +835,18 @@ namespace HumanoitViewer {
                 this.hairIndices = this.app.createStaticIndexBuffer(commandList, Ref(hair.indices[0]), hair.indices.length * 4,
                     "Solid Hair Indices");
                 this.hairIndexCount = hair.indices.length;
+                this.lockMotion.push(new HairMotion(hair.centers, scalp, torso, this.rig, this.hairMatrix));
+                this.lockOffsets = this.app.createStructuredBuffer(16, hair.lockCount * STATIONS, "Lock Offsets");
+                const set = BindingSetDesc.create();
+                set.bindEntireConstantBuffer(0, this.frameBuffer);
+                set.bindStructuredBufferSRV(0, this.lockOffsets);
+                this.hairSet = this.app.createBindingSetForLayout(set, this.hairLayout);
                 return;
             }
         }
 
         // The fine strands of a draw of hair cards.
-        private createStrands(commandList: CommandList, character: GltfCharacter, draw: int, scalp: f32[]) {
+        private createStrands(commandList: CommandList, character: GltfCharacter, draw: int, scalp: f32[], torso: f32[]) {
             const count = character.sampleHair(draw, FINE_STRANDS, true);
             const points = floatZeros(count * STRIDE);
             const colors = floatZeros(count * STRIDE);
@@ -844,7 +862,10 @@ namespace HumanoitViewer {
             const paths = this.app.createStaticShaderBuffer(commandList, Ref(strands.paths[0]), strands.paths.length * 4, 16, "Strand Paths");
             const dyes = this.app.createStaticShaderBuffer(commandList, Ref(strands.colors[0]), strands.colors.length * 4, 16, "Strand Colors");
             const each = this.app.createStaticShaderBuffer(commandList, Ref(strands.strands[0]), strands.strands.length * 4, 16, "Strands");
+            const owners = this.app.createStaticShaderBuffer(commandList, Ref(strands.cards[0]), strands.cards.length * 4, 4, "Strand Cards");
             this.strandOrder = this.app.createStructuredBuffer(4, strands.spanCount, "Strand Order");
+            this.cardMotion.push(new HairMotion(strands.middles, scalp, torso, this.rig, this.hairMatrix));
+            this.cardOffsets = this.app.createStructuredBuffer(16, strands.middles.length / 3, "Card Offsets");
             const indices: u32[] = [];
             for (let piece = 0; piece < SPAN_INDICES / 6; piece++) {
                 const corners = [0, 1, 2, 1, 3, 2];
@@ -860,9 +881,11 @@ namespace HumanoitViewer {
             set.bindStructuredBufferSRV(2, each);
             set.bindStructuredBufferSRV(3, this.strandOrder);
             set.bindTextureSRV(4, this.strandVolume);
+            set.bindStructuredBufferSRV(5, owners);
+            set.bindStructuredBufferSRV(6, this.cardOffsets);
             set.bindSampler(0, this.linearClamp);
             this.strandSet = this.app.createBindingSetForLayout(set, this.strandLayout);
-            console.log(`Fine hair: ${count} strands`);
+            console.log(`Fine hair: ${count} strands of ${strands.middles.length / STRIDE} cards`);
             this.strands.push(strands);
         }
 
@@ -1635,6 +1658,23 @@ namespace HumanoitViewer {
             }
         }
 
+        // How far the hair is from its style, in millimetres.
+        hairSwing(): number {
+            if (this.drawsLocks()) {
+                return 1000.0 * this.lockMotion[0].farthest();
+            }
+            return this.drawsStrands() ? 1000.0 * this.cardMotion[0].farthest() : 0.0;
+        }
+
+        private moveHair(commandList: CommandList, motion: HairMotion, offsets: BufferHandle, seconds: number) {
+            if (this.settings.hairSways) {
+                motion.update(this.rig, seconds, this.settings.breeze);
+            } else {
+                motion.rest();
+            }
+            commandList.writeBuffer(offsets, Ref(motion.offsets[0]), motion.offsets.length * 4);
+        }
+
         onRender(frameHandle: FrameHandle) {
             const frame = new Frame(frameHandle);
             const width = frame.getWidth();
@@ -1645,10 +1685,29 @@ namespace HumanoitViewer {
                 this.createTargets(frame, width, height);
             }
 
+            while (settings.warmUp > 0.0) {
+                this.rig.update(settings.animation, settings.time, settings.idle && settings.animation < 0);
+                if (settings.hairSways) {
+                    if (this.drawsLocks()) {
+                        this.lockMotion[0].update(this.rig, TEST_FRAME_SECONDS, settings.breeze);
+                    } else if (this.drawsStrands()) {
+                        this.cardMotion[0].update(this.rig, TEST_FRAME_SECONDS, settings.breeze);
+                    }
+                }
+                settings.time += TEST_FRAME_SECONDS * settings.speed;
+                settings.warmUp -= TEST_FRAME_SECONDS;
+            }
             this.rig.update(settings.animation, settings.time, settings.idle && settings.animation < 0);
             commandList.writeBuffer(this.paletteBuffer, Ref(this.rig.palette[0]), this.rig.matrixCount * MATRIX_SIZE);
             const clipSeconds = settings.animation >= 0 ? this.rig.clipTime(settings.animation, settings.time) : 0.0;
             const faceSeconds = settings.stillFace ? 0.0 : settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
+            const hairSeconds = settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
+            if (this.drawsStrands()) {
+                this.moveHair(commandList, this.cardMotion[0], this.cardOffsets, hairSeconds);
+            }
+            if (this.drawsLocks()) {
+                this.moveHair(commandList, this.lockMotion[0], this.lockOffsets, hairSeconds);
+            }
             this.followCursor(width / height);
             if (this.face.update(settings.animation, clipSeconds, faceSeconds, settings.stillFace)) {
                 const first = this.face.firstVertex;
@@ -1785,6 +1844,10 @@ namespace HumanoitViewer {
                 }
                 s.scattering = ImGui.sliderFloat("Skin scattering", s.scattering, 0.0, 3.0);
             }
+            if (this.viewer.hasFineHair() || this.viewer.hasSolidHair()) {
+                s.hairSways = ImGui.checkbox("Hair sways", s.hairSways);
+                s.breeze = ImGui.sliderFloat("Breeze", s.breeze, 0.0, 1.0);
+            }
             s.exposure = ImGui.sliderFloat("Exposure", s.exposure, 0.1, 4.0);
             s.lightAngle = ImGui.sliderFloat("Light angle", s.lightAngle, -180.0, 180.0);
             s.shadows = ImGui.checkbox("Shadows", s.shadows);
@@ -1806,7 +1869,7 @@ namespace HumanoitViewer {
                     s.time = scrubbed;
                 }
             } else if (rig.canIdle()) {
-                s.idle = ImGui.checkbox("Breathe", s.idle);
+                s.idle = ImGui.checkbox("Idle motion", s.idle);
             }
             this.buildExpressions();
             ImGui.end();
@@ -1867,6 +1930,12 @@ namespace HumanoitViewer {
         lightHeight = 15.0;
         // -time <seconds>: stops the clip at this time.
         time = -1.0;
+        // -breeze <strength>: the breeze the hair moves in, 0 for none (as it is with -time), or 1.
+        breeze = -1.0;
+        // -warmUp <seconds>: the first frame shows the character after it has moved this long.
+        warmUp = 0.0;
+        // -still: a character without clips stays in the file's pose, without the idle motion.
+        still = false;
         // -ui: the settings window under -test too.
         showUI = false;
         // -expression <preset or name=weight,name=weight...>: holds a facial expression.
@@ -1878,10 +1947,16 @@ namespace HumanoitViewer {
         // -litMin, -litMax <percent>: how much of the frame -test wants the lit character to cover.
         litMin = 4.0;
         litMax = 60.0;
+        // -swingMin, -swingMax <millimetres>: how far -test wants the hair to have swung at most.
+        swingMin = 0.0;
+        swingMax = -1.0;
 
         protected parseOptions() {
             this.face = this.hasFlag("-face");
             this.showUI = this.hasFlag("-ui");
+            this.still = this.hasFlag("-still");
+            this.warmUp = parseFloat(this.optionValue("-warmUp", "0.0"));
+            this.breeze = parseFloat(this.optionValue("-breeze", "-1.0"));
             this.ownHead = this.hasFlag("-ownHead");
             this.hairCards = this.hasFlag("-hairCards");
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
@@ -1896,6 +1971,8 @@ namespace HumanoitViewer {
             this.cursor = this.optionValue("-cursor", "");
             this.litMin = parseFloat(this.optionValue("-litMin", "4.0"));
             this.litMax = parseFloat(this.optionValue("-litMax", "60.0"));
+            this.swingMin = parseFloat(this.optionValue("-swingMin", "0.0"));
+            this.swingMax = parseFloat(this.optionValue("-swingMax", "-1.0"));
             const view = this.optionValue("-view", "full");
             if (view == "clay") {
                 this.viewMode = ViewMode.Clay;
@@ -1932,12 +2009,18 @@ namespace HumanoitViewer {
         settings.fineHair = !args.hairCards;
         settings.lightHeight = args.lightHeight;
         settings.eyeMode = args.eyeMode;
+        settings.idle = !args.still;
+        settings.warmUp = args.warmUp;
         settings.fixedStep = args.test;
         settings.resizeAt = args.resizeAt;
         settings.stillFace = args.expression != "" || args.time >= 0.0;
         if (args.time >= 0.0) {
             settings.time = args.time;
             settings.playing = false;
+            settings.breeze = 0.0;
+        }
+        if (args.breeze >= 0.0) {
+            settings.breeze = args.breeze;
         }
         const viewer = new Viewer(app, settings);
         if (!viewer.init(args.scenePath != "" ? args.scenePath : DEFAULT_SCENE)) {
@@ -1974,7 +2057,15 @@ namespace HumanoitViewer {
         app.run();
         let result = 0;
         if (args.test) {
-            result = app.finishTest(checkFrame(app, args.litMin, args.litMax));
+            let failure = checkFrame(app, args.litMin, args.litMax);
+            if (args.swingMax >= 0.0) {
+                const swing = viewer.hairSwing();
+                console.log(`Hair swing: ${swing} mm`);
+                if (failure == "" && (swing < args.swingMin || swing > args.swingMax)) {
+                    failure = `the hair has swung ${swing} mm, not ${args.swingMin} to ${args.swingMax}`;
+                }
+            }
+            result = app.finishTest(failure);
         }
         app.destroy();
         return result;

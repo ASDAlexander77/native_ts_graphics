@@ -78,6 +78,9 @@ export class HairStrands {
     colors: f32[] = [];
     // 4 floats a strand: shade, length, the card's and its own random number.
     strands: f32[] = [];
+    // The card of every strand, counted from 0, and the middle line of each card's strands: STATIONS points, 3 floats apiece.
+    cards: u32[] = [];
+    middles: f32[] = [];
     // The hair's density around, RGBA8: the density, what's above, and which way it gets thinner (x and z).
     volume: u8[] = [];
     volumeSize: int[] = [1, 1, 1];
@@ -107,6 +110,7 @@ export class HairStrands {
                 last++;
             }
             this.addCard(points, colors, first, last, gain, random);
+            this.addMiddle(first, last);
             first = last + 1;
         }
         this.bakeVolume();
@@ -227,6 +231,22 @@ export class HairStrands {
             this.strands.push(arc);
             this.strands.push(group);
             this.strands.push(own);
+        }
+    }
+
+    private addMiddle(first: int, last: int) {
+        const card = this.middles.length / STRIDE;
+        for (let i = first; i <= last; i++) {
+            this.cards.push(<u32>card);
+        }
+        for (let j = 0; j < STATIONS; j++) {
+            for (let d = 0; d < 3; d++) {
+                let sum = 0.0;
+                for (let i = first; i <= last; i++) {
+                    sum += this.paths[(i * STATIONS + j) * 4 + d];
+                }
+                this.middles.push(sum / (last - first + 1));
+            }
         }
     }
 
