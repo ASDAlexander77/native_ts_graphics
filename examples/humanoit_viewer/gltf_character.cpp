@@ -466,8 +466,8 @@ struct GltfCharacter
 
     // Takes the hair apart into the strands its cards were made from: every card a grid, two or three vertices wide, of
     // rows from the root to the tip, its texture coordinate v the way along it. Wide cards have more strands, all of
-    // them limit at most. Returns how many.
-    int SampleHair(const CharacterDraw& draw, int limit)
+    // them limit at most. Curved strands go through the cards' rows without the corners. Returns how many.
+    int SampleHair(const CharacterDraw& draw, int limit, bool curved)
     {
         hairPoints.clear();
         hairColors.clear();
@@ -511,6 +511,9 @@ struct GltfCharacter
                 Card card = { size_t(draw.baseVertex) + i, columns, count / columns, 0.f };
                 for (int row = 0; row < card.rows; ++row)
                     card.width = std::max(card.width, Distance(v[row * columns].position, v[(row + 1) * columns - 1].position));
+                // The narrow ones, as a fringe's, have more hair to them than that when it shows as single hairs.
+                if (curved)
+                    card.width = std::sqrt(card.width);
                 widths += card.width;
                 cards.push_back(card);
             }
@@ -527,7 +530,7 @@ struct GltfCharacter
             const int strands = 2 + int(card.width * share);
             for (int strand = 0; strand < strands; ++strand)
             {
-                AddStrand(&vertices[card.first], card.columns, card.rows, (float(strand) + 0.5f) / float(strands), tone);
+                AddStrand(&vertices[card.first], card.columns, card.rows, (float(strand) + 0.5f) / float(strands), tone, curved);
                 hairCards.push_back(int(i));
             }
         }
@@ -637,16 +640,20 @@ private:
     }
 
     // A strand of a card, across from 0 to 1.
-    void AddStrand(const CharacterVertex* card, int columns, int rows, float across, const std::array<float, 3>& tone)
+    void AddStrand(const CharacterVertex* card, int columns, int rows, float across, const std::array<float, 3>& tone, bool curved)
     {
         const int column = std::min(int(across * float(columns - 1)), columns - 2);
         const float side = across * float(columns - 1) - float(column);
         const float from = card[0].texCoord[1];
-        const float length = card[(rows - 1) * columns].texCoord[1] - from;
+        // A curved strand is a hair: they don't all end where the card does, whose texture fades out there.
+        const float reach = curved ? 1.f - 0.2f * std::fmod(float(hairCards.size() % 4096) * 0.754878f, 1.f) : 1.f;
+        const float length = (card[(rows - 1) * columns].texCoord[1] - from) * reach;
         int row = 0;
         for (int i = 0; i < HAIR_STATIONS; ++i)
         {
-            const float at = from + length * float(i) / float(HAIR_STATIONS - 1);
+            // Neighbors that are cut up at the same places show it where locks cross.
+            const float shift = curved && i > 0 && i < HAIR_STATIONS - 1 ? 0.8f * (std::fmod(float(hairCards.size() % 4096) * 0.618034f, 1.f) - 0.5f) : 0.f;
+            const float at = from + length * (float(i) + shift) / float(HAIR_STATIONS - 1);
             while (row + 2 < rows && (card[(row + 1) * columns].texCoord[1] - at) * length < 0.f)
                 ++row;
             const CharacterVertex* v = card + row * columns + column;
@@ -655,7 +662,24 @@ private:
             auto between = [&](float a, float b, float c, float d) { return (1.f - t) * (a + side * (b - a)) + t * (c + side * (d - c)); };
             for (int k = 0; k < 3; ++k)
             {
-                hairPoints.push_back(between(v[0].position[k], v[1].position[k], v[columns].position[k], v[columns + 1].position[k]));
+                if (curved)
+                {
+                    // Catmull and Rom's, by how far apart the rows are.
+                    auto place = [&](int r) { const CharacterVertex* p = card + r * columns + column; return p[0].position[k] + side * (p[1].position[k] - p[0].position[k]); };
+                    auto way = [&](int r) { return card[r * columns].texCoord[1]; };
+                    auto slope = [&](int r)
+                    {
+                        const int a = std::max(r - 1, 0);
+                        const int b = std::min(r + 1, rows - 1);
+                        return way(b) != way(a) ? (place(b) - place(a)) / (way(b) - way(a)) * step : 0.f;
+                    };
+                    const float t2 = t * t;
+                    const float t3 = t2 * t;
+                    hairPoints.push_back((2.f * t3 - 3.f * t2 + 1.f) * place(row) + (t3 - 2.f * t2 + t) * slope(row)
+                        + (3.f * t2 - 2.f * t3) * place(row + 1) + (t3 - t2) * slope(row + 1));
+                }
+                else
+                    hairPoints.push_back(between(v[0].position[k], v[1].position[k], v[columns].position[k], v[columns + 1].position[k]));
                 hairColors.push_back(tone[size_t(k)] * between(v[0].color[k], v[1].color[k], v[columns].color[k], v[columns + 1].color[k]));
             }
         }
@@ -1240,9 +1264,9 @@ extern "C"
         std::copy(c->neckRing.begin(), c->neckRing.end(), dst);
     }
 
-    DONUT_API int Donut_SampleGltfCharacterHair(GltfCharacter* c, int draw, int limit)
+    DONUT_API int Donut_SampleGltfCharacterHair(GltfCharacter* c, int draw, int limit, bool curved)
     {
-        return c->SampleHair(c->draws[size_t(draw)], limit);
+        return c->SampleHair(c->draws[size_t(draw)], limit, curved);
     }
 
     DONUT_API void Donut_CopyGltfCharacterHair(GltfCharacter* c, float* points, float* colors, int* cards)

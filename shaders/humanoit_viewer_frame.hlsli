@@ -39,5 +39,9 @@ cbuffer c_Frame : register(b0)
     float4 g_NeckFade;
     float4 g_OutlineRects[3];
     float4 g_Gaze;           // the irises' movement in the left and the right eye
-    float4x4 g_HairToWorld;  // the solid locks' (hair_locks.ts)
+    float4x4 g_HairToWorld;  // the solid locks' (hair_locks.ts) and the fine strands' (hair_strands.ts)
+    // The fine strands': where their density volume starts, w: cells a metre (0 if they aren't drawn).
+    float4 g_HairGrid;
+    float4 g_HairFinish;     // gloss, dark roots, light tips, and how much they shade each other
+    float4 g_HairStyle;      // half a strand's width, color contrast, pixels a metre 1 m away is, exposure
 };

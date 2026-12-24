@@ -209,9 +209,13 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
     const float nDotV = max(dot(n, v), 1e-3);
     float3 f0 = lerp(materialClass == CLASS_SKIN ? 0.028 : 0.04, color, metallic);
     const float3 albedo = color * (1 - metallic);
-    const float key = KeyLight(input.world, geometric, materialClass == CLASS_EYE ? 5 : 2.5, input.clip.xy);
+    // Humanoit's shadows keep some of the light.
+    const float key = lerp(1, KeyLight(input.world, geometric, materialClass == CLASS_EYE ? 5 : 2.5, input.clip.xy), 0.76);
 
-    float3 diffuse = Hemisphere(n);
+    float access;
+    const float4 lamps = HairLight(input.world, geometric, access);
+
+    float3 diffuse = Hemisphere(n) * access;
     float3 specular = 0;
     float3 strand = 0;
     if (materialClass == CLASS_HAIR)
@@ -229,7 +233,7 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
     for (int i = 0; i < 4; i++)
     {
         const float3 l = g_LightDirection[i].xyz;
-        const float3 light = g_LightColor[i].rgb * g_LightDirection[i].w * (i == 0 ? key : 1);
+        const float3 light = g_LightColor[i].rgb * g_LightDirection[i].w * lamps[i] * (i == 0 ? key : 1);
         const float nDotL = dot(n, l);
         if (materialClass == CLASS_HAIR)
         {
@@ -264,10 +268,10 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
         const float lids = lerp(0.55, 1, saturate(1 - geometric.y * 1.6));
         diffuse *= lids;
         const float fresnel = 0.025 + 0.975 * pow(1 - nDotV, 5);
-        specular = Studio(reflect(-v, geometric), 0.02) * min(fresnel, 0.35) * lerp(0.25, 1, key);
+        specular = access * Studio(reflect(-v, geometric), 0.02) * min(fresnel, 0.35) * lerp(0.25, 1, key);
     }
     else if (materialClass != CLASS_FIBER && materialClass != CLASS_HAIR)
-        specular += Studio(r, roughness) * EnvironmentBrdf(f0, roughness, nDotV) * horizon * horizon * (metallic > 0.5 ? 1 : 0.6);
+        specular += access * Studio(r, roughness) * EnvironmentBrdf(f0, roughness, nDotV) * horizon * horizon * (metallic > 0.5 ? 1 : 0.6);
 
     // The mouth hides the studio from the teeth: what the key light doesn't reach reflects little.
     if (materialClass == CLASS_TEETH)
@@ -303,20 +307,81 @@ BackdropPSInput backdrop_vs(uint vertex : SV_VertexID)
     return output;
 }
 
-// A glow behind the character, and a floor that only its shadow shows.
+// The image's colors for light, and the light for them.
+float3 Encode(float3 light)
+{
+    light = saturate(light);
+    return lerp(1.055 * pow(max(light, 1e-6), 1 / 2.4) - 0.055, light * 12.92, step(light, 0.0031308));
+}
+
+float3 Decode(float3 color)
+{
+    return lerp(pow((color + 0.055) / 1.055, 2.4), color / 12.92, step(color, 0.04045));
+}
+
+// How much of the floor around a point, reach metres far, something is over: falling off with its height, twice.
+// Humanoit projects the character from above; here it's what the key light's shadow map has close to the floor.
+float2 Contact(float3 ground, float reach, float2 falloff, int taps)
+{
+    float2 size;
+    t_Shadow.GetDimensions(size.x, size.y);
+    const float across = g_CameraForward.w * size.x; // the shadow map's width in metres, and its depth
+    float2 sum = 0;
+    for (int i = 0; i < taps; i++)
+    {
+        float s, c;
+        sincos(2.3999632 * i, s, c);
+        const float2 p = float2(c, s) * sqrt((i + 0.5) / taps) * reach;
+        const float4 at = mul(float4(ground + float3(p.x, 0, p.y), 1), g_ShadowViewProj);
+        const float depth = t_Shadow.SampleLevel(s_Shadow, float2(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5), 0);
+        const float height = (at.z - depth) * across * g_LightDirection[0].y;
+        sum += depth < 1 && height > -0.004 ? exp(-max(height, 0) * falloff) : 0;
+    }
+    return sum / taps;
+}
+
+// A glow behind the character, and the studio's floor: a pool of light, a ring and the character's contact. After
+// Humanoit's src/studio/floor.js.
 PSOutput backdrop_ps(BackdropPSInput input)
 {
     const float4 nearPoint = mul(float4(input.ndc, 1, 1), g_ClipToWorld);
     const float3 direction = normalize(nearPoint.xyz / nearPoint.w - g_CameraPosition.xyz);
-    float3 color = lerp(g_BackdropCenter.rgb, g_BackdropEdge.rgb, smoothstep(0, 1.25, length(input.ndc * float2(0.75, 0.9))));
+    float3 color;
+    if (g_ViewMode == VIEW_ANIME)
+        color = lerp(g_BackdropCenter.rgb, g_BackdropEdge.rgb, smoothstep(0, 1.25, length(input.ndc * float2(0.75, 0.9))));
+    else
+    {
+        // Humanoit's Nocturne: an ellipse to the farthest corner, its colors mixed as the image has them.
+        static const float3 STOPS[4] = { float3(56, 66, 82) / 255, float3(38, 45, 57) / 255, float3(23, 27, 36) / 255, float3(19, 21, 30) / 255 };
+        const float2 uv = float2(input.ndc.x, -input.ndc.y) * 0.5 + 0.5;
+        const float t = length((uv - float2(0.48, 0.41)) / float2(0.52, 0.59)) * 0.70710678;
+        const float3 mixed = t < 0.38 ? lerp(STOPS[0], STOPS[1], t / 0.38) : t < 0.76 ? lerp(STOPS[1], STOPS[2], (t - 0.38) / 0.38)
+            : lerp(STOPS[2], STOPS[3], saturate((t - 0.76) / 0.24));
+        color = Decode(mixed) / max(g_CameraPosition.w, 1e-3);
+    }
     const float t = (g_BackdropCenter.w - g_CameraPosition.y) / min(direction.y, -1e-4);
     if (direction.y < 0 && t > 0)
     {
         const float3 ground = g_CameraPosition.xyz + direction * t;
-        const float fade = saturate(1 - length(ground.xz - g_Focus.xz) / g_BackdropEdge.w);
-        const float key = KeyLight(ground, float3(0, 1, 0), 9, input.clip.xy);
-        color *= 1 + fade * 0.25;
-        color *= lerp(1, 0.42, (1 - key) * smoothstep(0, 0.5, fade));
+        const float r = length(ground.xz - g_Focus.xz);
+        if (r < 1.8)
+        {
+            float shadow = 0;
+            if (g_Focus.w != 0)
+            {
+                const float2 tight = Contact(ground, 0.03, float2(48, 7.5), 32);
+                shadow = clamp(0.84 * tight.x + 0.34 * tight.y + 0.59 * Contact(ground, 0.25, 3.65, 64).x, 0, 0.97);
+            }
+            const float3 lit = float3(0.71, 0.76, 0.84);
+            const float a = 0.76 * exp(-1.6 * r * r);
+            const float ring = 0.22 * (1 - smoothstep(0, 0.6 * fwidth(r) + 0.0005, abs(r - 0.676)));
+            const float opacity = 1 - (1 - a) * (1 - ring) * (1 - shadow);
+            float3 floorColor = lerp(float3(0.024, 0.028, 0.045), lit, exp(-1.65 * r * r));
+            floorColor = lerp(floorColor, lit, ring / (ring + a + 1e-5));
+            floorColor = lerp(floorColor, float3(0.035, 0.035, 0.064), shadow / max(1e-4, opacity));
+            const float exposure = max(g_CameraPosition.w, 1e-3);
+            color = Decode(lerp(Encode(color * exposure), floorColor, opacity * smoothstep(0, 0.24, 1.8 - r))) / exposure;
+        }
     }
     PSOutput output;
     output.color = float4(color, 1);

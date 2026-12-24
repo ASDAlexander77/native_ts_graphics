@@ -58,7 +58,7 @@ enum GltfCharacterCount {
 // weights (4 each).
 @nodrops declare function Donut_CopyGltfCharacterNeckRing(gltfCharacter: GltfCharacterHandle, dst: Ref<f32>): void;
 // Takes a draw of hair cards apart into strands, limit at most: how many, 0 if they aren't such cards.
-@nodrops declare function Donut_SampleGltfCharacterHair(gltfCharacter: GltfCharacterHandle, draw: int, limit: int): int;
+@nodrops declare function Donut_SampleGltfCharacterHair(gltfCharacter: GltfCharacterHandle, draw: int, limit: int, curved: boolean): int;
 // The strands, where the file has them: 24 points and 24 linear colors each, from the root to the tip, 3 floats
 // apiece, and the card each is from.
 @nodrops declare function Donut_CopyGltfCharacterHair(gltfCharacter: GltfCharacterHandle, points: Ref<f32>, colors: Ref<f32>, cards: Ref<int>): void;
