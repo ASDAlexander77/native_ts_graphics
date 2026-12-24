@@ -33,14 +33,14 @@ struct PostConstants
 {
     float2 step;    // scatter_ps: a kernel unit in texture coordinates at distance 1, along one axis
     float exposure;
-    // composite_ps: 1 to write sRGB values (the back buffer's format doesn't), plus 2 for colors that are the
-    // image's already (the anime look's), not light to tone map.
-    float encode;
+    float encode; // composite_ps: 1 to write sRGB values (the back buffer's format doesn't)
 };
 DECLARE_PUSH_CONSTANTS(PostConstants, g_Post, 0, 0);
 
 Texture2D t_Color : register(t0);
 Texture2D t_Diffuse : register(t1);
+// The fine strands: the image's (sRGB) colors times their share, and the share.
+Texture2D t_Strands : register(t2);
 SamplerState s_Linear : register(s0);
 
 struct PSInput
@@ -96,28 +96,14 @@ float4 scatter_ps(PSInput input) : SV_Target0
     return float4(sum, center.a);
 }
 
-// Khronos' PBR Neutral tone mapper, which keeps the colors of the materials.
-float3 ToneMap(float3 color)
-{
-    const float startCompression = 0.8 - 0.04;
-    const float desaturation = 0.15;
-    const float x = min(color.r, min(color.g, color.b));
-    color -= x < 0.08 ? x - 6.25 * x * x : 0.04;
-    const float peak = max(color.r, max(color.g, color.b));
-    if (peak < startCompression)
-        return color;
-    const float d = 1 - startCompression;
-    const float newPeak = 1 - d * d / (peak + d - startCompression);
-    color *= newPeak / peak;
-    return lerp(color, newPeak, 1 - 1 / (desaturation * (peak - newPeak) + 1));
-}
-
 float4 composite_ps(PSInput input) : SV_Target0
 {
-    const float3 light = t_Color.SampleLevel(s_Linear, input.uv, 0).rgb + t_Diffuse.SampleLevel(s_Linear, input.uv, 0).rgb;
-    const bool painted = g_Post.encode > 1.5;
-    float3 color = saturate(painted ? light * g_Post.exposure : ToneMap(light * g_Post.exposure));
-    if (g_Post.encode == 1 || g_Post.encode == 3)
-        color = lerp(1.055 * pow(color, 1 / 2.4) - 0.055, color * 12.92, step(color, 0.0031308));
+    // As Humanoit: neither tone mapping, nor light where the strands are blended.
+    const float3 light = saturate((t_Color.SampleLevel(s_Linear, input.uv, 0).rgb + t_Diffuse.SampleLevel(s_Linear, input.uv, 0).rgb) * g_Post.exposure);
+    float3 color = lerp(1.055 * pow(max(light, 1e-6), 1 / 2.4) - 0.055, light * 12.92, step(light, 0.0031308));
+    const float4 strands = t_Strands.SampleLevel(s_Linear, input.uv, 0);
+    color = color * (1 - strands.a) + strands.rgb;
+    if (g_Post.encode == 0)
+        color = lerp(pow((color + 0.055) / 1.055, 2.4), color / 12.92, step(color, 0.04045));
     return float4(color, 1);
 }

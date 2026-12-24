@@ -6128,6 +6128,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_hair.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_post.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_strands.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
 )
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
@@ -6135,6 +6136,7 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
     examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
     examples/humanoit_viewer/hair_clusters.ts examples/humanoit_viewer/hair_locks.ts
+    examples/humanoit_viewer/hair_strands.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 add_tslang_example_test(humanoit_viewer)
@@ -6166,6 +6168,11 @@ add_tslang_example_test(humanoit_viewer SUFFIX solid_hair ARGS --scene ${HUMANOI
     -litMin 37.8 -litMax 38.8)
 add_tslang_example_test(humanoit_viewer SUFFIX hair_cards ARGS --scene ${HUMANOIT_DRAWN_HAIR} -view anime -face -time 0.5
     -hairCards -litMin 36.4 -litMax 37.3)
+# In the realistic look, its hair as fine strands, which let less light through than its cards.
+add_tslang_example_test(humanoit_viewer SUFFIX fine_hair ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
+    -litMin 42.7 -litMax 44.8)
+add_tslang_example_test(humanoit_viewer SUFFIX lit_cards ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
+    -hairCards -litMin 52.5 -litMax 54.5)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     # (Fails for exports without expressions.)

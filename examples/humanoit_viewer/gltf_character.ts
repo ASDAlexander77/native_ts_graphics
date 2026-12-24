@@ -110,8 +110,9 @@ export class GltfCharacter {
     }
 
     // Takes a draw of hair cards apart into strands, limit at most: how many, 0 if they aren't such cards.
-    sampleHair(draw: int, limit: int): int {
-        return Donut_SampleGltfCharacterHair(this.handle, draw, limit);
+    // Curved ones go through the cards' rows without their corners.
+    sampleHair(draw: int, limit: int, curved: boolean): int {
+        return Donut_SampleGltfCharacterHair(this.handle, draw, limit, curved);
     }
 
     // The strands, where the file has them: 24 points and 24 linear colors each, from the root to the tip, 3 floats

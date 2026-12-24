@@ -25,7 +25,7 @@ const SCALP_Z = 0.01;
 export const SCALP_WIDTH: int = 160;
 export const SCALP_HEIGHT: int = 96;
 // The cards' vertices are this much brighter than the dye, to make up for their texture.
-const CARD_GAIN = 1.18;
+export const CARD_GAIN = 1.18;
 
 // Below this latitude there's the neck, no skull.
 const NECK_LATITUDE = -0.91;

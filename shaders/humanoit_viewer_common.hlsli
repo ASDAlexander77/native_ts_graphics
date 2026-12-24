@@ -51,6 +51,7 @@ Texture2D t_MetallicRoughness : register(t2);
 Texture2D t_Normal : register(t3);
 Texture2D t_Anisotropy : register(t4);
 Texture2D<float> t_Shadow : register(t5);
+Texture3D t_HairVolume : register(t6); // the fine strands' density
 SamplerState s_Surface : register(s0);
 SamplerState s_Shadow : register(s1);
 
@@ -139,6 +140,56 @@ float KeyLight(float3 world, float3 normal, float radius, float2 pixel)
         lit += lerp(lerp(unblocked.w, unblocked.z, f.x), lerp(unblocked.x, unblocked.y, f.x), f.y);
     }
     return lit / 16;
+}
+
+// How much light the fine strands let through to a point of the skin or the clothes: the four lights'. access: all
+// around. After Humanoit (github.com/azakhary/humanoit, src/hair-studio/strand-shadow.js), Copyright (c) 2026 Avetis
+// Zakharyan and Humanoit contributors, under the MIT License: humanoit_viewer.hlsl has its text.
+float HairMass(float3 q)
+{
+    return 2 * t_HairVolume.SampleLevel(s_Shadow, q, 0).r;
+}
+
+float4 HairLight(float3 world, float3 normal, out float access)
+{
+    access = 1;
+    if (g_HairGrid.w == 0)
+        return 1;
+    const float3x3 toWorld = (float3x3)g_HairToWorld;
+    const float scale = dot(toWorld[0], toWorld[0]);
+    const float3 rest = mul(toWorld, world - g_HairToWorld[3].xyz) / scale;
+    float3 size;
+    t_HairVolume.GetDimensions(size.x, size.y, size.z);
+    const float3 cell = 1 / size;
+    float3 q = ((rest - g_HairGrid.xyz) * g_HairGrid.w + 0.5) * cell;
+    if (any(abs(q - 0.5) > 0.5 + 14 * cell))
+        return 1;
+    const float stepSize = min(1, 0.0062 * g_HairGrid.w);
+    const float3 stepUV = stepSize * cell;
+    const float3 n = normalize(mul(toWorld, normal) + 1e-7);
+    const float3 d = n * stepUV;
+    const float3 sky = normalize(n + float3(0.05, 0.82, 0)) * stepUV;
+    q += 0.2 * d;
+    const float ambient = 1.46 * HairMass(q + 0.8 * d) + 2.4 * HairMass(q + 2.55 * d) + 2.75 * HairMass(q + 5.3 * d) + 1.7 * HairMass(q + 3.5 * sky);
+    float3 side = float3(-n.z, 0, n.x);
+    side *= rsqrt(max(dot(side, side), 1e-5));
+    float sides = 0;
+    for (int s = 0; s < 2; s++)
+    {
+        const float3 e = normalize(n + (s == 0 ? -side : side)) * stepUV;
+        sides += exp(-2.9 * stepSize * (3 * HairMass(q + 1.65 * e) + 4.3 * HairMass(q + 4.9 * e)));
+    }
+    access = 0.1 + 0.9 * (0.5 * exp(-2.9 * stepSize * ambient) + 0.25 * sides);
+    float4 lamps;
+    for (int i = 0; i < 4; i++)
+    {
+        const float3 l = normalize(mul(toWorld, g_LightDirection[i].xyz));
+        const float3 e = l * stepUV;
+        const float tau = 1.36 * HairMass(q + 0.9 * e) + 2.05 * HairMass(q + 2.8 * e) + 3.12 * HairMass(q + 5.5 * e) + 3.92 * HairMass(q + 9.3 * e);
+        const float beam = (0.1 + 0.9 * exp(-2.9 * stepSize * tau)) * (0.8 + 0.2 * access);
+        lamps[i] = lerp(access, beam, smoothstep(-0.1, 0, dot(n, l)));
+    }
+    return lamps;
 }
 
 struct PSOutput
