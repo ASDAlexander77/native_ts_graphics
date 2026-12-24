@@ -95,6 +95,38 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterDrawBounds(this.handle, draw, palette, firstJoint, dst);
     }
 
+    // Appends a draw's triangles without the head's to the indices: those from a cut around the neck up. The cut (4
+    // floats): its height, how much lower it is in front, and the z that drop starts and ends at. 3 ints into dst: the
+    // first index, how many, and the vertices around the opening; into tone (3 floats) the linear base color there. False
+    // if the cut doesn't leave a single opening.
+    cutNeck(draw: int, cut: Ref<f32>, dst: Ref<int>, tone: Ref<f32>): boolean {
+        return Donut_CutGltfCharacterNeck(this.handle, draw, cut, dst, tone);
+    }
+
+    // The opening's vertices in order, to the character's left in front, 14 floats each: position, normal, joints and
+    // weights (4 each).
+    copyNeckRing(dst: Ref<f32>): void {
+        Donut_CopyGltfCharacterNeckRing(this.handle, dst);
+    }
+
+    // Takes a draw of hair cards apart into strands, limit at most: how many, 0 if they aren't such cards.
+    sampleHair(draw: int, limit: int): int {
+        return Donut_SampleGltfCharacterHair(this.handle, draw, limit);
+    }
+
+    // The strands, where the file has them: 24 points and 24 linear colors each, from the root to the tip, 3 floats
+    // apiece, and the card each is from.
+    copyHair(points: Ref<f32>, colors: Ref<f32>, cards: Ref<int>): void {
+        Donut_CopyGltfCharacterHair(this.handle, points, colors, cards);
+    }
+
+    // How far a draw's surface is out from the middle of the scalp in Humanoit's space (0, 1.61, 0.01): 160 longitudes,
+    // from behind to the character's right, front and left, by 96 latitudes from below, a float each. The surface is as
+    // skinned by palette's matrices from firstJoint on, and hairMatrix is the one there that takes the space to theirs.
+    copyScalp(draw: int, palette: Ref<f32>, firstJoint: int, hairMatrix: int, dst: Ref<f32>): void {
+        Donut_CopyGltfCharacterScalp(this.handle, draw, palette, firstJoint, hairMatrix, dst);
+    }
+
     // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
     // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
     // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v

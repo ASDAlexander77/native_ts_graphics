@@ -26,58 +26,7 @@
 //   SOFTWARE.
 
 #include "humanoit_viewer_common.hlsli"
-
-#define ANIME_SHADOW g_Anime0.x
-#define ANIME_SOFTNESS g_Anime0.y
-#define ANIME_WARMTH g_Anime0.z
-#define ANIME_INK g_Anime0.w
-#define ANIME_HIGHLIGHT g_Anime1.x
-#define ANIME_BANDS g_Anime1.y
-#define ANIME_DETAIL_INK g_Anime1.z
-
-float3 AnimeKey()
-{
-    return g_LightDirection[0].xyz;
-}
-
-// The weaker light opposite the key.
-float3 AnimeCounter()
-{
-    return AnimeKey() * float3(-1, 1, -1);
-}
-
-float3 ToView(float3 v)
-{
-    return float3(dot(v, g_ViewRight.xyz), dot(v, g_ViewUp.xyz), -dot(v, g_CameraForward.xyz));
-}
-
-float3 Palette(float3 day, float3 tint, float shade)
-{
-    // At the most, two layers of shadow.
-    const float3 layer = lerp(1, tint, shade);
-    return day * lerp(1, layer, min(1, 2 * ANIME_SHADOW)) * lerp(1, layer, max(0, 2 * ANIME_SHADOW - 1));
-}
-
-// The ink on a silhouette: a line as wide on the screen for flat folds as for fingers, by the radius of the surface
-// across the edge. In view space; position is from the surface to the camera.
-float Outline(float3 n, float3 eye, float3 position)
-{
-    const float facing = dot(n, eye);
-    // (The screen's y is down here, up in the view.)
-    const float3 dx = ddx(position);
-    const float3 dy = -ddy(position);
-    const float2 across = n.xy / max(0.001, length(n.xy));
-    const float2 gradient = float2(ddx(facing), -ddy(facing));
-    const float curvature = -dot(across, gradient) / max(1e-6, length(across.x * dx + across.y * dy));
-    const float pixel = sqrt(abs(dot(cross(dx, dy), eye)));
-    const float stroke = clamp(0.002, 1.13 * pixel, 1.76 * pixel) * 2 * ANIME_INK;
-    const float angle = sqrt(2 * stroke * max(0, curvature));
-    const float width = clamp(angle, 0.06, 0.64);
-    const float aa = clamp(0.63 * length(gradient), 0.035, 0.25);
-    const float coverage = 1 - smoothstep(width - aa, width + aa, abs(facing));
-    const float convex = -dot(across, gradient) / max(length(gradient), 0.0001);
-    return coverage * smoothstep(0.06, 0.58, convex) * smoothstep(0, 0.12, angle) * smoothstep(0, 0.25, ANIME_INK);
-}
+#include "humanoit_viewer_anime.hlsli"
 
 float3 SkinColor(float3 guide, float3 eye, float3 base, float contact)
 {
@@ -154,7 +103,7 @@ float3 HairColor(float3 dye, float3 detail, float3 n, float3 radial, float3 eye,
     const float3 luma = float3(0.213, 0.715, 0.072);
     const float strand = dot(detail, luma) / max(dot(dye, luma), 1e-3) - 1;
     paint *= 1 - ANIME_DETAIL_INK * 0.6 * smoothstep(0.18, 0.42, -strand);
-    const float crest = dot(guide, g_ViewUp.xyz) - 0.30 - 0.36 * AnimeKey().y + 0.11 * (direct - 0.6) + 0.10 * strand;
+    const float crest = guide.y - 0.30 - 0.36 * AnimeKey().y + 0.11 * (direct - 0.6) + 0.10 * strand;
     const float shine = 1 - smoothstep(0.035, 0.055, abs(crest));
     const float gleam = 0.13 * (1 - smoothstep(0.09, 0.23, abs(crest)));
     const float facing = smoothstep(0.08, 0.53, dot(eye, guide)) * smoothstep(0.1, 0.52, level);
@@ -211,6 +160,15 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
         const float3 tone = BlurredColor(uv, 1024) * g_BaseColor.rgb * input.color.rgb;
         const float contact = (1 - KeyLight(input.world, n, 1.5, input.clip.xy)) * (1 - 0.9 * face) * step(0, dot(n, AnimeKey()));
         color = SkinColor(guide, eye, lerp(tone, base, lerp(0.045, 0.55, face)), contact);
+        if (g_SkinTone.w > 0)
+        {
+            // Around the drawn neck, its colors.
+            const float3 p = mul(float4(input.world, 1), g_WorldToHead).xyz;
+            const float collar = smoothstep(-0.25, -0.03, p.y - g_NeckAxis.w) * (1 - smoothstep(0.29, 0.52, abs(p.x)));
+            const float3 own = lerp(tone, g_SkinTone.rgb, collar);
+            color = lerp(SkinColor(n, eye, own, contact), AnimeThroat(own, dot(n, AnimeKey()), 0.115), collar);
+            color = lerp(color, AnimeChinShade(color, own, p, g_HeadLight.xyz, g_HeadLight.w), collar);
+        }
         ink = float3(0.13, 0.047, 0.039);
     }
     else if (g_Class == CLASS_EYE)

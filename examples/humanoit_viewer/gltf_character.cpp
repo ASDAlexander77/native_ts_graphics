@@ -7,6 +7,7 @@
 // Functions of no Donut object, so donut.ts doesn't wrap them and other examples don't link them.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -307,6 +308,15 @@ struct GltfCharacter
     // The vertices any expression moves are among these.
     int firstMorphed = 0;
     int endMorphed = 0;
+    // What SampleHair finds: every strand's points and linear colors, HAIR_STATIONS of 3 floats each, and its card.
+    static constexpr int HAIR_STATIONS = 24;
+    std::vector<float> hairPoints;
+    std::vector<float> hairColors;
+    std::vector<int> hairCards;
+    // Around the opening CutNeck leaves, 14 floats a vertex: position, normal, joints, weights.
+    std::vector<float> neckRing;
+    // The base color there, linear.
+    std::array<float, 3> ringTone{};
 
     bool Load(const char* path)
     {
@@ -358,7 +368,298 @@ struct GltfCharacter
         return decoded || Fail("cannot decode a texture of", file);
     }
 
+    // Appends a draw's triangles without those of the head: from a surface around the neck up, height above the
+    // ground at the back and drop lower ahead of zTo. Only whole triangles go, and what isn't joined to the lowest
+    // vertex then. False if that doesn't leave a single opening.
+    bool CutNeck(const CharacterDraw& draw, float height, float drop, float zFrom, float zTo, int& firstIndex, int& indexCount)
+    {
+        // The vertices at the same place are one: they are split where the texture coordinates are.
+        std::vector<int> welded(size_t(draw.indexCount));
+        std::vector<int> places; // a vertex at each
+        std::map<std::array<int, 3>, int> found;
+        for (int i = 0; i < draw.indexCount; ++i)
+        {
+            const int v = draw.baseVertex + int(indices[size_t(draw.firstIndex + i)]);
+            std::array<int, 3> key;
+            for (int k = 0; k < 3; ++k)
+                key[size_t(k)] = int(std::lround(vertices[size_t(v)].position[k] * 1e5f));
+            const auto place = found.emplace(key, int(places.size()));
+            if (place.second)
+                places.push_back(v);
+            welded[size_t(i)] = place.first->second;
+        }
+        std::vector<char> removed(places.size());
+        std::vector<int> groups(places.size());
+        int lowest = 0;
+        for (size_t i = 0; i < places.size(); ++i)
+        {
+            const float* p = vertices[size_t(places[i])].position;
+            const float t = std::clamp((p[2] - zFrom) / (zTo - zFrom), 0.f, 1.f);
+            removed[i] = p[1] > height - drop * t * t * (3.f - 2.f * t);
+            groups[i] = int(i);
+            if (p[1] < vertices[size_t(places[size_t(lowest)])].position[1])
+                lowest = int(i);
+        }
+        auto group = [&](int i)
+        {
+            while (groups[size_t(i)] != i)
+                i = groups[size_t(i)] = groups[size_t(groups[size_t(i)])];
+            return i;
+        };
+        auto kept = [&](const int* t) { return !removed[size_t(t[0])] && !removed[size_t(t[1])] && !removed[size_t(t[2])]; };
+        for (int i = 0; i + 2 < draw.indexCount; i += 3)
+            if (const int* t = &welded[size_t(i)]; kept(t))
+            {
+                groups[size_t(group(t[1]))] = group(t[0]);
+                groups[size_t(group(t[2]))] = group(t[0]);
+            }
+
+        const size_t before = indices.size();
+        std::map<std::pair<int, int>, int> edges;
+        for (int i = 0; i + 2 < draw.indexCount; i += 3)
+        {
+            const int* t = &welded[size_t(i)];
+            if (!kept(t) || group(t[0]) != group(lowest) || t[0] == t[1] || t[1] == t[2] || t[2] == t[0])
+                continue;
+            for (int k = 0; k < 3; ++k)
+            {
+                indices.push_back(uint32_t(indices[size_t(draw.firstIndex + i + k)]));
+                ++edges[{ t[k], t[(k + 1) % 3] }];
+            }
+        }
+        // The opening's edges, as what was above them went around: to the character's left ahead of it.
+        std::map<int, int> next;
+        for (const auto& edge : edges)
+            if (!edges.count({ edge.first.second, edge.first.first }) && !next.emplace(edge.first.second, edge.first.first).second)
+                next.clear();
+        neckRing.clear();
+        size_t count = 0;
+        if (!next.empty())
+        {
+            const int start = next.begin()->first;
+            int at = start;
+            do
+            {
+                const CharacterVertex& v = vertices[size_t(places[size_t(at)])];
+                neckRing.insert(neckRing.end(), v.position, v.position + 3);
+                neckRing.insert(neckRing.end(), v.normal, v.normal + 3);
+                neckRing.insert(neckRing.end(), v.joints, v.joints + 4);
+                neckRing.insert(neckRing.end(), v.weights, v.weights + 4);
+                const auto following = next.find(at);
+                if (following == next.end())
+                    break;
+                at = following->second;
+                ++count;
+            } while (at != start && count <= next.size());
+        }
+        if (count < 8 || count != next.size())
+        {
+            indices.resize(before);
+            neckRing.clear();
+            return false;
+        }
+        firstIndex = int(before);
+        indexCount = int(indices.size() - before);
+        ringTone = Tone(draw.material);
+        return true;
+    }
+
+    // Takes the hair apart into the strands its cards were made from: every card a grid, two or three vertices wide, of
+    // rows from the root to the tip, its texture coordinate v the way along it. Wide cards have more strands, all of
+    // them limit at most. Returns how many.
+    int SampleHair(const CharacterDraw& draw, int limit)
+    {
+        hairPoints.clear();
+        hairColors.clear();
+        hairCards.clear();
+        if (draw.indexCount < 3)
+            return 0;
+        // A card's vertices follow each other: one ends where no triangle goes on.
+        const uint32_t* first = &indices[size_t(draw.firstIndex)];
+        const auto range = std::minmax_element(first, first + draw.indexCount);
+        const uint32_t begin = *range.first;
+        const uint32_t end = *range.second + 1;
+        std::vector<uint32_t> reaches(end - begin);
+        for (uint32_t i = begin; i < end; ++i)
+            reaches[i - begin] = i;
+        for (int i = 0; i + 2 < draw.indexCount; i += 3)
+        {
+            const auto corners = std::minmax({ first[i], first[i + 1], first[i + 2] });
+            reaches[corners.first - begin] = std::max(reaches[corners.first - begin], corners.second);
+        }
+        struct Card
+        {
+            size_t first;
+            int columns;
+            int rows;
+            float width;
+        };
+        std::vector<Card> cards;
+        float widths = 0.f;
+        for (uint32_t i = begin; i < end;)
+        {
+            uint32_t last = i;
+            for (uint32_t k = i; k <= last; ++k)
+                last = std::max(last, reaches[k - begin]);
+            const CharacterVertex* v = &vertices[size_t(draw.baseVertex) + i];
+            const int count = int(last - i + 1);
+            int columns = 1;
+            while (columns < count && std::abs(v[columns].texCoord[1] - v[0].texCoord[1]) < 1e-6f)
+                ++columns;
+            if ((columns == 2 || columns == 3) && count % columns == 0 && count / columns >= 2)
+            {
+                Card card = { size_t(draw.baseVertex) + i, columns, count / columns, 0.f };
+                for (int row = 0; row < card.rows; ++row)
+                    card.width = std::max(card.width, Distance(v[row * columns].position, v[(row + 1) * columns - 1].position));
+                widths += card.width;
+                cards.push_back(card);
+            }
+            i = last + 1;
+        }
+        if (cards.empty() || int(cards.size()) * 2 > limit || widths <= 0.f)
+            return 0;
+        const CharacterMaterial& material = materials[size_t(draw.material)];
+        const std::array<float, 3> tone = { material.factors[0], material.factors[1], material.factors[2] };
+        const float share = float(limit - int(cards.size()) * 2) / widths;
+        for (size_t i = 0; i < cards.size(); ++i)
+        {
+            const Card& card = cards[i];
+            const int strands = 2 + int(card.width * share);
+            for (int strand = 0; strand < strands; ++strand)
+            {
+                AddStrand(&vertices[card.first], card.columns, card.rows, (float(strand) + 0.5f) / float(strands), tone);
+                hairCards.push_back(int(i));
+            }
+        }
+        return int(hairCards.size());
+    }
+
+    // How far the skin is out from the scalp's middle (0, 1.61, 0.01), by longitude (SCALP_WIDTH) and latitude
+    // (SCALP_HEIGHT, from below). After Humanoit's src/hair-studio/scalp-field.js, Copyright (c) 2026 Avetis Zakharyan
+    // and Humanoit contributors, under the MIT License: drawn_head.ts has its text.
+    static constexpr int SCALP_WIDTH = 160;
+    static constexpr int SCALP_HEIGHT = 96;
+    // The draw as skinned by the matrices of palette from firstJoint on, seen from the hair's, hairMatrix.
+    void ScalpRadii(const CharacterDraw& draw, const float* palette, int firstJoint, int hairMatrix, float* dst) const
+    {
+        constexpr float PI = 3.14159265f;
+        constexpr float FARTHEST = 0.2f;
+        constexpr float UNIT = FARTHEST / 255.f;
+        const int w = SCALP_WIDTH;
+        const int h = SCALP_HEIGHT;
+        std::vector<float> radii(size_t(w * h));
+        float crown = 0.f;
+        const float* hair = palette + size_t(hairMatrix) * 16;
+        const float scale = hair[0] * hair[0] + hair[1] * hair[1] + hair[2] * hair[2];
+        for (int i = 0; i + 2 < draw.indexCount; i += 3)
+        {
+            float v[3][3];
+            float top = 0.f;
+            for (int k = 0; k < 3; ++k)
+            {
+                const CharacterVertex& vertex = vertices[size_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i + k)]];
+                float world[3];
+                for (int d = 0; d < 3; ++d)
+                {
+                    world[d] = -hair[12 + d];
+                    for (int j = 0; j < 4; ++j)
+                    {
+                        const float* m = palette + size_t(firstJoint + vertex.joints[j]) * 16;
+                        world[d] += vertex.weights[j] * (m[d] * vertex.position[0] + m[4 + d] * vertex.position[1]
+                            + m[8 + d] * vertex.position[2] + m[12 + d]);
+                    }
+                }
+                float p[3];
+                for (int d = 0; d < 3; ++d)
+                    p[d] = (hair[4 * d] * world[0] + hair[4 * d + 1] * world[1] + hair[4 * d + 2] * world[2]) / scale;
+                const float x = p[0];
+                const float y = p[1] - 1.61f;
+                const float z = p[2] - 0.01f;
+                v[k][0] = float(w) * (0.5f + std::atan2(x, z) / (2.f * PI)) - 0.5f;
+                v[k][1] = float(h) * (0.5f + std::atan2(y, std::hypot(x, z)) / PI) - 0.5f;
+                v[k][2] = std::sqrt(x * x + y * y + z * z);
+                top = std::max(top, p[1]);
+            }
+            if (top < 1.47f)
+                continue;
+            crown = std::max(crown, top - 1.61f);
+            const float x = v[0][0];
+            const float y = v[0][1];
+            float dx = v[1][0] - x;
+            float ex = v[2][0] - x;
+            const float dy = v[1][1] - y;
+            const float ey = v[2][1] - y;
+            dx -= std::round(dx / float(w)) * float(w);
+            ex -= std::round(ex / float(w)) * float(w);
+            const float det = dx * ey - ex * dy;
+            if (std::abs(det) < 1e-8f)
+                continue;
+            const int lastRow = std::min(h - 1, int(std::floor(y + std::max({ 0.f, dy, ey }))));
+            for (int j = std::max(0, int(std::ceil(y + std::min({ 0.f, dy, ey })))); j <= lastRow; ++j)
+                for (int k = int(std::ceil(x + std::min({ 0.f, dx, ex }))); float(k) <= x + std::max({ 0.f, dx, ex }); ++k)
+                {
+                    const float s = ((float(k) - x) * ey - (float(j) - y) * ex) / det;
+                    const float t = (dx * (float(j) - y) - dy * (float(k) - x)) / det;
+                    if (s < 0.f || t < 0.f || s + t > 1.f)
+                        continue;
+                    float& radius = radii[size_t(j * w + (k + w) % w)];
+                    radius = std::max(radius, std::min(FARTHEST, (1.f - s - t) * v[0][2] + s * v[1][2] + t * v[2][2]));
+                }
+        }
+        for (int i = (h - 5) * w; i < h * w; ++i)
+            if (radii[size_t(i)] == 0.f)
+                radii[size_t(i)] = std::min(FARTHEST, crown);
+        // Over the hollows, those around the ears most.
+        const std::vector<float> before = radii;
+        for (int j = 1; j < h - 1; ++j)
+            for (int i = 0; i < w; ++i)
+            {
+                float& radius = radii[size_t(j * w + i)];
+                if (radius == 0.f)
+                    continue;
+                const float azimuth = std::abs(2.f * PI * ((float(i) + 0.5f) / float(w) - 0.5f));
+                const float rim = std::hypot((azimuth - PI * 0.5f) / 0.43f, ((float(j) + 0.5f) / float(h) - 0.47f) * 5.5f);
+                const int spread = rim < 1.f ? 3 : 1;
+                for (int y = std::max(0, j - spread); y <= std::min(h - 1, j + spread); ++y)
+                    for (int x = -spread; x <= spread; ++x)
+                        radius = std::max(radius, before[size_t(y * w + (i + w + x) % w)]
+                            - UNIT * float(std::max(std::abs(x), std::abs(y - j))));
+                const float extra = std::max(0.f, 1.f - rim * rim);
+                radius = std::min(FARTHEST, radius + 5.f * UNIT * extra * extra);
+            }
+        std::copy(radii.begin(), radii.end(), dst);
+    }
+
 private:
+    static float Distance(const float* a, const float* b)
+    {
+        return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+    }
+
+    // A strand of a card, across from 0 to 1.
+    void AddStrand(const CharacterVertex* card, int columns, int rows, float across, const std::array<float, 3>& tone)
+    {
+        const int column = std::min(int(across * float(columns - 1)), columns - 2);
+        const float side = across * float(columns - 1) - float(column);
+        const float from = card[0].texCoord[1];
+        const float length = card[(rows - 1) * columns].texCoord[1] - from;
+        int row = 0;
+        for (int i = 0; i < HAIR_STATIONS; ++i)
+        {
+            const float at = from + length * float(i) / float(HAIR_STATIONS - 1);
+            while (row + 2 < rows && (card[(row + 1) * columns].texCoord[1] - at) * length < 0.f)
+                ++row;
+            const CharacterVertex* v = card + row * columns + column;
+            const float step = v[columns].texCoord[1] - v[0].texCoord[1];
+            const float t = step != 0.f ? std::clamp((at - v[0].texCoord[1]) / step, 0.f, 1.f) : 0.f;
+            auto between = [&](float a, float b, float c, float d) { return (1.f - t) * (a + side * (b - a)) + t * (c + side * (d - c)); };
+            for (int k = 0; k < 3; ++k)
+            {
+                hairPoints.push_back(between(v[0].position[k], v[1].position[k], v[columns].position[k], v[columns + 1].position[k]));
+                hairColors.push_back(tone[size_t(k)] * between(v[0].color[k], v[1].color[k], v[columns].color[k], v[columns + 1].color[k]));
+            }
+        }
+    }
     // By the accessors of positions, texture coordinates and first expression.
     std::map<std::tuple<const void*, const void*, const void*>, int> m_BaseVertices;
 
@@ -705,6 +1006,56 @@ private:
         animation.expressionTracks.push_back(std::move(track));
     }
 
+    // The base color, linear, a material has on average around the neck's opening.
+    std::array<float, 3> Tone(int index) const
+    {
+        const CharacterMaterial& material = materials[size_t(index)];
+        std::array<float, 3> tone = { material.factors[0], material.factors[1], material.factors[2] };
+        if (material.textures[0] < 0 || textures[size_t(material.textures[0])].levels.empty())
+            return tone;
+        const CharacterTexture& texture = textures[size_t(material.textures[0])];
+        // A blurred level.
+        size_t level = 0;
+        while (level + 1 < texture.levels.size() && (std::max(texture.width, texture.height) >> level) > 512)
+            ++level;
+        const int width = std::max(texture.width >> level, 1);
+        const int height = std::max(texture.height >> level, 1);
+        const float* m = material.transforms[0];
+        double sum[3] = {};
+        int samples = 0;
+        for (const CharacterVertex& v : vertices)
+        {
+            if (!OnRing(v))
+                continue;
+            float at[2];
+            for (int k = 0; k < 2; ++k)
+            {
+                at[k] = m[k * 3] * v.texCoord[0] + m[k * 3 + 1] * v.texCoord[1] + m[k * 3 + 2];
+                at[k] -= std::floor(at[k]);
+            }
+            const int x = std::min(int(at[0] * float(width)), width - 1);
+            const int y = std::min(int(at[1] * float(height)), height - 1);
+            const uint8_t* texel = &texture.levels[level][(size_t(y) * size_t(width) + size_t(x)) * 4];
+            for (int k = 0; k < 3; ++k)
+            {
+                const float c = float(texel[k]) / 255.f;
+                sum[k] += texture.srgb ? (c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f)) : c;
+            }
+            ++samples;
+        }
+        for (size_t k = 0; k < 3 && samples > 0; ++k)
+            tone[k] *= float(sum[k] / samples);
+        return tone;
+    }
+
+    bool OnRing(const CharacterVertex& v) const
+    {
+        for (size_t i = 0; i < neckRing.size(); i += 14)
+            if (neckRing[i] == v.position[0] && neckRing[i + 1] == v.position[1] && neckRing[i + 2] == v.position[2])
+                return true;
+        return false;
+    }
+
     void AppendFloats(const cgltf_accessor& accessor, int components)
     {
         const size_t first = keys.size();
@@ -872,6 +1223,38 @@ extern "C"
                 dst[3 + k] = std::max(dst[3 + k], p);
             }
         }
+    }
+
+    DONUT_API bool Donut_CutGltfCharacterNeck(GltfCharacter* c, int draw, const float* cut, int* dst, float* tone)
+    {
+        const CharacterDraw d = c->draws[size_t(draw)];
+        if (!c->CutNeck(d, cut[0], cut[1], cut[2], cut[3], dst[0], dst[1]))
+            return false;
+        dst[2] = int(c->neckRing.size() / 14);
+        std::copy(c->ringTone.begin(), c->ringTone.end(), tone);
+        return true;
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterNeckRing(GltfCharacter* c, float* dst)
+    {
+        std::copy(c->neckRing.begin(), c->neckRing.end(), dst);
+    }
+
+    DONUT_API int Donut_SampleGltfCharacterHair(GltfCharacter* c, int draw, int limit)
+    {
+        return c->SampleHair(c->draws[size_t(draw)], limit);
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterHair(GltfCharacter* c, float* points, float* colors, int* cards)
+    {
+        std::copy(c->hairPoints.begin(), c->hairPoints.end(), points);
+        std::copy(c->hairColors.begin(), c->hairColors.end(), colors);
+        std::copy(c->hairCards.begin(), c->hairCards.end(), cards);
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterScalp(GltfCharacter* c, int draw, const float* palette, int firstJoint, int hairMatrix, float* dst)
+    {
+        c->ScalpRadii(c->draws[size_t(draw)], palette, firstJoint, hairMatrix, dst);
     }
 
     DONUT_API const char* Donut_GetGltfCharacterMaterialName(GltfCharacter* c, int material)

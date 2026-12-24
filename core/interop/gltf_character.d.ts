@@ -49,6 +49,23 @@ enum GltfCharacterCount {
 // The box around a draw's vertices as skinned by the matrices of palette (16 floats each, by columns) from
 // firstJoint on: 6 floats into dst, least then greatest corner.
 @nodrops declare function Donut_CopyGltfCharacterDrawBounds(gltfCharacter: GltfCharacterHandle, draw: int, palette: Ref<f32>, firstJoint: int, dst: Ref<f32>): void;
+// Appends a draw's triangles without the head's to the indices: those from a cut around the neck up. The cut (4
+// floats): its height, how much lower it is in front, and the z that drop starts and ends at. 3 ints into dst: the
+// first index, how many, and the vertices around the opening; into tone (3 floats) the linear base color there. False
+// if the cut doesn't leave a single opening.
+@nodrops declare function Donut_CutGltfCharacterNeck(gltfCharacter: GltfCharacterHandle, draw: int, cut: Ref<f32>, dst: Ref<int>, tone: Ref<f32>): boolean;
+// The opening's vertices in order, to the character's left in front, 14 floats each: position, normal, joints and
+// weights (4 each).
+@nodrops declare function Donut_CopyGltfCharacterNeckRing(gltfCharacter: GltfCharacterHandle, dst: Ref<f32>): void;
+// Takes a draw of hair cards apart into strands, limit at most: how many, 0 if they aren't such cards.
+@nodrops declare function Donut_SampleGltfCharacterHair(gltfCharacter: GltfCharacterHandle, draw: int, limit: int): int;
+// The strands, where the file has them: 24 points and 24 linear colors each, from the root to the tip, 3 floats
+// apiece, and the card each is from.
+@nodrops declare function Donut_CopyGltfCharacterHair(gltfCharacter: GltfCharacterHandle, points: Ref<f32>, colors: Ref<f32>, cards: Ref<int>): void;
+// How far a draw's surface is out from the middle of the scalp in Humanoit's space (0, 1.61, 0.01): 160 longitudes,
+// from behind to the character's right, front and left, by 96 latitudes from below, a float each. The surface is as
+// skinned by palette's matrices from firstJoint on, and hairMatrix is the one there that takes the space to theirs.
+@nodrops declare function Donut_CopyGltfCharacterScalp(gltfCharacter: GltfCharacterHandle, draw: int, palette: Ref<f32>, firstJoint: int, hairMatrix: int, dst: Ref<f32>): void;
 // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
 // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
 // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v
