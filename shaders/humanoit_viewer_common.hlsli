@@ -115,6 +115,18 @@ float4x4 Skin(uint4 joints, float4 weights)
     return Joint(joints.x) * weights.x + Joint(joints.y) * weights.y + Joint(joints.z) * weights.z + Joint(joints.w) * weights.w;
 }
 
+// Whether the material has another color than the export's: hair cards or brows. And that: the cards' texture is darker than the
+// hair, which their vertices make up for (hair_locks.ts' CARD_GAIN).
+bool IsDyed()
+{
+    return (g_Class == CLASS_HAIR && g_HairDye.w > 0) || (g_Class == CLASS_FIBER && g_BrowDye.w > 0);
+}
+
+float3 Dye(float3 vertexColor)
+{
+    return g_Class == CLASS_HAIR ? g_HairDye.rgb * 1.18 : g_BrowDye.rgb * vertexColor;
+}
+
 static const float2 POISSON[16] = {
     float2(-0.94201624, -0.39906216), float2(0.94558609, -0.76890725), float2(-0.09418410, -0.92938870),
     float2(0.34495938, 0.29387760), float2(-0.91588581, 0.45771432), float2(-0.81544232, -0.87912464),

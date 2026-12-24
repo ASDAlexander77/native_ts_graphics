@@ -77,4 +77,19 @@ cbuffer c_Frame : register(b0)
     float4 g_LookWear;
     float4 g_LookOil;
     float4 g_LookShine;
+    // Another color of the hair than the export's (hair_colors.ts); w: how many metres the one below fades into it over (0: it
+    // has the export's). The one it has grown out in from the scalp; w: how many metres. The brows'; w: whether they have one.
+    float4 g_HairDye;
+    float4 g_HairRoot;
+    float4 g_BrowDye;
 };
+
+// The other color of the hair arc metres from the scalp: every lock (id) has grown out a little differently, and with seed, 0
+// to 1, every strand. Mixed as densities, which keeps the dark tones in between.
+float3 HairPigment(float arc, float id, float seed)
+{
+    if (g_HairRoot.w <= 0)
+        return g_HairDye.rgb;
+    const float start = g_HairRoot.w * (0.77 + 0.32 * frac(id * 0.618034) + 0.15 * seed);
+    return exp(lerp(log(max(g_HairRoot.rgb, 1e-4)), log(max(g_HairDye.rgb, 1e-4)), smoothstep(start, start + g_HairDye.w, arc)));
+}

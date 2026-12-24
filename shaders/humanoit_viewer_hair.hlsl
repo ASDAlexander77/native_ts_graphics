@@ -24,6 +24,20 @@ float3 Swung(uint vertex, float along)
     return lerp(t_Offsets[first].xyz, t_Offsets[first + 1].xyz, at - station);
 }
 
+// A lock's color where it has another than the export's, darker at the root and lighter at the tip. values: the vertex's;
+// growth: how many metres from the scalp it is, and how low the lock grows (hair_locks.ts).
+float3 LockColor(uint vertex, float3 color, float4 values, float2 growth)
+{
+    if (g_HairDye.w <= 0)
+        return color;
+    const float span = g_HairRoot.w;
+    color = HairPigment(growth.x + span * (0.08 + 0.22 * values.z + 0.35 * values.x), vertex / (ROWS * SIDES), 0.5);
+    // The longer hair's color shows between grown out locks.
+    if (span > 0)
+        color = lerp(color, g_HairDye.rgb, 0.16 + 0.18 * smoothstep(0, span * 1.3, growth.x) + 0.28 * growth.y);
+    return color * (1 - 0.0045 * 32 * (1 - smoothstep(0, 0.16, values.y))) * (1 + 0.004 * 15 * values.y);
+}
+
 struct HairVSInput
 {
     float3 position : POSITION;
@@ -31,6 +45,7 @@ struct HairVSInput
     float3 middle : MIDDLE;
     float3 color : COLOR;
     float4 values : VALUES; // across and along the lock, its seed, and the light that gets to it
+    float2 growth : GROWTH;
 };
 
 struct HairInkVSInput
@@ -39,6 +54,7 @@ struct HairInkVSInput
     float3 normal : NORMAL;
     float3 color : COLOR;
     float4 values : VALUES;
+    float2 growth : GROWTH;
 };
 
 struct HairPSInput
@@ -70,7 +86,7 @@ HairPSInput hair_vs(HairVSInput input, uint vertex : SV_VertexID)
     float3 radial = lerp(fromScalp, input.middle - SCALP, 0.24);
     radial.y = max(0, radial.y);
     output.clip = mul(float4(world, 1), g_ViewProj);
-    output.color = input.color;
+    output.color = LockColor(vertex, input.color, input.values, input.growth);
     output.normal = HairDirection(input.normal);
     output.radial = HairDirection(radial + float3(0, 1e-5, 0));
     output.eye = normalize(g_CameraPosition.xyz - world);
@@ -86,7 +102,7 @@ void hair_ink_vs(HairInkVSInput input, uint vertex : SV_VertexID, out float4 cli
     const float taper = 0.32 + 0.68 * (1 - smoothstep(0.78, 1, input.values.y));
     world += 0.0018 * ANIME_INK * taper * HairDirection(input.normal) - 0.012 * eye;
     clip = mul(float4(world, 1), g_ViewProj);
-    color = 0.115 * input.color + float3(0.012, 0.007, 0.013);
+    color = 0.115 * LockColor(vertex, input.color, input.values, input.growth) + float3(0.012, 0.007, 0.013);
 }
 
 HairPSOutput Painted(float3 color)
@@ -114,9 +130,8 @@ HairPSOutput hair_ps(HairPSInput input)
 {
     const float gloss = 0.71;
     const float depthStrength = 0.65;
-    // Humanoit's color contrast, 0 to 1: how much paler light hair gets. The files don't have it; this is as in the editor's
-    // pictures of the character this was made with.
-    const float chroma = 1;
+    // Humanoit's color contrast, 0 to 1: how much paler light hair gets.
+    const float chroma = g_HairStyle.y;
     const float3 n = normalize(input.normal);
     const float3 radial = normalize(input.radial);
     const float3 eye = normalize(input.eye);
