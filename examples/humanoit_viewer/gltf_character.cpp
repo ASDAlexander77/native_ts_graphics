@@ -39,7 +39,7 @@
 
 namespace
 {
-    // shaders/humanoit_viewer.hlsl's vertex (100 bytes). A mesh without a skin has joint 0 at full
+    // shaders/humanoit_viewer.hlsl's vertex (104 bytes). A mesh without a skin has joint 0 at full
     // weight: its draw's palette entry is its node's transform.
     struct CharacterVertex
     {
@@ -51,10 +51,11 @@ namespace
         uint16_t joints[4];
         float weights[4];
         // How much the garment's folds, and the layers over it, hide from the light; the skin's place on the makeup's chart,
-        // and how much of it is a lid's wet edge or the tear duct, where there's no makeup.
-        float shade[3];
+        // and how much of it is a lid's wet edge or the tear duct, where there's no makeup; and
+        // the chart's row for the place's folds (humanoit_viewer_folds.hlsli), which the lips' outline doesn't bend.
+        float shade[4];
     };
-    static_assert(sizeof(CharacterVertex) == 100, "the input layout of humanoit_viewer.ts");
+    static_assert(sizeof(CharacterVertex) == 104, "the input layout of humanoit_viewer.ts");
 
     struct CharacterDraw
     {
@@ -1711,6 +1712,7 @@ public:
                 y = mix(y, row, byEye);
             }
 
+            const float foldRow = y;
             // Around the mouth, by the line between the lips and where they end.
             const float m = (p[0] - mouthMiddle) / mouthHalf;
             const float over = p[1] - along(seam, 0.5f + 0.5f * m);
@@ -1732,6 +1734,7 @@ public:
             CharacterVertex& v = vertices[at];
             v.shade[0] = 0.5f + x / CHART;
             v.shade[1] = y / CHART;
+            v.shade[3] = foldRow / CHART;
             // The lids' edges face each other, and what's behind them is as wet.
             v.shade[2] = 0.f;
             if (t > -0.15f && t < 1.08f && v.position[2] > axis)

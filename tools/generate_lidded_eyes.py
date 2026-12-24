@@ -1,7 +1,8 @@
 """Writes examples/humanoit_viewer/test_data/lidded_eyes.gltf, humanoit_viewer's test of the wet eyes: two balls of
 Humanoit's material for eyes behind a dark sheet of its skin with an opening before each, which the morph targets
 "eyeBlinkLeft" and "eyeBlinkRight" close. And makeup_face.gltf, its test of the makeup: the same with a sheet
-below them that "jawOpen" tears along a mouth.
+below them that "jawOpen" tears along a mouth. And fold_face.gltf, its test of what expressions do to the skin: a lighter one
+whose other expressions move nothing.
 
     python tools/generate_lidded_eyes.py
 """
@@ -112,10 +113,17 @@ def material(name, color):
     return {"name": name, "pbrMetallicRoughness": {"baseColorFactor": [color] * 3 + [1], "metallicFactor": 0}}
 
 
-def write(name, skin, face):
+def write(name, skin, face, still=()):
     del buffer[:], views[:], accessors[:]
+    lids = sheet()
+    if still:
+        # Without a buffer view, all of it is 0.
+        accessors.append({"componentType": 5126, "count": accessors[lids["attributes"]["POSITION"]]["count"], "type": "VEC3",
+                          "min": [0, 0, 0], "max": [0, 0, 0]})
+        lids["targets"] += [{"POSITION": len(accessors) - 1}] * len(still)
+    names = ["eyeBlinkLeft", "eyeBlinkRight", *still]
     meshes = [
-        {"primitives": [sheet()], "weights": [0, 0], "extras": {"targetNames": ["eyeBlinkLeft", "eyeBlinkRight"]}},
+        {"primitives": [lids], "weights": [0] * len(names), "extras": {"targetNames": names}},
         {"primitives": [ball((EYE_X, EYE_Y, EYE_Z))]},
         {"primitives": [ball((-EYE_X, EYE_Y, EYE_Z))]},
     ]
@@ -143,3 +151,4 @@ def write(name, skin, face):
 
 write("lidded_eyes.gltf", 0.01, False)
 write("makeup_face.gltf", 0.05, True)
+write("fold_face.gltf", 0.4, True, ("browInnerUp", "mouthSmileLeft", "mouthSmileRight", "eyeSquintLeft", "eyeSquintRight"))

@@ -161,7 +161,7 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
         const float face = 1 - smoothstep(0.95, 1.25, length(fromHead * float3(1, 0.8, 1)) / g_HeadCenter.w);
         const float3 guide = normalize(lerp(n, radial, 0.86 * face));
         // The skin's tone; what is painted on it stays where the face is.
-        const Paint paint = FindPaint(input.shade, saturate((input.color.a - 0.28) / 0.44));
+        const Paint paint = FindPaint(input.shade.xyz, saturate((input.color.a - 0.28) / 0.44));
         const float3 tone = ColorOver(paint, ColorSkin(paint, BlurredColor(uv, 1024) * g_BaseColor.rgb * input.color.rgb));
         const float contact = (1 - KeyLight(input.world, n, 1.5, input.clip.xy)) * (1 - 0.9 * face) * step(0, dot(n, AnimeKey()));
         color = SkinColor(guide, eye, lerp(tone, ColorOver(paint, ColorSkin(paint, base)), lerp(0.045, 0.55, face)), contact);
