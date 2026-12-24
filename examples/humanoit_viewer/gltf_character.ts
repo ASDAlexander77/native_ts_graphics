@@ -109,6 +109,24 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterNeckRing(this.handle, dst);
     }
 
+    // Takes a draw of hair cards apart into strands, limit at most: how many, 0 if they aren't such cards.
+    sampleHair(draw: int, limit: int): int {
+        return Donut_SampleGltfCharacterHair(this.handle, draw, limit);
+    }
+
+    // The strands, where the file has them: 24 points and 24 linear colors each, from the root to the tip, 3 floats
+    // apiece, and the card each is from.
+    copyHair(points: Ref<f32>, colors: Ref<f32>, cards: Ref<int>): void {
+        Donut_CopyGltfCharacterHair(this.handle, points, colors, cards);
+    }
+
+    // How far a draw's surface is out from the middle of the scalp in Humanoit's space (0, 1.61, 0.01): 160 longitudes,
+    // from behind to the character's right, front and left, by 96 latitudes from below, a float each. The surface is as
+    // skinned by palette's matrices from firstJoint on, and hairMatrix is the one there that takes the space to theirs.
+    copyScalp(draw: int, palette: Ref<f32>, firstJoint: int, hairMatrix: int, dst: Ref<f32>): void {
+        Donut_CopyGltfCharacterScalp(this.handle, draw, palette, firstJoint, hairMatrix, dst);
+    }
+
     // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
     // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
     // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v

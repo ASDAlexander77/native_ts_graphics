@@ -103,7 +103,7 @@ float3 HairColor(float3 dye, float3 detail, float3 n, float3 radial, float3 eye,
     const float3 luma = float3(0.213, 0.715, 0.072);
     const float strand = dot(detail, luma) / max(dot(dye, luma), 1e-3) - 1;
     paint *= 1 - ANIME_DETAIL_INK * 0.6 * smoothstep(0.18, 0.42, -strand);
-    const float crest = dot(guide, g_ViewUp.xyz) - 0.30 - 0.36 * AnimeKey().y + 0.11 * (direct - 0.6) + 0.10 * strand;
+    const float crest = guide.y - 0.30 - 0.36 * AnimeKey().y + 0.11 * (direct - 0.6) + 0.10 * strand;
     const float shine = 1 - smoothstep(0.035, 0.055, abs(crest));
     const float gleam = 0.13 * (1 - smoothstep(0.09, 0.23, abs(crest)));
     const float facing = smoothstep(0.08, 0.53, dot(eye, guide)) * smoothstep(0.1, 0.52, level);

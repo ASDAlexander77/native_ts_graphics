@@ -11,7 +11,9 @@ import { CharacterRig } from "./character_rig";
 import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
 import { DRAWN_SHELLS, DrawnHead, DrawnPart } from "./drawn_head";
 import { OUTLINE_SAMPLES } from "./drawn_outline";
-import { VERTEX_FLOATS } from "./drawn_surface";
+import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
+import { STRIDE } from "./hair_clusters";
+import { HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, SCALP_WIDTH, growsFromScalp } from "./hair_locks";
 
 // A viewer for the characters Humanoit (github.com/azakhary/humanoit), a character editor for the browser,
 // exports as GLB files (Export > Rigged model, Animation rig, Game-ready GLB): run with --scene <file.glb>.
@@ -25,7 +27,7 @@ import { VERTEX_FLOATS } from "./drawn_surface";
 // the strands (from their anisotropy map), and fabric. The files' morph targets are its facial expressions
 // (character_face.ts), blended on the CPU into a second vertex stream; the eyes glance around or follow the cursor
 // by them (character_eyes.ts). The anime look (-view anime) has Humanoit's drawn head in place of the character's own
-// (drawn_head.ts), which isn't in the files either. Materials are told apart by the names Humanoit gives them.
+// (drawn_head.ts), which isn't in the files either, and the hair cards as solid locks (hair_locks.ts). Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -77,6 +79,7 @@ namespace HumanoitViewer {
     const FRAME_NECK_FADE = 188;
     const FRAME_OUTLINE_RECTS = 192;
     const FRAME_GAZE = 204;
+    const FRAME_HAIR_TO_WORLD = 208;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
@@ -151,7 +154,6 @@ namespace HumanoitViewer {
 
     // Humanoit's Anime fill: its key light, in degrees, and what's behind it.
     const ANIME_AZIMUTH = -14.0;
-    const ANIME_ELEVATION = 45.0;
     const ANIME_BACKDROP_CENTER = [51, 64, 81];
     const ANIME_BACKDROP_EDGE = [31, 35, 46];
     // From between the eyes to the middle of the skull, and the head's radius, for a character 1.69 m tall.
@@ -240,6 +242,9 @@ namespace HumanoitViewer {
         scattering = 1.0;
         exposure = 1.0;
         lightAngle = 0.0;
+        // The anime look's light above the horizon, in degrees: as in the editor's pictures of the character this was made
+        // with (Humanoit's default is 45).
+        lightHeight = 15.0;
         // The anime look's, Humanoit's defaults: 0 to 1.
         animeShadow = 0.5;
         animeSoftness = 0.5;
@@ -251,6 +256,8 @@ namespace HumanoitViewer {
         animeFaceLight = 0.5;
         // The anime look with the drawn head, for the characters it can be joined to.
         drawnHead = true;
+        // and with the hair as solid locks.
+        solidHair = true;
         shadows = true;
         turntable = false;
         idle = true;
@@ -399,6 +406,19 @@ namespace HumanoitViewer {
         private drawnPS: ShaderHandle[] = [];
         private drawnPipelines: GraphicsPipelineHandle[] = [];
 
+        // The hair's solid locks: their buffers, their matrix in the palette, how many triangles' indices they have (0 if
+        // there are none), and their pipelines: the locks', then their contour's.
+        private hairVertices: BufferHandle;
+        private hairIndices: BufferHandle;
+        private hairMatrix: int = 0;
+        private hairIndexCount: int = 0;
+        private hairLayout: BindingLayoutHandle;
+        private hairInputLayouts: InputLayoutHandle[] = [];
+        private hairSet: BindingSet;
+        private hairVS: ShaderHandle[] = [];
+        private hairPS: ShaderHandle[] = [];
+        private hairPipelines: GraphicsPipelineHandle[] = [];
+
         private vertexBuffer: BufferHandle;
         private morphBuffer: BufferHandle;
         private indexBuffer: BufferHandle;
@@ -461,6 +481,7 @@ namespace HumanoitViewer {
             this.camera = new OrbitCamera();
             this.compositeSet = new BindingSet(null);
             this.drawnSet = new BindingSet(null);
+            this.hairSet = new BindingSet(null);
             for (let i = 0; i < FRAME_FLOATS; i++) {
                 this.frameConstants.push(0.0);
             }
@@ -480,6 +501,11 @@ namespace HumanoitViewer {
             this.drawnPS.push(this.app.createShader(drawnShader, "drawn_skin_ps", ShaderType.Pixel));
             this.drawnPS.push(this.app.createShader(drawnShader, "drawn_eye_ps", ShaderType.Pixel));
             this.drawnPS.push(this.app.createShader(drawnShader, "drawn_ink_ps", ShaderType.Pixel));
+            const hairShader = "humanoit_viewer_hair.hlsl";
+            this.hairVS.push(this.app.createShader(hairShader, "hair_vs", ShaderType.Vertex));
+            this.hairVS.push(this.app.createShader(hairShader, "hair_ink_vs", ShaderType.Vertex));
+            this.hairPS.push(this.app.createShader(hairShader, "hair_ps", ShaderType.Pixel));
+            this.hairPS.push(this.app.createShader(hairShader, "hair_ink_ps", ShaderType.Pixel));
             this.backdropVS = this.app.createShader(shader, "backdrop_vs", ShaderType.Vertex);
             this.backdropPS = this.app.createShader(shader, "backdrop_ps", ShaderType.Pixel);
             this.screenVS = this.app.createShader(postShader, "screen_vs", ShaderType.Vertex);
@@ -487,7 +513,7 @@ namespace HumanoitViewer {
             this.compositePS = this.app.createShader(postShader, "composite_ps", ShaderType.Pixel);
             if (!shadowVS || !shadowPS || !this.characterVS || !this.characterPS || !this.animePS || !this.backdropVS || !this.backdropPS
                 || !this.screenVS || !this.scatterPS || !this.compositePS || !this.drawnVS || !this.drawnInkVS || !this.drawnPS[0]
-                || !this.drawnPS[1] || !this.drawnPS[2]) {
+                || !this.drawnPS[1] || !this.drawnPS[2] || !this.hairVS[0] || !this.hairVS[1] || !this.hairPS[0] || !this.hairPS[1]) {
                 return false;
             }
 
@@ -536,6 +562,7 @@ namespace HumanoitViewer {
             const commandList = this.app.createCommandList();
             commandList.open();
             this.uploadDrawnHead(commandList);
+            this.createSolidHair(commandList, character);
             this.vertexBuffer = this.app.createStaticVertexBuffer(commandList, character.getVertices(),
                 character.getCount(GltfCharacterCount.Vertices) * VERTEX_SIZE, "Character Vertices");
             const morphBytes = character.getCount(GltfCharacterCount.Vertices) * MORPH_SIZE;
@@ -637,6 +664,83 @@ namespace HumanoitViewer {
                 desc.bindPushConstants(2, 16);
                 desc.bindStructuredBufferSRV(0, this.drawnOutlines);
                 this.drawnSet = this.app.createBindingSetForLayout(desc, this.drawnLayout);
+            }
+        }
+
+        // Whether the hair is drawn as solid locks in place of its cards.
+        private drawsLocks(): boolean {
+            return this.settings.viewMode == ViewMode.Anime && this.settings.solidHair && this.hairIndexCount > 0;
+        }
+
+        hasSolidHair(): boolean {
+            return this.hairIndexCount > 0;
+        }
+
+        // Makes solid locks of the hair cards, if they are as Humanoit's.
+        private createSolidHair(commandList: CommandList, character: GltfCharacter) {
+            const layout = BindingLayoutDesc.create();
+            layout.layoutVolatileConstantBuffer(0);
+            this.hairLayout = this.app.createBindingLayout(layout, ShaderType.All);
+            const size = HAIR_VERTEX_FLOATS * 4;
+            for (let i = 0; i < 2; i++) {
+                const input = InputLayoutDesc.create();
+                input.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, size);
+                input.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, size);
+                if (i == 0) {
+                    input.addVertexAttribute("MIDDLE", Format.RGB32_FLOAT, 24, 0, size);
+                }
+                input.addVertexAttribute("COLOR", Format.RGB32_FLOAT, 36, 0, size);
+                input.addVertexAttribute("VALUES", Format.RGBA32_FLOAT, 48, 0, size);
+                this.hairInputLayouts.push(this.app.createInputLayout(input, this.hairVS[i]));
+            }
+            const set = BindingSetDesc.create();
+            set.bindEntireConstantBuffer(0, this.frameBuffer);
+            this.hairSet = this.app.createBindingSetForLayout(set, this.hairLayout);
+
+            const draw: int[] = [0, 0, 0, 0, 0, 0];
+            const scalp = floatZeros(SCALP_WIDTH * SCALP_HEIGHT);
+            let body: int = -1;
+            let bodyMatrix: int = 0;
+            for (let d = 0; d < character.getCount(GltfCharacterCount.Draws); d++) {
+                character.copyDraw(d, Ref(draw[0]));
+                if (character.getMaterialName(draw[2]) == "Character surface" && draw[1] >= 0) {
+                    body = d;
+                    bodyMatrix = this.rig.skinFirstMatrix[draw[1]];
+                }
+            }
+            if (body < 0) {
+                return;
+            }
+            for (let d = 0; d < character.getCount(GltfCharacterCount.Draws); d++) {
+                character.copyDraw(d, Ref(draw[0]));
+                if (character.getMaterialName(draw[2]) != "Fitted cards" || draw[1] >= 0) {
+                    continue;
+                }
+                const strands = character.sampleHair(d, HAIR_STRANDS);
+                if (strands == 0) {
+                    continue;
+                }
+                const points = floatZeros(strands * STRIDE);
+                const colors = floatZeros(strands * STRIDE);
+                const cards: int[] = [];
+                for (let i = 0; i < strands; i++) {
+                    cards.push(0);
+                }
+                character.copyHair(Ref(points[0]), Ref(colors[0]), Ref(cards[0]));
+                if (!growsFromScalp(points, strands)) {
+                    console.log("The hair isn't where Humanoit's is: its cards stay as they are");
+                    return;
+                }
+                this.hairMatrix = this.rig.nodesFirstMatrix + draw[0];
+                character.copyScalp(body, Ref(this.rig.palette[0]), bodyMatrix, this.hairMatrix, Ref(scalp[0]));
+                const hair = new HairLocks(points, colors, cards, scalp);
+                console.log(`Solid hair: ${hair.lockCount} locks of ${strands} strands`);
+                this.hairVertices = this.app.createStaticVertexBuffer(commandList, Ref(hair.vertices[0]), hair.vertices.length * 4,
+                    "Solid Hair");
+                this.hairIndices = this.app.createStaticIndexBuffer(commandList, Ref(hair.indices[0]), hair.indices.length * 4,
+                    "Solid Hair Indices");
+                this.hairIndexCount = hair.indices.length;
+                return;
             }
         }
 
@@ -964,6 +1068,7 @@ namespace HumanoitViewer {
             this.targets = [];
             this.characterPipelines = [];
             this.drawnPipelines = [];
+            this.hairPipelines = [];
             this.scatterFramebuffers = [];
             this.scatterSets = [];
             this.targetWidth = 0;
@@ -1019,6 +1124,16 @@ namespace HumanoitViewer {
                         BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
                 }
                 this.drawnPipelines.push(this.own(this.app.createGraphicsPipelineFromDesc(desc, this.characterFramebuffer)));
+            }
+
+            for (let i = 0; i < 2; i++) {
+                const desc = GraphicsPipelineDesc.create(this.hairVS[i], this.hairPS[i]);
+                desc.setInputLayout(this.hairInputLayouts[i]);
+                desc.addBindingLayout(this.hairLayout);
+                desc.setDepthState(1, 1, ComparisonFunc.Greater);
+                desc.setDepthClip(true);
+                desc.setRasterState(i == 0 ? CullMode.Back : CullMode.Front, FillMode.Solid, 1);
+                this.hairPipelines.push(this.own(this.app.createGraphicsPipelineFromDesc(desc, this.characterFramebuffer)));
             }
 
             this.scatterPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.scatterPS),
@@ -1098,7 +1213,7 @@ namespace HumanoitViewer {
                 let direction = normalize([d[0] * cos + d[2] * sin, d[1], d[2] * cos - d[0] * sin]);
                 if (anime && l == 0) {
                     const azimuth = (ANIME_AZIMUTH + settings.lightAngle) * Math.PI / 180.0;
-                    const elevation = ANIME_ELEVATION * Math.PI / 180.0;
+                    const elevation = settings.lightHeight * Math.PI / 180.0;
                     direction = [Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth)];
                 }
                 if (l == 0) {
@@ -1158,6 +1273,9 @@ namespace HumanoitViewer {
             c[FRAME_SKIN_TONE + 3] = 0.0;
             if (this.drawsHead()) {
                 this.updateDrawnHead(commandList, viewProj, key);
+            }
+            for (let i = 0; i < 16; i++) {
+                c[FRAME_HAIR_TO_WORLD + i] = this.rig.palette[this.hairMatrix * 16 + i];
             }
             c[FRAME_BACKDROP_CENTER + 3] = this.boundsMin[1];
             c[FRAME_BACKDROP_EDGE + 3] = 2.5 * radius;
@@ -1247,16 +1365,30 @@ namespace HumanoitViewer {
             this.drawHeadPart(frame, 2, 8, DrawnPart.Mouth);
         }
 
+        private drawSolidHair(frame: Frame) {
+            for (let i = 0; i < 2; i++) {
+                frame.beginDrawToFramebuffer(this.hairPipelines[i], this.characterFramebuffer);
+                frame.drawAddBindingSet(this.hairSet);
+                frame.drawSetIndexBuffer(this.hairIndices);
+                frame.drawAddVertexBuffer(this.hairVertices, 0, 0);
+                frame.drawIndexed(this.hairIndexCount);
+            }
+        }
+
         private drawCharacter(frame: Frame, pass: DrawPass, framebuffer: FramebufferHandle, shadow: boolean) {
             const look = this.settings.viewMode == ViewMode.Anime ? 1 : 0;
             const push: int[] = [0, pass == DrawPass.Solid ? 1 : 0, 0, 0];
             const drawn = this.drawsHead();
+            const locks = this.drawsLocks();
             for (let d = 0; d < this.drawIndexCount.length; d++) {
                 const material = this.drawMaterial[d];
                 const materialClass = this.materialClass[material];
                 if (drawn && (materialClass == MaterialClass.Eye || materialClass == MaterialClass.Fiber
                     || materialClass == MaterialClass.Teeth)) {
                     // The drawn head has its own.
+                    continue;
+                }
+                if (locks && !shadow && materialClass == MaterialClass.Hair) {
                     continue;
                 }
                 const blended = this.materialAlpha[material] == AlphaMode.Blend;
@@ -1324,6 +1456,9 @@ namespace HumanoitViewer {
             this.drawCharacter(frame, DrawPass.Opaque, this.characterFramebuffer, false);
             if (this.drawsHead()) {
                 this.drawDrawnHead(frame);
+            }
+            if (this.drawsLocks()) {
+                this.drawSolidHair(frame);
             }
             this.drawCharacter(frame, DrawPass.Solid, this.characterFramebuffer, false);
             this.drawCharacter(frame, DrawPass.Blend, this.characterFramebuffer, false);
@@ -1399,6 +1534,10 @@ namespace HumanoitViewer {
                         s.animeFaceLight = ImGui.sliderFloat("Face shading", s.animeFaceLight, 0.0, 1.0);
                     }
                 }
+                if (this.viewer.hasSolidHair()) {
+                    s.solidHair = ImGui.checkbox("Solid hair", s.solidHair);
+                }
+                s.lightHeight = ImGui.sliderFloat("Light height", s.lightHeight, -30.0, 90.0);
                 s.animeShadow = ImGui.sliderFloat("Shadow strength", s.animeShadow, 0.0, 1.0);
                 s.animeBands = ImGui.sliderFloat("Shadow bands", s.animeBands, 0.0, 1.0);
                 s.animeSoftness = ImGui.sliderFloat("Edge softness", s.animeSoftness, 0.0, 1.0);
@@ -1480,11 +1619,15 @@ namespace HumanoitViewer {
         viewMode: int = ViewMode.Full;
         // -ownHead: the anime look with the character's own head, not the drawn one.
         ownHead = false;
+        // -hairCards: the anime look with the hair cards as they are, not made into solid locks.
+        hairCards = false;
         // -yaw, -pitch <degrees>: turns the camera around the character, from the front.
         yaw = NO_ANGLE;
         pitch = NO_ANGLE;
         // -scattering <scale>: the skin's scattering, 0 for none.
         scattering = 1.0;
+        // -lightHeight <degrees>: the anime look's light above the horizon.
+        lightHeight = 15.0;
         // -time <seconds>: stops the clip at this time.
         time = -1.0;
         // -ui: the settings window under -test too.
@@ -1503,6 +1646,7 @@ namespace HumanoitViewer {
             this.face = this.hasFlag("-face");
             this.showUI = this.hasFlag("-ui");
             this.ownHead = this.hasFlag("-ownHead");
+            this.hairCards = this.hasFlag("-hairCards");
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
             this.pitch = parseFloat(this.optionValue("-pitch", `${NO_ANGLE}`));
             this.expression = this.optionValue("-expression", "");
@@ -1524,6 +1668,7 @@ namespace HumanoitViewer {
                 this.viewMode = ViewMode.Anime;
             }
             this.scattering = parseFloat(this.optionValue("-scattering", "1.0"));
+            this.lightHeight = parseFloat(this.optionValue("-lightHeight", "15.0"));
             this.time = parseFloat(this.optionValue("-time", "-1.0"));
         }
     }
@@ -1546,6 +1691,8 @@ namespace HumanoitViewer {
         settings.viewMode = args.viewMode;
         settings.scattering = args.scattering;
         settings.drawnHead = !args.ownHead;
+        settings.solidHair = !args.hairCards;
+        settings.lightHeight = args.lightHeight;
         settings.eyeMode = args.eyeMode;
         settings.fixedStep = args.test;
         settings.resizeAt = args.resizeAt;

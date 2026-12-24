@@ -1,6 +1,8 @@
 """Writes examples/humanoit_viewer/test_data/drawn_body.gltf, humanoit_viewer's test of the drawn head: a skittle with
 the names Humanoit gives a character's skin and joints (Character surface, neck_01, head), for the viewer to cut its
-top off and join the drawn head to it, a "jawOpen" expression, and a clip that holds the head turned.
+top off and join the drawn head to it, a "jawOpen" expression, and a clip that holds the head turned. And drawn_hair.gltf,
+the test of the hair's solid locks: the same with hair cards as Humanoit exports them (Fitted cards), a fringe and long
+hair behind.
 
     python tools/generate_drawn_body.py
 """
@@ -94,10 +96,52 @@ gltf = {
                     "channels": [{"sampler": 0, "target": {"node": n, "path": "rotation"}} for n in (1, 2)]}],
     "accessors": accessors,
     "bufferViews": views,
-    "buffers": [{"byteLength": len(buffer), "uri": "data:application/octet-stream;base64," + base64.b64encode(buffer).decode()}],
 }
-path = os.path.join(ROOT, "examples", "humanoit_viewer", "test_data", "drawn_body.gltf")
-with open(path, "w", encoding="utf-8", newline="\n") as file:
-    json.dump(gltf, file, indent=1)
-    file.write("\n")
-print(path, len(positions), "vertices")
+
+
+def write(name, count):
+    gltf["buffers"] = [{"byteLength": len(buffer), "uri": "data:application/octet-stream;base64," + base64.b64encode(buffer).decode()}]
+    path = os.path.join(ROOT, "examples", "humanoit_viewer", "test_data", name)
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        json.dump(gltf, file, indent=1)
+        file.write("\n")
+    print(path, count, "vertices")
+
+
+write("drawn_body.gltf", len(positions))
+
+# A card goes from the crown over the scalp, a sphere about (0, SCALP, 0.01), and then hangs down: dark at its root.
+CARDS, ROWS, COLUMNS = 48, 9, 2
+SCALP, RADIUS = 1.61, 0.1
+positions, normals, coords, colors, indices = [], [], [], [], []
+for card in range(CARDS):
+    around = 2 * math.pi * card / CARDS
+    fringe = math.cos(around) > 0.55
+    length = 0.15 if fringe else 0.42 + 0.06 * math.sin(card * 2.4)
+    first = len(positions)
+    for row in range(ROWS):
+        along = length * row / (ROWS - 1)
+        arc = min(along, 0.13)
+        polar = 0.15 + arc / RADIUS
+        out = RADIUS + 0.02 * arc / 0.13
+        for column in range(COLUMNS):
+            a = around + (column - 0.5) * 0.24
+            x, y, z = math.sin(polar) * math.sin(a), math.cos(polar), math.sin(polar) * math.cos(a)
+            positions.append((out * x, SCALP + out * y - (along - arc), 0.01 + out * z))
+            normals.append((x, y, z))
+            coords.append((column, row / (ROWS - 1)))
+            tone = 0.1 + 0.9 * min(1.0, along / 0.06)
+            colors.append((0.7 * tone, 0.55 * tone, 0.45 * tone, 1.0))
+    for row in range(ROWS - 1):
+        a = first + row * COLUMNS
+        indices += [a, a + 2, a + 1, a + 1, a + 2, a + 3]
+gltf["meshes"].append({"primitives": [{
+    "attributes": {
+        "POSITION": accessor(positions, "VEC3", bounds=True), "NORMAL": accessor(normals, "VEC3"),
+        "TEXCOORD_0": accessor(coords, "VEC2"), "COLOR_0": accessor(colors, "VEC4")},
+    "indices": accessor([(i,) for i in indices], "SCALAR", "H"), "material": 1}]})
+gltf["materials"].append({"name": "Fitted cards", "doubleSided": True,
+                          "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.6}})
+gltf["nodes"][2]["children"] = [4]
+gltf["nodes"].append({"name": "Hair", "mesh": 1, "translation": [0, -HEAD, 0]})
+write("drawn_hair.gltf", len(positions))

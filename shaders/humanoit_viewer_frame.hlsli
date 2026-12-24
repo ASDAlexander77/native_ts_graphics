@@ -39,4 +39,5 @@ cbuffer c_Frame : register(b0)
     float4 g_NeckFade;
     float4 g_OutlineRects[3];
     float4 g_Gaze;           // the irises' movement in the left and the right eye
+    float4x4 g_HairToWorld;  // the solid locks' (hair_locks.ts)
 };

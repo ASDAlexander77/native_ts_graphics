@@ -6126,6 +6126,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_common.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_drawn.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_hair.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_post.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
 )
@@ -6133,6 +6134,7 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
     examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
     examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
+    examples/humanoit_viewer/hair_clusters.ts examples/humanoit_viewer/hair_locks.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 add_tslang_example_test(humanoit_viewer)
@@ -6158,6 +6160,12 @@ add_tslang_example_test(humanoit_viewer SUFFIX drawn_head ARGS --scene ${HUMANOI
     -expression jawOpen=1 -litMin 24 -litMax 26)
 add_tslang_example_test(humanoit_viewer SUFFIX own_head ARGS --scene ${HUMANOIT_DRAWN_BODY} -view anime -face -time 0.5
     -ownHead -litMin 31 -litMax 34)
+# Its hair as solid locks, which are wider than the cards they're made from, and as the cards.
+set(HUMANOIT_DRAWN_HAIR ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/drawn_hair.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX solid_hair ARGS --scene ${HUMANOIT_DRAWN_HAIR} -view anime -face -time 0.5
+    -litMin 37.8 -litMax 38.8)
+add_tslang_example_test(humanoit_viewer SUFFIX hair_cards ARGS --scene ${HUMANOIT_DRAWN_HAIR} -view anime -face -time 0.5
+    -hairCards -litMin 36.4 -litMax 37.3)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     # (Fails for exports without expressions.)
