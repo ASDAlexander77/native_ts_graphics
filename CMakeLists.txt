@@ -6264,7 +6264,7 @@ add_tslang_example_test(humanoit_viewer SUFFIX plain_skin ARGS --scene ${HUMANOI
 set(HUMANOIT_FOLD_FACE ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/fold_face.gltf)
 set(HUMANOIT_FOLDS browInnerUp=1,mouthSmileLeft=1,mouthSmileRight=1,eyeSquintLeft=1,eyeSquintRight=1)
 add_tslang_example_test(humanoit_viewer SUFFIX skin_folds ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
-    -expression ${HUMANOIT_FOLDS} -skinDetail 0 -foldDetail 2 -reliefMin 1.8 -reliefMax 2.2)
+    -expression ${HUMANOIT_FOLDS} -skinDetail 0 -foldDetail 2 -reliefMin 2.1 -reliefMax 2.5)
 add_tslang_example_test(humanoit_viewer SUFFIX no_skin_folds ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
     -expression ${HUMANOIT_FOLDS} -skinDetail 0 -foldDetail 0 -reliefMin 1.2 -reliefMax 1.6)
 if (HUMANOIT_CHARACTER)

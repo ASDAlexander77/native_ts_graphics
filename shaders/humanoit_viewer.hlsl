@@ -259,6 +259,7 @@ PSOutput Shade(PSInput input, bool front)
     SkinRelief relief = (SkinRelief)0;
     SkinMotion motion = (SkinMotion)0;
     motion.oil = 1;
+    motion.lit = 1;
     float3 shine = n; // the normal of what's reflected
     if (materialClass == CLASS_SKIN)
     {
@@ -405,7 +406,7 @@ PSOutput Shade(PSInput input, bool front)
         // doesn't scatter, is in its place.
         const float bare = BareOfCover(paint);
         const float3 cover = max(0, painted - color * bare) * (1 - metallic);
-        output.color = float4(specular * reached.r * hollow + diffuse * cover * reached, bare);
+        output.color = float4(specular * reached.r * hollow + diffuse * cover * reached, bare * motion.lit);
         output.diffuse = float4(diffuse * color * reached, dot(input.world - g_CameraPosition.xyz, g_CameraForward.xyz));
     }
     else

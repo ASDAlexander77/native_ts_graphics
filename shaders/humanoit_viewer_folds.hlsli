@@ -9,6 +9,7 @@ struct SkinMotion
 {
     float2 rise;     // of the folds, in metres from a pixel to the next one right and down
     float3 tint;     // times the color
+    float lit;       // the share of the scattered light that the folds let out, which mustn't blur them (composite_ps)
     float roughness; // added
     float oil;       // times the skin's
 };
@@ -36,6 +37,7 @@ SkinMotion MoveSkin(float3 rest, float4 chart, float visible)
 {
     SkinMotion motion = (SkinMotion)0;
     motion.tint = 1;
+    motion.lit = 1;
     motion.oil = 1;
 
     // Millimetres of Humanoit's face, from between its eyes.
@@ -131,8 +133,10 @@ SkinMotion MoveSkin(float3 rest, float4 chart, float visible)
     // A millimetre of the chart is about one of the face.
     motion.rise = -0.001 * float2(dot(slope, dx), dot(slope, dy));
     const float blood = 0.42 * brow + 0.47 * eyes + 0.86 * cheek + 0.63 * nose + 0.56 * combined + 0.25 * lips + 0.44 * corners;
-    motion.tint = exp((blood * float3(0.056, -0.098, -0.084) + jaw * float3(0.018, 0.046, 0.034) - folds.z * float3(0.63, 0.79, 0.82))
+    motion.tint = exp((blood * float3(0.056, -0.098, -0.084) + jaw * float3(0.018, 0.046, 0.034) - folds.z * float3(-0.12, 0.04, 0.07))
         * g_FaceDetail.z * face);
+    // With what's in the tint, exp(-folds.z * float3(0.63, 0.79, 0.82)).
+    motion.lit = exp(-0.75 * folds.z * g_FaceDetail.z * face);
     motion.roughness = 0.19 * folds.z * gain - 0.024 * jaw * gain;
     motion.oil = 1 - clamp(0.37 * folds.z * gain, 0, 0.55);
     return motion;
