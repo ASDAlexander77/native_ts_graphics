@@ -102,7 +102,7 @@ export class HairLocks {
 
     // The locks', STATIONS of each: the middle line and its frame (3 floats a station), how wide and deep the most
     // of it is (2), how far along it that is, and how much light reaches it.
-    private centers: f32[] = [];
+    centers: f32[] = [];
     private tangents: f32[] = [];
     private normals: f32[] = [];
     private binormals: f32[] = [];

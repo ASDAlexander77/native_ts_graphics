@@ -9,6 +9,21 @@
 // The scalp's middle in Humanoit's space, which the locks are in.
 static const float3 SCALP = float3(0, 1.61, 0.01);
 
+// A lock's stations and its vertices, SIDES around each of ROWS (hair_locks.ts); and how far the stations have swung
+// (hair_motion.ts).
+#define STATIONS 24
+#define ROWS 47
+#define SIDES 14
+StructuredBuffer<float4> t_Offsets : register(t0);
+
+float3 Swung(uint vertex, float along)
+{
+    const float at = saturate(along) * (STATIONS - 1);
+    const uint station = min(uint(at), STATIONS - 2);
+    const uint first = vertex / (ROWS * SIDES) * STATIONS + station;
+    return lerp(t_Offsets[first].xyz, t_Offsets[first + 1].xyz, at - station);
+}
+
 struct HairVSInput
 {
     float3 position : POSITION;
@@ -47,10 +62,10 @@ float3 HairDirection(float3 v)
     return normalize(mul(float4(v, 0), g_HairToWorld).xyz);
 }
 
-HairPSInput hair_vs(HairVSInput input)
+HairPSInput hair_vs(HairVSInput input, uint vertex : SV_VertexID)
 {
     HairPSInput output;
-    const float3 world = mul(float4(input.position, 1), g_HairToWorld).xyz;
+    const float3 world = mul(float4(input.position + Swung(vertex, input.values.y), 1), g_HairToWorld).xyz;
     const float3 fromScalp = input.position - SCALP;
     float3 radial = lerp(fromScalp, input.middle - SCALP, 0.24);
     radial.y = max(0, radial.y);
@@ -64,9 +79,9 @@ HairPSInput hair_vs(HairVSInput input)
 }
 
 // The contour: the locks' backs, a little larger and further away, so that locks next to each other have none between.
-void hair_ink_vs(HairInkVSInput input, out float4 clip : SV_Position, out float3 color : COLOR)
+void hair_ink_vs(HairInkVSInput input, uint vertex : SV_VertexID, out float4 clip : SV_Position, out float3 color : COLOR)
 {
-    float3 world = mul(float4(input.position, 1), g_HairToWorld).xyz;
+    float3 world = mul(float4(input.position + Swung(vertex, input.values.y), 1), g_HairToWorld).xyz;
     const float3 eye = normalize(g_CameraPosition.xyz - world);
     const float taper = 0.32 + 0.68 * (1 - smoothstep(0.78, 1, input.values.y));
     world += 0.0018 * ANIME_INK * taper * HairDirection(input.normal) - 0.012 * eye;

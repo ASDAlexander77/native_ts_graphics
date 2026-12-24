@@ -14,6 +14,8 @@ StructuredBuffer<float4> t_Colors : register(t1);  // a station's linear color
 StructuredBuffer<float4> t_Strands : register(t2); // shade, length, the card's and the strand's random numbers
 StructuredBuffer<uint> t_Order : register(t3);     // strand * STATIONS + station, from far to near
 Texture3D t_Volume : register(t4);
+StructuredBuffer<uint> t_Cards : register(t5);     // a strand's card
+StructuredBuffer<float4> t_Offsets : register(t6); // how far a card's station has swung (hair_motion.ts)
 SamplerState s_Volume : register(s0);
 
 struct StrandPSInput
@@ -131,14 +133,23 @@ StrandPSInput strand_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     const float t = float(vertex / 2) / PIECES;
     const float4 a = t_Paths[first];
     const float4 b = t_Paths[first + 1];
-    const float3 before = t_Paths[first - min(station, 1u)].xyz;
-    const float3 after = t_Paths[first + min(2u, STATIONS - 1 - station)].xyz;
+    const uint swung = t_Cards[first / STATIONS] * STATIONS + station;
+    const float3 swungA = t_Offsets[swung].xyz;
+    const float3 swungB = t_Offsets[swung + 1].xyz;
+    const uint previous = min(station, 1u);
+    const uint next = min(2u, STATIONS - 1 - station);
+    const float3 p = a.xyz + swungA;
+    const float3 q = b.xyz + swungB;
+    const float3 before = t_Paths[first - previous].xyz + t_Offsets[swung - previous].xyz;
+    const float3 after = t_Paths[first + next].xyz + t_Offsets[swung + next].xyz;
     const float span = b.w - a.w;
-    const float3 d = b.xyz - a.xyz;
-    const float3 m = normalize(b.xyz - before + 1e-9) * span - d;
-    const float3 n = d - normalize(after - a.xyz + 1e-9) * span;
+    const float3 d = q - p;
+    const float3 m = normalize(q - before + 1e-9) * span - d;
+    const float3 n = d - normalize(after - p + 1e-9) * span;
     const float3 offset = lerp(m, n, t);
-    const float3 rest = lerp(a.xyz, b.xyz, t) + t * (1 - t) * offset;
+    const float3 place = lerp(p, q, t) + t * (1 - t) * offset;
+    // Where the hairstyle has it, which its light is for.
+    const float3 rest = place - lerp(swungA, swungB, t);
     const float3 axis = d + (1 - 2 * t) * offset + t * (1 - t) * (n - m);
     const float arc = lerp(a.w, b.w, t);
 
@@ -150,7 +161,7 @@ StrandPSInput strand_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     const float radius = g_HairStyle.x * lerp(0.74, 1.26, frac(17.59 * strand.w)) * (0.05 + 0.95 * smoothstep(0, taper, remaining));
     const float fade = smoothstep(0, min(0.021, 0.082 * total), remaining);
 
-    float3 world = mul(float4(rest, 1), g_HairToWorld).xyz;
+    float3 world = mul(float4(place, 1), g_HairToWorld).xyz;
     const float3 toEye = g_CameraPosition.xyz - world;
     const float3 v = normalize(toEye);
     const float3 tangent = HairDirection(axis);

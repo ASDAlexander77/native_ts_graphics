@@ -651,6 +651,123 @@ struct GltfCharacter
         std::copy(radii.begin(), radii.end(), dst);
     }
 
+    // How far the body and its clothes, without head and arms, are out from an upright axis through the chest, by
+    // longitude (TORSO_WIDTH, from behind to the character's right, front and left) and height (TORSO_HEIGHT, from
+    // TORSO_LOW to TORSO_HIGH), 0 where there's nothing; then the axis' x and z. The skins' matrices follow each other in
+    // palette.
+    static constexpr int TORSO_WIDTH = 96;
+    static constexpr int TORSO_HEIGHT = 80;
+    void TorsoRadii(const float* palette, float* dst) const
+    {
+        constexpr float PI = 3.14159265f;
+        constexpr float TORSO_LOW = 0.8f;
+        constexpr float TORSO_HIGH = 1.56f;
+        const int w = TORSO_WIDTH;
+        const int h = TORSO_HEIGHT;
+        // The joints that move on their own.
+        const auto isApart = [&](int node)
+        {
+            for (const char* part : { "Head", "head", "Neck", "Arm", "Hand", "arm_", "hand_", "thumb_", "index_", "middle_", "ring_", "pinky_" })
+                if (nodeNames[size_t(node)].find(part) != std::string::npos)
+                    return true;
+            return false;
+        };
+        std::vector<char> apartNodes;
+        for (size_t node = 0; node < nodeNames.size(); ++node)
+            apartNodes.push_back(isApart(int(node)) ? 1 : 0);
+        std::vector<std::array<float, 3>> corners;
+        int firstJoint = 0;
+        for (size_t s = 0; s < skins.size(); ++s)
+        {
+            for (const CharacterDraw& draw : draws)
+            {
+                if (draw.skin != int(s))
+                    continue;
+                for (int i = 0; i + 2 < draw.indexCount; i += 3)
+                {
+                    std::array<float, 3> triangle[3];
+                    float apart = 0.f;
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const CharacterVertex& v = vertices[size_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i + k)]];
+                        triangle[k] = { 0.f, 0.f, 0.f };
+                        for (int j = 0; j < 4; ++j)
+                        {
+                            if (v.weights[j] == 0.f)
+                                continue;
+                            const float* m = palette + size_t(firstJoint + v.joints[j]) * 16;
+                            for (int d = 0; d < 3; ++d)
+                                triangle[k][size_t(d)] += v.weights[j] * (m[d] * v.position[0] + m[4 + d] * v.position[1]
+                                    + m[8 + d] * v.position[2] + m[12 + d]);
+                            if (apartNodes[size_t(skins[s].joints[v.joints[j]])])
+                                apart += v.weights[j] / 3.f;
+                        }
+                    }
+                    const float top = std::max({ triangle[0][1], triangle[1][1], triangle[2][1] });
+                    const float bottom = std::min({ triangle[0][1], triangle[1][1], triangle[2][1] });
+                    if (apart < 0.5f && top >= TORSO_LOW && bottom <= TORSO_HIGH)
+                        corners.insert(corners.end(), triangle, triangle + 3);
+                }
+            }
+            firstJoint += int(skins[s].joints.size());
+        }
+        float low[2] = { INFINITY, INFINITY };
+        float high[2] = { -INFINITY, -INFINITY };
+        for (const auto& p : corners)
+            if (p[1] > 1.2f && p[1] < 1.4f)
+                for (int d = 0; d < 2; ++d)
+                {
+                    low[d] = std::min(low[d], p[size_t(d * 2)]);
+                    high[d] = std::max(high[d], p[size_t(d * 2)]);
+                }
+        const float x0 = low[0] < high[0] ? 0.5f * (low[0] + high[0]) : 0.f;
+        const float z0 = low[1] < high[1] ? 0.5f * (low[1] + high[1]) : 0.f;
+        std::fill(dst, dst + w * h, 0.f);
+        dst[w * h] = x0;
+        dst[w * h + 1] = z0;
+        for (size_t i = 0; i < corners.size(); i += 3)
+        {
+            // Samples of the triangle, no further apart than the cells.
+            const auto& a = corners[i];
+            const auto& b = corners[i + 1];
+            const auto& c = corners[i + 2];
+            const float longest = std::max({ Distance(a.data(), b.data()), Distance(b.data(), c.data()), Distance(c.data(), a.data()) });
+            const int cuts = std::clamp(int(std::ceil(longest / 0.005f)), 1, 100);
+            for (int u = 0; u <= cuts; ++u)
+                for (int v = 0; u + v <= cuts; ++v)
+                {
+                    const float s = float(u) / float(cuts);
+                    const float t = float(v) / float(cuts);
+                    float p[3];
+                    for (size_t d = 0; d < 3; ++d)
+                        p[d] = a[d] + s * (b[d] - a[d]) + t * (c[d] - a[d]);
+                    const int row = int(std::lround((p[1] - TORSO_LOW) / (TORSO_HIGH - TORSO_LOW) * float(h - 1)));
+                    if (row < 0 || row >= h)
+                        continue;
+                    const float x = p[0] - x0;
+                    const float z = p[2] - z0;
+                    const int column = int(std::lround(float(w) * (0.5f + std::atan2(x, z) / (2.f * PI)) - 0.5f) + w) % w;
+                    float& radius = dst[row * w + column];
+                    radius = std::max(radius, std::hypot(x, z));
+                }
+        }
+        // Without edges that hair would jump over.
+        for (int pass = 0; pass < 3; ++pass)
+        {
+            const std::vector<float> before(dst, dst + w * h);
+            for (int j = 0; j < h; ++j)
+                for (int i = 0; i < w; ++i)
+                {
+                    float sum = 0.f;
+                    for (int y = -1; y <= 1; ++y)
+                        for (int x = -1; x <= 1; ++x)
+                            sum += float((2 - std::abs(x)) * (2 - std::abs(y)))
+                                * before[size_t(std::clamp(j + y, 0, h - 1) * w + (i + x + w) % w)];
+                    dst[j * w + i] = sum / 16.f;
+                }
+        }
+    }
+
 private:
     static float Distance(const float* a, const float* b)
     {
@@ -1739,6 +1856,11 @@ extern "C"
     DONUT_API void Donut_CopyGltfCharacterScalp(GltfCharacter* c, int draw, const float* palette, int firstJoint, int hairMatrix, float* dst)
     {
         c->ScalpRadii(c->draws[size_t(draw)], palette, firstJoint, hairMatrix, dst);
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterTorso(GltfCharacter* c, const float* palette, float* dst)
+    {
+        c->TorsoRadii(palette, dst);
     }
 
     DONUT_API bool Donut_FindGltfCharacterEye(GltfCharacter* c, int eyeDraw, int skinDraw)

@@ -1,11 +1,12 @@
 // A glTF character's skeleton at a point in time: the nodes' transforms from its clips (or, for a
-// character without any, a little breathing), and the matrix palette its vertices are skinned with.
+// character without any, idle_motion.ts'), and the matrix palette its vertices are skinned with.
 //
 // Imported with `import { CharacterRig } from "./character_rig";` and listed in humanoit_viewer's sources.
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
 import { GltfCharacter } from "./gltf_character";
+import { IdleMotion } from "./idle_motion";
 
 // Floats of a node's transform: translation, rotation (x, y, z, w), scale.
 const TRANSFORM_FLOATS = 10;
@@ -18,10 +19,6 @@ const INTERPOLATION_STEP = 1;
 const INTERPOLATION_CUBIC = 2;
 // The channel path that is a rotation.
 const PATH_ROTATION = 1;
-
-// Seconds of a breath, and of a sway of the head.
-const BREATH_SECONDS = 4.2;
-const SWAY_SECONDS = 9.5;
 
 function zeros(count: int): f32[] {
     const values: f32[] = [];
@@ -64,10 +61,11 @@ export class CharacterRig {
     private firstChannel: int[];
     private channelCount: int[];
     private keys: f32[];
-    // The nodes that breathe and sway, -1 for none.
-    private chest: int;
+    private idleMotion: IdleMotion;
+    // The nodes of the skeleton, -1 for none.
     neck: int;
     head: int;
+    chest: int;
     // The value of the channel being sampled.
     private sampled: number[];
 
@@ -127,26 +125,27 @@ export class CharacterRig {
         }
 
         // The names of the skeleton Humanoit exports.
-        this.chest = -1;
+        this.idleMotion = new IdleMotion();
         this.neck = -1;
         this.head = -1;
         for (let n = 0; n < this.nodeCount; n++) {
             const name = character.getNodeName(n);
-            if (name == "spine_04") {
-                this.chest = n;
-            } else if (name == "neck_01" || name == "mixamorigNeck") {
+            this.idleMotion.addNode(n, name);
+            if (name == "neck_01" || name == "mixamorigNeck") {
                 this.neck = n;
             } else if (name == "head" || name == "mixamorigHead") {
                 this.head = n;
             }
         }
+        this.idleMotion.finish();
+        this.chest = this.idleMotion.chest();
         this.sampled = [0.0, 0.0, 0.0, 0.0];
         this.update(-1, 0.0, false);
     }
 
     // Whether the skeleton has the bones the idle motion moves.
     canIdle(): boolean {
-        return this.chest >= 0 && this.head >= 0;
+        return this.idleMotion.ready;
     }
 
     // A node's transform to the world as the last update posed it, by columns.
@@ -197,7 +196,7 @@ export class CharacterRig {
         return duration > 0.0 ? seconds - Math.floor(seconds / duration) * duration : 0.0;
     }
 
-    // The pose of a clip (-1: the file's) at a time in seconds (which loops), breathing if idle.
+    // The pose of a clip (-1: the file's) at a time in seconds (which loops), with the idle motion if idle.
     update(animation: int, seconds: number, idle: boolean) {
         for (let i = 0; i < this.pose.length; i++) {
             this.pose[i] = this.rest[i];
@@ -210,40 +209,9 @@ export class CharacterRig {
             }
         }
         if (idle && this.canIdle()) {
-            this.breathe(seconds);
+            this.idleMotion.apply(this.pose, this.parents, seconds);
         }
         this.updateMatrices();
-    }
-
-    // The bones' own x axis runs along them, and z is the axis they bend forward about.
-    private breathe(seconds: number) {
-        const breath = Math.sin(seconds * 2.0 * Math.PI / BREATH_SECONDS);
-        const sway = Math.sin(seconds * 2.0 * Math.PI / SWAY_SECONDS);
-        this.turn(this.chest, 0.0, 0.012 * breath);
-        if (this.neck >= 0) {
-            this.turn(this.neck, 0.02 * sway, -0.008 * breath);
-        }
-        this.turn(this.head, 0.035 * sway, -0.006 * breath);
-    }
-
-    // Turns a node about its own x and z axes by small angles.
-    private turn(node: int, aboutX: number, aboutZ: number) {
-        const at = node * TRANSFORM_FLOATS + 3;
-        const qx = 0.5 * aboutX;
-        const qz = 0.5 * aboutZ;
-        const x = this.pose[at];
-        const y = this.pose[at + 1];
-        const z = this.pose[at + 2];
-        const w = this.pose[at + 3];
-        const rx = w * qx + x + y * qz;
-        const ry = y - x * qz + z * qx;
-        const rz = w * qz + z - y * qx;
-        const rw = w - x * qx - z * qz;
-        const scale = 1.0 / Math.sqrt(rx * rx + ry * ry + rz * rz + rw * rw);
-        this.pose[at] = rx * scale;
-        this.pose[at + 1] = ry * scale;
-        this.pose[at + 2] = rz * scale;
-        this.pose[at + 3] = rw * scale;
     }
 
     private sampleChannel(channel: int, time: number) {
