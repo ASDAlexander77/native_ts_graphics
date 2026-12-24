@@ -80,6 +80,7 @@ struct VSInput
     float4 weights : WEIGHTS;
     // How much the garment's folds, and the layers over it, hide from the light; the skin's place on the makeup's chart.
     float4 shade : SHADE;
+    float thickness : THICKNESS; // of the skin's body there, in millimetres
     // What the expressions add.
     float3 morphPosition : MORPHPOSITION;
     float3 morphNormal : MORPHNORMAL;
@@ -96,6 +97,7 @@ struct PSInput
     float3 rest : REST;         // the position before the skeleton moves it
     float3 neutral : NEUTRAL;   // and before the expressions do
     float4 shade : SHADE;
+    centroid float thickness : THICKNESS;
     // An eye's right and front.
     nointerpolation float3 eyeRight : EYERIGHT;
     nointerpolation float3 eyeFront : EYEFRONT;

@@ -50,6 +50,7 @@ PSInput character_vs(VSInput input)
     output.tangent = float4(mul(input.tangent.xyz, (float3x3)world), input.tangent.w);
     output.texCoord = input.texCoord;
     output.shade = input.shade;
+    output.thickness = input.thickness;
     const int eye = output.rest.x < 0 ? 3 : 0;
     output.eyeRight = normalize(mul(g_EyeAxes[eye].xyz, (float3x3)world) + 1e-9);
     output.eyeFront = normalize(mul(g_EyeAxes[eye + 2].xyz, (float3x3)world) + 1e-9);
@@ -171,6 +172,25 @@ void DerivativeFrame(float3 n, float3 world, float2 uv, out float3 tangent, out 
     const float scale = rsqrt(max(max(dot(tangent, tangent), dot(bitangent, bitangent)), 1e-30));
     tangent *= scale;
     bitangent *= scale;
+}
+
+// The light from behind that comes through ears, nostrils and fingers, red as it goes the deepest. After Humanoit's
+// src/skin/diffusion.js with its default skin: Backlight 48, Penetration 4 mm, Forward scatter 45.
+float3 ThroughSkin(float thickness, float3 normal, float3 v, float3 l)
+{
+    const float back = saturate(-dot(normal, l));
+    const float phase = lerp(1, pow(saturate(-dot(l, v)), 4), 0.45);
+    thickness = clamp(thickness, 0, 32);
+    const float depth = thickness / (4 * (0.62 + 0.38 * back));
+    return exp(-depth * float3(1, 2.45, 3.65)) * float3(0.86, 0.46, 0.32)
+        * (0.48 * back * phase * (1 - smoothstep(19, 31, thickness)));
+}
+
+// The down of the skin, which light catches on along the outline: there too, Peach fuzz 22 and Specular level 52. (Pi: the
+// lights' intensities here are divided by it.)
+float SkinDown(float3 normal, float3 v, float3 l)
+{
+    return 3.14159265 * 0.19 * 0.22 * (0.52 * 1.56) * pow(1 - saturate(dot(normal, v)), 3) * (0.14 + 0.86 * saturate(dot(normal, l)));
 }
 
 PSOutput Shade(PSInput input, bool front)
@@ -352,8 +372,12 @@ PSOutput Shade(PSInput input, bool front)
         {
             diffuse += light * saturate(nDotL);
             if (materialClass == CLASS_SKIN)
+            {
                 // Two lobes: the skin's surface, and the oil over it where it's bare.
                 specular += light * (1 + 1.52 * relief.wet) * lerp(Specular(shine, v, l, f0, roughness), Specular(shine, v, l, f0, film), oil);
+                diffuse += g_SkinGlow * light * ThroughSkin(input.thickness, geometric, v, l);
+                specular += g_SkinGlow * light * SkinDown(geometric, v, l);
+            }
             else if (materialClass != CLASS_EYE)
                 specular += light * Specular(n, v, l, f0, roughness, rim);
             if (detailed && IS_HIDE(cloth.kind))

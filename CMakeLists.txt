@@ -6260,6 +6260,12 @@ add_tslang_example_test(humanoit_viewer SUFFIX skin_detail ARGS --scene ${HUMANO
     -reliefMin 7 -reliefMax 14)
 add_tslang_example_test(humanoit_viewer SUFFIX plain_skin ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
     -skinDetail 0 -reliefMin 0.5 -reliefMax 3)
+# The light through thin skin: a plate 2 mm thick gets as red as the makeup's test looks for, one 40 mm thick doesn't.
+set(HUMANOIT_THIN_SKIN ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/thin_skin.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX skin_glow ARGS --scene ${HUMANOIT_THIN_SKIN} -yaw 0 -pitch 0 -skinDetail 0
+    -lightAngle -30 -litMax 99 -skinGlow 2 -paintMin 35 -paintMax 42)
+add_tslang_example_test(humanoit_viewer SUFFIX no_skin_glow ARGS --scene ${HUMANOIT_THIN_SKIN} -yaw 0 -pitch 0 -skinDetail 0
+    -lightAngle -30 -litMax 99 -skinGlow 0 -paintMin 0 -paintMax 1)
 # The folds of the skin where an expression pulls, on a face whose expressions move nothing themselves, and without them.
 set(HUMANOIT_FOLD_FACE ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/fold_face.gltf)
 set(HUMANOIT_FOLDS browInnerUp=1,mouthSmileLeft=1,mouthSmileRight=1,eyeSquintLeft=1,eyeSquintRight=1)
