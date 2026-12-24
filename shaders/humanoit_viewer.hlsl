@@ -48,6 +48,7 @@ PSInput character_vs(VSInput input)
     output.normal = mul(input.normal + morph * input.morphNormal, (float3x3)world);
     output.tangent = float4(mul(input.tangent.xyz, (float3x3)world), input.tangent.w);
     output.texCoord = input.texCoord;
+    output.shade = input.shade;
     const int eye = output.rest.x < 0 ? 3 : 0;
     output.eyeRight = normalize(mul(g_EyeAxes[eye].xyz, (float3x3)world) + 1e-9);
     output.eyeFront = normalize(mul(g_EyeAxes[eye + 2].xyz, (float3x3)world) + 1e-9);
@@ -126,7 +127,7 @@ float3 EnvironmentBrdf(float3 f0, float roughness, float nDotV)
 }
 
 // GGX with Smith's visibility and Schlick's Fresnel, times pi (as the lights' intensities are irradiance).
-float3 Specular(float3 n, float3 v, float3 l, float3 f0, float roughness)
+float3 Specular(float3 n, float3 v, float3 l, float3 f0, float roughness, float rim = 1)
 {
     const float3 h = normalize(v + l);
     const float nDotL = saturate(dot(n, l));
@@ -136,7 +137,7 @@ float3 Specular(float3 n, float3 v, float3 l, float3 f0, float roughness)
     const float a2 = a * a;
     const float d = nDotH * nDotH * (a2 - 1) + 1;
     const float visibility = 0.5 / max(nDotL * sqrt(nDotV * nDotV * (1 - a2) + a2) + nDotV * sqrt(nDotL * nDotL * (1 - a2) + a2), 1e-4);
-    const float3 fresnel = f0 + (1 - f0) * pow(1 - saturate(dot(v, h)), 5);
+    const float3 fresnel = f0 + (rim - f0) * pow(1 - saturate(dot(v, h)), 5);
     return fresnel * (a2 / (d * d) * visibility * nDotL);
 }
 
@@ -148,6 +149,7 @@ float StrandLobe(float3 strand, float3 v, float3 l, float power)
 }
 
 #include "humanoit_viewer_eyes.hlsli"
+#include "humanoit_viewer_cloth.hlsli"
 
 // --- Character -----------------------------------------------------------------------------------
 
@@ -169,10 +171,11 @@ void DerivativeFrame(float3 n, float3 world, float2 uv, out float3 tangent, out 
 
 PSOutput Shade(PSInput input, bool front)
 {
-    const float4 texel = t_BaseColor.Sample(s_Surface, MapUV(MAP_BASE_COLOR, input.texCoord));
+    const float4 texel = ClothTexel(input.texCoord);
     float4 base = texel * g_BaseColor * input.color;
     if (g_AlphaMode == 0)
         base.a = 1;
+    base.a = ClothCoverage(base.a, texel, input.shade);
     if (g_Class == CLASS_LASH)
         // Fainter towards their tips and edges (as eyes.js).
         base.a *= (1 - 0.59 * smoothstep(0.52, 1, input.texCoord.y)) * (1 - 0.46 * smoothstep(0.26, 0.5, abs(input.texCoord.x - 0.5)));
@@ -218,6 +221,20 @@ PSOutput Shade(PSInput input, bool front)
         materialClass = CLASS_STANDARD;
     }
 
+    const float2 shade = saturate(input.shade) * g_ClothDetail;
+    const bool detailed = materialClass == CLASS_FABRIC && g_ClothDetail > 0;
+    ClothSurface cloth = (ClothSurface)0;
+    if (detailed)
+    {
+        // A boot's maps have the weave of cloth.
+        if (g_Cloth >= CLOTH_UPPER && g_Cloth <= CLOTH_THREAD)
+            color = g_BaseColor.rgb * input.color.rgb;
+        cloth = MakeCloth(g_Cloth, input.texCoord, shade, color, n, geometric, tangent, bitangent, roughness, saturate(dot(geometric, v)));
+        color = cloth.color;
+        n = cloth.normal;
+        roughness = cloth.roughness;
+    }
+
     const int eye = input.rest.x < 0 ? 1 : 0;
     const bool wetEye = materialClass == CLASS_EYE && g_EyeSpan[eye].z > 0 && g_ViewMode != VIEW_NORMALS;
     const float3x3 axes = float3x3(input.eyeRight, cross(input.eyeFront, input.eyeRight), input.eyeFront);
@@ -253,6 +270,13 @@ PSOutput Shade(PSInput input, bool front)
     const float4 lamps = HairLight(input.world, geometric, access);
 
     float3 diffuse = Hemisphere(n) * access;
+    float3 polish = 0;
+    if (detailed)
+        f0 *= lerp(cloth.reflection, 1, metallic);
+    const float rim = detailed ? lerp(cloth.rim, 1, metallic) : 1;
+    if (detailed && IS_HIDE(cloth.kind))
+        diffuse *= 1 - 0.8 * smoothstep(0.55, 0.96, shade.x);
+    const float3 ambient = diffuse * albedo;
     float3 specular = 0;
     float3 strand = 0;
     if (materialClass == CLASS_HAIR)
@@ -289,8 +313,10 @@ PSOutput Shade(PSInput input, bool front)
                 // Two lobes: the skin's surface, and the oil over it.
                 specular += light * (0.7 * Specular(n, v, l, f0, roughness) + 0.3 * Specular(n, v, l, f0, roughness * 0.6));
             else if (materialClass != CLASS_EYE)
-                specular += light * Specular(n, v, l, f0, roughness);
-            if (materialClass == CLASS_FABRIC)
+                specular += light * Specular(n, v, l, f0, roughness, rim);
+            if (detailed && IS_HIDE(cloth.kind))
+                polish += light * Polish(cloth, input.texCoord, shade, v, l);
+            if (materialClass == CLASS_FABRIC && !(detailed && cloth.kind != CLOTH_PLAIN))
                 // The fuzz of the fibers at grazing angles.
                 specular += light * saturate(nDotL) * 0.35 * albedo * pow(1 - nDotV, 3);
         }
@@ -312,6 +338,18 @@ PSOutput Shade(PSInput input, bool front)
         const float fresnel = 0.025 + 0.975 * pow(1 - nDotV, 5);
         specular = access * Studio(reflect(-v, geometric), 0.02) * min(fresnel, 0.35) * lerp(0.25, 1, key);
     }
+    else if (detailed && cloth.kind == CLOTH_METAL)
+    {
+        const float3 lit = diffuse * albedo + specular + access * MetalStudio(color, r, roughness, metallic);
+        specular = lerp(specular, lit / (1 + 0.65 * lit) - diffuse * albedo, metallic);
+    }
+    else if (detailed && IS_HIDE(cloth.kind))
+    {
+        specular += polish;
+        specular *= (1 - 0.81 * shade.x) / (1 + 2.62 * specular);
+    }
+    else if (detailed && cloth.kind != CLOTH_PLAIN)
+        ; // no studio to reflect: only the lights
     else if (materialClass != CLASS_FIBER && materialClass != CLASS_HAIR)
         specular += access * Studio(r, roughness) * EnvironmentBrdf(f0, roughness, nDotV) * horizon * horizon * (metallic > 0.5 ? 1 : 0.6);
 
@@ -326,7 +364,10 @@ PSOutput Shade(PSInput input, bool front)
     }
     else
     {
-        output.color = float4(diffuse * albedo + specular, base.a);
+        float3 light = diffuse * albedo + specular;
+        if (detailed)
+            light = HideInFolds(cloth, light, ambient, input.texCoord, shade);
+        output.color = float4(light, base.a);
         // What blends over the skin covers its diffuse light as well (the pipeline keeps its distance).
         output.diffuse = float4(0, 0, 0, g_AlphaMode == 2 && !g_Draw.solidPass ? base.a : 0);
     }

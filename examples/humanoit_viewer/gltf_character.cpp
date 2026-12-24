@@ -50,8 +50,9 @@ namespace
         float color[4];
         uint16_t joints[4];
         float weights[4];
+        float shade[2]; // how much the garment's folds, and the layers over it, hide from the light
     };
-    static_assert(sizeof(CharacterVertex) == 88, "the input layout of humanoit_viewer.ts");
+    static_assert(sizeof(CharacterVertex) == 96, "the input layout of humanoit_viewer.ts");
 
     struct CharacterDraw
     {
@@ -159,6 +160,15 @@ namespace
     {
         for (cgltf_size i = 0; i < primitive->attributes_count; ++i)
             if (primitive->attributes[i].type == type && primitive->attributes[i].index == index)
+                return primitive->attributes[i].data;
+        return nullptr;
+    }
+
+    // An attribute of the exporter's own, by its name in the file ("_OCCLUSION").
+    const cgltf_accessor* FindOwnAccessor(const cgltf_primitive* primitive, const char* name)
+    {
+        for (cgltf_size i = 0; i < primitive->attributes_count; ++i)
+            if (primitive->attributes[i].name && std::strcmp(primitive->attributes[i].name, name) == 0)
                 return primitive->attributes[i].data;
         return nullptr;
     }
@@ -960,6 +970,10 @@ private:
         const cgltf_accessor* joints = skinned ? FindAccessor(&primitive, cgltf_attribute_type_joints, 0) : nullptr;
         const cgltf_accessor* weights = skinned ? FindAccessor(&primitive, cgltf_attribute_type_weights, 0) : nullptr;
 
+        // Of Humanoit's garments. (Layer contact has the occlusion again before what's its own.)
+        const cgltf_accessor* occlusion = FindOwnAccessor(&primitive, "_OCCLUSION");
+        const cgltf_accessor* layers = FindOwnAccessor(&primitive, "_LAYERCONTACT");
+
         // One set of texture coordinates for the material: the base color's, else the normal map's.
         const cgltf_texture_view* view = nullptr;
         if (primitive.material)
@@ -1001,6 +1015,10 @@ private:
                 cgltf_accessor_read_float(colors, i, v.color, cgltf_num_components(colors->type));
             if (texCoords)
                 cgltf_accessor_read_float(texCoords, i, v.texCoord, 2);
+            if (layers && layers->type == cgltf_type_vec2)
+                cgltf_accessor_read_float(layers, i, v.shade, 2);
+            if (occlusion && occlusion->type == cgltf_type_scalar)
+                cgltf_accessor_read_float(occlusion, i, v.shade, 1);
             if (joints && weights)
             {
                 cgltf_uint joint[4] = {};
