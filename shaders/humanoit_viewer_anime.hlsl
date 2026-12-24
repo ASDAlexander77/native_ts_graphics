@@ -28,6 +28,7 @@
 #include "humanoit_viewer_common.hlsli"
 #include "humanoit_viewer_anime.hlsli"
 #include "humanoit_viewer_cloth.hlsli"
+#include "humanoit_viewer_makeup.hlsli"
 
 float3 SkinColor(float3 guide, float3 eye, float3 base, float contact)
 {
@@ -130,7 +131,7 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
     float alpha = texel.a * g_BaseColor.a * input.color.a;
     if (g_AlphaMode == 0)
         alpha = 1;
-    alpha = ClothCoverage(alpha, texel, input.shade);
+    alpha = ClothCoverage(alpha, texel, input.shade.xy);
     if (g_AlphaMode == 1)
         clip(alpha - g_AlphaCutoff);
     // Hair ends in cut locks, not in wisps.
@@ -160,9 +161,10 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
         const float face = 1 - smoothstep(0.95, 1.25, length(fromHead * float3(1, 0.8, 1)) / g_HeadCenter.w);
         const float3 guide = normalize(lerp(n, radial, 0.86 * face));
         // The skin's tone; what is painted on it stays where the face is.
-        const float3 tone = BlurredColor(uv, 1024) * g_BaseColor.rgb * input.color.rgb;
+        const Paint paint = FindPaint(input.shade, saturate((input.color.a - 0.28) / 0.44));
+        const float3 tone = ColorOver(paint, ColorSkin(paint, BlurredColor(uv, 1024) * g_BaseColor.rgb * input.color.rgb));
         const float contact = (1 - KeyLight(input.world, n, 1.5, input.clip.xy)) * (1 - 0.9 * face) * step(0, dot(n, AnimeKey()));
-        color = SkinColor(guide, eye, lerp(tone, base, lerp(0.045, 0.55, face)), contact);
+        color = SkinColor(guide, eye, lerp(tone, ColorOver(paint, ColorSkin(paint, base)), lerp(0.045, 0.55, face)), contact);
         if (g_SkinTone.w > 0)
         {
             // Around the drawn neck, its colors.
@@ -204,7 +206,7 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
     else
     {
         const float contact = (1 - KeyLight(input.world, n, 1.5, input.clip.xy)) * step(0, dot(n, AnimeKey()));
-        color = MaterialColor(base, n, eye, contact, ClothAccess(input.shade), g_Metallic * mr.b, clamp(g_Roughness * mr.g, 0.05, 1));
+        color = MaterialColor(base, n, eye, contact, ClothAccess(input.shade.xy), g_Metallic * mr.b, clamp(g_Roughness * mr.g, 0.05, 1));
         ink = min(0.24 * color, float3(0.081, 0.041, 0.072));
         stroke *= 0.88;
     }

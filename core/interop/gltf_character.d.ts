@@ -25,8 +25,8 @@ enum GltfCharacterCount {
 @nodrops declare function Donut_LoadGltfCharacter(path: string): GltfCharacterHandle;
 @nodrops declare function Donut_DestroyGltfCharacter(gltfCharacter: GltfCharacterHandle): void;
 @nodrops declare function Donut_GetGltfCharacterCount(gltfCharacter: GltfCharacterHandle, what: GltfCharacterCount): int;
-// Every draw's vertices, 88 bytes each: position and normal (float3), tangent (float4, w 0 for none),
-// texture coordinates (float2), color (float4), joints (ushort4) and weights (float4); and
+// Every draw's vertices, 100 bytes each: position and normal (float3), tangent (float4, w 0 for none),
+// texture coordinates (float2), color (float4), joints (ushort4), weights (float4) and shade (float3); and
 // the 32-bit indices.
 @nodrops declare function Donut_GetGltfCharacterVertices(gltfCharacter: GltfCharacterHandle): Opaque;
 @nodrops declare function Donut_GetGltfCharacterIndices(gltfCharacter: GltfCharacterHandle): Opaque;
@@ -78,6 +78,9 @@ declare function Donut_HasRtxcrHair(): int;
 // and the heights of the upper and lower lid at 33 places from corner to corner.
 @nodrops declare function Donut_FindGltfCharacterEye(gltfCharacter: GltfCharacterHandle, eyeDraw: int, skinDraw: int): boolean;
 @nodrops declare function Donut_CopyGltfCharacterEye(gltfCharacter: GltfCharacterHandle, eye: int, dst: Ref<f32>): void;
+// Before the vertices are uploaded: finds where on the chart of makeup.ts the skin's points are, and the forehead's linear
+// color (3 floats) into tone. False if the character has no eyes with lids to find them by.
+@nodrops declare function Donut_PlaceGltfCharacterMakeup(gltfCharacter: GltfCharacterHandle, tone: Ref<f32>): boolean;
 // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
 // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
 // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v

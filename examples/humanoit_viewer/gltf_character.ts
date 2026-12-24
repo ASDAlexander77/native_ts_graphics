@@ -38,8 +38,8 @@ export class GltfCharacter {
         return Donut_GetGltfCharacterCount(this.handle, what);
     }
 
-    // Every draw's vertices, 88 bytes each: position and normal (float3), tangent (float4, w 0 for none),
-    // texture coordinates (float2), color (float4), joints (ushort4) and weights (float4); and
+    // Every draw's vertices, 100 bytes each: position and normal (float3), tangent (float4, w 0 for none),
+    // texture coordinates (float2), color (float4), joints (ushort4), weights (float4) and shade (float3); and
     // the 32-bit indices.
     getVertices(): Opaque {
         return Donut_GetGltfCharacterVertices(this.handle);
@@ -151,6 +151,12 @@ export class GltfCharacter {
     // and the heights of the upper and lower lid at 33 places from corner to corner.
     copyEye(eye: int, dst: Ref<f32>): void {
         Donut_CopyGltfCharacterEye(this.handle, eye, dst);
+    }
+
+    // Before the vertices are uploaded: finds where on the chart of makeup.ts the skin's points are, and the forehead's linear
+    // color (3 floats) into tone. False if the character has no eyes with lids to find them by.
+    placeMakeup(tone: Ref<f32>): boolean {
+        return Donut_PlaceGltfCharacterMakeup(this.handle, tone);
     }
 
     // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
