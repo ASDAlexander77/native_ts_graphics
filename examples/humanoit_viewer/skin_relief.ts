@@ -64,7 +64,7 @@ function pack(r: int, g: int, b: int, a: int): int {
 
 // Humanoit's random numbers, from 0 to 1.
 @final
-class Dice {
+export class Dice {
     private seed: number;
 
     constructor(seed: number) {

@@ -6160,7 +6160,7 @@ if (HUMANOIT_RTXCR)
     set_source_files_properties(examples/humanoit_viewer/gltf_character.cpp PROPERTIES COMPILE_DEFINITIONS HUMANOIT_WITH_RTXCR)
 endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
-    examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/makeup.ts
+    examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/makeup.ts examples/humanoit_viewer/eye_colors.ts
     examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts
     examples/humanoit_viewer/skin_looks.ts examples/humanoit_viewer/skin_relief.ts
     examples/humanoit_viewer/skin_response.ts examples/humanoit_viewer/texel_levels.ts
@@ -6196,6 +6196,12 @@ add_tslang_example_test(humanoit_viewer SUFFIX wet_eyes ARGS --scene ${HUMANOIT_
     -litMin 6.6 -litMax 7.3)
 add_tslang_example_test(humanoit_viewer SUFFIX wet_eyes_blink ARGS --scene ${HUMANOIT_LIDDED_EYES} -yaw 0 -pitch 0 -eyes still
     -expression eyeBlinkLeft=0.5,eyeBlinkRight=1 -litMin 3.9 -litMax 4.5)
+# The same eyes in other colors: less lit than the plain white ones and full of fibers, brown ones partly as red as the makeup's
+# test looks for, gray ones not.
+add_tslang_example_test(humanoit_viewer SUFFIX eyes_brown ARGS --scene ${HUMANOIT_LIDDED_EYES} -yaw 0 -pitch 0 -eyes still
+    -skinDetail 0 -eyeColor 3 -litMin 3.5 -litMax 4.0 -paintMin 0.05 -paintMax 0.11 -reliefMin 2.1 -reliefMax 2.6)
+add_tslang_example_test(humanoit_viewer SUFFIX eyes_gray ARGS --scene ${HUMANOIT_LIDDED_EYES} -yaw 0 -pitch 0 -eyes still
+    -skinDetail 0 -eyeColor 12 -litMin 3.5 -litMax 4.0 -paintMin 0 -paintMax 0.035 -reliefMin 2.2 -reliefMax 2.8)
 # The drawn head, on a generated body (tools/generate_drawn_body.py) held turned by a clip: it covers less of the frame
 # than the body's own.
 set(HUMANOIT_DRAWN_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/drawn_body.gltf)
