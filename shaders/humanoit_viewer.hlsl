@@ -155,6 +155,7 @@ float StrandLobe(float3 strand, float3 v, float3 l, float power)
 #include "humanoit_viewer_makeup.hlsli"
 #include "humanoit_viewer_skin.hlsli"
 #include "humanoit_viewer_folds.hlsli"
+#include "humanoit_viewer_looks.hlsli"
 
 // --- Character -----------------------------------------------------------------------------------
 
@@ -280,6 +281,10 @@ PSOutput Shade(PSInput input, bool front)
     SkinMotion motion = (SkinMotion)0;
     motion.oil = 1;
     motion.lit = 1;
+    SkinLook look = (SkinLook)0;
+    look.film = 1;
+    look.specular = 1;
+    look.down = 1;
     float3 shine = n; // the normal of what's reflected
     if (materialClass == CLASS_SKIN)
     {
@@ -292,7 +297,14 @@ PSOutput Shade(PSInput input, bool front)
             color *= motion.tint;
             roughness = clamp(roughness + motion.roughness, 0.08, 1);
         }
-        if (g_SkinDetail > 0 || folds)
+        if (g_LookGain.w > 0)
+        {
+            look = LookAtSkin(input.neutral, input.shade, hollow);
+            relief.rise += look.rise;
+            color = saturate(color * look.tint);
+            roughness = clamp(roughness + look.roughness, 0.08, 1);
+        }
+        if (g_SkinDetail > 0 || folds || g_LookGain.w > 0)
         {
             shine = ReliefNormal(relief, n, input.neutral, input.world);
             color *= relief.tint;
@@ -323,9 +335,10 @@ PSOutput Shade(PSInput input, bool front)
 
     // The oil on the skin and the film on the lips, where they're bare; the light goes in through a smoother surface than
     // the one that reflects it.
-    const float oil = lerp(0.3, 0.94, relief.wet) * BareSkin(paint) * motion.oil;
-    const float film = lerp(roughness * 0.6, min(roughness * 0.6, 0.19), relief.wet);
-    if (materialClass == CLASS_SKIN && (g_SkinDetail > 0 || g_FaceDetail.z + g_FaceDetail.w > 0))
+    const float oil = lerp(clamp(0.3 + look.oil, 0, 0.9), 0.94, relief.wet) * BareSkin(paint) * motion.oil;
+    // (How wide the oil's highlight is has nothing to do with how rough a look makes the skin under it.)
+    const float film = lerp(clamp((roughness - look.roughness) * 0.6 * look.film, 0.08, 1), min(roughness * 0.6, 0.19), relief.wet);
+    if (materialClass == CLASS_SKIN && (g_SkinDetail > 0 || g_FaceDetail.z + g_FaceDetail.w > 0 || g_LookGain.w > 0))
         n = normalize(lerp(n, shine, 0.35));
 
     float access;
@@ -374,9 +387,9 @@ PSOutput Shade(PSInput input, bool front)
             if (materialClass == CLASS_SKIN)
             {
                 // Two lobes: the skin's surface, and the oil over it where it's bare.
-                specular += light * (1 + 1.52 * relief.wet) * lerp(Specular(shine, v, l, f0, roughness), Specular(shine, v, l, f0, film), oil);
+                specular += look.specular * light * (1 + 1.52 * relief.wet) * lerp(Specular(shine, v, l, f0, roughness), Specular(shine, v, l, f0, film), oil);
                 diffuse += g_SkinGlow * light * ThroughSkin(input.thickness, geometric, v, l);
-                specular += g_SkinGlow * light * SkinDown(geometric, v, l);
+                specular += g_SkinGlow * look.down * light * SkinDown(geometric, v, l);
             }
             else if (materialClass != CLASS_EYE)
                 specular += light * Specular(n, v, l, f0, roughness, rim);
@@ -417,7 +430,7 @@ PSOutput Shade(PSInput input, bool front)
     else if (detailed && cloth.kind != CLOTH_PLAIN)
         ; // no studio to reflect: only the lights
     else if (materialClass != CLASS_FIBER && materialClass != CLASS_HAIR)
-        specular += access * Studio(r, roughness) * EnvironmentBrdf(f0, roughness, nDotV) * horizon * horizon * (metallic > 0.5 ? 1 : 0.6)
+        specular += look.specular * access * Studio(r, roughness) * EnvironmentBrdf(f0, roughness, nDotV) * horizon * horizon * (metallic > 0.5 ? 1 : 0.6)
             * (1 + 0.94 * relief.wet);
 
     // The mouth hides the studio from the teeth: what the key light doesn't reach reflects little.

@@ -66,4 +66,15 @@ cbuffer c_Frame : register(b0)
     float4 g_FaceUpper[2];
     float4 g_FaceLower[2];
     float4 g_FaceDetail;
+    // How the skin looks other than its maps (skin_looks.ts, humanoit_viewer_looks.hlsli), as differences but for the gains
+    // and the freckles: what its color is times, and whether there's any; how dense, large and dark freckles are, and how dense
+    // on the body; more spots, pigment by the sun, mottling and flush; darker under the eyes, fine lines, dryness and roughness;
+    // oil, oil on the forehead and nose, sweat, and the width of the oil's highlight (times); the reflections and the down
+    // (times), how high the eyes' corners are in the model's own pose, and metres of Humanoit's a unit of it is (0: no eyes).
+    float4 g_LookGain;
+    float4 g_LookFreckles;
+    float4 g_LookColor;
+    float4 g_LookWear;
+    float4 g_LookOil;
+    float4 g_LookShine;
 };

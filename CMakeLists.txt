@@ -6130,6 +6130,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_folds.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_hair.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_looks.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_makeup.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_post.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_skin.hlsli
@@ -6161,7 +6162,8 @@ endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
     examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/makeup.ts
     examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts
-    examples/humanoit_viewer/skin_relief.ts examples/humanoit_viewer/skin_response.ts examples/humanoit_viewer/texel_levels.ts
+    examples/humanoit_viewer/skin_looks.ts examples/humanoit_viewer/skin_relief.ts
+    examples/humanoit_viewer/skin_response.ts examples/humanoit_viewer/texel_levels.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
     examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
     examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
@@ -6260,6 +6262,11 @@ add_tslang_example_test(humanoit_viewer SUFFIX skin_detail ARGS --scene ${HUMANO
     -reliefMin 7 -reliefMax 14)
 add_tslang_example_test(humanoit_viewer SUFFIX plain_skin ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
     -skinDetail 0 -reliefMin 0.5 -reliefMax 3)
+# Another look of the skin on the same face: a light tone, by how much of the frame is lit, with freckles, by how uneven it is.
+add_tslang_example_test(humanoit_viewer SUFFIX skin_tone ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
+    -skinDetail 0 -skinTone 3 -litMin 56.5 -litMax 58.5 -reliefMin 0.5 -reliefMax 3)
+add_tslang_example_test(humanoit_viewer SUFFIX skin_freckles ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
+    -skinDetail 0 -skinTone 3 -skin freckled -litMin 56.5 -litMax 58.5 -reliefMin 6 -reliefMax 7.5)
 # The light through thin skin: a plate 2 mm thick gets as red as the makeup's test looks for, one 40 mm thick doesn't.
 set(HUMANOIT_THIN_SKIN ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/thin_skin.gltf)
 add_tslang_example_test(humanoit_viewer SUFFIX skin_glow ARGS --scene ${HUMANOIT_THIN_SKIN} -yaw 0 -pitch 0 -skinDetail 0
