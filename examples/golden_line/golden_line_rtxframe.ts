@@ -602,12 +602,13 @@ export class RtxFrame {
      * visibility) and the lighting and reflection rays' light (ReBLUR's, or with -rtxReblur 0 the raw light). From the
      * scene's depth (reversed) and motion (render pixels, previous minus current, unjittered), the view (Donut's
      * row-vector worldToView and unjittered viewToClip, about the floating origin at originZ), the jitter and reset (no
-     * history), the frame's index; denoisingRange: past it nothing is denoised (the camera's far plane). color and
-     * depth are the same textures every frame until the targets are made again. Throws if NRD can't run.
+     * history), the frame's index and the scene's milliseconds since the last one; denoisingRange: past it nothing is
+     * denoised (the camera's far plane). color and depth are the same textures every frame until the targets are made
+     * again. Throws if NRD can't run.
      */
     denoise(commandList: CommandList, color: TextureHandle, depth: TextureHandle, motion: TextureHandle, worldToView: f32[],
-        viewToClip: f32[], jitterX: number, jitterY: number, reset: boolean, frame: int, denoisingRange: number, originZ: number,
-        profile: GpuProfile | null) {
+        viewToClip: f32[], jitterX: number, jitterY: number, reset: boolean, frame: int, frameMilliseconds: number, denoisingRange: number,
+        originZ: number, profile: GpuProfile | null) {
         const app = this.app;
         const composite = this.compositeTarget;
         const direct = this.directTexture;
@@ -676,7 +677,7 @@ export class RtxFrame {
             }
             this.nrdOriginZ = originZ;
             denoiser.setCommon(Ref(worldToView[0]), Ref(viewToClip[0]), jitterX, jitterY, this.renderWidth, this.renderHeight, frame,
-                reset ? 1 : 0, denoisingRange);
+                reset ? 1 : 0, denoisingRange, frameMilliseconds);
             denoiser.setSigma(this.sun[0], this.sun[1], this.sun[2]);
             denoiser.setResource(NRD_IN_MV, motion);
             denoiser.setResource(NRD_IN_NORMAL_ROUGHNESS, normalRoughness);

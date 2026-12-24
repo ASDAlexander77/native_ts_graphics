@@ -340,11 +340,12 @@ extern "C"
     }
 
     // The frame's view: worldToView and viewToClip (Donut's row-vector matrices, 16 floats; the projection without
-    // the jitter), the jitter (render pixels) the scene was drawn with, the render size, the frame's index, reset (no
-    // history) and the distance past which nothing is denoised. The previous frame's are kept here. The motion
+    // the jitter), the jitter (render pixels) the scene was drawn with, the render size, the frame's index (one more every
+    // frame), reset (no history), the distance past which nothing is denoised and the scene's milliseconds since the
+    // last frame (NRD weighs the motion by them; 0: the wall clock's). The previous frame's are kept here. The motion
     // NRD reads (IN_MV) is in render pixels, previous minus current.
     DONUT_API void Donut_SetNrdCommon(Nrd* n, float* worldToView, float* viewToClip, double jitterX, double jitterY,
-        int width, int height, int frameIndex, int reset, double denoisingRange)
+        int width, int height, int frameIndex, int reset, double denoisingRange, double frameMilliseconds)
     {
         nrd::CommonSettings& c = n->common;
         // (NRD's matrices are column-major with column vectors, which is Donut's row-major with row vectors)
@@ -366,6 +367,7 @@ extern "C"
         c.resourceSize[1] = c.resourceSizePrev[1] = c.rectSize[1] = c.rectSizePrev[1] = h;
         c.denoisingRange = float(denoisingRange);
         c.frameIndex = uint32_t(frameIndex);
+        c.timeDeltaBetweenFrames = float(frameMilliseconds);
         c.accumulationMode = reset ? nrd::AccumulationMode::CLEAR_AND_RESTART : nrd::AccumulationMode::CONTINUE;
         c.isMotionVectorInWorldSpace = false;
         c.isHistoryConfidenceAvailable = false;
@@ -523,7 +525,7 @@ extern "C"
     DONUT_API void Donut_DestroyNrd(Nrd* n) {}
     DONUT_API const char* Donut_GetNrdVersion(Nrd* n) { return ""; }
     DONUT_API int Donut_ResizeNrd(Nrd* n, int width, int height) { return 0; }
-    DONUT_API void Donut_SetNrdCommon(Nrd* n, float* worldToView, float* viewToClip, double jitterX, double jitterY, int width, int height, int frameIndex, int reset, double denoisingRange) {}
+    DONUT_API void Donut_SetNrdCommon(Nrd* n, float* worldToView, float* viewToClip, double jitterX, double jitterY, int width, int height, int frameIndex, int reset, double denoisingRange, double frameMilliseconds) {}
     DONUT_API void Donut_SetNrdSigma(Nrd* n, double lightX, double lightY, double lightZ) {}
     DONUT_API void Donut_SetNrdReblur(Nrd* n, double hitA, double hitB, double hitC) {}
     DONUT_API void Donut_ShiftNrdOrigin(Nrd* n, double x, double y, double z) {}

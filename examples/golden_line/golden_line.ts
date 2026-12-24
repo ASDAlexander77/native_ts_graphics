@@ -424,10 +424,10 @@ namespace GoldenLine {
 
     // -rtx -test of the opening take on the portable path, -rtxView 7 (ReBLUR's history length, the shorter of the
     // diffuse and specular, 30 frames white): the coach's shaded side (RTX_BOUNCE_BOX: the train, riding with the chase
-    // camera) keeps a history of at least RTX_REBLUR_HISTORY_MIN frames: 16.8-16.9 with the motion's view Z change (under
-    // 0.1 with 2D motion, its history restarting every frame), 16.9-17.0 over a floating origin's step late in the run
-    // (-base 2040: 3.0-3.1 without the rebase passed to NRD), both APIs; the ballast beside the line (RTX_BALLAST_BAND,
-    // static, about 19-20) for the log
+    // camera) keeps a history of at least RTX_REBLUR_HISTORY_MIN frames: 13.5 with the motion's view Z change (under 0.1
+    // with 2D motion, its history restarting every frame), 12.3 over a floating origin's step late in the run (-base
+    // 2040: 3.0-3.1 without the rebase passed to NRD), both APIs; about 4 if NRD times the frames by the wall clock, which
+    // the run is faster than; the ballast beside the line (RTX_BALLAST_BAND, static, about 20-21) for the log
     const RTX_REBLUR_HISTORY_MIN = 8.0;
     const RTX_BALLAST_BAND: int[] = [250, 540, 200, 20];
 
@@ -2684,8 +2684,11 @@ namespace GoldenLine {
                         if (profile) {
                             profile.begin(commandList, PROFILE_DENOISE);
                         }
+                        // (the scene's time, not the wall clock's: -test's frames take less; a still's is none, NRD then
+                        // gets a 60 Hz frame)
+                        const frameMilliseconds = this.lastDt > 0.0 ? this.lastDt * 1000.0 : 1000.0 / 60.0;
                         evaluator.denoise(commandList, hdr, guideDepth, guideMotion, this.rtxWorldToView, this.rtxViewToClip, jitterX, jitterY,
-                            reset, frame, Z_FAR, originZ, profile);
+                            reset, this.app.getFrameIndex(), frameMilliseconds, Z_FAR, originZ, profile);
                         if (profile) {
                             profile.end(commandList, PROFILE_DENOISE);
                         }

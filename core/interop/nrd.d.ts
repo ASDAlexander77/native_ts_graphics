@@ -15,10 +15,11 @@
 // The pool textures at a new size (the GPU idled; the history starts over). 1 if made.
 @nodrops declare function Donut_ResizeNrd(nrd: NrdHandle, width: int, height: int): int;
 // The frame's view: worldToView and the unjittered viewToClip (16 floats each, Donut's row-vector matrices), the
-// jitter the scene was drawn with (render pixels), the render size, the frame's index, reset (no history: 1) and the
-// distance past which nothing is denoised. NRD's motion (IN_MV) is in render pixels, previous minus current.
+// jitter the scene was drawn with (render pixels), the render size, the frame's index (one more every frame), reset (no
+// history: 1), the distance past which nothing is denoised and the scene's milliseconds since the last frame (NRD weighs
+// the motion by them; 0: the wall clock's). NRD's motion (IN_MV) is in render pixels, previous minus current.
 @nodrops declare function Donut_SetNrdCommon(nrd: NrdHandle, worldToView: Ref<f32>, viewToClip: Ref<f32>, jitterX: number,
-    jitterY: number, width: int, height: int, frameIndex: int, reset: int, denoisingRange: number): void;
+    jitterY: number, width: int, height: int, frameIndex: int, reset: int, denoisingRange: number, frameMilliseconds: number): void;
 // SIGMA's light: the direction to the sun (world).
 @nodrops declare function Donut_SetNrdSigma(nrd: NrdHandle, lightX: number, lightY: number, lightZ: number): void;
 // ReBLUR's hit distance normalization (ReblurSettings::hitDistanceParameters A, B, C), the same the caller's
