@@ -6132,6 +6132,28 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_strands.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
 )
+# The fine strands lit by the far-field hair BCSDF of a checkout of NVIDIA's RTXCR (-rtxcrHair): only its headers are
+# used, in place, so a checkout named here doesn't bring in what RTXCR_DIR does (NVAPI, NRD). RTXCR_DIR's by default.
+set(HUMANOIT_RTXCR_DIR "" CACHE PATH "RTXCR checkout for humanoit_viewer's -rtxcrHair (RTXCR_DIR if empty)")
+set(HUMANOIT_RTXCR "${HUMANOIT_RTXCR_DIR}")
+if (NOT HUMANOIT_RTXCR)
+    set(HUMANOIT_RTXCR "${RTXCR_DIR}")
+endif()
+if (HUMANOIT_RTXCR)
+    donut_compile_shaders(
+        TARGET humanoit_viewer_rtxcr_shaders
+        PROJECT_NAME "Humanoit Viewer RTXCR Hair"
+        CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_rtxcr.cfg
+        SOURCES
+            ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_rtxcr.hlsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_strands.hlsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
+        INCLUDES ${HUMANOIT_RTXCR}/libraries/rtxcr/material/shaders/include
+        DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer/dxil
+        SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer/spirv
+    )
+    set_source_files_properties(examples/humanoit_viewer/gltf_character.cpp PROPERTIES COMPILE_DEFINITIONS HUMANOIT_WITH_RTXCR)
+endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
     examples/humanoit_viewer/idle_motion.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
@@ -6141,6 +6163,9 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/hair_strands.ts examples/humanoit_viewer/hair_motion.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
+if (HUMANOIT_RTXCR)
+    add_dependencies(humanoit_viewer humanoit_viewer_rtxcr_shaders)
+endif()
 add_tslang_example_test(humanoit_viewer)
 add_tslang_example_test(humanoit_viewer SUFFIX resize ARGS -resizeAt 10)
 add_tslang_example_test(humanoit_viewer SUFFIX ui ARGS -ui)
@@ -6186,6 +6211,11 @@ add_tslang_example_test(humanoit_viewer SUFFIX fine_hair_sways ARGS --scene ${HU
     -warmUp 1 -breeze 1 -swingMin 40 -swingMax 160 -litMin 35.5 -litMax 39)
 add_tslang_example_test(humanoit_viewer SUFFIX solid_hair_sways ARGS --scene ${HUMANOIT_DRAWN_HAIR} -view anime -face -yaw 60
     -pitch 0 -warmUp 1 -breeze 1 -swingMin 40 -swingMax 160 -litMin 40.8 -litMax 44)
+if (HUMANOIT_RTXCR)
+    # Lit from behind, where RTXCR's formula lets more light through the hair (30% without it).
+    add_tslang_example_test(humanoit_viewer SUFFIX rtxcr_hair ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
+        -lightAngle 180 -rtxcrHair -litMin 38.5 -litMax 41)
+endif()
 # The idle motion, on a figure of boxes (tools/generate_idle_body.py): its bright arms hang, seen from the side, and stay
 # out to the sides, a third as large from there, without it.
 set(HUMANOIT_IDLE_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/idle_body.gltf)

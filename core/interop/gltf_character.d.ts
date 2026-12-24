@@ -66,6 +66,8 @@ enum GltfCharacterCount {
 // from behind to the character's right, front and left, by 96 latitudes from below, a float each. The surface is as
 // skinned by palette's matrices from firstJoint on, and hairMatrix is the one there that takes the space to theirs.
 @nodrops declare function Donut_CopyGltfCharacterScalp(gltfCharacter: GltfCharacterHandle, draw: int, palette: Ref<f32>, firstJoint: int, hairMatrix: int, dst: Ref<f32>): void;
+// Non-zero if the build has the shader that lights the hair with RTXCR's formula (HUMANOIT_RTXCR_DIR).
+declare function Donut_HasRtxcrHair(): int;
 // How far the body and its clothes, without head and arms, are out from an upright axis: 96 longitudes, from behind to
 // the character's right, front and left, by 80 heights from 0.8 to 1.56, a float each (0: nothing there); then the
 // axis' x and z. The skins' matrices follow each other in palette.

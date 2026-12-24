@@ -59,6 +59,13 @@ float3 Secondary(float3 light, float3 strand, float3 n, float3 v, float3 color, 
         + sqrt(color) * peak.y * change * change * 0.75);
 }
 
+// A strand's color there: its own shade of the hair's, darker at the root, lighter at the tip.
+float3 StrandPigment(float3 dye, float shade, float along, float arc)
+{
+    const float root = 1 - g_HairFinish.y * 0.48 * (1 - smoothstep(0, 0.034, arc));
+    return dye * root * shade * (1 + 0.16 * g_HairFinish.z * smoothstep(0.42, 1, along));
+}
+
 // A lamp's light; the strands take it without the skin's 1 / pi.
 float3 Lamp(int i)
 {
@@ -96,8 +103,7 @@ float3 ShadeStrand(float3 rest, float3 strand, float3 v, float3 dye, float shade
     const float3 lobes = exp2(-0.72135 * theta * theta);
     const float wrap = clamp(0.49 + 0.61 * dot(n, l), 0.02, 1);
     const float outer = saturate(dot(n, v));
-    const float root = 1 - g_HairFinish.y * 0.48 * (1 - smoothstep(0, 0.034, arc));
-    const float3 pigment = dye * root * shade * (1 + 0.16 * g_HairFinish.z * smoothstep(0.42, 1, along));
+    const float3 pigment = StrandPigment(dye, shade, along, arc);
     const float3 pale = sqrt(pigment);
 
     const float rim = 0.034 + 0.118 * pow(1 - outer, 1.4);
@@ -124,6 +130,13 @@ float3 ShadeStrand(float3 rest, float3 strand, float3 v, float3 dye, float shade
     gain = min(gain, y / max(1e-6, y - min(light.r, min(light.g, light.b))));
     return max(0, y + (light - y) * gain);
 }
+
+// humanoit_viewer_rtxcr.hlsl has another formula.
+#ifndef SHADE_STRAND
+#define SHADE_STRAND ShadeStrand
+#else
+float3 SHADE_STRAND(float3 rest, float3 strand, float3 v, float3 dye, float shade, float along, float arc);
+#endif
 
 StrandPSInput strand_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
@@ -175,7 +188,7 @@ StrandPSInput strand_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID
         dye = 0.4;
     StrandPSInput output;
     output.clip = mul(float4(world, 1), g_ViewProj);
-    output.color = float4(ShadeStrand(rest, tangent, v, dye, strand.x, arc / total, arc) * g_HairStyle.w, fade);
+    output.color = float4(SHADE_STRAND(rest, tangent, v, dye, strand.x, arc / total, arc) * g_HairStyle.w, fade);
     output.across = float2(side * edge, radius * pixels);
     return output;
 }

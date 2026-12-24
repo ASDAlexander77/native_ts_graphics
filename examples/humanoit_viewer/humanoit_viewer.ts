@@ -31,8 +31,9 @@ import { FINE_STRANDS, HairStrands } from "./hair_strands";
 // (character_face.ts), blended on the CPU into a second vertex stream; the eyes glance around or follow the cursor
 // by them (character_eyes.ts). The anime look (-view anime) has Humanoit's drawn head in place of the character's own
 // (drawn_head.ts), which isn't in the files either, and the hair cards as solid locks (hair_locks.ts); the realistic one
-// takes them apart into fine strands (hair_strands.ts), blended over the image as its colors. Both swing (hair_motion.ts). Materials are told
-// apart by the names Humanoit gives them.
+// takes them apart into fine strands (hair_strands.ts), blended over the image as its colors, and lit as Humanoit does or,
+// in builds with a checkout of NVIDIA's RTXCR, by its hair BCSDF (humanoit_viewer_rtxcr.hlsl). Both swing
+// (hair_motion.ts). Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -282,6 +283,8 @@ namespace HumanoitViewer {
         solidHair = true;
         // The realistic look with the hair as fine strands.
         fineHair = true;
+        // The strands lit by RTXCR's formula, not Humanoit's.
+        rtxcrHair = false;
         // Whether the locks and the strands move, and the breeze they do in.
         hairSways = true;
         breeze = 0.25;
@@ -464,6 +467,9 @@ namespace HumanoitViewer {
         private strandVS: ShaderHandle;
         private strandPS: ShaderHandle;
         private strandPipeline: GraphicsPipelineHandle;
+        // The same lit by RTXCR's formula, in builds that have it.
+        private rtxcrStrandVS: ShaderHandle;
+        private rtxcrStrandPipeline: GraphicsPipelineHandle;
         private fiberPS: ShaderHandle;
         private fiberPipeline: GraphicsPipelineHandle;
         private strandFramebuffer: FramebufferHandle;
@@ -576,6 +582,12 @@ namespace HumanoitViewer {
                 || !this.drawnPS[1] || !this.drawnPS[2] || !this.hairVS[0] || !this.hairVS[1] || !this.hairPS[0] || !this.hairPS[1]
                 || !this.strandVS || !this.strandPS || !this.fiberPS) {
                 return false;
+            }
+            if (GltfCharacter.hasRtxcrHair()) {
+                this.rtxcrStrandVS = this.app.createShader("humanoit_viewer_rtxcr.hlsl", "strand_vs", ShaderType.Vertex);
+                if (!this.rtxcrStrandVS) {
+                    return false;
+                }
             }
 
             const character = GltfCharacter.load(scenePath);
@@ -1286,14 +1298,10 @@ namespace HumanoitViewer {
             }
 
             // Over each other, their colors already times their share.
-            const strands = GraphicsPipelineDesc.create(this.strandVS, this.strandPS);
-            strands.addBindingLayout(this.strandLayout);
-            strands.setDepthState(1, 0, ComparisonFunc.Greater);
-            strands.setDepthClip(true);
-            strands.setRasterState(CullMode.None, FillMode.Solid, 1);
-            strands.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add,
-                BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
-            this.strandPipeline = this.own(this.app.createGraphicsPipelineFromDesc(strands, this.strandFramebuffer));
+            this.strandPipeline = this.createStrandPipeline(this.strandVS);
+            if (GltfCharacter.hasRtxcrHair()) {
+                this.rtxcrStrandPipeline = this.createStrandPipeline(this.rtxcrStrandVS);
+            }
             const fibers = GraphicsPipelineDesc.create(this.characterVS, this.fiberPS);
             fibers.setInputLayout(this.inputLayout);
             fibers.addBindingLayout(this.characterLayout);
@@ -1666,6 +1674,17 @@ namespace HumanoitViewer {
             return this.drawsStrands() ? 1000.0 * this.cardMotion[0].farthest() : 0.0;
         }
 
+        private createStrandPipeline(vertexShader: ShaderHandle): GraphicsPipelineHandle {
+            const strands = GraphicsPipelineDesc.create(vertexShader, this.strandPS);
+            strands.addBindingLayout(this.strandLayout);
+            strands.setDepthState(1, 0, ComparisonFunc.Greater);
+            strands.setDepthClip(true);
+            strands.setRasterState(CullMode.None, FillMode.Solid, 1);
+            strands.setBlendState(true, BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add,
+                BlendFactor.One, BlendFactor.InvSrcAlpha, BlendOp.Add);
+            return this.own(this.app.createGraphicsPipelineFromDesc(strands, this.strandFramebuffer));
+        }
+
         private moveHair(commandList: CommandList, motion: HairMotion, offsets: BufferHandle, seconds: number) {
             if (this.settings.hairSways) {
                 motion.update(this.rig, seconds, this.settings.breeze);
@@ -1751,7 +1770,8 @@ namespace HumanoitViewer {
                 commandList.clearTextureFloat(this.msStrands, 0.0, 0.0, 0.0, 0.0);
                 this.drawCharacter(frame, DrawPass.Fibers, this.strandFramebuffer, false);
                 if (this.drawsStrands()) {
-                    frame.beginDrawToFramebuffer(this.strandPipeline, this.strandFramebuffer);
+                    frame.beginDrawToFramebuffer(this.settings.rtxcrHair ? this.rtxcrStrandPipeline : this.strandPipeline,
+                        this.strandFramebuffer);
                     frame.drawAddBindingSet(this.strandSet);
                     frame.drawSetIndexBuffer(this.strandIndices);
                     frame.drawIndexedInstanced(SPAN_INDICES, this.strands[0].spanCount);
@@ -1841,6 +1861,9 @@ namespace HumanoitViewer {
             } else {
                 if (this.viewer.hasFineHair()) {
                     s.fineHair = ImGui.checkbox("Fine strands", s.fineHair);
+                    if (GltfCharacter.hasRtxcrHair() && s.fineHair) {
+                        s.rtxcrHair = ImGui.checkbox("RTXCR hair light", s.rtxcrHair);
+                    }
                 }
                 s.scattering = ImGui.sliderFloat("Skin scattering", s.scattering, 0.0, 3.0);
             }
@@ -1921,6 +1944,10 @@ namespace HumanoitViewer {
         ownHead = false;
         // -hairCards: the hair cards as they are, made neither into fine strands nor, in the anime look, into solid locks.
         hairCards = false;
+        // -lightAngle <degrees>: turns the lights around the character, 180 for the key light behind it.
+        lightAngle = NO_ANGLE;
+        // -rtxcrHair: the fine strands lit by RTXCR's formula, in builds with HUMANOIT_RTXCR_DIR.
+        rtxcrHair = false;
         // -yaw, -pitch <degrees>: turns the camera around the character, from the front.
         yaw = NO_ANGLE;
         pitch = NO_ANGLE;
@@ -1959,6 +1986,8 @@ namespace HumanoitViewer {
             this.breeze = parseFloat(this.optionValue("-breeze", "-1.0"));
             this.ownHead = this.hasFlag("-ownHead");
             this.hairCards = this.hasFlag("-hairCards");
+            this.rtxcrHair = this.hasFlag("-rtxcrHair");
+            this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
             this.pitch = parseFloat(this.optionValue("-pitch", `${NO_ANGLE}`));
             this.expression = this.optionValue("-expression", "");
@@ -2007,7 +2036,16 @@ namespace HumanoitViewer {
         settings.drawnHead = !args.ownHead;
         settings.solidHair = !args.hairCards;
         settings.fineHair = !args.hairCards;
+        settings.rtxcrHair = args.rtxcrHair;
+        if (args.rtxcrHair && !GltfCharacter.hasRtxcrHair()) {
+            console.log("This build has no RTXCR hair: configure it with HUMANOIT_RTXCR_DIR (CMakeLists.txt)");
+            app.destroy();
+            return 1;
+        }
         settings.lightHeight = args.lightHeight;
+        if (args.lightAngle != NO_ANGLE) {
+            settings.lightAngle = args.lightAngle;
+        }
         settings.eyeMode = args.eyeMode;
         settings.idle = !args.still;
         settings.warmUp = args.warmUp;

@@ -1858,6 +1858,15 @@ extern "C"
         c->ScalpRadii(c->draws[size_t(draw)], palette, firstJoint, hairMatrix, dst);
     }
 
+    DONUT_API int Donut_HasRtxcrHair()
+    {
+#ifdef HUMANOIT_WITH_RTXCR
+        return 1;
+#else
+        return 0;
+#endif
+    }
+
     DONUT_API void Donut_CopyGltfCharacterTorso(GltfCharacter* c, const float* palette, float* dst)
     {
         c->TorsoRadii(palette, dst);
