@@ -32,7 +32,8 @@ cbuffer c_Material : register(b1)
     int g_Class;
     int g_HasNormalMap;
     int g_AlphaMode; // 0 opaque, 1 mask, 2 blend
-    int3 g_MaterialPadding;
+    int g_Cloth;     // what a garment is made of (humanoit_viewer_cloth.hlsli)
+    int2 g_MaterialPadding;
     // Of the base color, metallic-roughness, normal and anisotropy maps' coordinates: two rows (x, y, offset) each.
     float4 g_MapTransforms[8];
 };
@@ -77,6 +78,8 @@ struct VSInput
     float4 color : COLOR;
     uint4 joints : JOINTS;
     float4 weights : WEIGHTS;
+    // How much the garment's folds, and the layers over it, hide from the light.
+    float2 shade : SHADE;
     // What the expressions add.
     float3 morphPosition : MORPHPOSITION;
     float3 morphNormal : MORPHNORMAL;
@@ -91,6 +94,7 @@ struct PSInput
     float2 texCoord : TEXCOORD;
     float4 color : COLOR;
     float3 rest : REST;         // the position before the skeleton moves it
+    float2 shade : SHADE;
     // An eye's right and front.
     nointerpolation float3 eyeRight : EYERIGHT;
     nointerpolation float3 eyeFront : EYEFRONT;

@@ -27,6 +27,7 @@
 
 #include "humanoit_viewer_common.hlsli"
 #include "humanoit_viewer_anime.hlsli"
+#include "humanoit_viewer_cloth.hlsli"
 
 float3 SkinColor(float3 guide, float3 eye, float3 base, float contact)
 {
@@ -53,11 +54,12 @@ float3 SkinColor(float3 guide, float3 eye, float3 base, float contact)
     return lerp(color, float3(1, 0.975, 0.94), highlight * ANIME_HIGHLIGHT * 0.32);
 }
 
-float3 MaterialColor(float3 base, float3 n, float3 eye, float contact, float metal, float roughness)
+// access: the share of the light the folds let through.
+float3 MaterialColor(float3 base, float3 n, float3 eye, float contact, float access, float metal, float roughness)
 {
     const float k = dot(n, AnimeKey());
     const float r = 0.83 * dot(n, AnimeCounter());
-    const float level = lerp(k, r, smoothstep(-0.12, 0.12, r - k)) - 0.3 * contact;
+    const float level = lerp(k, r, smoothstep(-0.12, 0.12, r - k)) - 0.3 * contact - 0.16 * (1 - access);
     float edge = max(0.004 + 0.26 * ANIME_SOFTNESS * ANIME_SOFTNESS, min(0.21, 0.62 * fwidth(level)));
     const float middle = 1 - smoothstep(0.41 - edge, 0.41 + edge, level);
     const float deep = 1 - smoothstep(0.04 - edge, 0.04 + edge, level);
@@ -68,7 +70,7 @@ float3 MaterialColor(float3 base, float3 n, float3 eye, float contact, float met
     const float3 tint = lerp(float3(0.36, 0.40, 0.66), float3(0.63, 0.32, 0.40), ANIME_WARMTH) * (1 - 0.30 * dark);
     float3 light = base * float3(1.08, 1.096, 1.16) + float3(0.02, 0.018, 0.028) * dark;
     light *= 1 + 0.14 * dark * smoothstep(0.6, 0.88, level);
-    float3 day = Palette(light, tint, shade);
+    float3 day = Palette(light, tint, shade) * (1 - (1 - access) * (0.17 + 0.33 * ANIME_DETAIL_INK));
 
     // Enamel and hardware reflect in a step; fabric hardly.
     const float spec = dot(n, normalize(eye + AnimeKey()));
@@ -78,11 +80,11 @@ float3 MaterialColor(float3 base, float3 n, float3 eye, float contact, float met
     const float shine = smoothstep(boundary - edge, boundary + edge, spec) * smoothstep(-0.05, 0.3, k);
     const float polished = max(metal, 1 - smoothstep(0.10, 0.53, roughness));
     const float3 dielectric = lerp(0.38, 0.08 + 1.2 * light, satin);
-    day += ANIME_HIGHLIGHT * shine * lerp(0.29 * light, lerp(dielectric, 0.45 + base, metal), polished);
+    day += ANIME_HIGHLIGHT * shine * access * lerp(0.29 * light, lerp(dielectric, 0.45 + base, metal), polished);
     const float panel = dot(reflect(-eye, n), normalize(float3(0.45, 1, 0.25)));
     const float strip = 1 - smoothstep(0.09, 0.20, abs(panel + 0.33));
     const float3 silver = base * lerp(float3(0.12, 0.10, 0.16), 1.14, max(strip, smoothstep(0.09, 0.19, panel)));
-    return lerp(day, silver + ANIME_HIGHLIGHT * 0.78 * shine, metal * (1 - smoothstep(0.13, 0.75, roughness)) * 0.93);
+    return lerp(day, silver * access + ANIME_HIGHLIGHT * 0.78 * shine, metal * (1 - smoothstep(0.13, 0.75, roughness)) * 0.93);
 }
 
 // Hair as one mass: lit as the head's ball, its strands left as flat locks, with a ring of light around the crown.
@@ -124,10 +126,11 @@ float3 BlurredColor(float2 uv, float size)
 PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
 {
     const float2 uv = MapUV(MAP_BASE_COLOR, input.texCoord);
-    const float4 texel = t_BaseColor.Sample(s_Surface, uv);
+    const float4 texel = ClothTexel(input.texCoord);
     float alpha = texel.a * g_BaseColor.a * input.color.a;
     if (g_AlphaMode == 0)
         alpha = 1;
+    alpha = ClothCoverage(alpha, texel, input.shade);
     if (g_AlphaMode == 1)
         clip(alpha - g_AlphaCutoff);
     // Hair ends in cut locks, not in wisps.
@@ -201,7 +204,7 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
     else
     {
         const float contact = (1 - KeyLight(input.world, n, 1.5, input.clip.xy)) * step(0, dot(n, AnimeKey()));
-        color = MaterialColor(base, n, eye, contact, g_Metallic * mr.b, clamp(g_Roughness * mr.g, 0.05, 1));
+        color = MaterialColor(base, n, eye, contact, ClothAccess(input.shade), g_Metallic * mr.b, clamp(g_Roughness * mr.g, 0.05, 1));
         ink = min(0.24 * color, float3(0.081, 0.041, 0.072));
         stroke *= 0.88;
     }

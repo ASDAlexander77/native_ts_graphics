@@ -6123,6 +6123,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_anime.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_anime.hlsli
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_cloth.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_common.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_drawn.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_eyes.hlsli
@@ -6223,6 +6224,13 @@ add_tslang_example_test(humanoit_viewer SUFFIX idle ARGS --scene ${HUMANOIT_IDLE
     -litMin 1.0 -litMax 1.4)
 add_tslang_example_test(humanoit_viewer SUFFIX still ARGS --scene ${HUMANOIT_IDLE_BODY} -yaw 90 -pitch 0 -still
     -litMin 0.4 -litMax 0.6)
+# The garments' materials, on panels of them (tools/generate_cloth_panels.py): the light cloth darkens in its folds and under
+# another layer, and the metal reflects a soft box.
+set(HUMANOIT_CLOTH_PANELS ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/cloth_panels.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX cloth ARGS --scene ${HUMANOIT_CLOTH_PANELS} -yaw 0 -pitch 0
+    -litMin 14.5 -litMax 16.5)
+add_tslang_example_test(humanoit_viewer SUFFIX plain_cloth ARGS --scene ${HUMANOIT_CLOTH_PANELS} -yaw 0 -pitch 0 -plainCloth
+    -litMin 25.3 -litMax 27.3)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     # (Fails for exports without expressions.)

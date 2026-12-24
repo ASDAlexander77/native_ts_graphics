@@ -27,7 +27,7 @@ import { FINE_STRANDS, HairStrands } from "./hair_strands";
 // the files, so the viewer has its own: skin whose diffuse light, drawn to a target of its own, scatters under
 // the surface (Separable SSS), Humanoit's eyes under a wet cornea (humanoit_viewer_eyes.hlsli), brows and lashes over
 // the finished skin, hair (other exports' cards have a highlight along the strands, from their anisotropy map), and
-// fabric. The files' morph targets are its facial expressions
+// garments with their yarns, leather and metal and the shade of their folds (humanoit_viewer_cloth.hlsli). The files' morph targets are its facial expressions
 // (character_face.ts), blended on the CPU into a second vertex stream; the eyes glance around or follow the cursor
 // by them (character_eyes.ts). The anime look (-view anime) has Humanoit's drawn head in place of the character's own
 // (drawn_head.ts), which isn't in the files either, and the hair cards as solid locks (hair_locks.ts); the realistic one
@@ -50,7 +50,7 @@ namespace HumanoitViewer {
     const SAMPLE_COUNT = 4;
     const SHADOW_MAP_SIZE = 4096;
     const COLOR_FORMAT = Format.RGBA16_FLOAT;
-    const VERTEX_SIZE = 88;
+    const VERTEX_SIZE = 96;
     // What the expressions add to a vertex: position and normal.
     const MORPH_SIZE = 24;
     const MATRIX_SIZE = 64;
@@ -70,6 +70,7 @@ namespace HumanoitViewer {
     const FRAME_BACKDROP_EDGE = 100;
     const FRAME_FOCUS = 104;
     const FRAME_VIEW_MODE = 108;
+    const FRAME_CLOTH_DETAIL = 109;
     const FRAME_VIEW_RIGHT = 112;
     const FRAME_VIEW_UP = 116;
     const FRAME_HEAD_CENTER = 120;
@@ -127,6 +128,18 @@ namespace HumanoitViewer {
         Fabric = 5,
         Teeth = 6,
         Lash = 7
+    }
+
+    // What a garment is made of (shaders/humanoit_viewer_cloth.hlsli).
+    enum ClothKind {
+        Plain = 0,
+        Woven = 1,
+        Upper = 2,
+        Facing = 3,
+        Rubber = 4,
+        Thread = 5,
+        Cords = 6,
+        Metal = 7
     }
 
     // glTF's alpha modes.
@@ -252,6 +265,40 @@ namespace HumanoitViewer {
         return realistic ? MaterialClass.Fabric : MaterialClass.Standard;
     }
 
+    // What a part of a boot is made of; Plain: not a name of one.
+    function bootPart(name: string): ClothKind {
+        if (name == "upper") {
+            return ClothKind.Upper;
+        }
+        if (name == "facing") {
+            return ClothKind.Facing;
+        }
+        if (name == "rubber") {
+            return ClothKind.Rubber;
+        }
+        if (name == "thread") {
+            return ClothKind.Thread;
+        }
+        if (name == "cords") {
+            return ClothKind.Cords;
+        }
+        return name == "hardware" ? ClothKind.Metal : ClothKind.Plain;
+    }
+
+    // Whether a material is a boot's: other garments have parts of the same names, but boots come with rubber.
+    function isBoots(character: GltfCharacter, material: int, count: int) {
+        let first = material;
+        while (first > 0 && bootPart(character.getMaterialName(first - 1)) != ClothKind.Plain) {
+            first--;
+        }
+        for (let m = first; m < count && bootPart(character.getMaterialName(m)) != ClothKind.Plain; m++) {
+            if (character.getMaterialName(m) == "rubber") {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // What the eyes do by themselves.
     enum EyeMode {
         Still = 0,
@@ -285,6 +332,8 @@ namespace HumanoitViewer {
         fineHair = true;
         // The strands lit by RTXCR's formula, not Humanoit's.
         rtxcrHair = false;
+        // The garments' yarns, leather and metal, and the shade of their folds.
+        clothDetail = true;
         // Whether the locks and the strands move, and the breeze they do in.
         hairSways = true;
         breeze = 0.25;
@@ -763,6 +812,10 @@ namespace HumanoitViewer {
             return this.strands.length > 0;
         }
 
+        hasGarments(): boolean {
+            return this.materialClass.indexOf(MaterialClass.Fabric) >= 0;
+        }
+
         hasSolidHair(): boolean {
             return this.hairIndexCount > 0;
         }
@@ -913,6 +966,9 @@ namespace HumanoitViewer {
             desc.addVertexAttribute("COLOR", Format.RGBA32_FLOAT, 48, 0, VERTEX_SIZE);
             desc.addVertexAttribute("JOINTS", Format.RGBA16_UINT, 64, 0, VERTEX_SIZE);
             desc.addVertexAttribute("WEIGHTS", Format.RGBA32_FLOAT, 72, 0, VERTEX_SIZE);
+            if (withNormals) {
+                desc.addVertexAttribute("SHADE", Format.RG32_FLOAT, 88, 0, VERTEX_SIZE);
+            }
             desc.addVertexAttribute("MORPHPOSITION", Format.RGB32_FLOAT, 0, 1, MORPH_SIZE);
             if (withNormals) {
                 desc.addVertexAttribute("MORPHNORMAL", Format.RGB32_FLOAT, 12, 1, MORPH_SIZE);
@@ -992,6 +1048,23 @@ namespace HumanoitViewer {
                 this.materialDoubleSided.push(state[1]);
                 this.materialClass.push(materialClass);
 
+                let cloth = ClothKind.Plain;
+                if (materialClass == MaterialClass.Fabric) {
+                    const part = bootPart(character.getMaterialName(m));
+                    // A weave's yarns are 50 to 61 a repeat; where the base color is a pattern of its own (a tartan), it
+                    // doesn't have them.
+                    const pattern: number = factors[MATERIAL_FACTORS];
+                    const across: number = factors[MATERIAL_FACTORS + 12];
+                    const along: number = factors[MATERIAL_FACTORS + 16];
+                    if (part != ClothKind.Plain && isBoots(character, m, materialCount)) {
+                        cloth = part;
+                    } else if (factors[4] > 0.5) {
+                        cloth = ClothKind.Metal;
+                    } else if (state[2] >= 0 && state[4] >= 0 && pattern < across && Math.abs(along - 1.22 * across) < 0.01 * across) {
+                        cloth = ClothKind.Woven;
+                    }
+                }
+
                 const constants: f32[] = [];
                 for (let i = 0; i < MATERIAL_FLOATS; i++) {
                     constants.push(i < MATERIAL_FACTORS ? factors[i] : 0.0);
@@ -1004,8 +1077,8 @@ namespace HumanoitViewer {
                 }
                 const buffer = this.app.createConstantBuffer(MATERIAL_FLOATS * 4, "Material Constants");
                 commandList.writeBuffer(buffer, Ref(constants[0]), MATERIAL_FLOATS * 4);
-                const ints: int[] = [materialClass, state[4] >= 0 ? 1 : 0, state[0]];
-                commandList.writeBufferAt(buffer, 40, Ref(ints[0]), 12);
+                const ints: int[] = [materialClass, state[4] >= 0 ? 1 : 0, state[0], cloth];
+                commandList.writeBufferAt(buffer, 40, Ref(ints[0]), 16);
 
                 const base = state[2] >= 0 ? textures[state[2]] : white;
                 const repeat = state[2] >= 0 ? repeats[state[2]] != 0 : true;
@@ -1158,6 +1231,14 @@ namespace HumanoitViewer {
                 camera.yaw = 0.35;
                 camera.pitch = 0.08;
             }
+        }
+
+        // Places the camera in front of a part of the character: its middle's height and its size, in the character's heights.
+        closeUp(at: number, size: number) {
+            const height = this.boundsMax[1] - this.boundsMin[1];
+            this.frameShot(CameraShot.Body);
+            this.camera.target[1] = this.boundsMin[1] + at * height;
+            this.camera.distance *= size / 1.2;
         }
 
         onKey(key: Key, scancode: ScanCode, action: Action, mods: KeyMods) {
@@ -1427,6 +1508,7 @@ namespace HumanoitViewer {
                 c[FRAME_FOCUS + i] = center[i];
             }
             c[FRAME_CAMERA_FORWARD + 3] = 2.0 * radius / SHADOW_MAP_SIZE;
+            c[FRAME_CLOTH_DETAIL] = settings.clothDetail ? 1.0 : 0.0;
             c[FRAME_FOCUS + 3] = settings.shadows ? 1.0 : 0.0;
             this.setColor(FRAME_SKY, SKY_COLOR, HEMISPHERE_INTENSITY / Math.PI);
             this.setColor(FRAME_GROUND, GROUND_COLOR, HEMISPHERE_INTENSITY / Math.PI);
@@ -1867,6 +1949,9 @@ namespace HumanoitViewer {
                 }
                 s.scattering = ImGui.sliderFloat("Skin scattering", s.scattering, 0.0, 3.0);
             }
+            if (this.viewer.hasGarments()) {
+                s.clothDetail = ImGui.checkbox("Cloth detail", s.clothDetail);
+            }
             if (this.viewer.hasFineHair() || this.viewer.hasSolidHair()) {
                 s.hairSways = ImGui.checkbox("Hair sways", s.hairSways);
                 s.breeze = ImGui.sliderFloat("Breeze", s.breeze, 0.0, 1.0);
@@ -1948,6 +2033,10 @@ namespace HumanoitViewer {
         lightAngle = NO_ANGLE;
         // -rtxcrHair: the fine strands lit by RTXCR's formula, in builds with HUMANOIT_RTXCR_DIR.
         rtxcrHair = false;
+        // -closeUp <height,size>: a part of the character: its middle's height and its size, in the character's heights.
+        closeUp = "";
+        // -plainCloth: the garments as their maps are, without yarns, leather, metal and the shade of their folds.
+        plainCloth = false;
         // -yaw, -pitch <degrees>: turns the camera around the character, from the front.
         yaw = NO_ANGLE;
         pitch = NO_ANGLE;
@@ -1987,6 +2076,8 @@ namespace HumanoitViewer {
             this.ownHead = this.hasFlag("-ownHead");
             this.hairCards = this.hasFlag("-hairCards");
             this.rtxcrHair = this.hasFlag("-rtxcrHair");
+            this.closeUp = this.optionValue("-closeUp", "");
+            this.plainCloth = this.hasFlag("-plainCloth");
             this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
             this.pitch = parseFloat(this.optionValue("-pitch", `${NO_ANGLE}`));
@@ -2037,6 +2128,7 @@ namespace HumanoitViewer {
         settings.solidHair = !args.hairCards;
         settings.fineHair = !args.hairCards;
         settings.rtxcrHair = args.rtxcrHair;
+        settings.clothDetail = !args.plainCloth;
         if (args.rtxcrHair && !GltfCharacter.hasRtxcrHair()) {
             console.log("This build has no RTXCR hair: configure it with HUMANOIT_RTXCR_DIR (CMakeLists.txt)");
             app.destroy();
@@ -2077,6 +2169,10 @@ namespace HumanoitViewer {
         }
         if (args.face) {
             viewer.frameShot(CameraShot.Face);
+        }
+        const closeUp = args.closeUp.split(",");
+        if (closeUp.length == 2) {
+            viewer.closeUp(parseFloat(closeUp[0]), parseFloat(closeUp[1]));
         }
         if (args.yaw != NO_ANGLE) {
             viewer.camera.yaw = args.yaw * Math.PI / 180.0;
