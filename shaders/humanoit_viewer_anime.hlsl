@@ -52,7 +52,9 @@ float3 SkinColor(float3 guide, float3 eye, float3 base, float contact)
     const float h = dot(guide, normalize(eye + AnimeKey()));
     const float aa = max(0.004 + 0.035 * ANIME_SOFTNESS, min(0.08, 0.63 * fwidth(h)));
     const float highlight = smoothstep(0.966 - aa, 0.966 + aa, h) * (1 - shadow) * (1 - contact) * smoothstep(0.04, 0.52, mainLight);
-    return lerp(color, float3(1, 0.975, 0.94), highlight * ANIME_HIGHLIGHT * 0.32);
+    // On a darker tone than the export's (g_LookGain), a highlight as strong would be a stain.
+    const float tone = saturate(dot(g_LookGain.rgb, float3(0.213, 0.715, 0.072)));
+    return lerp(color, float3(1, 0.975, 0.94), highlight * ANIME_HIGHLIGHT * 0.32 * tone);
 }
 
 // access: the share of the light the folds let through.
@@ -147,7 +149,9 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
     float3 n = normalize(input.normal);
     if (!front)
         n = -n;
-    const float3 base = texel.rgb * g_BaseColor.rgb * input.color.rgb;
+    float3 base = texel.rgb * g_BaseColor.rgb * input.color.rgb;
+    if (g_Class == CLASS_SKIN)
+        base = saturate(base * g_LookGain.rgb);
     const float4 mr = t_MetallicRoughness.Sample(s_Surface, MapUV(MAP_METALLIC_ROUGHNESS, input.texCoord));
 
     const float3 fromHead = input.world - g_HeadCenter.xyz;
@@ -162,7 +166,7 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
         const float3 guide = normalize(lerp(n, radial, 0.86 * face));
         // The skin's tone; what is painted on it stays where the face is.
         const Paint paint = FindPaint(input.shade.xyz, saturate((input.color.a - 0.28) / 0.44));
-        const float3 tone = ColorOver(paint, ColorSkin(paint, BlurredColor(uv, 1024) * g_BaseColor.rgb * input.color.rgb));
+        const float3 tone = ColorOver(paint, ColorSkin(paint, saturate(BlurredColor(uv, 1024) * g_BaseColor.rgb * input.color.rgb * g_LookGain.rgb)));
         const float contact = (1 - KeyLight(input.world, n, 1.5, input.clip.xy)) * (1 - 0.9 * face) * step(0, dot(n, AnimeKey()));
         color = SkinColor(guide, eye, lerp(tone, ColorOver(paint, ColorSkin(paint, base)), lerp(0.045, 0.55, face)), contact);
         if (g_SkinTone.w > 0)

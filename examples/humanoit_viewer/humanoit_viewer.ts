@@ -21,6 +21,7 @@ import {
     BLUSH_STYLES, BlushStyle, EYE_STYLES, EyeMakeup, FOUNDATION_SIZE, LIP_STYLES, LipStyle, MAKEUP_SIZE, Makeup, MakeupMasks,
     shiftColor
 } from "./makeup";
+import { SKIN_FINISHES, SKIN_LOOK_FLOATS, SKIN_TONES, SkinLook } from "./skin_looks";
 import { SkinResponse } from "./skin_response";
 import { GRAIN_SIZE, LIPS_HEIGHT, LIPS_WIDTH, PORES_SIZE, paintGrain, paintLipSurface, paintPores } from "./skin_relief";
 import { levelCount, writeLevels } from "./texel_levels";
@@ -44,7 +45,8 @@ import { levelCount, writeLevels } from "./texel_levels";
 // (hair_motion.ts). Makeup (-makeup) is painted as Humanoit does (makeup.ts, humanoit_viewer_makeup.hlsli), on the
 // character's own face. Closer than the exports' maps are fine, the skin has its pores and the lips their folds
 // (skin_relief.ts, humanoit_viewer_skin.hlsli), and expressions fold and flush the skin (skin_response.ts,
-// humanoit_viewer_folds.hlsli). Materials are told apart by the names Humanoit gives them.
+// humanoit_viewer_folds.hlsli). Its tone, freckles, oil and wear can be other than the export's (-skin, -skinTone;
+// skin_looks.ts, humanoit_viewer_looks.hlsli). Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -69,7 +71,7 @@ namespace HumanoitViewer {
     const MATRIX_SIZE = 64;
 
     // Constant buffers, in floats (shaders/humanoit_viewer.hlsl's c_Frame and c_Material).
-    const FRAME_FLOATS = 464;
+    const FRAME_FLOATS = 488;
     const FRAME_VIEW_PROJ = 0;
     const FRAME_SHADOW_VIEW_PROJ = 16;
     const FRAME_CLIP_TO_WORLD = 32;
@@ -116,6 +118,7 @@ namespace HumanoitViewer {
     const FRAME_FACE_UPPER = 444;
     const FRAME_FACE_LOWER = 452;
     const FRAME_FACE_DETAIL = 460;
+    const FRAME_LOOK = 464;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
@@ -203,6 +206,7 @@ namespace HumanoitViewer {
     const STRAND_CONTRAST = 1.0;
     // GltfCharacter.copyEye's.
     const EYE_FLOATS = 78;
+    const EYE_LID_PLACES = 33;
     // The indices of a span between two of a strand's points, drawn in three pieces.
     const SPAN_INDICES = 18;
     const BACKDROP_CENTER = [66, 76, 94];
@@ -400,6 +404,8 @@ namespace HumanoitViewer {
         skinGlow = 1.0;
         // How much an expression folds and flushes the skin.
         foldDetail = 1.0;
+        // How the skin looks other than the export's.
+        skin: SkinLook = new SkinLook();
         // What is painted on the face.
         makeup: Makeup = new Makeup();
         // Whether the locks and the strands move, and the breeze they do in.
@@ -626,6 +632,11 @@ namespace HumanoitViewer {
         private makeupTexture: TextureHandle;
         private foundationTexture: TextureHandle;
         private takesMakeup = false;
+        // The skin's linear color as the export has it; how high the eyes' corners are without an expression, and how long a
+        // millimetre of Humanoit's is.
+        private skinTone: f32[] = [0.72, 0.444, 0.338];
+        private eyeRow = 0.0;
+        private eyeMillimetre = 0.0;
 
         // The skin's finest relief: the pores, the grain and the lips. Painted once it's seen.
         private hasSkin = false;
@@ -917,7 +928,15 @@ namespace HumanoitViewer {
             const tone: f32[] = [0.0, 0.0, 0.0];
             this.takesMakeup = character.placeMakeup(Ref(tone[0]));
             if (this.takesMakeup && tone[0] > 0.0) {
-                this.settings.makeup.matchSkin(tone[0], tone[1], tone[2]);
+                this.skinTone = tone;
+                this.settings.skin.matchSkin(tone[0], tone[1], tone[2]);
+                this.matchFoundation();
+            }
+            if (this.takesMakeup) {
+                const eye = this.eyeValues;
+                character.copyEye(0, Ref(eye[0]));
+                this.eyeRow = 0.5 * (eye[12] + eye[12 + EYE_LID_PLACES - 1]);
+                this.eyeMillimetre = eye[11];
             }
             this.makeupTexture = this.takesMakeup
                 ? this.app.createTextureWithLevels(MAKEUP_SIZE, MAKEUP_SIZE, levelCount(MAKEUP_SIZE, MAKEUP_SIZE), Format.RGBA8_UNORM, "Makeup")
@@ -926,6 +945,12 @@ namespace HumanoitViewer {
                 ? this.app.createTextureWithLevels(FOUNDATION_SIZE, FOUNDATION_SIZE, levelCount(FOUNDATION_SIZE, FOUNDATION_SIZE),
                     Format.RGBA8_UNORM, "Foundation")
                 : this.makeupTexture;
+        }
+
+        // The foundation in the color the skin has, as the export's or with another tone.
+        matchFoundation() {
+            const gain = this.settings.skin.gain();
+            this.settings.makeup.matchSkin(this.skinTone[0] * gain[0], this.skinTone[1] * gain[1], this.skinTone[2] * gain[2]);
         }
 
         private createRelief(name: string, width: int, height: int): TextureHandle {
@@ -978,7 +1003,11 @@ namespace HumanoitViewer {
             const seen = this.hasSkin && settings.skinDetail > 0.0 && settings.viewMode != ViewMode.Anime && settings.viewMode != ViewMode.Clay;
             this.frameConstants[FRAME_SKIN_DETAIL] = seen ? settings.skinDetail : 0.0;
             const folds = this.updateFolds();
-            if ((seen || folds) && !this.hasRelief) {
+            const look = settings.skin.skinLook(this.eyeRow, this.eyeMillimetre);
+            for (let i = 0; i < SKIN_LOOK_FLOATS; i++) {
+                this.frameConstants[FRAME_LOOK + i] = look[i];
+            }
+            if ((seen || folds || (this.hasSkin && look[3] > 0.0)) && !this.hasRelief) {
                 writeLevels(commandList, this.poresTexture, paintPores(), PORES_SIZE, PORES_SIZE);
                 writeLevels(commandList, this.grainTexture, paintGrain(), GRAIN_SIZE, GRAIN_SIZE);
                 writeLevels(commandList, this.lipsTexture, paintLipSurface(), LIPS_WIDTH, LIPS_HEIGHT);
@@ -1889,8 +1918,10 @@ namespace HumanoitViewer {
             this.setHeadDirection(FRAME_HEAD_FILL, head.toLocal, -key[0], key[1], -key[2]);
             this.setHeadDirection(FRAME_HEAD_VIEW, head.toLocal, -forward[0], -forward[1], -forward[2]);
             let square = 0.0;
+            const gain = this.settings.skin.gain();
             for (let i = 0; i < 3; i++) {
-                c[FRAME_SKIN_TONE + i] = head.skinTone[i];
+                const tone = head.skinTone[i] * gain[i];
+                c[FRAME_SKIN_TONE + i] = tone < 1.0 ? tone : 1.0;
                 c[FRAME_NECK_AXIS + i] = head.neck.axis[i];
                 c[FRAME_NECK_CENTER + i] = head.neck.center[i];
                 // The hair's ball is the drawn skull.
@@ -2235,6 +2266,9 @@ namespace HumanoitViewer {
                     s.skinGlow = ImGui.sliderFloat("Skin glow", s.skinGlow, 0.0, 2.0);
                 }
             }
+            if (this.viewer.hasSkinDetail() && ImGui.collapsingHeader("Skin")) {
+                this.buildSkin();
+            }
             if (this.viewer.hasMakeup() && ImGui.collapsingHeader("Makeup")) {
                 this.buildMakeup();
             }
@@ -2272,6 +2306,41 @@ namespace HumanoitViewer {
             }
             this.buildExpressions();
             ImGui.end();
+        }
+
+        private buildSkin() {
+            const s = this.viewer.settings.skin;
+            const gain = s.tone * 1000.0 + s.melanin + s.warmth * 0.001 + s.blood * 0.000001;
+            ImGui.pushItemWidth(170.0);
+            const finish = ImGui.combo("Finish", s.finish, SKIN_FINISHES);
+            if (finish != s.finish) {
+                s.setFinish(finish);
+            }
+            s.tone = ImGui.combo("Tone", s.tone, SKIN_TONES);
+            s.melanin = ImGui.sliderFloat("Melanin", s.melanin, -100.0, 100.0);
+            s.warmth = ImGui.sliderFloat("Warmth", s.warmth, -100.0, 100.0);
+            s.blood = ImGui.sliderFloat("Blood", s.blood, 0.0, 100.0);
+            s.flush = ImGui.sliderFloat("Cheeks and nose", s.flush, 0.0, 100.0);
+            s.underEyes = ImGui.sliderFloat("Under eyes", s.underEyes, 0.0, 100.0);
+            s.mottling = ImGui.sliderFloat("Mottling", s.mottling, 0.0, 100.0);
+            s.sun = ImGui.sliderFloat("Sun", s.sun, 0.0, 100.0);
+            s.freckles = ImGui.sliderFloat("Freckles", s.freckles, 0.0, 100.0);
+            s.freckleSize = ImGui.sliderFloat("Freckle size", s.freckleSize, 40.0, 240.0);
+            s.freckleDepth = ImGui.sliderFloat("Freckle depth", s.freckleDepth, 0.0, 100.0);
+            s.bodyFreckles = ImGui.sliderFloat("Body freckles", s.bodyFreckles, 0.0, 100.0);
+            s.spots = ImGui.sliderFloat("Larger spots", s.spots, 0.0, 100.0);
+            s.roughness = ImGui.sliderFloat("Roughness", s.roughness, 0.0, 100.0);
+            s.oil = ImGui.sliderFloat("Oiliness", s.oil, 0.0, 100.0);
+            s.gloss = ImGui.sliderFloat("Oil gloss", s.gloss, 0.0, 100.0);
+            s.zoneOil = ImGui.sliderFloat("T-zone oil", s.zoneOil, 0.0, 100.0);
+            s.sweat = ImGui.sliderFloat("Sweat", s.sweat, 0.0, 100.0);
+            s.lines = ImGui.sliderFloat("Fine lines", s.lines, 0.0, 100.0);
+            s.dryness = ImGui.sliderFloat("Dryness", s.dryness, 0.0, 100.0);
+            ImGui.popItemWidth();
+            // The foundation follows the skin it's on.
+            if (gain != s.tone * 1000.0 + s.melanin + s.warmth * 0.001 + s.blood * 0.000001) {
+                this.viewer.matchFoundation();
+            }
         }
 
         private buildMakeup() {
@@ -2376,6 +2445,10 @@ namespace HumanoitViewer {
         skinGlow = 1.0;
         // -foldDetail <0 to 2>: how much an expression folds and flushes the skin.
         foldDetail = 1.0;
+        // -skin natural|matte|dewy|oily|exercise|freckled|weathered: the skin's finish.
+        skin = "natural";
+        // -skinTone <1 to 16>: the skin's tone, from the lightest to the darkest; 0 for the export's.
+        skinTone: int = 0;
         // -makeup off|natural|evening|cat|mod: what is painted on the character's own face.
         makeup = "off";
         // -yaw, -pitch <degrees>: turns the camera around the character, from the front.
@@ -2431,6 +2504,8 @@ namespace HumanoitViewer {
             this.skinDetail = parseFloat(this.optionValue("-skinDetail", "1.0"));
             this.skinGlow = parseFloat(this.optionValue("-skinGlow", "1.0"));
             this.foldDetail = parseFloat(this.optionValue("-foldDetail", "1.0"));
+            this.skin = this.optionValue("-skin", "natural");
+            this.skinTone = parseInt(this.optionValue("-skinTone", "0"));
             this.makeup = this.optionValue("-makeup", "off");
             this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
@@ -2495,6 +2570,17 @@ namespace HumanoitViewer {
             app.destroy();
             return 1;
         }
+        if (!settings.skin.setNamed(args.skin)) {
+            console.log(`No skin is called ${args.skin}: natural, matte, dewy, oily, exercise, freckled, weathered`);
+            app.destroy();
+            return 1;
+        }
+        if (args.skinTone < 0 || args.skinTone > 16) {
+            console.log("-skinTone is 1 to 16, or 0 for the export's");
+            app.destroy();
+            return 1;
+        }
+        settings.skin.tone = args.skinTone;
         if (!settings.makeup.setLook(args.makeup)) {
             console.log(`No makeup is called ${args.makeup}: off, natural, evening, cat, mod`);
             app.destroy();
