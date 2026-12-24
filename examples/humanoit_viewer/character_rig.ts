@@ -1,15 +1,15 @@
 // A glTF character's skeleton at a point in time: the nodes' transforms from its clips (or, for a
-// character without any, idle_motion.ts'), and the matrix palette its vertices are skinned with.
+// character without any, body_pose.ts' and idle_motion.ts'), and the matrix palette its vertices are skinned with.
 //
 // Imported with `import { CharacterRig } from "./character_rig";` and listed in humanoit_viewer's sources.
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
 import { GltfCharacter } from "./gltf_character";
+import { BodyPose, PoseId } from "./body_pose";
 import { IdleMotion } from "./idle_motion";
+import { TRANSFORM_FLOATS } from "./skeleton_math";
 
-// Floats of a node's transform: translation, rotation (x, y, z, w), scale.
-const TRANSFORM_FLOATS = 10;
 const MATRIX_FLOATS = 16;
 // Ints of an animation channel, as GltfCharacter.copyAnimationChannel gives them.
 const CHANNEL_INTS = 6;
@@ -19,6 +19,8 @@ const INTERPOLATION_STEP = 1;
 const INTERPOLATION_CUBIC = 2;
 // The channel path that is a rotation.
 const PATH_ROTATION = 1;
+// Seconds from a body pose to another.
+const POSE_SECONDS = 0.7;
 
 function zeros(count: int): f32[] {
     const values: f32[] = [];
@@ -62,6 +64,11 @@ export class CharacterRig {
     private channelCount: int[];
     private keys: f32[];
     private idleMotion: IdleMotion;
+    private bodyPose: BodyPose;
+    // The pose it has without a clip, and how it was when that changed, of which there is ever less.
+    private poseId: int;
+    private before: f32[];
+    private arrived: number;
     // The nodes of the skeleton, -1 for none.
     neck: int;
     head: int;
@@ -126,11 +133,16 @@ export class CharacterRig {
 
         // The names of the skeleton Humanoit exports.
         this.idleMotion = new IdleMotion();
+        this.bodyPose = new BodyPose();
+        this.poseId = PoseId.None;
+        this.before = zeros(this.pose.length);
+        this.arrived = 1.0;
         this.neck = -1;
         this.head = -1;
         for (let n = 0; n < this.nodeCount; n++) {
             const name = character.getNodeName(n);
             this.idleMotion.addNode(n, name);
+            this.bodyPose.addNode(n, name);
             if (name == "neck_01" || name == "mixamorigNeck") {
                 this.neck = n;
             } else if (name == "head" || name == "mixamorigHead") {
@@ -138,6 +150,7 @@ export class CharacterRig {
             }
         }
         this.idleMotion.finish();
+        this.bodyPose.finish(this.rest);
         this.chest = this.idleMotion.chest();
         this.sampled = [0.0, 0.0, 0.0, 0.0];
         this.update(-1, 0.0, false);
@@ -146,6 +159,69 @@ export class CharacterRig {
     // Whether the skeleton has the bones the idle motion moves.
     canIdle(): boolean {
         return this.idleMotion.ready;
+    }
+
+    // Whether the skeleton has the bones, and their axes, for Humanoit's poses.
+    canPose(): boolean {
+        return this.bodyPose.ready;
+    }
+
+    // Has the character take a pose (POSE_NAMES', or None): by the time it takes, or at once.
+    setPose(id: int, atOnce: boolean) {
+        if (id == this.poseId) {
+            return;
+        }
+        this.poseId = id;
+        this.arrived = atOnce ? 1.0 : 0.0;
+        for (let i = 0; i < this.pose.length; i++) {
+            this.before[i] = this.pose[i];
+        }
+    }
+
+    hasPose(): boolean {
+        return this.poseId != PoseId.None;
+    }
+
+    // How high the skeleton's highest joint is, in the world.
+    top(): number {
+        let top = -1.0e30;
+        for (let i = 0; i < this.nodesFirstMatrix; i++) {
+            const height: number = this.palette[(this.nodesFirstMatrix + this.joints[i]) * MATRIX_FLOATS + 13];
+            top = height > top ? height : top;
+        }
+        return top;
+    }
+
+    // Time goes by for a change of pose.
+    advance(seconds: number) {
+        const arrived = this.arrived + seconds / POSE_SECONDS;
+        this.arrived = arrived < 1.0 ? arrived : 1.0;
+    }
+
+    // What's left of the pose before.
+    private blendPose() {
+        const share = this.arrived * this.arrived * (3.0 - 2.0 * this.arrived);
+        for (let n = 0; n < this.nodeCount; n++) {
+            const at = n * TRANSFORM_FLOATS;
+            let along = 0.0;
+            for (let i = 3; i < 7; i++) {
+                along += this.before[at + i] * this.pose[at + i];
+            }
+            const sign = along < 0.0 ? -1.0 : 1.0;
+            let size = 0.0;
+            for (let i = 0; i < TRANSFORM_FLOATS; i++) {
+                const from: number = i >= 3 && i < 7 ? sign * this.before[at + i] : this.before[at + i];
+                const value = from + share * (this.pose[at + i] - from);
+                this.pose[at + i] = value;
+                if (i >= 3 && i < 7) {
+                    size += value * value;
+                }
+            }
+            size = Math.sqrt(size);
+            for (let i = 3; i < 7; i++) {
+                this.pose[at + i] = this.pose[at + i] / size;
+            }
+        }
     }
 
     // A node's transform to the world as the last update posed it, by columns.
@@ -208,8 +284,15 @@ export class CharacterRig {
                 this.sampleChannel(c * CHANNEL_INTS, time);
             }
         }
+        const posed = animation < 0 && this.poseId != PoseId.None && this.canPose();
+        if (posed) {
+            this.bodyPose.apply(this.pose, this.parents, this.poseId);
+        }
         if (idle && this.canIdle()) {
-            this.idleMotion.apply(this.pose, this.parents, seconds);
+            this.idleMotion.apply(this.pose, this.parents, seconds, posed);
+        }
+        if (animation < 0 && this.arrived < 1.0) {
+            this.blendPose();
         }
         this.updateMatrices();
     }

@@ -9,8 +9,9 @@
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-// Floats of a node's transform: translation, rotation (x, y, z, w), scale (CharacterRig's).
-const TRANSFORM_FLOATS = 10;
+import {
+    aim, back, lengthOf, minus, placeOf, rotate, rotationOf, setRotation, TRANSFORM_FLOATS, turn, turnBy
+} from "./skeleton_math";
 
 // Seconds of a breath.
 const BREATH_SECONDS = 4.2;
@@ -58,98 +59,6 @@ function wander(seconds: number, period: number, phase: number): number {
     return 0.55 * Math.sin(t + phase) + 0.3 * Math.sin(1.618 * t + 2.3 * phase) + 0.15 * Math.sin(2.732 * t + 4.1 * phase);
 }
 
-// a after b, of rotations (x, y, z, w).
-function after(a: number[], b: number[]): number[] {
-    return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
-}
-
-function back(q: number[]): number[] {
-    return [-q[0], -q[1], -q[2], q[3]];
-}
-
-function rotate(q: number[], v: number[]): number[] {
-    const x = 2.0 * (q[1] * v[2] - q[2] * v[1]);
-    const y = 2.0 * (q[2] * v[0] - q[0] * v[2]);
-    const z = 2.0 * (q[0] * v[1] - q[1] * v[0]);
-    return [v[0] + q[3] * x + q[1] * z - q[2] * y, v[1] + q[3] * y + q[2] * x - q[0] * z, v[2] + q[3] * z + q[0] * y - q[1] * x];
-}
-
-function lengthOf(v: number[]): number {
-    return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-}
-
-function minus(a: number[], b: number[]): number[] {
-    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-
-// The rotation about x, y and z by small angles.
-function turnBy(x: number, y: number, z: number): number[] {
-    const angle = Math.sqrt(x * x + y * y + z * z);
-    const s = angle > 1.0e-9 ? Math.sin(0.5 * angle) / angle : 0.5;
-    return [s * x, s * y, s * z, Math.cos(0.5 * angle)];
-}
-
-// The shortest one that takes a direction to another.
-function turnTo(from: number[], to: number[]): number[] {
-    const scale = 1.0 / (lengthOf(from) * lengthOf(to) + 1.0e-12);
-    const x = scale * (from[1] * to[2] - from[2] * to[1]);
-    const y = scale * (from[2] * to[0] - from[0] * to[2]);
-    const z = scale * (from[0] * to[1] - from[1] * to[0]);
-    const w = 1.0 + scale * (from[0] * to[0] + from[1] * to[1] + from[2] * to[2]);
-    const length = Math.sqrt(x * x + y * y + z * z + w * w) + 1.0e-12;
-    return [x / length, y / length, z / length, w / length];
-}
-
-// The rotation of a node (-1: none) to the character's space.
-function rotationOf(pose: f32[], parents: int[], node: int): number[] {
-    let q: number[] = [0.0, 0.0, 0.0, 1.0];
-    let n = node;
-    while (n >= 0) {
-        const at = n * TRANSFORM_FLOATS + 3;
-        q = after([pose[at], pose[at + 1], pose[at + 2], pose[at + 3]], q);
-        n = parents[n];
-    }
-    return q;
-}
-
-function placeOf(pose: f32[], parents: int[], node: int): number[] {
-    const own = node * TRANSFORM_FLOATS;
-    let p: number[] = [pose[own], pose[own + 1], pose[own + 2]];
-    let n = parents[node];
-    while (n >= 0) {
-        const at = n * TRANSFORM_FLOATS;
-        p = rotate([pose[at + 3], pose[at + 4], pose[at + 5], pose[at + 6]],
-            [p[0] * pose[at + 7], p[1] * pose[at + 8], p[2] * pose[at + 9]]);
-        p = [p[0] + pose[at], p[1] + pose[at + 1], p[2] + pose[at + 2]];
-        n = parents[n];
-    }
-    return p;
-}
-
-// Gives a node a rotation to the character's space.
-function setRotation(pose: f32[], parents: int[], node: int, rotation: number[]) {
-    const q = after(back(rotationOf(pose, parents, parents[node])), rotation);
-    const length = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    for (let i = 0; i < 4; i++) {
-        pose[node * TRANSFORM_FLOATS + 3 + i] = q[i] / length;
-    }
-}
-
-// Turns a node, and what hangs on it, about the character's axes.
-function turn(pose: f32[], parents: int[], node: int, by: number[]) {
-    if (node >= 0) {
-        setRotation(pose, parents, node, after(by, rotationOf(pose, parents, node)));
-    }
-}
-
-// Points a bone, from its node to the next one's, in a direction.
-function aim(pose: f32[], parents: int[], node: int, next: int, direction: number[]) {
-    turn(pose, parents, node, turnTo(minus(placeOf(pose, parents, next), placeOf(pose, parents, node)), direction));
-}
-
 @final
 export class IdleMotion {
     // Whether the skeleton has the bones.
@@ -187,16 +96,19 @@ export class IdleMotion {
         return this.bones[Bone.Chest];
     }
 
-    // Moves a pose: the nodes' transforms and their parents.
-    apply(pose: f32[], parents: int[], seconds: number) {
+    // Moves a pose: the nodes' transforms and their parents. The arms come down to hang, unless posed: then they, and the
+    // way the knees point, are as the pose has them.
+    apply(pose: f32[], parents: int[], seconds: number, posed: boolean) {
         const hips = this.bones[Bone.Hips];
         // Where the feet are, and stay.
         const feet: number[][] = [];
         const soles: number[][] = [];
+        const knees: number[][] = [];
         for (let side = 0; side < 2; side++) {
             const foot = this.bones[Bone.LeftSide + side * 7 + Limb.Foot];
             feet.push(placeOf(pose, parents, foot));
             soles.push(rotationOf(pose, parents, foot));
+            knees.push(posed ? this.kneeWay(pose, parents, side) : [0.0, 0.0, 1.0]);
         }
         const leg = placeOf(pose, parents, hips)[1] - feet[0][1];
 
@@ -220,18 +132,20 @@ export class IdleMotion {
         for (let side = 0; side < 2; side++) {
             const first = Bone.LeftSide + side * 7;
             const out = side == 0 ? 1.0 : -1.0;
-            turn(pose, parents, this.bones[first + Limb.Shoulder], turnBy(0.0, 0.0, out * (0.01 * breath - 0.05)));
-            const upper = this.bones[first + Limb.UpperArm];
-            const fore = this.bones[first + Limb.Forearm];
-            const hand = this.bones[first + Limb.Hand];
-            const drift = 0.014 * wander(seconds, 6.7, 1.0 + 2.0 * side);
-            aim(pose, parents, upper, fore, [out * (UPPER_ARM_OUT + 0.008 * breath) - 0.3 * roll, -1.0, UPPER_ARM_AHEAD + drift]);
-            aim(pose, parents, fore, hand, [out * FOREARM_OUT - 0.2 * roll, -1.0, FOREARM_AHEAD + 2.0 * drift]);
+            turn(pose, parents, this.bones[first + Limb.Shoulder], turnBy(0.0, 0.0, out * (0.01 * breath - (posed ? 0.0 : 0.05))));
+            if (!posed) {
+                const upper = this.bones[first + Limb.UpperArm];
+                const fore = this.bones[first + Limb.Forearm];
+                const hand = this.bones[first + Limb.Hand];
+                const drift = 0.014 * wander(seconds, 6.7, 1.0 + 2.0 * side);
+                aim(pose, parents, upper, fore, [out * (UPPER_ARM_OUT + 0.008 * breath) - 0.3 * roll, -1.0, UPPER_ARM_AHEAD + drift]);
+                aim(pose, parents, fore, hand, [out * FOREARM_OUT - 0.2 * roll, -1.0, FOREARM_AHEAD + 2.0 * drift]);
+            }
 
             const thigh = this.bones[first + Limb.Thigh];
             const calf = this.bones[first + Limb.Calf];
             const foot = this.bones[first + Limb.Foot];
-            this.plant(pose, parents, thigh, calf, foot, feet[side]);
+            this.plant(pose, parents, thigh, calf, foot, feet[side], knees[side]);
             setRotation(pose, parents, foot, soles[side]);
         }
     }
@@ -251,12 +165,23 @@ export class IdleMotion {
         }
     }
 
-    // Bends a leg at the knee, forward, for its foot to get to a place.
-    private plant(pose: f32[], parents: int[], thigh: int, calf: int, foot: int, place: number[]) {
+    // Which way a leg's knee is off the line from the hip to the foot; ahead, if it's hardly bent.
+    private kneeWay(pose: f32[], parents: int[], side: int): number[] {
+        const first = Bone.LeftSide + side * 7;
+        const hip = placeOf(pose, parents, this.bones[first + Limb.Thigh]);
+        const upper = minus(placeOf(pose, parents, this.bones[first + Limb.Calf]), hip);
+        const whole = minus(placeOf(pose, parents, this.bones[first + Limb.Foot]), hip);
+        const size = lengthOf(whole);
+        const share = (upper[0] * whole[0] + upper[1] * whole[1] + upper[2] * whole[2]) / (size * size);
+        return [upper[0] - share * whole[0], upper[1] - share * whole[1], upper[2] - share * whole[2] + 0.02 * size];
+    }
+
+    // Bends a leg at the knee, the way knee, for its foot to get to a place.
+    private plant(pose: f32[], parents: int[], thigh: int, calf: int, foot: int, place: number[], knee: number[]) {
         const hip = placeOf(pose, parents, thigh);
-        const knee = placeOf(pose, parents, calf);
-        const upper = lengthOf(minus(knee, hip));
-        const lower = lengthOf(minus(placeOf(pose, parents, foot), knee));
+        const middle = placeOf(pose, parents, calf);
+        const upper = lengthOf(minus(middle, hip));
+        const lower = lengthOf(minus(placeOf(pose, parents, foot), middle));
         const way = minus(place, hip);
         const whole = lengthOf(way);
         const longest = 0.99999 * (upper + lower);
@@ -264,9 +189,10 @@ export class IdleMotion {
         const along = (reach * reach + upper * upper - lower * lower) / (2.0 * reach);
         const square = upper * upper - along * along;
         const bend = square > 0.0 ? Math.sqrt(square) : 0.0;
-        // Ahead, square to the way to the foot.
+        // The knee's way, square to the one to the foot.
         const d = [way[0] / whole, way[1] / whole, way[2] / whole];
-        const ahead = [-d[2] * d[0], -d[2] * d[1], 1.0 - d[2] * d[2]];
+        const share = d[0] * knee[0] + d[1] * knee[1] + d[2] * knee[2];
+        const ahead = [knee[0] - share * d[0], knee[1] - share * d[1], knee[2] - share * d[2]];
         const size = lengthOf(ahead);
         const direction: number[] = [];
         for (let i = 0; i < 3; i++) {

@@ -6159,6 +6159,7 @@ if (HUMANOIT_RTXCR)
 endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
     examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/makeup.ts
+    examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts
     examples/humanoit_viewer/skin_relief.ts examples/humanoit_viewer/texel_levels.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
     examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
@@ -6227,6 +6228,15 @@ add_tslang_example_test(humanoit_viewer SUFFIX idle ARGS --scene ${HUMANOIT_IDLE
     -litMin 1.0 -litMax 1.4)
 add_tslang_example_test(humanoit_viewer SUFFIX still ARGS --scene ${HUMANOIT_IDLE_BODY} -yaw 90 -pitch 0 -still
     -litMin 0.4 -litMax 0.6)
+# Humanoit's poses, on a figure whose bones have the axes of its exports': bright arms and legs, 2.3% (from the side) and 5.7%
+# (from the front) of the frame as the file has them.
+set(HUMANOIT_POSE_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/pose_body.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX pose_squat ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose squat
+    -litMin 3.4 -litMax 3.95)
+add_tslang_example_test(humanoit_viewer SUFFIX pose_stride ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose stride
+    -litMin 4.5 -litMax 5.1)
+add_tslang_example_test(humanoit_viewer SUFFIX pose_reach ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -pose reach
+    -litMin 3.6 -litMax 4.2)
 # The garments' materials, on panels of them (tools/generate_cloth_panels.py): the light cloth darkens in its folds and under
 # another layer, and the metal reflects a soft box.
 set(HUMANOIT_CLOTH_PANELS ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/cloth_panels.gltf)
@@ -6251,6 +6261,7 @@ add_tslang_example_test(humanoit_viewer SUFFIX plain_skin ARGS --scene ${HUMANOI
     -skinDetail 0 -reliefMin 0.5 -reliefMax 3)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
+    add_tslang_example_test(humanoit_viewer SUFFIX character_pose ARGS --scene ${HUMANOIT_CHARACTER} -pose contrapposto)
     # (Fails for exports without expressions.)
     add_tslang_example_test(humanoit_viewer SUFFIX character_smile ARGS --scene ${HUMANOIT_CHARACTER} -face -expression Smile)
     add_tslang_example_test(humanoit_viewer SUFFIX character_anime ARGS --scene ${HUMANOIT_CHARACTER} -view anime)
