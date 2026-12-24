@@ -9,6 +9,7 @@ import {
 import { GltfCharacter } from "./gltf_character";
 import { CharacterRig } from "./character_rig";
 import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
+import { EYE_COLORS, EYE_COLOR_COUNT, EYE_SIZE, EyeLook, EyePainter, IRIS_PATTERNS } from "./eye_colors";
 import { DRAWN_SHELLS, DrawnHead, DrawnPart } from "./drawn_head";
 import { OUTLINE_SAMPLES } from "./drawn_outline";
 import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
@@ -46,7 +47,7 @@ import { levelCount, writeLevels } from "./texel_levels";
 // character's own face. Closer than the exports' maps are fine, the skin has its pores and the lips their folds
 // (skin_relief.ts, humanoit_viewer_skin.hlsli), and expressions fold and flush the skin (skin_response.ts,
 // humanoit_viewer_folds.hlsli). Its tone, freckles, oil and wear can be other than the export's (-skin, -skinTone;
-// skin_looks.ts, humanoit_viewer_looks.hlsli). Materials are told apart by the names Humanoit gives them.
+// skin_looks.ts, humanoit_viewer_looks.hlsli), and so can its irises (-eyeColor; eye_colors.ts). Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -406,6 +407,8 @@ namespace HumanoitViewer {
         foldDetail = 1.0;
         // How the skin looks other than the export's.
         skin: SkinLook = new SkinLook();
+        // How the irises do.
+        eyes: EyeLook = new EyeLook();
         // What is painted on the face.
         makeup: Makeup = new Makeup();
         // Whether the locks and the strands move, and the breeze they do in.
@@ -553,6 +556,13 @@ namespace HumanoitViewer {
         private materialClass: int[] = [];
         private shadowSets: BindingSet[] = [];
         private characterSets: BindingSet[] = [];
+        // The left and the right eye in another color than the export's: their textures, the character pass' binding sets with
+        // them (the left one's of a material at eyeSetOf, -1 for other materials), and which draws are right of the middle.
+        private eyePainter: EyePainter = new EyePainter();
+        private eyeTextures: TextureHandle[] = [];
+        private eyeSets: BindingSet[] = [];
+        private eyeSetOf: int[] = [];
+        private drawIsRight: boolean[] = [];
 
         // The drawn head, if the character can have one, its buffers, and its pipelines: skin, eyes, lines and mouth.
         private drawnHead: DrawnHead[] = [];
@@ -1022,6 +1032,21 @@ namespace HumanoitViewer {
             this.frameConstants[at + 2] = b;
         }
 
+        // The eyes in the colors they're set to, to the GPU, if they're seen.
+        private updateEyeColors(commandList: CommandList) {
+            const settings = this.settings;
+            if (settings.eyes.color == 0 || this.eyeTextures.length == 0 || this.drawsHead() || settings.viewMode == ViewMode.Normals
+                || settings.viewMode == ViewMode.Clay) {
+                return;
+            }
+            const gain = settings.skin.gain();
+            const tone: number[] = [];
+            for (let i = 0; i < 3; i++) {
+                tone.push(this.skinTone[i] * gain[i]);
+            }
+            this.eyePainter.upload(commandList, settings.eyes, tone, this.eyeTextures[0], this.eyeTextures[1]);
+        }
+
         // The makeup, into the constants, and its masks to the GPU.
         private updateMakeup(commandList: CommandList) {
             const c = this.frameConstants;
@@ -1331,15 +1356,23 @@ namespace HumanoitViewer {
                 const ints: int[] = [materialClass, state[4] >= 0 ? 1 : 0, state[0], cloth];
                 commandList.writeBufferAt(buffer, 40, Ref(ints[0]), 16);
 
+                const colored = this.takesMakeup && materialClass == MaterialClass.Eye;
+                this.eyeSetOf.push(colored ? this.eyeSets.length : -1);
+                if (colored && this.eyeTextures.length == 0) {
+                    for (let side = 0; side < 2; side++) {
+                        this.eyeTextures.push(this.app.createTextureWithLevels(EYE_SIZE, EYE_SIZE, levelCount(EYE_SIZE, EYE_SIZE),
+                            Format.SRGBA8_UNORM, "Colored Eye"));
+                    }
+                }
                 const base = state[2] >= 0 ? textures[state[2]] : white;
                 const repeat = state[2] >= 0 ? repeats[state[2]] != 0 : true;
-                for (let pass = 0; pass < 2; pass++) {
+                for (let pass = 0; pass < (colored ? 4 : 2); pass++) {
                     const desc = BindingSetDesc.create();
                     desc.bindEntireConstantBuffer(0, this.frameBuffer);
                     desc.bindEntireConstantBuffer(1, buffer);
                     desc.bindPushConstants(2, 16);
                     desc.bindStructuredBufferSRV(0, this.paletteBuffer);
-                    desc.bindTextureSRV(1, base);
+                    desc.bindTextureSRV(1, pass < 2 ? base : this.eyeTextures[pass - 2]);
                     desc.bindSampler(0, repeat ? wrapSampler : clampSampler);
                     if (pass == 0) {
                         this.shadowSets.push(this.app.createBindingSetForLayout(desc, shadowLayout));
@@ -1356,7 +1389,12 @@ namespace HumanoitViewer {
                         desc.bindTextureSRV(11, this.lipsTexture);
                         desc.bindSampler(1, this.linearClamp);
                         desc.bindSampler(2, wrapSampler);
-                        this.characterSets.push(this.app.createBindingSetForLayout(desc, this.characterLayout));
+                        const set = this.app.createBindingSetForLayout(desc, this.characterLayout);
+                        if (pass == 1) {
+                            this.characterSets.push(set);
+                        } else {
+                            this.eyeSets.push(set);
+                        }
                     }
                 }
             }
@@ -1439,6 +1477,9 @@ namespace HumanoitViewer {
             for (let d = 0; d < this.drawIndexCount.length; d++) {
                 character.copyDrawBounds(d, Ref(this.rig.palette[0]), this.drawFirstMatrix[d], Ref(box[0]));
                 const isEye = this.materialClass[this.drawMaterial[d]] == MaterialClass.Eye;
+                if (this.drawIsRight.length == d) {
+                    this.drawIsRight.push(box[0] + box[3] < 0.0);
+                }
                 for (let i = 0; i < 3; i++) {
                     if (box[i] < this.boundsMin[i]) {
                         this.boundsMin[i] = box[i];
@@ -1822,6 +1863,7 @@ namespace HumanoitViewer {
             c[FRAME_HAIR_STYLE + 2] = 0.5 * this.targetHeight * projection[5];
             this.updateEyes();
             this.updateMakeup(commandList);
+            this.updateEyeColors(commandList);
             this.updateRelief(commandList);
             if (this.drawsStrands()) {
                 const strands = this.strands[0];
@@ -2019,7 +2061,11 @@ namespace HumanoitViewer {
                     frame.drawAddBindingSet(this.characterSets[material]);
                 } else {
                     frame.beginDrawToFramebuffer(this.characterPipelines[look * 6 + pass * 2 + sides], framebuffer);
-                    frame.drawAddBindingSet(this.characterSets[material]);
+                    if (this.settings.eyes.color > 0 && this.eyeSetOf[material] >= 0) {
+                        frame.drawAddBindingSet(this.eyeSets[this.eyeSetOf[material] + (this.drawIsRight[d] ? 1 : 0)]);
+                    } else {
+                        frame.drawAddBindingSet(this.characterSets[material]);
+                    }
                 }
                 frame.drawSetIndexBuffer(this.indexBuffer);
                 frame.drawAddVertexBuffer(this.vertexBuffer, 0, 0);
@@ -2269,6 +2315,9 @@ namespace HumanoitViewer {
             if (this.viewer.hasSkinDetail() && ImGui.collapsingHeader("Skin")) {
                 this.buildSkin();
             }
+            if (this.viewer.hasMakeup() && ImGui.collapsingHeader("Eye colors")) {
+                this.buildEyeColors();
+            }
             if (this.viewer.hasMakeup() && ImGui.collapsingHeader("Makeup")) {
                 this.buildMakeup();
             }
@@ -2341,6 +2390,34 @@ namespace HumanoitViewer {
             if (gain != s.tone * 1000.0 + s.melanin + s.warmth * 0.001 + s.blood * 0.000001) {
                 this.viewer.matchFoundation();
             }
+        }
+
+        private buildEyeColors() {
+            const s = this.viewer.settings;
+            const e = s.eyes;
+            if (s.viewMode == ViewMode.Anime && s.drawnHead && this.viewer.hasDrawnHead()) {
+                ImGui.text("The drawn head has its own");
+                return;
+            }
+            ImGui.pushItemWidth(170.0);
+            const color = ImGui.combo("Eyes like", e.color, EYE_COLORS);
+            if (color != e.color) {
+                e.setColor(color);
+            }
+            if (e.color > 0) {
+                e.pattern = ImGui.combo("Iris pattern", e.pattern, IRIS_PATTERNS);
+                e.innerHue = ImGui.sliderFloat("Inner hue", e.innerHue, 0.0, 1.0);
+                e.innerLight = ImGui.sliderFloat("Inner lightness", e.innerLight, 0.0, 1.0);
+                e.outerHue = ImGui.sliderFloat("Outer hue", e.outerHue, 0.0, 1.0);
+                e.outerLight = ImGui.sliderFloat("Outer lightness", e.outerLight, 0.0, 1.0);
+                e.reach = ImGui.sliderFloat("Inner color's reach", e.reach, 0.0, 1.0);
+                e.saturation = ImGui.sliderFloat("Iris saturation", e.saturation, 0.0, 4.0);
+                e.clefts = ImGui.sliderFloat("Iris clefts", e.clefts, 0.0, 1.0);
+                e.pupil = ImGui.sliderFloat("Pupil", e.pupil, 0.85, 1.2);
+                e.ring = ImGui.sliderFloat("Limbal ring", e.ring, 0.6, 0.85);
+                e.vessels = ImGui.sliderFloat("Vessels", e.vessels, 0.0, 2.0);
+            }
+            ImGui.popItemWidth();
         }
 
         private buildMakeup() {
@@ -2449,6 +2526,8 @@ namespace HumanoitViewer {
         skin = "natural";
         // -skinTone <1 to 16>: the skin's tone, from the lightest to the darkest; 0 for the export's.
         skinTone: int = 0;
+        // -eyeColor <1 to 12>: one of Humanoit's eyes; 0 for the export's.
+        eyeColor: int = 0;
         // -makeup off|natural|evening|cat|mod: what is painted on the character's own face.
         makeup = "off";
         // -yaw, -pitch <degrees>: turns the camera around the character, from the front.
@@ -2506,6 +2585,7 @@ namespace HumanoitViewer {
             this.foldDetail = parseFloat(this.optionValue("-foldDetail", "1.0"));
             this.skin = this.optionValue("-skin", "natural");
             this.skinTone = parseInt(this.optionValue("-skinTone", "0"));
+            this.eyeColor = parseInt(this.optionValue("-eyeColor", "0"));
             this.makeup = this.optionValue("-makeup", "off");
             this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
@@ -2581,6 +2661,12 @@ namespace HumanoitViewer {
             return 1;
         }
         settings.skin.tone = args.skinTone;
+        if (args.eyeColor < 0 || args.eyeColor > EYE_COLOR_COUNT) {
+            console.log(`-eyeColor is 1 to ${EYE_COLOR_COUNT}, or 0 for the export's`);
+            app.destroy();
+            return 1;
+        }
+        settings.eyes.setColor(args.eyeColor);
         if (!settings.makeup.setLook(args.makeup)) {
             console.log(`No makeup is called ${args.makeup}: off, natural, evening, cat, mod`);
             app.destroy();
@@ -2621,6 +2707,11 @@ namespace HumanoitViewer {
         }
         if (args.makeup != "off" && !viewer.hasMakeup()) {
             console.log("The character has no face for makeup: eyes with lids, as Humanoit's");
+            app.destroy();
+            return 1;
+        }
+        if (args.eyeColor > 0 && !viewer.hasMakeup()) {
+            console.log("The character has no eyes to color: with lids, as Humanoit's");
             app.destroy();
             return 1;
         }
