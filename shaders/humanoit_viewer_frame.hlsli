@@ -51,4 +51,12 @@ cbuffer c_Frame : register(b0)
     float4 g_EyeAxes[6];
     float4 g_EyeSpan[2];
     float4 g_EyeLids[34];
+    // The makeup (humanoit_viewer_makeup.hlsli): how opaque foundation, eye makeup, blush and lipstick are, and how rough;
+    // how opaque the concealer is, how metallic the eye makeup and the lipstick, and the concealer's roughness; how sharp the
+    // eye makeup's edges are, its liner's strength, and whether there's any makeup.
+    float4 g_PaintOpacity;
+    float4 g_PaintFinish;
+    float4 g_PaintExtra;
+    float4 g_PaintShape;
+    float4 g_PaintColor[6]; // foundation, concealer, blush, the eyes' powder and liner, lipstick
 };

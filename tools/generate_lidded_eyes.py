@@ -1,6 +1,7 @@
 """Writes examples/humanoit_viewer/test_data/lidded_eyes.gltf, humanoit_viewer's test of the wet eyes: two balls of
 Humanoit's material for eyes behind a dark sheet of its skin with an opening before each, which the morph targets
-"eyeBlinkLeft" and "eyeBlinkRight" close.
+"eyeBlinkLeft" and "eyeBlinkRight" close. And makeup_face.gltf, its test of the makeup: the same with a sheet
+below them that "jawOpen" tears along a mouth.
 
     python tools/generate_lidded_eyes.py
 """
@@ -16,6 +17,7 @@ EYE_X, EYE_Y, EYE_Z, RADIUS = 0.032, 1.57, 0.1, 0.0131
 OPEN_X, OPEN_Y = 0.0105, 0.0045
 SHEET_Z = EYE_Z + RADIUS + 0.0005
 RINGS, SECTORS = 6, 64
+MOUTH_X, MOUTH_Y = 0.026, 1.496
 
 buffer, views, accessors = bytearray(), [], []
 
@@ -85,29 +87,59 @@ def sheet():
             "targets": [{"POSITION": accessor(b, "VEC3", bounds=True)} for b in blinks]}
 
 
-meshes = [
-    {"primitives": [sheet()], "weights": [0, 0], "extras": {"targetNames": ["eyeBlinkLeft", "eyeBlinkRight"]}},
-    {"primitives": [ball((EYE_X, EYE_Y, EYE_Z))]},
-    {"primitives": [ball((-EYE_X, EYE_Y, EYE_Z))]},
-]
+def mouth():
+    positions, drops, indices = [], [], []
+    columns, rows = 64, 24
+    for part, (top, bottom) in enumerate(((EYE_Y - EYE_X, MOUTH_Y), (MOUTH_Y, MOUTH_Y - 0.05))):
+        base = len(positions)
+        for r in range(rows + 1):
+            y = top + (bottom - top) * r / rows
+            for s in range(columns + 1):
+                x = 2 * EYE_X * (2 * s / columns - 1)
+                positions.append((x, y, SHEET_Z))
+                wide = max(0, 1 - (x / MOUTH_X) ** 2) if part else 0
+                drops.append((0, -0.012 * wide * (1 - r / rows), 0))
+                if r < rows and s < columns:
+                    p, q = base + r * (columns + 1) + s, base + (r + 1) * (columns + 1) + s
+                    indices += [p, q, p + 1, p + 1, q, q + 1]
+    return {"attributes": {"POSITION": accessor(positions, "VEC3", bounds=True),
+                           "NORMAL": accessor([(0, 0, 1)] * len(positions), "VEC3")},
+            "indices": accessor(indices, "SCALAR", 5123, "H"), "material": 0,
+            "targets": [{"POSITION": accessor(drops, "VEC3", bounds=True)}]}
 
 
 def material(name, color):
     return {"name": name, "pbrMetallicRoughness": {"baseColorFactor": [color] * 3 + [1], "metallicFactor": 0}}
 
 
-gltf = {
-    "asset": {"version": "2.0", "generator": "tools/generate_lidded_eyes.py"},
-    "scene": 0,
-    "scenes": [{"nodes": [0, 1, 2]}],
-    "nodes": [{"mesh": 0, "name": "Lids"}, {"mesh": 1, "name": "Left eye"}, {"mesh": 2, "name": "Right eye"}],
-    "materials": [material("Character surface", 0.01), material("Cornea and iris", 0.7)],
-    "meshes": meshes,
-    "accessors": accessors,
-    "bufferViews": views,
-    "buffers": [{"byteLength": len(buffer), "uri": "data:application/octet-stream;base64," + base64.b64encode(buffer).decode()}],
-}
-path = os.path.join(ROOT, "examples", "humanoit_viewer", "test_data", "lidded_eyes.gltf")
-with open(path, "w", encoding="utf-8", newline="\n") as file:
-    json.dump(gltf, file, indent=1)
-    file.write("\n")
+def write(name, skin, face):
+    del buffer[:], views[:], accessors[:]
+    meshes = [
+        {"primitives": [sheet()], "weights": [0, 0], "extras": {"targetNames": ["eyeBlinkLeft", "eyeBlinkRight"]}},
+        {"primitives": [ball((EYE_X, EYE_Y, EYE_Z))]},
+        {"primitives": [ball((-EYE_X, EYE_Y, EYE_Z))]},
+    ]
+    nodes = [{"mesh": 0, "name": "Lids"}, {"mesh": 1, "name": "Left eye"}, {"mesh": 2, "name": "Right eye"}]
+    if face:
+        meshes.append({"primitives": [mouth()], "weights": [0], "extras": {"targetNames": ["jawOpen"]}})
+        nodes.append({"mesh": 3, "name": "Mouth"})
+    gltf = {
+        "asset": {"version": "2.0", "generator": "tools/generate_lidded_eyes.py"},
+        "scene": 0,
+        "scenes": [{"nodes": list(range(len(nodes)))}],
+        "nodes": nodes,
+        "materials": [material("Character surface", skin), material("Cornea and iris", 0.7)],
+        "meshes": meshes,
+        "accessors": accessors,
+        "bufferViews": views,
+        "buffers": [{"byteLength": len(buffer),
+                     "uri": "data:application/octet-stream;base64," + base64.b64encode(buffer).decode()}],
+    }
+    path = os.path.join(ROOT, "examples", "humanoit_viewer", "test_data", name)
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        json.dump(gltf, file, indent=1)
+        file.write("\n")
+
+
+write("lidded_eyes.gltf", 0.01, False)
+write("makeup_face.gltf", 0.05, True)

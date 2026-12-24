@@ -150,6 +150,7 @@ float StrandLobe(float3 strand, float3 v, float3 l, float power)
 
 #include "humanoit_viewer_eyes.hlsli"
 #include "humanoit_viewer_cloth.hlsli"
+#include "humanoit_viewer_makeup.hlsli"
 
 // --- Character -----------------------------------------------------------------------------------
 
@@ -175,7 +176,7 @@ PSOutput Shade(PSInput input, bool front)
     float4 base = texel * g_BaseColor * input.color;
     if (g_AlphaMode == 0)
         base.a = 1;
-    base.a = ClothCoverage(base.a, texel, input.shade);
+    base.a = ClothCoverage(base.a, texel, input.shade.xy);
     if (g_Class == CLASS_LASH)
         // Fainter towards their tips and edges (as eyes.js).
         base.a *= (1 - 0.59 * smoothstep(0.52, 1, input.texCoord.y)) * (1 - 0.46 * smoothstep(0.26, 0.5, abs(input.texCoord.x - 0.5)));
@@ -221,7 +222,7 @@ PSOutput Shade(PSInput input, bool front)
         materialClass = CLASS_STANDARD;
     }
 
-    const float2 shade = saturate(input.shade) * g_ClothDetail;
+    const float2 shade = saturate(input.shade.xy) * g_ClothDetail;
     const bool detailed = materialClass == CLASS_FABRIC && g_ClothDetail > 0;
     ClothSurface cloth = (ClothSurface)0;
     if (detailed)
@@ -248,6 +249,19 @@ PSOutput Shade(PSInput input, bool front)
         n = surface.diffuseNormal;
     }
 
+    // What little light gets into the nostrils and other hollows is red (gltf_character.cpp's MeasureVisibility).
+    float hollow = materialClass == CLASS_SKIN ? saturate((input.color.a - 0.28) / 0.44) : 1;
+    Paint paint = (Paint)0;
+    float3 painted = color;
+    if (materialClass == CLASS_SKIN)
+    {
+        paint = FindPaint(input.shade, hollow);
+        color = ColorSkin(paint, color);
+        painted = ColorOver(paint, color);
+        roughness = PaintRoughness(paint, roughness);
+        metallic = PaintMetal(paint);
+    }
+
     PSOutput output;
     output.diffuse = 0;
     if (g_ViewMode == VIEW_NORMALS)
@@ -258,13 +272,13 @@ PSOutput Shade(PSInput input, bool front)
 
     // Normal maps and interpolation can turn a normal away from the viewer.
     const float nDotV = max(dot(n, v), 1e-3);
-    float3 f0 = lerp(materialClass == CLASS_SKIN ? 0.028 : 0.04, color, metallic);
+    float3 f0 = lerp(materialClass == CLASS_SKIN ? 0.028 : 0.04, painted, metallic);
     const float3 albedo = color * (1 - metallic);
     // Humanoit's shadows keep some of the light.
     const float key = lerp(1, KeyLight(input.world, geometric, materialClass == CLASS_EYE ? 5 : 2.5, input.clip.xy), 0.76);
-    // What little light gets into the nostrils and other hollows is red (gltf_character.cpp's MeasureVisibility).
-    const float hollow = materialClass == CLASS_SKIN ? saturate((input.color.a - 0.28) / 0.44) : 1;
     const float3 reached = lerp(float3(0.05, 0.025, 0.02), 1, hollow * hollow * (3 - 2 * hollow));
+
+    const float oil = 0.3 * BareSkin(paint);
 
     float access;
     const float4 lamps = HairLight(input.world, geometric, access);
@@ -310,8 +324,8 @@ PSOutput Shade(PSInput input, bool front)
         {
             diffuse += light * saturate(nDotL);
             if (materialClass == CLASS_SKIN)
-                // Two lobes: the skin's surface, and the oil over it.
-                specular += light * (0.7 * Specular(n, v, l, f0, roughness) + 0.3 * Specular(n, v, l, f0, roughness * 0.6));
+                // Two lobes: the skin's surface, and the oil over it where it's bare.
+                specular += light * lerp(Specular(n, v, l, f0, roughness), Specular(n, v, l, f0, roughness * 0.6), oil);
             else if (materialClass != CLASS_EYE)
                 specular += light * Specular(n, v, l, f0, roughness, rim);
             if (detailed && IS_HIDE(cloth.kind))
@@ -359,15 +373,19 @@ PSOutput Shade(PSInput input, bool front)
 
     if (materialClass == CLASS_SKIN)
     {
-        output.color = float4(specular * reached.r * hollow, 1);
-        output.diffuse = float4(diffuse * albedo * reached, dot(input.world - g_CameraPosition.xyz, g_CameraForward.xyz));
+        // Where makeup lies over it, the skin's scattered light is as much less (composite_ps), and the makeup's, which
+        // doesn't scatter, is in its place.
+        const float bare = BareOfCover(paint);
+        const float3 cover = max(0, painted - color * bare) * (1 - metallic);
+        output.color = float4(specular * reached.r * hollow + diffuse * cover * reached, bare);
+        output.diffuse = float4(diffuse * color * reached, dot(input.world - g_CameraPosition.xyz, g_CameraForward.xyz));
     }
     else
     {
         float3 light = diffuse * albedo + specular;
         if (detailed)
             light = HideInFolds(cloth, light, ambient, input.texCoord, shade);
-        output.color = float4(light, base.a);
+        output.color = float4(light, g_AlphaMode == 2 && !g_Draw.solidPass ? base.a : 1);
         // What blends over the skin covers its diffuse light as well (the pipeline keeps its distance).
         output.diffuse = float4(0, 0, 0, g_AlphaMode == 2 && !g_Draw.solidPass ? base.a : 0);
     }

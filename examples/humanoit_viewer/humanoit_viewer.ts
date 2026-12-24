@@ -16,6 +16,10 @@ import { STATIONS, STRIDE } from "./hair_clusters";
 import { CARD_GAIN, HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, SCALP_WIDTH, growsFromScalp } from "./hair_locks";
 import { HairMotion, TORSO_FLOATS } from "./hair_motion";
 import { FINE_STRANDS, HairStrands } from "./hair_strands";
+import {
+    BLUSH_STYLES, BlushStyle, EYE_STYLES, EyeMakeup, FOUNDATION_LEVELS, FOUNDATION_SIZE, LIP_STYLES, LipStyle, MAKEUP_LEVELS, MAKEUP_SIZE,
+    Makeup, MakeupMasks, shiftColor
+} from "./makeup";
 
 // A viewer for the characters Humanoit (github.com/azakhary/humanoit), a character editor for the browser,
 // exports as GLB files (Export > Rigged model, Animation rig, Game-ready GLB): run with --scene <file.glb>.
@@ -33,7 +37,8 @@ import { FINE_STRANDS, HairStrands } from "./hair_strands";
 // (drawn_head.ts), which isn't in the files either, and the hair cards as solid locks (hair_locks.ts); the realistic one
 // takes them apart into fine strands (hair_strands.ts), blended over the image as its colors, and lit as Humanoit does or,
 // in builds with a checkout of NVIDIA's RTXCR, by its hair BCSDF (humanoit_viewer_rtxcr.hlsl). Both swing
-// (hair_motion.ts). Materials are told apart by the names Humanoit gives them.
+// (hair_motion.ts). Makeup (-makeup) is painted as Humanoit does (makeup.ts, humanoit_viewer_makeup.hlsli), on the
+// character's own face. Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -50,7 +55,7 @@ namespace HumanoitViewer {
     const SAMPLE_COUNT = 4;
     const SHADOW_MAP_SIZE = 4096;
     const COLOR_FORMAT = Format.RGBA16_FLOAT;
-    const VERTEX_SIZE = 96;
+    const VERTEX_SIZE = 100;
     // What the expressions add to a vertex: position and normal.
     const MORPH_SIZE = 24;
     const MATRIX_SIZE = 64;
@@ -93,6 +98,11 @@ namespace HumanoitViewer {
     const FRAME_EYE_AXES = 236;
     const FRAME_EYE_SPAN = 260;
     const FRAME_EYE_LIDS = 268;
+    const FRAME_PAINT_OPACITY = 404;
+    const FRAME_PAINT_FINISH = 408;
+    const FRAME_PAINT_EXTRA = 412;
+    const FRAME_PAINT_SHAPE = 416;
+    const FRAME_PAINT_COLOR = 420;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
@@ -199,6 +209,16 @@ namespace HumanoitViewer {
     const DRAWN_MIDDLE = 0.44;
     // The drawn brows' share of the brows' color, which is their hairs'.
     const DRAWN_BROW_SHADE = 0.6;
+
+    // -test: how much of the last frame is as red as makeup is on dark skin.
+    function checkPaint(app: App, paintMin: number, paintMax: number) {
+        const check = new TestCheck(app);
+        if (check.frameRead() != "") {
+            return check.frameRead();
+        }
+        const red = check.countInRange(80, 255, 0, 62, 0, 70, 0, 0, check.width, check.height);
+        return check.share(red, check.width * check.height, paintMin, paintMax, "Makeup");
+    }
 
     // -test: checks the last frame: a lit character in the middle, the backdrop in the top right corner
     // (the settings window is in the left one).
@@ -334,6 +354,8 @@ namespace HumanoitViewer {
         rtxcrHair = false;
         // The garments' yarns, leather and metal, and the shade of their folds.
         clothDetail = true;
+        // What is painted on the face.
+        makeup: Makeup = new Makeup();
         // Whether the locks and the strands move, and the breeze they do in.
         hairSways = true;
         breeze = 0.25;
@@ -549,6 +571,12 @@ namespace HumanoitViewer {
         private shadowPipelines: GraphicsPipelineHandle[] = [];
         private linearClamp: SamplerHandle;
 
+        // The makeup's masks, and whether the character's face can wear it.
+        private makeupMasks: MakeupMasks = new MakeupMasks();
+        private makeupTexture: TextureHandle;
+        private foundationTexture: TextureHandle;
+        private takesMakeup = false;
+
         // Frame-sized, made on the first frame and again after a resize.
         private targets: ResourceHandle[] = [];
         private targetWidth: int = 0;
@@ -686,6 +714,7 @@ namespace HumanoitViewer {
             commandList.open();
             this.uploadDrawnHead(commandList);
             this.createHair(commandList, character);
+            this.createMakeup(character);
             this.vertexBuffer = this.app.createStaticVertexBuffer(commandList, character.getVertices(),
                 character.getCount(GltfCharacterCount.Vertices) * VERTEX_SIZE, "Character Vertices");
             const morphBytes = character.getCount(GltfCharacterCount.Vertices) * MORPH_SIZE;
@@ -814,6 +843,77 @@ namespace HumanoitViewer {
 
         hasGarments(): boolean {
             return this.materialClass.indexOf(MaterialClass.Fabric) >= 0;
+        }
+
+        // Whether there is a face for makeup, and it's seen: the drawn head has none.
+        hasMakeup(): boolean {
+            return this.takesMakeup;
+        }
+
+        wearsMakeup(): boolean {
+            return this.takesMakeup && this.settings.makeup.isOn() && !this.drawsHead() && this.settings.viewMode != ViewMode.Clay
+                && this.settings.viewMode != ViewMode.Normals;
+        }
+
+        // Finds the face the makeup goes on, before its vertices are uploaded.
+        private createMakeup(character: GltfCharacter) {
+            const tone: f32[] = [0.0, 0.0, 0.0];
+            this.takesMakeup = character.placeMakeup(Ref(tone[0]));
+            if (this.takesMakeup && tone[0] > 0.0) {
+                this.settings.makeup.matchSkin(tone[0], tone[1], tone[2]);
+            }
+            this.makeupTexture = this.takesMakeup
+                ? this.app.createTextureWithLevels(MAKEUP_SIZE, MAKEUP_SIZE, MAKEUP_LEVELS, Format.RGBA8_UNORM, "Makeup")
+                : this.app.createTextureWithLevels(1, 1, 1, Format.RGBA8_UNORM, "No Makeup");
+            this.foundationTexture = this.takesMakeup
+                ? this.app.createTextureWithLevels(FOUNDATION_SIZE, FOUNDATION_SIZE, FOUNDATION_LEVELS, Format.RGBA8_UNORM, "Foundation")
+                : this.makeupTexture;
+        }
+
+        private setPaintColor(paint: int, r: number, g: number, b: number) {
+            const at = FRAME_PAINT_COLOR + paint * 4;
+            this.frameConstants[at] = r;
+            this.frameConstants[at + 1] = g;
+            this.frameConstants[at + 2] = b;
+        }
+
+        // The makeup, into the constants, and its masks to the GPU.
+        private updateMakeup(commandList: CommandList) {
+            const c = this.frameConstants;
+            const makeup = this.settings.makeup;
+            c[FRAME_PAINT_SHAPE + 2] = 0.0;
+            if (!this.wearsMakeup()) {
+                return;
+            }
+            this.makeupMasks.upload(commandList, makeup, this.makeupTexture, this.foundationTexture);
+            c[FRAME_PAINT_SHAPE] = makeup.eyeEdge;
+            c[FRAME_PAINT_SHAPE + 1] = makeup.linerStrength;
+            c[FRAME_PAINT_SHAPE + 2] = 1.0;
+            c[FRAME_PAINT_OPACITY] = makeup.foundation ? makeup.foundationOpacity : 0.0;
+            c[FRAME_PAINT_OPACITY + 1] = makeup.eyeOpacity;
+            c[FRAME_PAINT_OPACITY + 2] = makeup.blushOpacity;
+            c[FRAME_PAINT_OPACITY + 3] = makeup.lipOpacity;
+            c[FRAME_PAINT_FINISH] = makeup.foundationRoughness;
+            c[FRAME_PAINT_FINISH + 1] = makeup.eyeRoughness;
+            c[FRAME_PAINT_FINISH + 2] = makeup.blushRoughness;
+            c[FRAME_PAINT_FINISH + 3] = makeup.lipRoughness;
+            c[FRAME_PAINT_EXTRA] = makeup.foundation ? makeup.concealer : 0.0;
+            c[FRAME_PAINT_EXTRA + 1] = makeup.eyeMetal;
+            c[FRAME_PAINT_EXTRA + 2] = makeup.lipMetal;
+            c[FRAME_PAINT_EXTRA + 3] = makeup.concealerRoughness;
+            const colors: f32[][] = [makeup.foundationColor, makeup.blushColor, makeup.eyeColor, makeup.linerColor, makeup.lipColor];
+            for (let i = 0; i < colors.length; i++) {
+                const color = colors[i];
+                const r = srgbToLinear(color[0] * 255.0);
+                const g = srgbToLinear(color[1] * 255.0);
+                const b = srgbToLinear(color[2] * 255.0);
+                this.setPaintColor(i == 0 ? 0 : i + 1, r, g, b);
+                if (i == 0) {
+                    // Humanoit's concealer for a foundation.
+                    const lighter = shiftColor(r, g, b, 0.0, 0.17);
+                    this.setPaintColor(1, lighter[0], lighter[1], lighter[2]);
+                }
+            }
         }
 
         hasSolidHair(): boolean {
@@ -967,7 +1067,7 @@ namespace HumanoitViewer {
             desc.addVertexAttribute("JOINTS", Format.RGBA16_UINT, 64, 0, VERTEX_SIZE);
             desc.addVertexAttribute("WEIGHTS", Format.RGBA32_FLOAT, 72, 0, VERTEX_SIZE);
             if (withNormals) {
-                desc.addVertexAttribute("SHADE", Format.RG32_FLOAT, 88, 0, VERTEX_SIZE);
+                desc.addVertexAttribute("SHADE", Format.RGB32_FLOAT, 88, 0, VERTEX_SIZE);
             }
             desc.addVertexAttribute("MORPHPOSITION", Format.RGB32_FLOAT, 0, 1, MORPH_SIZE);
             if (withNormals) {
@@ -983,7 +1083,7 @@ namespace HumanoitViewer {
             desc.layoutConstantBuffer(1);
             desc.layoutPushConstants(2, 16);
             desc.layoutStructuredBufferSRV(0);
-            const textures = withShadow ? 7 : 2;
+            const textures = withShadow ? 9 : 2;
             for (let i = 1; i < textures; i++) {
                 desc.layoutTextureSRV(i);
             }
@@ -1098,6 +1198,8 @@ namespace HumanoitViewer {
                         desc.bindTextureSRV(4, state[5] >= 0 ? textures[state[5]] : flat);
                         desc.bindTextureSRV(5, this.shadowMap);
                         desc.bindTextureSRV(6, this.strandVolume);
+                        desc.bindTextureSRV(7, this.makeupTexture);
+                        desc.bindTextureSRV(8, this.foundationTexture);
                         desc.bindSampler(1, this.linearClamp);
                         this.characterSets.push(this.app.createBindingSetForLayout(desc, this.characterLayout));
                     }
@@ -1540,6 +1642,7 @@ namespace HumanoitViewer {
             c[FRAME_HAIR_GRID + 3] = 0.0;
             c[FRAME_HAIR_STYLE + 2] = 0.5 * this.targetHeight * projection[5];
             this.updateEyes();
+            this.updateMakeup(commandList);
             if (this.drawsStrands()) {
                 const strands = this.strands[0];
                 for (let i = 0; i < 3; i++) {
@@ -1952,6 +2055,9 @@ namespace HumanoitViewer {
             if (this.viewer.hasGarments()) {
                 s.clothDetail = ImGui.checkbox("Cloth detail", s.clothDetail);
             }
+            if (this.viewer.hasMakeup() && ImGui.collapsingHeader("Makeup")) {
+                this.buildMakeup();
+            }
             if (this.viewer.hasFineHair() || this.viewer.hasSolidHair()) {
                 s.hairSways = ImGui.checkbox("Hair sways", s.hairSways);
                 s.breeze = ImGui.sliderFloat("Breeze", s.breeze, 0.0, 1.0);
@@ -1981,6 +2087,44 @@ namespace HumanoitViewer {
             }
             this.buildExpressions();
             ImGui.end();
+        }
+
+        private buildMakeup() {
+            const s = this.viewer.settings;
+            const m = s.makeup;
+            if (s.viewMode == ViewMode.Anime && s.drawnHead && this.viewer.hasDrawnHead()) {
+                ImGui.text("The drawn head wears none");
+                return;
+            }
+            ImGui.pushItemWidth(170.0);
+            m.eyes = ImGui.combo("Eye makeup", m.eyes, EYE_STYLES);
+            if (m.eyes != EyeMakeup.None) {
+                ImGui.colorEdit4("Eye color", Ref(m.eyeColor[0]), 170.0);
+                ImGui.colorEdit4("Liner color", Ref(m.linerColor[0]), 170.0);
+                m.eyeOpacity = ImGui.sliderFloat("Eye opacity", m.eyeOpacity, 0.0, 1.0);
+                m.linerStrength = ImGui.sliderFloat("Liner strength", m.linerStrength, 0.0, 1.0);
+                m.eyeEdge = ImGui.sliderFloat("Eye edge", m.eyeEdge, 0.0, 1.0);
+                m.eyeMetal = ImGui.sliderFloat("Eye shimmer", m.eyeMetal, 0.0, 1.0);
+            }
+            m.blush = ImGui.combo("Blush", m.blush, BLUSH_STYLES);
+            if (m.blush != BlushStyle.None) {
+                ImGui.colorEdit4("Blush color", Ref(m.blushColor[0]), 170.0);
+                m.blushOpacity = ImGui.sliderFloat("Blush opacity", m.blushOpacity, 0.0, 1.0);
+            }
+            m.lips = ImGui.combo("Lipstick", m.lips, LIP_STYLES);
+            if (m.lips != LipStyle.None) {
+                ImGui.colorEdit4("Lip color", Ref(m.lipColor[0]), 170.0);
+                m.lipOpacity = ImGui.sliderFloat("Lip opacity", m.lipOpacity, 0.0, 1.0);
+                m.lipRoughness = ImGui.sliderFloat("Lip roughness", m.lipRoughness, 0.0, 1.0);
+                m.lipMetal = ImGui.sliderFloat("Lip shimmer", m.lipMetal, 0.0, 1.0);
+            }
+            m.foundation = ImGui.checkbox("Foundation", m.foundation);
+            if (m.foundation) {
+                ImGui.colorEdit4("Foundation color", Ref(m.foundationColor[0]), 170.0);
+                m.foundationOpacity = ImGui.sliderFloat("Foundation opacity", m.foundationOpacity, 0.0, 1.0);
+                m.concealer = ImGui.sliderFloat("Concealer", m.concealer, 0.0, 1.0);
+            }
+            ImGui.popItemWidth();
         }
 
         private buildExpressions() {
@@ -2037,6 +2181,8 @@ namespace HumanoitViewer {
         closeUp = "";
         // -plainCloth: the garments as their maps are, without yarns, leather, metal and the shade of their folds.
         plainCloth = false;
+        // -makeup off|natural|evening|cat|mod: what is painted on the character's own face.
+        makeup = "off";
         // -yaw, -pitch <degrees>: turns the camera around the character, from the front.
         yaw = NO_ANGLE;
         pitch = NO_ANGLE;
@@ -2066,6 +2212,9 @@ namespace HumanoitViewer {
         // -swingMin, -swingMax <millimetres>: how far -test wants the hair to have swung at most.
         swingMin = 0.0;
         swingMax = -1.0;
+        // -paintMin, -paintMax <percent>: how much of the frame -test wants red makeup on dark skin to cover.
+        paintMin = 0.0;
+        paintMax = -1.0;
 
         protected parseOptions() {
             this.face = this.hasFlag("-face");
@@ -2078,6 +2227,7 @@ namespace HumanoitViewer {
             this.rtxcrHair = this.hasFlag("-rtxcrHair");
             this.closeUp = this.optionValue("-closeUp", "");
             this.plainCloth = this.hasFlag("-plainCloth");
+            this.makeup = this.optionValue("-makeup", "off");
             this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
             this.pitch = parseFloat(this.optionValue("-pitch", `${NO_ANGLE}`));
@@ -2093,6 +2243,8 @@ namespace HumanoitViewer {
             this.litMax = parseFloat(this.optionValue("-litMax", "60.0"));
             this.swingMin = parseFloat(this.optionValue("-swingMin", "0.0"));
             this.swingMax = parseFloat(this.optionValue("-swingMax", "-1.0"));
+            this.paintMin = parseFloat(this.optionValue("-paintMin", "0.0"));
+            this.paintMax = parseFloat(this.optionValue("-paintMax", "-1.0"));
             const view = this.optionValue("-view", "full");
             if (view == "clay") {
                 this.viewMode = ViewMode.Clay;
@@ -2134,6 +2286,11 @@ namespace HumanoitViewer {
             app.destroy();
             return 1;
         }
+        if (!settings.makeup.setLook(args.makeup)) {
+            console.log(`No makeup is called ${args.makeup}: off, natural, evening, cat, mod`);
+            app.destroy();
+            return 1;
+        }
         settings.lightHeight = args.lightHeight;
         if (args.lightAngle != NO_ANGLE) {
             settings.lightAngle = args.lightAngle;
@@ -2159,6 +2316,11 @@ namespace HumanoitViewer {
         }
         if (args.expression != "" && !viewer.face.set(args.expression)) {
             console.log(`The character has no expression ${args.expression}`);
+            app.destroy();
+            return 1;
+        }
+        if (args.makeup != "off" && !viewer.hasMakeup()) {
+            console.log("The character has no face for makeup: eyes with lids, as Humanoit's");
             app.destroy();
             return 1;
         }
@@ -2197,6 +2359,12 @@ namespace HumanoitViewer {
                 console.log(`Hair swing: ${swing} mm`);
                 if (failure == "" && (swing < args.swingMin || swing > args.swingMax)) {
                     failure = `the hair has swung ${swing} mm, not ${args.swingMin} to ${args.swingMax}`;
+                }
+            }
+            if (args.paintMax >= 0.0) {
+                const paint = checkPaint(app, args.paintMin, args.paintMax);
+                if (failure == "") {
+                    failure = paint;
                 }
             }
             result = app.finishTest(failure);

@@ -99,7 +99,8 @@ float4 scatter_ps(PSInput input) : SV_Target0
 float4 composite_ps(PSInput input) : SV_Target0
 {
     // As Humanoit: neither tone mapping, nor light where the strands are blended.
-    const float3 light = saturate((t_Color.SampleLevel(s_Linear, input.uv, 0).rgb + t_Diffuse.SampleLevel(s_Linear, input.uv, 0).rgb) * g_Post.exposure);
+    const float4 direct = t_Color.SampleLevel(s_Linear, input.uv, 0); // a: how much of the skin's scattered light gets out
+    const float3 light = saturate((direct.rgb + t_Diffuse.SampleLevel(s_Linear, input.uv, 0).rgb * direct.a) * g_Post.exposure);
     float3 color = lerp(1.055 * pow(max(light, 1e-6), 1 / 2.4) - 0.055, light * 12.92, step(light, 0.0031308));
     const float4 strands = t_Strands.SampleLevel(s_Linear, input.uv, 0);
     color = color * (1 - strands.a) + strands.rgb;

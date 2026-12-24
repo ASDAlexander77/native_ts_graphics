@@ -6129,6 +6129,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_eyes.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_hair.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_makeup.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_post.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_strands.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
@@ -6156,7 +6157,7 @@ if (HUMANOIT_RTXCR)
     set_source_files_properties(examples/humanoit_viewer/gltf_character.cpp PROPERTIES COMPILE_DEFINITIONS HUMANOIT_WITH_RTXCR)
 endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
-    examples/humanoit_viewer/idle_motion.ts
+    examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/makeup.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
     examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
     examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
@@ -6231,6 +6232,16 @@ add_tslang_example_test(humanoit_viewer SUFFIX cloth ARGS --scene ${HUMANOIT_CLO
     -litMin 14.5 -litMax 16.5)
 add_tslang_example_test(humanoit_viewer SUFFIX plain_cloth ARGS --scene ${HUMANOIT_CLOTH_PANELS} -yaw 0 -pitch 0 -plainCloth
     -litMin 25.3 -litMax 27.3)
+# Makeup, on a dark generated face (tools/generate_lidded_eyes.py): how much of the frame is red with it, and without.
+set(HUMANOIT_MAKEUP_FACE ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/makeup_face.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX makeup ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
+    -makeup evening -paintMin 5.9 -paintMax 6.9)
+add_tslang_example_test(humanoit_viewer SUFFIX makeup_moves ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
+    -makeup mod -expression jawOpen=1,eyeBlinkLeft=1,eyeBlinkRight=1 -paintMin 6.7 -paintMax 7.7)
+add_tslang_example_test(humanoit_viewer SUFFIX makeup_anime ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
+    -view anime -makeup evening -paintMin 1.0 -paintMax 1.6)
+add_tslang_example_test(humanoit_viewer SUFFIX makeup_off ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
+    -paintMin 0 -paintMax 0.05)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     # (Fails for exports without expressions.)
