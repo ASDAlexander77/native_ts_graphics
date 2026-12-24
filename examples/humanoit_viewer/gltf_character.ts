@@ -109,7 +109,7 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterNeckRing(this.handle, dst);
     }
 
-    // Takes a draw of hair cards apart into strands, limit at most: how many, 0 if they aren't such cards.
+    // Takes a draw of hair cards, or of strands, apart into strands, limit at most: how many, 0 if it isn't such hair.
     // Curved ones go through the cards' rows without their corners.
     sampleHair(draw: int, limit: int, curved: boolean): int {
         return Donut_SampleGltfCharacterHair(this.handle, draw, limit, curved);
@@ -119,6 +119,12 @@ export class GltfCharacter {
     // apiece, and the card each is from.
     copyHair(points: Ref<f32>, colors: Ref<f32>, cards: Ref<int>): void {
         Donut_CopyGltfCharacterHair(this.handle, points, colors, cards);
+    }
+
+    // Of the last such draw, 3 floats: if it was strands (Humanoit's "Hair strands"), half their width at the root in the file's
+    // units, how many of them there are for one of those found, and their joint in the draw's skin; the first is 0 for cards.
+    copyRibbons(dst: Ref<f32>): void {
+        Donut_CopyGltfCharacterRibbons(this.handle, dst);
     }
 
     // How far a draw's surface is out from the middle of the scalp in Humanoit's space (0, 1.61, 0.01): 160 longitudes,

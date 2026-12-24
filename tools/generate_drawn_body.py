@@ -2,12 +2,14 @@
 the names Humanoit gives a character's skin and joints (Character surface, neck_01, head), for the viewer to cut its
 top off and join the drawn head to it, a "jawOpen" expression, and a clip that holds the head turned. And drawn_hair.gltf,
 the test of the hair's solid locks: the same with hair cards as Humanoit exports them (Fitted cards), a fringe and long
-hair behind.
+hair behind. And two with what the editor's "Game hair" and "Game brows and lashes" choices export: strand_hair.gltf, that
+hair as strands (Hair strands), and shell_hair.gltf, a cap for a closed shell (Hair shell) with solid brows and lashes.
 
     python tools/generate_drawn_body.py
 """
 
 import base64
+import copy
 import json
 import math
 import os
@@ -53,7 +55,7 @@ def accessor(rows, kind, component="f", bounds=False):
     for row in rows:
         buffer.extend(struct.pack("<%d%s" % (len(row), component), *row))
     views.append({"buffer": 0, "byteOffset": start, "byteLength": len(buffer) - start})
-    entry = {"bufferView": len(views) - 1, "componentType": {"f": 5126, "H": 5123}[component], "count": len(rows), "type": kind}
+    entry = {"bufferView": len(views) - 1, "componentType": {"f": 5126, "H": 5123, "B": 5121}[component], "count": len(rows), "type": kind}
     if bounds:
         entry["min"] = [struct.unpack("<f", struct.pack("<f", min(c)))[0] for c in zip(*rows)]
         entry["max"] = [struct.unpack("<f", struct.pack("<f", max(c)))[0] for c in zip(*rows)]
@@ -110,6 +112,30 @@ def write(name, count):
 
 write("drawn_body.gltf", len(positions))
 
+plain, plain_size = copy.deepcopy(gltf), len(buffer)
+
+
+def restart():
+    """Back to the body alone."""
+    global gltf, views, accessors
+    gltf = copy.deepcopy(plain)
+    views, accessors = gltf["bufferViews"], gltf["accessors"]
+    del buffer[plain_size:]
+
+
+def add_skinned(name, positions, normals, indices, color):
+    """A mesh that goes with the head's joint, as those choices' do."""
+    entry = accessor([(1.0, 0, 0, 0)] * len(positions), "VEC4")
+    attributes = {"POSITION": accessor(positions, "VEC3", bounds=True), "NORMAL": accessor(normals, "VEC3"),
+                  "JOINTS_0": accessor([(2, 0, 0, 0)] * len(positions), "VEC4", "B"), "WEIGHTS_0": entry}
+    gltf["meshes"].append({"primitives": [{"attributes": attributes, "indices": accessor([(i,) for i in indices], "SCALAR", "H"),
+                                           "material": len(gltf["materials"])}]})
+    gltf["materials"].append({"name": name, "doubleSided": name == "Hair strands", "pbrMetallicRoughness": {
+        "baseColorFactor": color, "metallicFactor": 0, "roughnessFactor": 0.75}})
+    gltf["nodes"].append({"name": name, "mesh": len(gltf["meshes"]) - 1, "skin": 0})
+    gltf["scenes"][0]["nodes"].append(len(gltf["nodes"]) - 1)
+
+
 # A card goes from the crown over the scalp, a sphere about (0, SCALP, 0.01), and then hangs down: dark at its root.
 CARDS, ROWS, COLUMNS = 48, 9, 2
 SCALP, RADIUS = 1.61, 0.1
@@ -145,3 +171,58 @@ gltf["materials"].append({"name": "Fitted cards", "doubleSided": True,
 gltf["nodes"][2]["children"] = [4]
 gltf["nodes"].append({"name": "Hair", "mesh": 1, "translation": [0, -HEAD, 0]})
 write("drawn_hair.gltf", len(positions))
+
+# Strands along the same way, of 24 points and two vertices at each, half a width of 0.05 mm to a side of it.
+restart()
+STRANDS, STATIONS, HALF = 320, 24, 0.00005
+positions, normals, indices = [], [], []
+for strand in range(STRANDS):
+    around = 2 * math.pi * ((strand * 0.61803399) % 1.0)
+    fringe = math.cos(around) > 0.55
+    length = 0.15 if fringe else 0.42 + 0.06 * math.sin(strand * 2.4)
+    lift = 0.012 * ((strand * 0.754878) % 1.0)
+    side = (math.cos(around), 0.0, -math.sin(around))
+    for station in range(STATIONS):
+        t = station / (STATIONS - 1)
+        along = length * t
+        arc = min(along, 0.13)
+        polar = 0.15 + arc / RADIUS
+        out = RADIUS + (0.02 + lift) * arc / 0.13
+        x, y, z = math.sin(polar) * math.sin(around), math.cos(polar), math.sin(polar) * math.cos(around)
+        half = HALF * (1 - 0.92 * t ** 4)
+        for way in (-half, half):
+            positions.append((out * x + way * side[0], SCALP + out * y - (along - arc), 0.01 + out * z + way * side[2]))
+            normals.append((x, y, z))
+        if station:
+            v = len(positions) - 2
+            indices += [v - 2, v - 1, v, v, v - 1, v + 1]
+add_skinned("Hair strands", positions, normals, indices, [0.45, 0.02, 0.02, 1])
+write("strand_hair.gltf", len(positions))
+
+# A cap over the head, down to its brows, and bands for the brows and the lids' edges.
+restart()
+
+
+def ball(low, high, radius, bottom, material, color, center=0.0, rows=12, sectors=24, half=math.pi):
+    """A closed piece of a sphere about the scalp's middle, a little thick: between two radii, from the top (0) to bottom."""
+    positions, normals, indices = [], [], []
+    for face, r in ((1, high), (-1, low)):
+        first = len(positions)
+        for row in range(rows + 1):
+            polar = radius + (bottom - radius) * row / rows
+            for s in range(sectors + 1):
+                a = center + half * (2 * s / sectors - 1)
+                n = (math.sin(polar) * math.sin(a), math.cos(polar), math.sin(polar) * math.cos(a))
+                positions.append((r * n[0], SCALP + r * n[1], 0.01 + r * n[2]))
+                normals.append(tuple(face * c for c in n))
+                if row < rows and s < sectors:
+                    v = first + row * (sectors + 1) + s
+                    quad = [v, v + sectors + 1, v + 1, v + 1, v + sectors + 1, v + sectors + 2]
+                    indices += quad if face > 0 else quad[::-1]
+    add_skinned(material, positions, normals, indices, color)
+
+
+ball(0.098, 0.115, 0.0, 1.45, "Hair shell", [0.45, 0.02, 0.02, 1])
+for name, low, high in (("Solid brows", 1.55, 1.62), ("Solid lashes", 1.8, 1.84)):
+    ball(0.088, 0.104, low, high, name, [0.02, 0.3, 0.02, 1], 0.0, 3, 24, 0.6)
+write("shell_hair.gltf", sum(accessors[m["primitives"][0]["attributes"]["POSITION"]]["count"] for m in gltf["meshes"]))

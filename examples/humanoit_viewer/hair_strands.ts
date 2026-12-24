@@ -2,18 +2,20 @@
 // into strands that leave its plane, the density of all of them for the light that gets through, and their order from
 // far to near, as they are blended. After Humanoit (github.com/azakhary/humanoit, src/hair-studio/render.js,
 // strand-detail.js, strand-light.js and locks/optics.js), Copyright (c) 2026 Avetis Zakharyan and Humanoit
-// contributors, under the MIT License: drawn_head.ts has its text. The exports have no strands: these follow the
-// cards, but aren't the editor's own.
+// contributors, under the MIT License: drawn_head.ts has its text. These follow the cards, but aren't the editor's own
+// strands: those are only in the exports whose "Game hair" is "Strands", and are drawn as they are.
 //
 // Imported with `import { HairStrands } from "./hair_strands";` and listed in humanoit_viewer's sources.
 
-import { STATIONS, STRIDE } from "./hair_clusters";
+import { STATIONS, STRIDE, clusterStrands } from "./hair_clusters";
 import { floatZeros, smooth } from "./drawn_surface";
 import { SCALP_HEIGHT, SCALP_WIDTH } from "./hair_locks";
 
 // The strands of a character: half more than Humanoit draws an imported hairstyle with, and thinner by as much.
 export const FINE_STRANDS: int = 30000;
 const EDITOR_STRANDS = 20000.0;
+// The locks an export's own strands move in.
+const STRAND_LOCKS: int = 400;
 // Between two of a strand's stations: a span, one instance.
 const SPANS: int = STATIONS - 1;
 
@@ -94,16 +96,23 @@ export class HairStrands {
     private keys: int[] = [];
     private starts: int[] = [];
     private sortedAxis: number[] = [0.0, 0.0, 0.0];
+    // How many of the hairstyle's strands one of these stands for, in the light.
+    private share: number;
 
-    // Of strands as GltfCharacter.sampleHair finds them, those of a card one after the other.
-    constructor(points: f32[], colors: f32[], cards: int[], scalp: f32[], gain: number) {
+    // Of strands as GltfCharacter.sampleHair finds them, those of a card one after the other; or the export's own (share is
+    // how many of those there are for each, 0 for cards).
+    constructor(points: f32[], colors: f32[], cards: int[], scalp: f32[], gain: number, share: number) {
         for (let i = 0; i < scalp.length; i++) {
             this.skin.push(scalp[i]);
         }
         this.count = cards.length;
         this.spanCount = this.count * SPANS;
+        this.share = share > 0.0 ? share : EDITOR_STRANDS / this.count;
         const random = new HairRandom(746);
-        let first = 0;
+        if (share > 0.0) {
+            this.addOwn(points, colors, cards, gain, random);
+        }
+        let first = share > 0.0 ? this.count : 0;
         while (first < this.count) {
             let last = first;
             while (last + 1 < this.count && cards[last + 1] == cards[first]) {
@@ -120,6 +129,51 @@ export class HairStrands {
         }
         for (let i = 0; i < DEPTH_BINS; i++) {
             this.starts.push(0);
+        }
+    }
+
+    // The export's own strands, in locks.
+    private addOwn(points: f32[], colors: f32[], cards: int[], gain: number, random: HairRandom) {
+        const locks = clusterStrands(points, cards, STRAND_LOCKS);
+        const groups: number[] = [];
+        for (let i = 0; i < this.count; i++) {
+            this.cards.push(0);
+        }
+        for (let i = 0; i < locks.length; i++) {
+            groups.push(random.next());
+            const members = locks[i].members;
+            for (const strand of members) {
+                this.cards[strand] = <u32>i;
+            }
+            for (let k = 0; k < STRIDE; k++) {
+                let sum = 0.0;
+                for (const strand of members) {
+                    sum += points[strand * STRIDE + k];
+                }
+                this.middles.push(sum / members.length);
+            }
+        }
+        for (let i = 0; i < this.count; i++) {
+            let arc = 0.0;
+            for (let j = 0; j < STATIONS; j++) {
+                const k = i * STRIDE + j * 3;
+                if (j > 0) {
+                    const x: number = points[k] - points[k - 3];
+                    const y: number = points[k + 1] - points[k - 2];
+                    const z: number = points[k + 2] - points[k - 1];
+                    arc += Math.sqrt(x * x + y * y + z * z);
+                }
+                for (let d = 0; d < 3; d++) {
+                    this.paths.push(points[k + d]);
+                    this.colors.push(colors[k + d] * gain);
+                }
+                this.paths.push(arc);
+                this.colors.push(1.0);
+            }
+            this.strands.push(0.72 + 0.56 * random.next());
+            this.strands.push(arc);
+            this.strands.push(groups[this.cards[i]]);
+            this.strands.push(random.next());
         }
     }
 
@@ -302,7 +356,7 @@ export class HairStrands {
                 }
                 const past = ((j - 0.5) / SPANS - 0.69) / 0.31;
                 const tip = past > 0.0 ? past : 0.0;
-                const amount = length * EXTINCTION_WIDTH * EDITOR_STRANDS / this.count * scale * (1.0 - 0.95 * tip * tip * (3.0 - 2.0 * tip)) / steps;
+                const amount = length * EXTINCTION_WIDTH * this.share * scale * (1.0 - 0.95 * tip * tip * (3.0 - 2.0 * tip)) / steps;
                 for (let s = 0; s < steps; s++) {
                     const t = (s + 0.5) / steps;
                     const a = x + t * dx;
