@@ -15,6 +15,7 @@ import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
 import { STATIONS, STRIDE } from "./hair_clusters";
 import { CARD_GAIN, HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, SCALP_WIDTH, growsFromScalp } from "./hair_locks";
 import { HairMotion, TORSO_FLOATS } from "./hair_motion";
+import { POSE_NAMES, PoseId } from "./body_pose";
 import { FINE_STRANDS, HairStrands } from "./hair_strands";
 import {
     BLUSH_STYLES, BlushStyle, EYE_STYLES, EyeMakeup, FOUNDATION_SIZE, LIP_STYLES, LipStyle, MAKEUP_SIZE, Makeup, MakeupMasks,
@@ -49,6 +50,8 @@ namespace HumanoitViewer {
     // Test mode: the frames rendered.
     const TEST_FRAMES = 30;
     // and the time each takes, so that how long loading does has no say in the pose.
+    // To get into the first frame's pose, and for the hair to come to rest.
+    const SETTLE_SECONDS = 3.0;
     const TEST_FRAME_SECONDS = 1.0 / 60.0;
 
     // -resizeAt's size.
@@ -400,6 +403,10 @@ namespace HumanoitViewer {
         speed = 1.0;
         time = 0.0;
         frameSeconds = 0.0;
+        // One of body_pose.ts', for a character without a clip playing.
+        bodyPose: int = PoseId.None;
+        // Seconds the character has, before the first frame, to get into the pose and its hair to rest.
+        settle = 0.0;
         // -expression's are there at once, and there are no movements of the eyes' own.
         stillFace = false;
         // Test mode: every frame takes as long.
@@ -1380,14 +1387,33 @@ namespace HumanoitViewer {
             }
         }
 
+        // Takes one of Humanoit's poses at once; false if there's none of that name, or the skeleton isn't one for them.
+        takePose(name: string): boolean {
+            for (let i = 0; i < POSE_NAMES.length; i++) {
+                if (POSE_NAMES[i].toLowerCase() == name.toLowerCase() && this.rig.canPose()) {
+                    this.settings.bodyPose = i;
+                    this.settings.settle = SETTLE_SECONDS;
+                    this.rig.setPose(i, true);
+                    this.rig.update(this.settings.animation, 0.0, false);
+                    this.frameShot(CameraShot.Body);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // Places the camera in front of the whole character or its face.
         frameShot(shot: CameraShot) {
             const height = this.boundsMax[1] - this.boundsMin[1];
+            // Raised hands are above that, by what's beyond the fingers' last joints.
+            const hands = this.rig.hasPose() ? this.rig.top() + 0.05 * height - this.boundsMax[1] : 0.0;
+            const raised = hands > 0.0 ? hands : 0.0;
             const tangent = Math.tan(0.5 * FIELD_OF_VIEW * Math.PI / 180.0);
             const camera = this.camera;
             if (shot == CameraShot.Face) {
                 // The eyes a little above the middle.
-                camera.target = [this.faceCenter[0], this.faceCenter[1] - 0.012 * height, this.faceCenter[2]];
+                const eyes = this.rig.hasPose() ? this.rig.follow(this.eyeFrame[0]) : [this.faceCenter[0], this.faceCenter[1], this.faceCenter[2]];
+                camera.target = [eyes[0], eyes[1] - 0.012 * height, eyes[2]];
                 camera.distance = 0.095 * height / tangent;
                 if (this.drawsHead()) {
                     // All of it: it's larger, and its eyes are lower.
@@ -1400,9 +1426,9 @@ namespace HumanoitViewer {
                 camera.yaw = 0.35;
                 camera.pitch = 0.02;
             } else {
-                camera.target = [0.5 * (this.boundsMin[0] + this.boundsMax[0]), 0.5 * (this.boundsMin[1] + this.boundsMax[1]),
+                camera.target = [0.5 * (this.boundsMin[0] + this.boundsMax[0]), 0.5 * (this.boundsMin[1] + this.boundsMax[1] + raised),
                     0.5 * (this.boundsMin[2] + this.boundsMax[2])];
-                camera.distance = 0.6 * height / tangent;
+                camera.distance = 0.6 * (height + raised) / tangent;
                 camera.yaw = 0.35;
                 camera.pitch = 0.08;
             }
@@ -1637,6 +1663,10 @@ namespace HumanoitViewer {
             }
             // A little room for what's between the samples of the clips.
             radius = Math.sqrt(radius) * 1.08;
+            if (this.rig.hasPose()) {
+                // The arms may be out to the sides, or a leg behind.
+                radius *= 1.25;
+            }
             let key: number[] = [0.0, 1.0, 0.0];
             for (let l = 0; l < LIGHTS; l++) {
                 const angle = settings.lightAngle * Math.PI / 180.0;
@@ -1944,6 +1974,18 @@ namespace HumanoitViewer {
             return this.own(this.app.createGraphicsPipelineFromDesc(strands, this.strandFramebuffer));
         }
 
+        // The drawn hair's movement for a frame of a test, before it's drawn.
+        private swingHair(breeze: number) {
+            if (!this.settings.hairSways) {
+                return;
+            }
+            if (this.drawsLocks()) {
+                this.lockMotion[0].update(this.rig, TEST_FRAME_SECONDS, breeze);
+            } else if (this.drawsStrands()) {
+                this.cardMotion[0].update(this.rig, TEST_FRAME_SECONDS, breeze);
+            }
+        }
+
         private moveHair(commandList: CommandList, motion: HairMotion, offsets: BufferHandle, seconds: number) {
             if (this.settings.hairSways) {
                 motion.update(this.rig, seconds, this.settings.breeze);
@@ -1963,18 +2005,29 @@ namespace HumanoitViewer {
                 this.createTargets(frame, width, height);
             }
 
-            while (settings.warmUp > 0.0) {
-                this.rig.update(settings.animation, settings.time, settings.idle && settings.animation < 0);
-                if (settings.hairSways) {
-                    if (this.drawsLocks()) {
-                        this.lockMotion[0].update(this.rig, TEST_FRAME_SECONDS, settings.breeze);
-                    } else if (this.drawsStrands()) {
-                        this.cardMotion[0].update(this.rig, TEST_FRAME_SECONDS, settings.breeze);
-                    }
+            const idles = settings.idle && settings.animation < 0;
+            if (settings.settle > 0.0) {
+                // From how it stands, for the hair not to be thrown there.
+                this.rig.setPose(PoseId.None, true);
+                this.rig.update(settings.animation, settings.time, idles);
+                this.swingHair(0.0);
+                this.rig.setPose(settings.bodyPose, false);
+                while (settings.settle > 0.0) {
+                    this.rig.advance(TEST_FRAME_SECONDS);
+                    this.rig.update(settings.animation, settings.time, idles);
+                    this.swingHair(0.0);
+                    settings.settle -= TEST_FRAME_SECONDS;
                 }
+            }
+            this.rig.setPose(settings.bodyPose, false);
+            while (settings.warmUp > 0.0) {
+                this.rig.advance(TEST_FRAME_SECONDS);
+                this.rig.update(settings.animation, settings.time, settings.idle && settings.animation < 0);
+                this.swingHair(settings.breeze);
                 settings.time += TEST_FRAME_SECONDS * settings.speed;
                 settings.warmUp -= TEST_FRAME_SECONDS;
             }
+            this.rig.advance(settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds);
             this.rig.update(settings.animation, settings.time, settings.idle && settings.animation < 0);
             commandList.writeBuffer(this.paletteBuffer, Ref(this.rig.palette[0]), this.rig.matrixCount * MATRIX_SIZE);
             const clipSeconds = settings.animation >= 0 ? this.rig.clipTime(settings.animation, settings.time) : 0.0;
@@ -2070,11 +2123,13 @@ namespace HumanoitViewer {
     class UserInterface {
         private viewer: Viewer;
         private clips: string;
+        private poses: string;
 
         constructor(viewer: Viewer) {
             this.viewer = viewer;
             // The combo box's items: the file's pose, then its clips.
             this.clips = "Rest pose";
+            this.poses = "Standing|" + POSE_NAMES.join("|");
             for (const name of viewer.rig.animationNames) {
                 this.clips += "|" + name;
             }
@@ -2159,8 +2214,13 @@ namespace HumanoitViewer {
                 if (scrubbed != time) {
                     s.time = scrubbed;
                 }
-            } else if (rig.canIdle()) {
-                s.idle = ImGui.checkbox("Idle motion", s.idle);
+            } else {
+                if (rig.canPose()) {
+                    s.bodyPose = ImGui.combo("Pose", s.bodyPose + 1, this.poses) - 1;
+                }
+                if (rig.canIdle()) {
+                    s.idle = ImGui.checkbox("Idle motion", s.idle);
+                }
             }
             this.buildExpressions();
             ImGui.end();
@@ -2275,6 +2335,8 @@ namespace HumanoitViewer {
         breeze = -1.0;
         // -warmUp <seconds>: the first frame shows the character after it has moved this long.
         warmUp = 0.0;
+        // -pose <T|Relaxed|Stride|Squat|Contrapposto|Reach>: how a character without clips stands.
+        pose = "";
         // -still: a character without clips stays in the file's pose, without the idle motion.
         still = false;
         // -ui: the settings window under -test too.
@@ -2302,6 +2364,7 @@ namespace HumanoitViewer {
             this.face = this.hasFlag("-face");
             this.showUI = this.hasFlag("-ui");
             this.still = this.hasFlag("-still");
+            this.pose = this.optionValue("-pose", "");
             this.warmUp = parseFloat(this.optionValue("-warmUp", "0.0"));
             this.breeze = parseFloat(this.optionValue("-breeze", "-1.0"));
             this.ownHead = this.hasFlag("-ownHead");
@@ -2402,6 +2465,11 @@ namespace HumanoitViewer {
         }
         if (args.expression != "" && !viewer.face.set(args.expression)) {
             console.log(`The character has no expression ${args.expression}`);
+            app.destroy();
+            return 1;
+        }
+        if (args.pose != "" && !viewer.takePose(args.pose)) {
+            console.log(`The character can't take a pose ${args.pose}`);
             app.destroy();
             return 1;
         }
