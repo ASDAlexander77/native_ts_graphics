@@ -22,7 +22,7 @@ cbuffer c_Frame : register(b0)
     float g_ViewMode;
     float g_ClothDetail;     // 1: the garments' materials and folds (humanoit_viewer_cloth.hlsli)
     float g_SkinDetail;      // how strong the skin's finest relief is (humanoit_viewer_skin.hlsli)
-    float g_FramePadding;
+    float g_SkinGlow;        // how much light comes through thin skin and catches on its down (ThroughSkin)
     float4 g_ViewRight;
     float4 g_ViewUp;
     float4 g_HeadCenter;     // w: the head's radius

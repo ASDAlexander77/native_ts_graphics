@@ -63,7 +63,7 @@ namespace HumanoitViewer {
     const SAMPLE_COUNT = 4;
     const SHADOW_MAP_SIZE = 4096;
     const COLOR_FORMAT = Format.RGBA16_FLOAT;
-    const VERTEX_SIZE = 104;
+    const VERTEX_SIZE = 108;
     // What the expressions add to a vertex: position and normal.
     const MORPH_SIZE = 24;
     const MATRIX_SIZE = 64;
@@ -85,6 +85,7 @@ namespace HumanoitViewer {
     const FRAME_VIEW_MODE = 108;
     const FRAME_CLOTH_DETAIL = 109;
     const FRAME_SKIN_DETAIL = 110;
+    const FRAME_SKIN_GLOW = 111;
     const FRAME_VIEW_RIGHT = 112;
     const FRAME_VIEW_UP = 116;
     const FRAME_HEAD_CENTER = 120;
@@ -395,6 +396,8 @@ namespace HumanoitViewer {
         clothDetail = true;
         // How strong the skin's pores and grain and the lips' folds are.
         skinDetail = 1.0;
+        // How much light comes through thin skin and catches on its down.
+        skinGlow = 1.0;
         // How much an expression folds and flushes the skin.
         foldDetail = 1.0;
         // What is painted on the face.
@@ -1181,6 +1184,7 @@ namespace HumanoitViewer {
             desc.addVertexAttribute("WEIGHTS", Format.RGBA32_FLOAT, 72, 0, VERTEX_SIZE);
             if (withNormals) {
                 desc.addVertexAttribute("SHADE", Format.RGBA32_FLOAT, 88, 0, VERTEX_SIZE);
+                desc.addVertexAttribute("THICKNESS", Format.R32_FLOAT, 104, 0, VERTEX_SIZE);
             }
             desc.addVertexAttribute("MORPHPOSITION", Format.RGB32_FLOAT, 0, 1, MORPH_SIZE);
             if (withNormals) {
@@ -1756,6 +1760,7 @@ namespace HumanoitViewer {
             }
             c[FRAME_CAMERA_FORWARD + 3] = 2.0 * radius / SHADOW_MAP_SIZE;
             c[FRAME_CLOTH_DETAIL] = settings.clothDetail ? 1.0 : 0.0;
+            c[FRAME_SKIN_GLOW] = settings.skinGlow;
             c[FRAME_FOCUS + 3] = settings.shadows ? 1.0 : 0.0;
             this.setColor(FRAME_SKY, SKY_COLOR, HEMISPHERE_INTENSITY / Math.PI);
             this.setColor(FRAME_GROUND, GROUND_COLOR, HEMISPHERE_INTENSITY / Math.PI);
@@ -2227,6 +2232,7 @@ namespace HumanoitViewer {
                 s.clothDetail = ImGui.checkbox("Cloth detail", s.clothDetail);
                 if (this.viewer.hasSkinDetail()) {
                     s.skinDetail = ImGui.sliderFloat("Skin detail", s.skinDetail, 0.0, 2.0);
+                    s.skinGlow = ImGui.sliderFloat("Skin glow", s.skinGlow, 0.0, 2.0);
                 }
             }
             if (this.viewer.hasMakeup() && ImGui.collapsingHeader("Makeup")) {
@@ -2366,6 +2372,8 @@ namespace HumanoitViewer {
         plainCloth = false;
         // -skinDetail <0 to 2>: how strong the skin's pores and grain and the lips' folds are; 0 for the maps alone.
         skinDetail = 1.0;
+        // -skinGlow <0 to 2>: how much light comes through thin skin, as of ears, and catches on its down.
+        skinGlow = 1.0;
         // -foldDetail <0 to 2>: how much an expression folds and flushes the skin.
         foldDetail = 1.0;
         // -makeup off|natural|evening|cat|mod: what is painted on the character's own face.
@@ -2421,6 +2429,7 @@ namespace HumanoitViewer {
             this.closeUp = this.optionValue("-closeUp", "");
             this.plainCloth = this.hasFlag("-plainCloth");
             this.skinDetail = parseFloat(this.optionValue("-skinDetail", "1.0"));
+            this.skinGlow = parseFloat(this.optionValue("-skinGlow", "1.0"));
             this.foldDetail = parseFloat(this.optionValue("-foldDetail", "1.0"));
             this.makeup = this.optionValue("-makeup", "off");
             this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
@@ -2479,6 +2488,7 @@ namespace HumanoitViewer {
         settings.rtxcrHair = args.rtxcrHair;
         settings.clothDetail = !args.plainCloth;
         settings.skinDetail = args.skinDetail;
+        settings.skinGlow = args.skinGlow;
         settings.foldDetail = args.foldDetail;
         if (args.rtxcrHair && !GltfCharacter.hasRtxcrHair()) {
             console.log("This build has no RTXCR hair: configure it with HUMANOIT_RTXCR_DIR (CMakeLists.txt)");

@@ -39,8 +39,10 @@
 
 namespace
 {
-    // shaders/humanoit_viewer.hlsl's vertex (104 bytes). A mesh without a skin has joint 0 at full
+    // shaders/humanoit_viewer.hlsl's vertex (108 bytes). A mesh without a skin has joint 0 at full
     // weight: its draw's palette entry is its node's transform.
+    constexpr float SOLID = 32.f; // as thick as the skin's body gets for MeasureThickness, in millimetres
+
     struct CharacterVertex
     {
         float position[3];
@@ -54,8 +56,10 @@ namespace
         // and how much of it is a lid's wet edge or the tear duct, where there's no makeup; and
         // the chart's row for the place's folds (humanoit_viewer_folds.hlsli), which the lips' outline doesn't bend.
         float shade[4];
+        // How many millimetres of the skin light goes through to get here from behind, at most SOLID.
+        float thickness = SOLID;
     };
-    static_assert(sizeof(CharacterVertex) == 104, "the input layout of humanoit_viewer.ts");
+    static_assert(sizeof(CharacterVertex) == 108, "the input layout of humanoit_viewer.ts");
 
     struct CharacterDraw
     {
@@ -304,6 +308,7 @@ namespace
 struct GltfCharacter
 {
     std::vector<CharacterVertex> vertices;
+    std::vector<float> openness; // how much of what's around sees each vertex (MeasureVisibility)
     std::vector<uint32_t> indices;
     std::vector<CharacterDraw> draws;
     std::vector<CharacterMaterial> materials;
@@ -387,6 +392,7 @@ struct GltfCharacter
             AddAnimation(*data, data->animations[i]);
         MeasureFibers();
         MeasureVisibility();
+        MeasureThickness();
 
         std::vector<std::future<bool>> decoding;
         for (CharacterTexture& texture : textures)
@@ -1809,6 +1815,7 @@ public:
                         low[d] = std::min(low[d], p);
                         high[d] = std::max(high[d], p);
                     }
+        openness.assign(vertices.size(), 1.f);
         if (!(low[0] < high[0]))
             return;
         const float center[3] = { 0.5f * (low[0] + high[0]), 0.5f * (low[1] + high[1]) - 0.02f, high[2] - 0.05f };
@@ -1936,10 +1943,167 @@ public:
             for (int d = 0; d < 3; ++d)
                 away = std::max(away, std::max(low[d] - v.position[d], v.position[d] - high[d]));
             const float t = std::clamp((away - 0.002f) / 0.008f, 0.f, 1.f);
+            openness[points[i]] = share * t; // the eyes are behind the lids
             // An ear isn't as deep: more of the light finds its way there.
             const float aside = std::clamp((std::abs(v.position[0] - center[0]) - 0.03f) / 0.02f, 0.f, 1.f);
             v.color[3] = 1.f + (share - 1.f) * t * (1.f - 0.55f * aside);
         }
+    }
+
+    // How thin the skin's body is at each vertex, for the light that comes through ears and fingers: rays go in around the
+    // normal, and out where light gets in (not in the mouth). After the thickness that Humanoit's skin takes from its data.
+    void MeasureThickness()
+    {
+        constexpr float CELL = 0.008f;    // metres
+        constexpr float REACH = SOLID * 0.001f;
+        constexpr float DEPTH = 4.f;      // millimetres that let 1/e of the red light through (skinDepth)
+        constexpr int AROUND = 8;
+        constexpr float TILT = 0.45f;     // radians that the rays around the first one lean from it
+        std::vector<uint32_t> skin;
+        std::vector<char> isSkin(vertices.size(), 0);
+        for (const CharacterDraw& draw : draws)
+            if (draw.material >= 0 && materials[size_t(draw.material)].name == "Character surface" && materials[size_t(draw.material)].alphaMode == 0)
+                for (int i = 0; i + 2 < draw.indexCount; i += 3)
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        skin.push_back(uint32_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i + k)]);
+                        isSkin[skin.back()] = 1;
+                    }
+        std::vector<uint32_t> points;
+        float low[3] = { INFINITY, INFINITY, INFINITY };
+        float high[3] = { -INFINITY, -INFINITY, -INFINITY };
+        for (size_t i = 0; i < vertices.size(); ++i)
+        {
+            if (!isSkin[i])
+                continue;
+            points.push_back(uint32_t(i));
+            for (int d = 0; d < 3; ++d)
+            {
+                low[d] = std::min(low[d], vertices[i].position[d]);
+                high[d] = std::max(high[d], vertices[i].position[d]);
+            }
+        }
+        // Nothing to do for a figure that isn't in metres, either.
+        if (points.empty() || std::max({ high[0] - low[0], high[1] - low[1], high[2] - low[2] }) > 4.f)
+            return;
+
+        // The triangles by the cells of a grid that they touch.
+        int size[3];
+        for (int d = 0; d < 3; ++d)
+            size[d] = int((high[d] - low[d]) / CELL) + 1;
+        const auto cellOf = [&](float x, int d) { return std::clamp(int((x - low[d]) / CELL), 0, size[d] - 1); };
+        const auto eachCell = [&](size_t triangle, auto&& visit)
+        {
+            int from[3], to[3];
+            for (int d = 0; d < 3; ++d)
+            {
+                const float a = vertices[skin[triangle]].position[d], b = vertices[skin[triangle + 1]].position[d], c = vertices[skin[triangle + 2]].position[d];
+                from[d] = cellOf(std::min({ a, b, c }), d);
+                to[d] = cellOf(std::max({ a, b, c }), d);
+            }
+            for (int z = from[2]; z <= to[2]; ++z)
+                for (int y = from[1]; y <= to[1]; ++y)
+                    for (int x = from[0]; x <= to[0]; ++x)
+                        visit((size_t(z) * size_t(size[1]) + size_t(y)) * size_t(size[0]) + size_t(x));
+        };
+        std::vector<uint32_t> starts(size_t(size[0]) * size_t(size[1]) * size_t(size[2]) + 1, 0);
+        for (size_t i = 0; i < skin.size(); i += 3)
+            eachCell(i, [&](size_t cell) { ++starts[cell + 1]; });
+        for (size_t i = 1; i < starts.size(); ++i)
+            starts[i] += starts[i - 1];
+        std::vector<uint32_t> inCells(starts.back());
+        std::vector<uint32_t> next(starts.begin(), starts.end() - 1);
+        for (size_t i = 0; i < skin.size(); i += 3)
+            eachCell(i, [&](size_t cell) { inCells[next[cell]++] = uint32_t(i); });
+
+        // Where a ray leaves the skin: how far, and how open it is there (0 if it doesn't).
+        const auto leave = [&](const float* from, const float* to, float& open)
+        {
+            float nearest = REACH;
+            open = 0.f;
+            int cell[3], step[3];
+            float across[3], ahead[3];
+            for (int d = 0; d < 3; ++d)
+            {
+                cell[d] = cellOf(from[d], d);
+                step[d] = to[d] < 0.f ? -1 : 1;
+                across[d] = std::abs(to[d]) > 1e-9f ? CELL / std::abs(to[d]) : INFINITY;
+                const float edge = low[d] + CELL * float(cell[d] + (step[d] > 0 ? 1 : 0));
+                ahead[d] = std::abs(to[d]) > 1e-9f ? std::max(0.f, (edge - from[d]) / to[d]) : INFINITY;
+            }
+            for (float entered = 0.f; entered <= nearest;)
+            {
+                const size_t at = (size_t(cell[2]) * size_t(size[1]) + size_t(cell[1])) * size_t(size[0]) + size_t(cell[0]);
+                for (uint32_t i = starts[at]; i < starts[at + 1]; ++i)
+                {
+                    const uint32_t* t = &skin[inCells[i]];
+                    const float* p = vertices[t[0]].position;
+                    float a[3], b[3], o[3];
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        a[d] = vertices[t[1]].position[d] - p[d];
+                        b[d] = vertices[t[2]].position[d] - p[d];
+                        o[d] = from[d] - p[d];
+                    }
+                    const float n[3] = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+                    const float facing = n[0] * to[0] + n[1] * to[1] + n[2] * to[2];
+                    if (facing <= 1e-14f)
+                        continue; // that's a way in
+                    const float distance = -(n[0] * o[0] + n[1] * o[1] + n[2] * o[2]) / facing;
+                    if (distance < 0.0003f || distance >= nearest)
+                        continue;
+                    const float q[3] = { o[1] * to[2] - o[2] * to[1], o[2] * to[0] - o[0] * to[2], o[0] * to[1] - o[1] * to[0] };
+                    const float u = -(q[0] * b[0] + q[1] * b[1] + q[2] * b[2]) / facing;
+                    const float v = (q[0] * a[0] + q[1] * a[1] + q[2] * a[2]) / facing;
+                    if (u < 0.f || v < 0.f || u + v > 1.f)
+                        continue;
+                    nearest = distance;
+                    open = (1.f - u - v) * openness[t[0]] + u * openness[t[1]] + v * openness[t[2]];
+                }
+                const int d = ahead[0] < ahead[1] ? (ahead[0] < ahead[2] ? 0 : 2) : (ahead[1] < ahead[2] ? 1 : 2);
+                entered = ahead[d];
+                ahead[d] += across[d];
+                cell[d] += step[d];
+                if (cell[d] < 0 || cell[d] >= size[d])
+                    break;
+            }
+            return nearest;
+        };
+        const auto measure = [&](size_t first, size_t step)
+        {
+            for (size_t i = first; i < points.size(); i += step)
+            {
+                CharacterVertex& v = vertices[points[i]];
+                const float* n = v.normal;
+                const float side = std::abs(n[1]) < 0.9f ? 0.f : 1.f;
+                float right[3] = { (1.f - side) * n[2], -side * n[2], side * n[1] - (1.f - side) * n[0] };
+                Normalize3(right);
+                const float up[3] = { n[1] * right[2] - n[2] * right[1], n[2] * right[0] - n[0] * right[2], n[0] * right[1] - n[1] * right[0] };
+                float through = 0.f;
+                for (int ray = 0; ray <= AROUND; ++ray)
+                {
+                    const float tilt = ray == 0 ? 0.f : TILT;
+                    const float turn = 6.2831853f * float(ray) / float(AROUND);
+                    float from[3], to[3];
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        to[d] = -std::cos(tilt) * n[d] + std::sin(tilt) * (std::cos(turn) * right[d] + std::sin(turn) * up[d]);
+                        from[d] = v.position[d] - 0.0001f * n[d];
+                    }
+                    float open;
+                    const float distance = leave(from, to, open);
+                    const float t = std::clamp((open - 0.02f) / 0.08f, 0.f, 1.f);
+                    through += t * t * (3.f - 2.f * t) * std::exp(-1000.f * distance * std::cos(tilt) / DEPTH);
+                }
+                v.thickness = std::min(SOLID, -DEPTH * std::log(through / float(AROUND + 1) + 1e-9f));
+            }
+        };
+        const size_t workers = size_t(std::clamp(int(std::thread::hardware_concurrency()) / 2, 1, 8));
+        std::vector<std::future<void>> measuring;
+        for (size_t w = 0; w < workers; ++w)
+            measuring.push_back(std::async(std::launch::async, measure, w, workers));
+        for (auto& result : measuring)
+            result.get();
     }
 
 private:
