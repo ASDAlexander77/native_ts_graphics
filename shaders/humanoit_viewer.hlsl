@@ -31,12 +31,26 @@ PSInput character_vs(VSInput input)
     const float4x4 world = Skin(input.joints, input.weights);
     const float morph = g_Draw.withoutMorphs ? 0 : 1;
     PSInput output;
-    output.world = mul(float4(input.position + morph * input.morphPosition, 1), world).xyz;
+    output.rest = input.position + morph * input.morphPosition;
+    output.world = mul(float4(output.rest, 1), world).xyz;
+    output.color = input.color;
+    if (g_Class == CLASS_FIBER || g_Class == CLASS_LASH)
+    {
+        // Hairs finer than a pixel are drawn a pixel wide and as much fainter. The tangent is half the hair's width.
+        const float3 across = mul(input.tangent.xyz, (float3x3)world);
+        const float width = 2 * length(across - g_CameraForward.xyz * dot(across, g_CameraForward.xyz)) * g_HairStyle.z
+            / max(dot(output.world - g_CameraPosition.xyz, g_CameraForward.xyz), 1e-3);
+        const float spread = clamp(1.16 / max(width, 1e-3), 1, 12);
+        output.world += across * (spread - 1);
+        output.color.a /= spread;
+    }
     output.clip = mul(float4(output.world, 1), g_ViewProj);
     output.normal = mul(input.normal + morph * input.morphNormal, (float3x3)world);
     output.tangent = float4(mul(input.tangent.xyz, (float3x3)world), input.tangent.w);
     output.texCoord = input.texCoord;
-    output.color = input.color;
+    const int eye = output.rest.x < 0 ? 3 : 0;
+    output.eyeRight = normalize(mul(g_EyeAxes[eye].xyz, (float3x3)world) + 1e-9);
+    output.eyeFront = normalize(mul(g_EyeAxes[eye + 2].xyz, (float3x3)world) + 1e-9);
     return output;
 }
 
@@ -133,6 +147,8 @@ float StrandLobe(float3 strand, float3 v, float3 l, float power)
     return smoothstep(-1, 0, tDotH) * pow(sqrt(saturate(1 - tDotH * tDotH)), power);
 }
 
+#include "humanoit_viewer_eyes.hlsli"
+
 // --- Character -----------------------------------------------------------------------------------
 
 // A tangent frame from the screen's derivatives (Mikkelsen), for meshes without tangents.
@@ -151,12 +167,15 @@ void DerivativeFrame(float3 n, float3 world, float2 uv, out float3 tangent, out 
     bitangent *= scale;
 }
 
-PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
+PSOutput Shade(PSInput input, bool front)
 {
     const float4 texel = t_BaseColor.Sample(s_Surface, MapUV(MAP_BASE_COLOR, input.texCoord));
     float4 base = texel * g_BaseColor * input.color;
     if (g_AlphaMode == 0)
         base.a = 1;
+    if (g_Class == CLASS_LASH)
+        // Fainter towards their tips and edges (as eyes.js).
+        base.a *= (1 - 0.59 * smoothstep(0.52, 1, input.texCoord.y)) * (1 - 0.46 * smoothstep(0.26, 0.5, abs(input.texCoord.x - 0.5)));
     if (g_AlphaMode == 1)
         clip(base.a - g_AlphaCutoff);
     if (g_AlphaMode == 2)
@@ -168,7 +187,7 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
         geometric = -geometric;
 
     float3 tangent, bitangent;
-    if (input.tangent.w != 0)
+    if (input.tangent.w != 0 && g_Class != CLASS_FIBER && g_Class != CLASS_LASH)
     {
         tangent = normalize(input.tangent.xyz - geometric * dot(geometric, input.tangent.xyz));
         bitangent = cross(geometric, tangent) * (input.tangent.w * (front ? 1 : -1));
@@ -189,12 +208,27 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
     float roughness = clamp(g_Roughness * mr.g, 0.08, 1);
     int materialClass = g_Class;
     float3 color = base.rgb;
+    if (materialClass == CLASS_LASH)
+        materialClass = CLASS_FIBER;
     if (g_ViewMode == VIEW_CLAY)
     {
         color = 0.42;
         metallic = 0;
         roughness = 0.62;
         materialClass = CLASS_STANDARD;
+    }
+
+    const int eye = input.rest.x < 0 ? 1 : 0;
+    const bool wetEye = materialClass == CLASS_EYE && g_EyeSpan[eye].z > 0 && g_ViewMode != VIEW_NORMALS;
+    const float3x3 axes = float3x3(input.eyeRight, cross(input.eyeFront, input.eyeRight), input.eyeFront);
+    EyeSurface surface = (EyeSurface)0;
+    if (wetEye)
+    {
+        surface = LookIntoEye(eye, input.texCoord, input.rest, geometric, axes, v);
+        // The bulge of the cornea comes through lids that are closing (but not at their corners).
+        clip(surface.above + 0.5 + surface.opening + 8 * saturate(1 - 12 * min(surface.across, 1 - surface.across)));
+        color = surface.color * g_BaseColor.rgb;
+        n = surface.diffuseNormal;
     }
 
     PSOutput output;
@@ -211,6 +245,9 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
     const float3 albedo = color * (1 - metallic);
     // Humanoit's shadows keep some of the light.
     const float key = lerp(1, KeyLight(input.world, geometric, materialClass == CLASS_EYE ? 5 : 2.5, input.clip.xy), 0.76);
+    // What little light gets into the nostrils and other hollows is red (gltf_character.cpp's MeasureVisibility).
+    const float hollow = materialClass == CLASS_SKIN ? saturate((input.color.a - 0.28) / 0.44) : 1;
+    const float3 reached = lerp(float3(0.05, 0.025, 0.02), 1, hollow * hollow * (3 - 2 * hollow));
 
     float access;
     const float4 lamps = HairLight(input.world, geometric, access);
@@ -244,7 +281,7 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
                 + 0.45 * color * StrandLobe(normalize(strand - geometric * 0.12), v, l, 24));
         }
         else if (materialClass == CLASS_FIBER)
-            diffuse += light * saturate(nDotL * 0.6 + 0.4);
+            diffuse += light * saturate(nDotL);
         else
         {
             diffuse += light * saturate(nDotL);
@@ -262,7 +299,12 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
     const float3 r = reflect(-v, n);
     // Grazing reflections of what's below the surface.
     const float horizon = saturate(1 + dot(r, geometric));
-    if (materialClass == CLASS_EYE)
+    if (wetEye)
+    {
+        diffuse *= lerp(1, 0.78, surface.corneal);
+        specular = EyeShine(surface, axes, v);
+    }
+    else if (materialClass == CLASS_EYE)
     {
         // The iris under a smooth cornea; the lids shade the top of the ball.
         const float lids = lerp(0.55, 1, saturate(1 - geometric.y * 1.6));
@@ -279,8 +321,8 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
 
     if (materialClass == CLASS_SKIN)
     {
-        output.color = float4(specular, 1);
-        output.diffuse = float4(diffuse * albedo, dot(input.world - g_CameraPosition.xyz, g_CameraForward.xyz));
+        output.color = float4(specular * reached.r * hollow, 1);
+        output.diffuse = float4(diffuse * albedo * reached, dot(input.world - g_CameraPosition.xyz, g_CameraForward.xyz));
     }
     else
     {
@@ -289,6 +331,11 @@ PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
         output.diffuse = float4(0, 0, 0, g_AlphaMode == 2 && !g_Draw.solidPass ? base.a : 0);
     }
     return output;
+}
+
+PSOutput character_ps(PSInput input, bool front : SV_IsFrontFace)
+{
+    return Shade(input, front);
 }
 
 // --- Backdrop ------------------------------------------------------------------------------------
@@ -387,4 +434,12 @@ PSOutput backdrop_ps(BackdropPSInput input)
     output.color = float4(color, 1);
     output.diffuse = 0;
     return output;
+}
+
+// Brows and lashes over the finished skin, whose light would scatter into them: as the fine strands, the image's colors
+// times their share.
+float4 fiber_ps(PSInput input, bool front : SV_IsFrontFace) : SV_Target0
+{
+    const float4 light = Shade(input, front).color;
+    return float4(Encode(light.rgb * g_CameraPosition.w) * light.a, light.a);
 }

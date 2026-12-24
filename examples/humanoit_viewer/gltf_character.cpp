@@ -13,6 +13,7 @@
 #include <cstring>
 #include <filesystem>
 #include <future>
+#include <thread>
 #include <map>
 #include <memory>
 #include <string>
@@ -313,6 +314,21 @@ struct GltfCharacter
     std::vector<float> hairPoints;
     std::vector<float> hairColors;
     std::vector<int> hairCards;
+    // What FindEye finds, for CopyEye.
+    struct EyePoint
+    {
+        uint32_t vertices[3];
+        float weights[3];
+        float positions[3][3];
+    };
+    static constexpr int LID_STATIONS = 33;
+    struct CharacterEye
+    {
+        EyePoint poles[4]; // the ends of the ball along x and y
+        EyePoint lids[2][LID_STATIONS]; // the upper and the lower one's, from the nose to the temple
+        float millimetre = 0.f; // Humanoit's, of which its eye's texture has 26.18 across
+    };
+    std::array<CharacterEye, 2> eyes; // the left and the right one
     // Around the opening CutNeck leaves, 14 floats a vertex: position, normal, joints, weights.
     std::vector<float> neckRing;
     // The base color there, linear.
@@ -356,6 +372,8 @@ struct GltfCharacter
             AddSkin(*data, data->skins[i]);
         for (cgltf_size i = 0; i < data->animations_count; ++i)
             AddAnimation(*data, data->animations[i]);
+        MeasureFibers();
+        MeasureVisibility();
 
         std::vector<std::future<bool>> decoding;
         for (CharacterTexture& texture : textures)
@@ -948,6 +966,448 @@ private:
         }
     }
 
+public:
+    EyePoint PointOf(uint32_t a, uint32_t b, uint32_t c, float s, float t) const
+    {
+        EyePoint point = { { a, b, c }, { 1.f - s - t, s, t }, {} };
+        for (int k = 0; k < 3; ++k)
+            std::copy_n(vertices[point.vertices[k]].position, 3, point.positions[k]);
+        return point;
+    }
+
+    // Where the expressions have a point, in the model's own pose.
+    std::array<float, 3> Place(const EyePoint& point) const
+    {
+        std::array<float, 3> p{};
+        for (int k = 0; k < 3; ++k)
+            for (int d = 0; d < 3; ++d)
+                p[size_t(d)] += point.weights[k] * (point.positions[k][d] + morphs[size_t(point.vertices[k]) * 6 + size_t(d)]);
+        return p;
+    }
+
+    // Finds the lids around an eye: where, seen from the front, the skin starts to cover it.
+    bool FindEye(const CharacterDraw& eye, const CharacterDraw& skin)
+    {
+        constexpr int CELLS = 512;
+        float low[3] = { INFINITY, INFINITY, INFINITY };
+        float high[3] = { -INFINITY, -INFINITY, -INFINITY };
+        uint32_t ends[4] = {};
+        const auto vertexAt = [&](const CharacterDraw& draw, int i) { return uint32_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i)]; };
+        for (int i = 0; i < eye.indexCount; ++i)
+        {
+            const uint32_t at = vertexAt(eye, i);
+            const float* p = vertices[at].position;
+            for (int d = 0; d < 3; ++d)
+            {
+                if (p[d] < low[d])
+                {
+                    low[d] = p[d];
+                    if (d < 2)
+                        ends[d * 2] = at;
+                }
+                if (p[d] > high[d])
+                {
+                    high[d] = p[d];
+                    if (d < 2)
+                        ends[d * 2 + 1] = at;
+                }
+            }
+        }
+        const float middle = 0.5f * (low[0] + high[0]);
+        const float cell = std::max(high[0] - low[0], high[1] - low[1]) / float(CELLS - 1);
+        if (!(cell > 0.f) || low[0] * high[0] <= 0.f)
+            return false;
+        // The texture's scale, by the front of the ball.
+        float products = 0.f, squares = 0.f, sumX = 0.f, sumU = 0.f;
+        int count = 0;
+        for (int pass = 0; pass < 2; ++pass)
+            for (int i = 0; i < eye.indexCount; ++i)
+            {
+                const CharacterVertex& v = vertices[vertexAt(eye, i)];
+                if (v.position[2] < 0.25f * low[2] + 0.75f * high[2])
+                    continue;
+                if (pass == 0)
+                {
+                    sumX += v.position[0];
+                    sumU += v.texCoord[0];
+                    ++count;
+                }
+                else
+                {
+                    const float du = v.texCoord[0] - sumU / float(count);
+                    products += du * (v.position[0] - sumX / float(count));
+                    squares += du * du;
+                }
+            }
+        if (!(products > 0.f) || !(squares > 0.f))
+            return false;
+
+        const size_t cells = size_t(CELLS) * CELLS;
+        std::vector<float> ball(cells, -INFINITY), lid(cells, -INFINITY);
+        std::vector<int> covering(cells, -1);
+        // Calls cover(cell, depth, s, t) for the cells whose middle a triangle is in front of.
+        const auto rasterize = [&](const CharacterDraw& draw, int i, const auto& cover)
+        {
+            float p[3][3];
+            for (int k = 0; k < 3; ++k)
+            {
+                const float* position = vertices[vertexAt(draw, i + k)].position;
+                p[k][0] = (position[0] - low[0]) / cell;
+                p[k][1] = (position[1] - low[1]) / cell;
+                p[k][2] = position[2];
+            }
+            const float dx = p[1][0] - p[0][0], ex = p[2][0] - p[0][0];
+            const float dy = p[1][1] - p[0][1], ey = p[2][1] - p[0][1];
+            const float det = dx * ey - ex * dy;
+            if (std::abs(det) < 1e-9f)
+                return;
+            const int left = std::max(0, int(std::ceil(std::min({ p[0][0], p[1][0], p[2][0] }))));
+            const int right = std::min(CELLS - 1, int(std::floor(std::max({ p[0][0], p[1][0], p[2][0] }))));
+            const int bottom = std::max(0, int(std::ceil(std::min({ p[0][1], p[1][1], p[2][1] }))));
+            const int top = std::min(CELLS - 1, int(std::floor(std::max({ p[0][1], p[1][1], p[2][1] }))));
+            for (int y = bottom; y <= top; ++y)
+                for (int x = left; x <= right; ++x)
+                {
+                    const float s = ((float(x) - p[0][0]) * ey - (float(y) - p[0][1]) * ex) / det;
+                    const float t = (dx * (float(y) - p[0][1]) - dy * (float(x) - p[0][0])) / det;
+                    if (s >= 0.f && t >= 0.f && s + t <= 1.f)
+                        cover(size_t(y) * CELLS + size_t(x), p[0][2] + s * (p[1][2] - p[0][2]) + t * (p[2][2] - p[0][2]));
+                }
+        };
+        for (int i = 0; i + 2 < eye.indexCount; i += 3)
+            rasterize(eye, i, [&](size_t at, float z) { ball[at] = std::max(ball[at], z); });
+        for (int i = 0; i + 2 < skin.indexCount; i += 3)
+            rasterize(skin, i, [&](size_t at, float z)
+            {
+                if (z > lid[at])
+                {
+                    lid[at] = z;
+                    covering[at] = i;
+                }
+            });
+
+        // The opening, column by column from the middle: the longest run of the ball that touches the last column's.
+        const auto run = [&](int x, int near0, int near1, int& from, int& to)
+        {
+            from = 0;
+            to = -1;
+            for (int y = 0; y < CELLS;)
+            {
+                const auto isOpen = [&](int row) { const size_t at = size_t(row) * CELLS + size_t(x); return ball[at] > lid[at]; };
+                if (!isOpen(y))
+                {
+                    ++y;
+                    continue;
+                }
+                int end = y;
+                while (end + 1 < CELLS && isOpen(end + 1))
+                    ++end;
+                if (end >= near0 && y <= near1 && end - y > to - from)
+                {
+                    from = y;
+                    to = end;
+                }
+                y = end + 1;
+            }
+            return to >= from;
+        };
+        std::vector<int> from(size_t(CELLS), 0), to(size_t(CELLS), -1);
+        const int start = int((middle - low[0]) / cell);
+        if (!run(start, 0, CELLS - 1, from[size_t(start)], to[size_t(start)]))
+            return false;
+        int first = start, last = start;
+        while (first > 0 && run(first - 1, from[size_t(first)], to[size_t(first)], from[size_t(first - 1)], to[size_t(first - 1)]))
+            --first;
+        while (last + 1 < CELLS && run(last + 1, from[size_t(last)], to[size_t(last)], from[size_t(last + 1)], to[size_t(last + 1)]))
+            ++last;
+        // An eye without lids has its own outline.
+        if (first == 0 || last == CELLS - 1 || last - first < LID_STATIONS)
+            return false;
+
+        CharacterEye found;
+        found.millimetre = products / squares / 26.18f;
+        for (int k = 0; k < 4; ++k)
+            found.poles[k] = PointOf(ends[k], ends[k], ends[k], 0.f, 0.f);
+        const bool isRight = middle < 0.f;
+        for (int i = 0; i < LID_STATIONS; ++i)
+        {
+            const float along = float(i) / float(LID_STATIONS - 1);
+            const int x = int(std::lround(float(first) + float(last - first) * (isRight ? 1.f - along : along)));
+            for (int side = 0; side < 2; ++side)
+            {
+                const int y = side == 0 ? to[size_t(x)] + 1 : from[size_t(x)] - 1;
+                if (y < 0 || y >= CELLS || covering[size_t(y) * CELLS + size_t(x)] < 0)
+                    return false;
+                const int triangle = covering[size_t(y) * CELLS + size_t(x)];
+                const uint32_t a = vertexAt(skin, triangle), b = vertexAt(skin, triangle + 1), c = vertexAt(skin, triangle + 2);
+                const float* pa = vertices[a].position;
+                const float* pb = vertices[b].position;
+                const float* pc = vertices[c].position;
+                const float px = low[0] + float(x) * cell - pa[0];
+                const float py = low[1] + float(y) * cell - pa[1];
+                const float dx = pb[0] - pa[0], dy = pb[1] - pa[1], ex = pc[0] - pa[0], ey = pc[1] - pa[1];
+                const float det = dx * ey - ex * dy;
+                found.lids[side][i] = PointOf(a, b, c, (px * ey - py * ex) / det, (dx * py - dy * px) / det);
+            }
+        }
+        eyes[isRight ? 1 : 0] = found;
+        return true;
+    }
+
+    // The ball's axes, by its ends.
+    static std::array<float, 9> EyeFrame(const std::array<std::array<float, 3>, 4>& p)
+    {
+        std::array<float, 9> f{};
+        const auto unit = [&](size_t at)
+        {
+            const float scale = 1.f / std::max(1e-12f, std::sqrt(f[at] * f[at] + f[at + 1] * f[at + 1] + f[at + 2] * f[at + 2]));
+            for (size_t d = 0; d < 3; ++d)
+                f[at + d] *= scale;
+        };
+        const auto cross = [&](size_t to, size_t a, size_t b)
+        {
+            for (size_t d = 0; d < 3; ++d)
+                f[to + d] = f[a + (d + 1) % 3] * f[b + (d + 2) % 3] - f[a + (d + 2) % 3] * f[b + (d + 1) % 3];
+        };
+        for (size_t d = 0; d < 3; ++d)
+        {
+            f[d] = p[1][d] - p[0][d];
+            f[3 + d] = p[3][d] - p[2][d];
+        }
+        unit(0);
+        cross(6, 0, 3);
+        unit(6);
+        cross(3, 6, 0);
+        return f;
+    }
+
+    void CopyEye(int index, float* dst) const
+    {
+        const CharacterEye& eye = eyes[size_t(index)];
+        std::fill(dst, dst + 78, 0.f);
+        if (eye.millimetre == 0.f)
+            return;
+        std::array<std::array<float, 3>, 4> rest, now;
+        for (size_t k = 0; k < 4; ++k)
+        {
+            std::copy_n(eye.poles[k].positions[0], 3, rest[k].begin());
+            now[k] = Place(eye.poles[k]);
+        }
+        // Where the ball's turn has taken the model's axes.
+        const std::array<float, 9> before = EyeFrame(rest);
+        const std::array<float, 9> after = EyeFrame(now);
+        for (size_t axis = 0; axis < 3; ++axis)
+            for (size_t d = 0; d < 3; ++d)
+                dst[axis * 3 + d] = before[axis] * after[d] + before[3 + axis] * after[3 + d] + before[6 + axis] * after[6 + d];
+
+        std::array<std::array<std::array<float, 2>, LID_STATIONS>, 2> line;
+        for (size_t side = 0; side < 2; ++side)
+            for (size_t i = 0; i < size_t(LID_STATIONS); ++i)
+            {
+                const std::array<float, 3> p = Place(eye.lids[side][i]);
+                line[side][i] = { std::abs(p[0]), p[1] };
+            }
+        const float start = line[0][0][0];
+        const float width = std::max(eye.millimetre, line[0][size_t(LID_STATIONS) - 1][0] - start);
+        dst[9] = start;
+        dst[10] = width;
+        dst[11] = eye.millimetre;
+        // The raster's steps are smoothed out.
+        for (auto& side : line)
+        {
+            const auto sharp = side;
+            for (size_t i = 1; i + 1 < size_t(LID_STATIONS); ++i)
+                side[i][1] = 0.25f * sharp[i - 1][1] + 0.5f * sharp[i][1] + 0.25f * sharp[i + 1][1];
+        }
+        for (size_t side = 0; side < 2; ++side)
+            for (size_t i = 0; i < size_t(LID_STATIONS); ++i)
+            {
+                const float x = start + width * float(i) / float(LID_STATIONS - 1);
+                size_t k = 1;
+                while (k + 1 < size_t(LID_STATIONS) && line[side][k][0] < x)
+                    ++k;
+                const float t = std::clamp((x - line[side][k - 1][0]) / std::max(1e-6f, line[side][k][0] - line[side][k - 1][0]), 0.f, 1.f);
+                dst[12 + i * 2 + side] = line[side][k - 1][1] * (1.f - t) + line[side][k][1] * t;
+            }
+    }
+
+    // Gives the brows' and lashes' hairs, a ribbon of two vertices across each, half their width as tangents.
+    void MeasureFibers()
+    {
+        for (const CharacterDraw& draw : draws)
+        {
+            if (draw.material < 0 || (materials[size_t(draw.material)].name != "Eyebrows" && materials[size_t(draw.material)].name != "Lashes"))
+                continue;
+            for (int i = 0; i < draw.indexCount; ++i)
+            {
+                const uint32_t at = indices[size_t(draw.firstIndex + i)];
+                const uint32_t other = at ^ 1u;
+                if (size_t(draw.baseVertex) + other >= vertices.size())
+                    continue;
+                CharacterVertex& v = vertices[size_t(draw.baseVertex) + at];
+                const CharacterVertex& w = vertices[size_t(draw.baseVertex) + other];
+                const bool pair = v.texCoord[1] == w.texCoord[1] && std::abs(v.texCoord[0] - w.texCoord[0]) == 1.f;
+                for (int d = 0; d < 3; ++d)
+                    v.tangent[d] = pair ? 0.5f * (v.position[d] - w.position[d]) : 0.f;
+                v.tangent[3] = 0.f;
+            }
+        }
+    }
+
+    // How much of what's around them the points of a Humanoit head see, without its hair, into the skin's colors' alpha,
+    // which opaque materials have no other use for: the nostrils are dark by it. The editor has it baked; the files don't.
+    void MeasureVisibility()
+    {
+        constexpr int DIRECTIONS = 64;
+        constexpr int CELLS = 768;
+        constexpr float REACH = 0.14f; // metres around the eyes
+        constexpr float BIAS = 0.0006f;
+        const auto isNamed = [&](const CharacterDraw& draw, const char* name) { return draw.material >= 0 && materials[size_t(draw.material)].name == name; };
+        float low[3] = { INFINITY, INFINITY, INFINITY };
+        float high[3] = { -INFINITY, -INFINITY, -INFINITY };
+        for (const CharacterDraw& draw : draws)
+            if (isNamed(draw, "Cornea and iris"))
+                for (int i = 0; i < draw.indexCount; ++i)
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        const float p = vertices[size_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i)]].position[d];
+                        low[d] = std::min(low[d], p);
+                        high[d] = std::max(high[d], p);
+                    }
+        if (!(low[0] < high[0]))
+            return;
+        const float center[3] = { 0.5f * (low[0] + high[0]), 0.5f * (low[1] + high[1]) - 0.02f, high[2] - 0.05f };
+
+        // The skin's triangles and vertices there.
+        std::vector<uint32_t> headSkin;
+        std::vector<char> isNear(vertices.size(), 0);
+        for (const CharacterDraw& draw : draws)
+        {
+            if (!isNamed(draw, "Character surface") || materials[size_t(draw.material)].alphaMode != 0)
+                continue;
+            for (int i = 0; i + 2 < draw.indexCount; i += 3)
+            {
+                uint32_t t[3];
+                bool inside = true;
+                for (int k = 0; k < 3; ++k)
+                {
+                    t[k] = uint32_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i + k)];
+                    for (int d = 0; d < 3; ++d)
+                        inside = inside && std::abs(vertices[t[k]].position[d] - center[d]) < REACH;
+                }
+                if (!inside)
+                    continue;
+                for (int k = 0; k < 3; ++k)
+                {
+                    headSkin.push_back(t[k]);
+                    isNear[t[k]] = 1;
+                }
+            }
+        }
+        std::vector<uint32_t> points;
+        for (size_t i = 0; i < vertices.size(); ++i)
+            if (isNear[i])
+                points.push_back(uint32_t(i));
+        if (points.empty())
+            return;
+
+        // From every direction, what's nearest of the skin.
+        const auto look = [&](int first, int step)
+        {
+            std::vector<float> seen(points.size() * 2, 0.f);
+            std::vector<float> depth(size_t(CELLS) * CELLS);
+            const float extent = REACH * 1.7320508f;
+            const float cell = 2.f * extent / float(CELLS);
+            for (int n = first; n < DIRECTIONS; n += step)
+            {
+                // Evenly over the sphere, along a spiral.
+                const float z = 1.f - (2.f * float(n) + 1.f) / float(DIRECTIONS);
+                const float turn = 2.3999632f * float(n);
+                const float round = std::sqrt(1.f - z * z);
+                const float to[3] = { round * std::cos(turn), round * std::sin(turn), z };
+                const float side = 1.f / std::max(1e-6f, std::hypot(to[0], to[1]));
+                const float right[3] = { -to[1] * side, to[0] * side, 0.f };
+                const float up[3] = { to[1] * right[2] - to[2] * right[1], to[2] * right[0] - to[0] * right[2], to[0] * right[1] - to[1] * right[0] };
+                const auto project = [&](const float* p, float offset, const float* normal, float* q)
+                {
+                    q[0] = q[1] = q[2] = 0.f;
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        const float x = p[d] - center[d] + offset * normal[d];
+                        q[0] += x * right[d];
+                        q[1] += x * up[d];
+                        q[2] += x * to[d];
+                    }
+                    q[0] = (q[0] + extent) / cell;
+                    q[1] = (q[1] + extent) / cell;
+                };
+                std::fill(depth.begin(), depth.end(), -INFINITY);
+                for (size_t i = 0; i < headSkin.size(); i += 3)
+                {
+                    float p[3][3];
+                    for (size_t k = 0; k < 3; ++k)
+                        project(vertices[headSkin[i + k]].position, 0.f, vertices[headSkin[i + k]].normal, p[k]);
+                    const float dx = p[1][0] - p[0][0], dy = p[1][1] - p[0][1], ex = p[2][0] - p[0][0], ey = p[2][1] - p[0][1];
+                    const float det = dx * ey - ex * dy;
+                    if (std::abs(det) < 1e-9f)
+                        continue;
+                    const int x1 = std::min(CELLS - 1, int(std::max({ p[0][0], p[1][0], p[2][0] })));
+                    const int y1 = std::min(CELLS - 1, int(std::max({ p[0][1], p[1][1], p[2][1] })));
+                    for (int y = std::max(0, int(std::ceil(std::min({ p[0][1], p[1][1], p[2][1] })))); y <= y1; ++y)
+                        for (int x = std::max(0, int(std::ceil(std::min({ p[0][0], p[1][0], p[2][0] })))); x <= x1; ++x)
+                        {
+                            const float s = ((float(x) - p[0][0]) * ey - (float(y) - p[0][1]) * ex) / det;
+                            const float t = (dx * (float(y) - p[0][1]) - dy * (float(x) - p[0][0])) / det;
+                            if (s < 0.f || t < 0.f || s + t > 1.f)
+                                continue;
+                            float& nearest = depth[size_t(y) * CELLS + size_t(x)];
+                            nearest = std::max(nearest, p[0][2] + s * (p[1][2] - p[0][2]) + t * (p[2][2] - p[0][2]));
+                        }
+                }
+                for (size_t i = 0; i < points.size(); ++i)
+                {
+                    const CharacterVertex& v = vertices[points[i]];
+                    const float cosine = v.normal[0] * to[0] + v.normal[1] * to[1] + v.normal[2] * to[2];
+                    if (cosine <= 0.f)
+                        continue;
+                    float q[3];
+                    project(v.position, BIAS, v.normal, q);
+                    const int x = std::clamp(int(std::lround(q[0])), 0, CELLS - 1);
+                    const int y = std::clamp(int(std::lround(q[1])), 0, CELLS - 1);
+                    seen[i * 2 + 1] += cosine;
+                    if (depth[size_t(y) * CELLS + size_t(x)] <= q[2] + BIAS)
+                        seen[i * 2] += cosine;
+                }
+            }
+            return seen;
+        };
+        const int workers = std::clamp(int(std::thread::hardware_concurrency()) / 2, 1, 8);
+        std::vector<std::future<std::vector<float>>> looking;
+        for (int w = 0; w < workers; ++w)
+            looking.push_back(std::async(std::launch::async, look, w, workers));
+        std::vector<float> seen(points.size() * 2, 0.f);
+        for (auto& result : looking)
+        {
+            const std::vector<float> part = result.get();
+            for (size_t i = 0; i < seen.size(); ++i)
+                seen[i] += part[i];
+        }
+        for (size_t i = 0; i < points.size(); ++i)
+        {
+            CharacterVertex& v = vertices[points[i]];
+            const float share = seen[i * 2 + 1] > 0.f ? seen[i * 2] / seen[i * 2 + 1] : 1.f;
+            // The lids unfold as they close: what they hide now they won't then.
+            float away = 0.f;
+            for (int d = 0; d < 3; ++d)
+                away = std::max(away, std::max(low[d] - v.position[d], v.position[d] - high[d]));
+            const float t = std::clamp((away - 0.002f) / 0.008f, 0.f, 1.f);
+            // An ear isn't as deep: more of the light finds its way there.
+            const float aside = std::clamp((std::abs(v.position[0] - center[0]) - 0.03f) / 0.02f, 0.f, 1.f);
+            v.color[3] = 1.f + (share - 1.f) * t * (1.f - 0.55f * aside);
+        }
+    }
+
+private:
     // Smooth normals, for a primitive without any.
     void MakeNormals(const CharacterDraw& draw, int vertexCount)
     {
@@ -1279,6 +1739,16 @@ extern "C"
     DONUT_API void Donut_CopyGltfCharacterScalp(GltfCharacter* c, int draw, const float* palette, int firstJoint, int hairMatrix, float* dst)
     {
         c->ScalpRadii(c->draws[size_t(draw)], palette, firstJoint, hairMatrix, dst);
+    }
+
+    DONUT_API bool Donut_FindGltfCharacterEye(GltfCharacter* c, int eyeDraw, int skinDraw)
+    {
+        return c->FindEye(c->draws[size_t(eyeDraw)], c->draws[size_t(skinDraw)]);
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterEye(GltfCharacter* c, int eye, float* dst)
+    {
+        c->CopyEye(eye, dst);
     }
 
     DONUT_API const char* Donut_GetGltfCharacterMaterialName(GltfCharacter* c, int material)

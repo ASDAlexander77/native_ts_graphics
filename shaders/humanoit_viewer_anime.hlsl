@@ -133,7 +133,7 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
     // Hair ends in cut locks, not in wisps.
     if (g_Class == CLASS_HAIR)
         alpha = smoothstep(0.38, 0.62, alpha);
-    if (g_Class == CLASS_FIBER)
+    if (g_Class == CLASS_FIBER || g_Class == CLASS_LASH)
         alpha = saturate(alpha * 1.6);
     if (g_AlphaMode == 2)
         clip(g_Draw.solidPass ? alpha - 0.75 : alpha - 0.004);
@@ -179,7 +179,7 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
         color = lerp(color, 1, smoothstep(0.980, 0.986, dot(n, normalize(eye + normalize(AnimeKey() + 0.8 * g_ViewUp.xyz)))));
         stroke = 0;
     }
-    else if (g_Class == CLASS_FIBER)
+    else if (g_Class == CLASS_FIBER || g_Class == CLASS_LASH)
     {
         color = 0.35 * base + float3(0.012, 0.007, 0.013);
         stroke = 0;

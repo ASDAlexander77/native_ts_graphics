@@ -128,6 +128,19 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterScalp(this.handle, draw, palette, firstJoint, hairMatrix, dst);
     }
 
+    // Finds the lids around an eye from the draws of its ball and of the skin, before the uploads are released: false if
+    // it can't.
+    findEye(eyeDraw: int, skinDraw: int): boolean {
+        return Donut_FindGltfCharacterEye(this.handle, eyeDraw, skinDraw);
+    }
+
+    // The left (0) or right (1) eye as the last blend has it, in the model's own pose, 78 floats: the axes that turn with
+    // the ball (9), the inner corner's |x|, how far the outer one is and a millimetre of Humanoit's (0: no eye found),
+    // and the heights of the upper and lower lid at 33 places from corner to corner.
+    copyEye(eye: int, dst: Ref<f32>): void {
+        Donut_CopyGltfCharacterEye(this.handle, eye, dst);
+    }
+
     // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
     // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
     // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v
