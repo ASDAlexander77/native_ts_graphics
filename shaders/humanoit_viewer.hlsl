@@ -153,6 +153,7 @@ float StrandLobe(float3 strand, float3 v, float3 l, float power)
 #include "humanoit_viewer_cloth.hlsli"
 #include "humanoit_viewer_makeup.hlsli"
 #include "humanoit_viewer_skin.hlsli"
+#include "humanoit_viewer_folds.hlsli"
 
 // --- Character -----------------------------------------------------------------------------------
 
@@ -256,17 +257,28 @@ PSOutput Shade(PSInput input, bool front)
     Paint paint = (Paint)0;
     float3 painted = color;
     SkinRelief relief = (SkinRelief)0;
+    SkinMotion motion = (SkinMotion)0;
+    motion.oil = 1;
+    motion.lit = 1;
     float3 shine = n; // the normal of what's reflected
     if (materialClass == CLASS_SKIN)
     {
         relief = FindRelief(input.neutral, input.shade.xy, MapUV(MAP_NORMAL, input.texCoord), hollow);
-        if (g_SkinDetail > 0)
+        const bool folds = g_FaceDetail.z + g_FaceDetail.w > 0;
+        if (folds)
+        {
+            motion = MoveSkin(input.neutral, input.shade, hollow);
+            relief.rise += motion.rise;
+            color *= motion.tint;
+            roughness = clamp(roughness + motion.roughness, 0.08, 1);
+        }
+        if (g_SkinDetail > 0 || folds)
         {
             shine = ReliefNormal(relief, n, input.neutral, input.world);
             color *= relief.tint;
             roughness = clamp(roughness + relief.roughness, 0.08, 1);
         }
-        paint = FindPaint(input.shade, hollow);
+        paint = FindPaint(input.shade.xyz, hollow);
         color = ColorSkin(paint, color);
         painted = ColorOver(paint, color);
         roughness = PaintRoughness(paint, roughness);
@@ -291,9 +303,9 @@ PSOutput Shade(PSInput input, bool front)
 
     // The oil on the skin and the film on the lips, where they're bare; the light goes in through a smoother surface than
     // the one that reflects it.
-    const float oil = lerp(0.3, 0.94, relief.wet) * BareSkin(paint);
+    const float oil = lerp(0.3, 0.94, relief.wet) * BareSkin(paint) * motion.oil;
     const float film = lerp(roughness * 0.6, min(roughness * 0.6, 0.19), relief.wet);
-    if (materialClass == CLASS_SKIN && g_SkinDetail > 0)
+    if (materialClass == CLASS_SKIN && (g_SkinDetail > 0 || g_FaceDetail.z + g_FaceDetail.w > 0))
         n = normalize(lerp(n, shine, 0.35));
 
     float access;
@@ -394,7 +406,7 @@ PSOutput Shade(PSInput input, bool front)
         // doesn't scatter, is in its place.
         const float bare = BareOfCover(paint);
         const float3 cover = max(0, painted - color * bare) * (1 - metallic);
-        output.color = float4(specular * reached.r * hollow + diffuse * cover * reached, bare);
+        output.color = float4(specular * reached.r * hollow + diffuse * cover * reached, bare * motion.lit);
         output.diffuse = float4(diffuse * color * reached, dot(input.world - g_CameraPosition.xyz, g_CameraForward.xyz));
     }
     else

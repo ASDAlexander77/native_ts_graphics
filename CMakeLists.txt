@@ -6127,6 +6127,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_common.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_drawn.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_eyes.hlsli
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_folds.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_hair.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_makeup.hlsli
@@ -6160,7 +6161,7 @@ endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
     examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/makeup.ts
     examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts
-    examples/humanoit_viewer/skin_relief.ts examples/humanoit_viewer/texel_levels.ts
+    examples/humanoit_viewer/skin_relief.ts examples/humanoit_viewer/skin_response.ts examples/humanoit_viewer/texel_levels.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
     examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
     examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
@@ -6259,6 +6260,13 @@ add_tslang_example_test(humanoit_viewer SUFFIX skin_detail ARGS --scene ${HUMANO
     -reliefMin 7 -reliefMax 14)
 add_tslang_example_test(humanoit_viewer SUFFIX plain_skin ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
     -skinDetail 0 -reliefMin 0.5 -reliefMax 3)
+# The folds of the skin where an expression pulls, on a face whose expressions move nothing themselves, and without them.
+set(HUMANOIT_FOLD_FACE ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/fold_face.gltf)
+set(HUMANOIT_FOLDS browInnerUp=1,mouthSmileLeft=1,mouthSmileRight=1,eyeSquintLeft=1,eyeSquintRight=1)
+add_tslang_example_test(humanoit_viewer SUFFIX skin_folds ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
+    -expression ${HUMANOIT_FOLDS} -skinDetail 0 -foldDetail 2 -reliefMin 2.1 -reliefMax 2.5)
+add_tslang_example_test(humanoit_viewer SUFFIX no_skin_folds ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
+    -expression ${HUMANOIT_FOLDS} -skinDetail 0 -foldDetail 0 -reliefMin 1.2 -reliefMax 1.6)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     add_tslang_example_test(humanoit_viewer SUFFIX character_pose ARGS --scene ${HUMANOIT_CHARACTER} -pose contrapposto)

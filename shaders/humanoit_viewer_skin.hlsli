@@ -75,6 +75,27 @@ float Patch(float2 p, float2 center, float2 size)
     return exp(-dot(q, q));
 }
 
+// How far the lips reach over or under the line between them on the chart, at a place across them (-1 to 1).
+float LipRim(float side, float over)
+{
+    const float u = min(1, abs(side));
+    return over > 0 ? 85 * pow(max(0, 1 - u * u), 0.66) + 2 * exp(-pow((u - 0.6) / 0.28, 2)) - 10 * exp(-pow(u / 0.155, 2))
+        : 77 * pow(max(0, 1 - pow(max(u, 1e-4), 2.55)), 0.59);
+}
+
+float LipShare(float side, float over, float rim)
+{
+    return abs(side) < 1 ? smoothstep(-0.8, 1.2, min((rim - abs(over)) / 8, 25.5 * (1 - abs(side)))) : 0;
+}
+
+// How much a place of the chart is one of the lips.
+float LipShare(float2 chart)
+{
+    const float side = (chart.x * 2048 - 1024) / 174;
+    const float over = 1200 - chart.y * 2048;
+    return LipShare(side, over, LipRim(side, over));
+}
+
 // The relief at a place of the skin at rest and of the makeup's chart (0, 0 without a face), where the skin's maps have uv.
 // visible: how much of what's around the place sees it.
 SkinRelief FindRelief(float3 rest, float2 chart, float2 uv, float visible)
@@ -85,10 +106,8 @@ SkinRelief FindRelief(float3 rest, float2 chart, float2 uv, float visible)
     const float2 onChart = chart * 2048;
     // The lips, as strips of the chart: how far out from the line between them (1: their rim), and millimetres from the rim.
     const float side = (onChart.x - 1024) / 174;
-    const float u = min(1, abs(side));
     const float over = 1200 - onChart.y;
-    const float rim = over > 0 ? 85 * pow(max(0, 1 - u * u), 0.66) + 2 * exp(-pow((u - 0.6) / 0.28, 2)) - 10 * exp(-pow(u / 0.155, 2))
-        : 77 * pow(max(0, 1 - pow(max(u, 1e-4), 2.55)), 0.59);
+    const float rim = LipRim(side, over);
     const float reach = abs(over) / max(rim, 1);
     // (gltf_character.cpp's PlaceMakeup has the rows closer together towards the line.)
     const float across = pow(max(reach, 1e-5), 1 / 0.75) * (over > 0 ? 1 : -1);
@@ -115,7 +134,7 @@ SkinRelief FindRelief(float3 rest, float2 chart, float2 uv, float visible)
     const float front = hasFace ? isFace * smoothstep(95, 60, face.x) : 0;
 
     const float inside = min((rim - abs(over)) / 8, 25.5 * (1 - abs(side)));
-    const float lip = hasFace && abs(side) < 1 ? smoothstep(-0.8, 1.2, inside) * visible : 0;
+    const float lip = hasFace ? LipShare(side, over, rim) * visible : 0;
     const float zone = (1 - lip) * visible;
 
     // By the axis the skin faces.

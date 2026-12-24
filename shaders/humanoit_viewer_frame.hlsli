@@ -60,4 +60,10 @@ cbuffer c_Frame : register(b0)
     float4 g_PaintExtra;
     float4 g_PaintShape;
     float4 g_PaintColor[6]; // foundation, concealer, blush, the eyes' powder and liner, lipstick
+    // How far the expression takes the skin of the left and the right half of the face (skin_response.ts), 0 to 1: raised
+    // brows, a frown, a squint, a smile; a sneer, pursed lips, an open jaw, a smile with a squint. And the mouth's left and
+    // right corners pulled down, and how strong the skin's flush and its folds are (humanoit_viewer_folds.hlsli).
+    float4 g_FaceUpper[2];
+    float4 g_FaceLower[2];
+    float4 g_FaceDetail;
 };

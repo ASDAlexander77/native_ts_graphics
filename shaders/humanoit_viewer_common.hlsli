@@ -79,7 +79,7 @@ struct VSInput
     uint4 joints : JOINTS;
     float4 weights : WEIGHTS;
     // How much the garment's folds, and the layers over it, hide from the light; the skin's place on the makeup's chart.
-    float3 shade : SHADE;
+    float4 shade : SHADE;
     // What the expressions add.
     float3 morphPosition : MORPHPOSITION;
     float3 morphNormal : MORPHNORMAL;
@@ -95,7 +95,7 @@ struct PSInput
     float4 color : COLOR;
     float3 rest : REST;         // the position before the skeleton moves it
     float3 neutral : NEUTRAL;   // and before the expressions do
-    float3 shade : SHADE;
+    float4 shade : SHADE;
     // An eye's right and front.
     nointerpolation float3 eyeRight : EYERIGHT;
     nointerpolation float3 eyeFront : EYEFRONT;
