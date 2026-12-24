@@ -207,6 +207,8 @@ namespace HumanoitViewer {
     // the strands shade each other; and the color contrast, theirs and the solid locks': the files don't have it, this is as in
     // the editor's pictures of the character this was made with.
     const STRAND_RADIUS = 0.000168;
+    // How much wider the editor draws a strand than it exports it.
+    const STRAND_SPREAD = 0.0000021 / 0.00000048;
     const STRAND_FINISH = [0.45, 0.32, 0.375, 0.65];
     const STRAND_CONTRAST = 1.0;
     // GltfCharacter.copyEye's.
@@ -318,13 +320,15 @@ namespace HumanoitViewer {
         if (name == "Cornea and iris") {
             return MaterialClass.Eye;
         }
-        if (name == "Eyebrows") {
+        if (name == "Eyebrows" || name == "Solid brows") {
             return MaterialClass.Fiber;
         }
-        if (name == "Lashes") {
+        if (name == "Lashes" || name == "Solid lashes") {
             return MaterialClass.Lash;
         }
-        if (name == "Hair contour" || name == "Hair volume" || name == "Fitted cards") {
+        // The last two are the editor's "Game hair" choices, "Strands" and "Closed shell".
+        if (name == "Hair contour" || name == "Hair volume" || name == "Fitted cards" || name == "Hair strands"
+            || name == "Hair shell") {
             return MaterialClass.Hair;
         }
         if (name == "Enamel and gums") {
@@ -590,6 +594,8 @@ namespace HumanoitViewer {
         private hairVertices: BufferHandle;
         private hairIndices: BufferHandle;
         private hairMatrix: int = 0;
+        private strandRadius = STRAND_RADIUS;
+        private strandContrast = STRAND_CONTRAST;
         private hairIndexCount: int = 0;
         private hairLayout: BindingLayoutHandle;
         private hairInputLayouts: InputLayoutHandle[] = [];
@@ -1109,7 +1115,7 @@ namespace HumanoitViewer {
             return this.hairIndexCount > 0;
         }
 
-        // Makes solid locks and fine strands of the hair cards, if they are as Humanoit's.
+        // Makes solid locks and fine strands of the hair cards or the editor's own strands, if they are as Humanoit's.
         private createHair(commandList: CommandList, character: GltfCharacter) {
             const layout = BindingLayoutDesc.create();
             layout.layoutVolatileConstantBuffer(0);
@@ -1155,7 +1161,8 @@ namespace HumanoitViewer {
             }
             for (let d = 0; d < character.getCount(GltfCharacterCount.Draws); d++) {
                 character.copyDraw(d, Ref(draw[0]));
-                if (character.getMaterialName(draw[2]) != "Fitted cards" || draw[1] >= 0) {
+                // Cards hang from the head's node, the editor's strands from its joint.
+                if (character.getMaterialName(draw[2]) != (draw[1] < 0 ? "Fitted cards" : "Hair strands")) {
                     continue;
                 }
                 const strands = character.sampleHair(d, HAIR_STRANDS, false);
@@ -1170,10 +1177,19 @@ namespace HumanoitViewer {
                 }
                 character.copyHair(Ref(points[0]), Ref(colors[0]), Ref(cards[0]));
                 if (!growsFromScalp(points, strands)) {
-                    console.log("The hair isn't where Humanoit's is: its cards stay as they are");
+                    console.log("The hair isn't where Humanoit's is: it stays as it is");
                     return;
                 }
-                this.hairMatrix = this.rig.nodesFirstMatrix + draw[0];
+                const ribbons: f32[] = [0.0, 0.0, 0.0];
+                character.copyRibbons(Ref(ribbons[0]));
+                const own = ribbons[0] > 0.0;
+                if (own) {
+                    // The locks take the cards' brighter colors.
+                    for (let i = 0; i < colors.length; i++) {
+                        colors[i] = colors[i] * CARD_GAIN;
+                    }
+                }
+                this.hairMatrix = own ? this.rig.skinFirstMatrix[draw[1]] + <int>ribbons[2] : this.rig.nodesFirstMatrix + draw[0];
                 if (body >= 0) {
                     character.copyScalp(body, Ref(this.rig.palette[0]), bodyMatrix, this.hairMatrix, Ref(scalp[0]));
                 }
@@ -1200,7 +1216,7 @@ namespace HumanoitViewer {
             }
         }
 
-        // The fine strands of a draw of hair cards.
+        // The fine strands of a draw of hair.
         private createStrands(commandList: CommandList, character: GltfCharacter, draw: int, scalp: f32[], torso: f32[]) {
             const count = character.sampleHair(draw, FINE_STRANDS, true);
             const points = floatZeros(count * STRIDE);
@@ -1210,7 +1226,15 @@ namespace HumanoitViewer {
                 cards.push(0);
             }
             character.copyHair(Ref(points[0]), Ref(colors[0]), Ref(cards[0]));
-            const strands = new HairStrands(points, colors, cards, scalp, 1.0 / CARD_GAIN);
+            const ribbons: f32[] = [0.0, 0.0, 0.0];
+            character.copyRibbons(Ref(ribbons[0]));
+            const own = ribbons[0] > 0.0;
+            if (own) {
+                // Fewer strands than the file's are wider by as much.
+                this.strandContrast = 0.0;
+                this.strandRadius = ribbons[0] * STRAND_SPREAD * ribbons[1];
+            }
+            const strands = new HairStrands(points, colors, cards, scalp, own ? 1.0 : 1.0 / CARD_GAIN, own ? ribbons[1] : 0.0);
             const size = strands.volumeSize;
             this.strandVolume = this.app.createVolumeTexture(size[0], size[1], size[2], Format.RGBA8_UNORM, false, "Hair Density");
             commandList.writeVolumeTexture(this.strandVolume, Ref(strands.volume[0]), size[0] * 4, size[0] * size[1] * 4);
@@ -1240,7 +1264,7 @@ namespace HumanoitViewer {
             set.bindStructuredBufferSRV(6, this.cardOffsets);
             set.bindSampler(0, this.linearClamp);
             this.strandSet = this.app.createBindingSetForLayout(set, this.strandLayout);
-            console.log(`Fine hair: ${count} strands of ${strands.middles.length / STRIDE} cards`);
+            console.log(`Fine hair: ${count} strands ${own ? "of the editor's in" : "of"} ${strands.middles.length / STRIDE} ${own ? "locks" : "cards"}`);
             this.strands.push(strands);
         }
 
@@ -1339,7 +1363,12 @@ namespace HumanoitViewer {
             const state: int[] = [0, 0, 0, 0, 0, 0];
             for (let m = 0; m < materialCount; m++) {
                 character.copyMaterial(m, Ref(factors[0]), Ref(state[0]));
-                const materialClass = classOf(character.getMaterialName(m), realistic);
+                const name = character.getMaterialName(m);
+                const materialClass = classOf(name, realistic);
+                if (name == "Eyebrows" || name == "Lashes") {
+                    // Single hairs, which are blended: exports without textures have them opaque.
+                    state[0] = AlphaMode.Blend;
+                }
                 this.materialAlpha.push(state[0]);
                 this.materialDoubleSided.push(state[1]);
                 this.materialClass.push(materialClass);
@@ -1889,7 +1918,7 @@ namespace HumanoitViewer {
             }
             c[FRAME_CAMERA_POSITION + 3] = settings.exposure;
             c[FRAME_HAIR_GRID + 3] = 0.0;
-            c[FRAME_HAIR_STYLE + 1] = settings.viewMode == ViewMode.Clay ? 0.0 : settings.hair.hair.kind > 0 ? settings.hair.contrast : STRAND_CONTRAST;
+            c[FRAME_HAIR_STYLE + 1] = settings.viewMode == ViewMode.Clay ? 0.0 : settings.hair.hair.kind > 0 ? settings.hair.contrast : this.strandContrast;
             c[FRAME_HAIR_STYLE + 2] = 0.5 * this.targetHeight * projection[5];
             this.updateEyes();
             this.updateMakeup(commandList);
@@ -1904,7 +1933,7 @@ namespace HumanoitViewer {
                 for (let i = 0; i < 4; i++) {
                     c[FRAME_HAIR_FINISH + i] = STRAND_FINISH[i];
                 }
-                c[FRAME_HAIR_STYLE] = STRAND_RADIUS;
+                c[FRAME_HAIR_STYLE] = this.strandRadius;
                 c[FRAME_HAIR_STYLE + 3] = settings.exposure;
                 // Towards the viewer, in the hair's space.
                 const towards: number[] = [];
@@ -2077,7 +2106,8 @@ namespace HumanoitViewer {
                 if (!shadow && blended != (pass != DrawPass.Opaque)) {
                     continue;
                 }
-                const fiber = materialClass == MaterialClass.Fiber || materialClass == MaterialClass.Lash;
+                // Solid brows and lashes are drawn with the rest.
+                const fiber = blended && (materialClass == MaterialClass.Fiber || materialClass == MaterialClass.Lash);
                 if (pass == DrawPass.Fibers ? !fiber : fiber && !shadow && this.drawsFibersOver()) {
                     continue;
                 }

@@ -57,11 +57,14 @@ enum GltfCharacterCount {
 // The opening's vertices in order, to the character's left in front, 14 floats each: position, normal, joints and
 // weights (4 each).
 @nodrops declare function Donut_CopyGltfCharacterNeckRing(gltfCharacter: GltfCharacterHandle, dst: Ref<f32>): void;
-// Takes a draw of hair cards apart into strands, limit at most: how many, 0 if they aren't such cards.
+// Takes a draw of hair cards, or of strands, apart into strands, limit at most: how many, 0 if it isn't such hair.
 @nodrops declare function Donut_SampleGltfCharacterHair(gltfCharacter: GltfCharacterHandle, draw: int, limit: int, curved: boolean): int;
 // The strands, where the file has them: 24 points and 24 linear colors each, from the root to the tip, 3 floats
 // apiece, and the card each is from.
 @nodrops declare function Donut_CopyGltfCharacterHair(gltfCharacter: GltfCharacterHandle, points: Ref<f32>, colors: Ref<f32>, cards: Ref<int>): void;
+// Of the last such draw, 3 floats: if it was strands (Humanoit's "Hair strands"), half their width at the root in the file's
+// units, how many of them there are for one of those found, and their joint in the draw's skin; the first is 0 for cards.
+@nodrops declare function Donut_CopyGltfCharacterRibbons(gltfCharacter: GltfCharacterHandle, dst: Ref<f32>): void;
 // How far a draw's surface is out from the middle of the scalp in Humanoit's space (0, 1.61, 0.01): 160 longitudes,
 // from behind to the character's right, front and left, by 96 latitudes from below, a float each. The surface is as
 // skinned by palette's matrices from firstJoint on, and hairMatrix is the one there that takes the space to theirs.

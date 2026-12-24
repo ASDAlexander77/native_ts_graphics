@@ -6231,8 +6231,21 @@ foreach (look IN ITEMS "fine_red 25.5 27.5" "fine_roots 22.1 24.1 -rootColor 101
         -hairColor c01010 ${look} -litMin 30 -litMax 60 -paintMin ${least} -paintMax ${most})
 endforeach()
 # Both in a breeze, which blows them into view from the side.
+# What the editor's "Game hair" and "Game brows and lashes" choices export: its own strands, and a closed shell with solid
+# brows and lashes. By how much is red: the hair, or the brows.
+foreach (look IN ITEMS "own_strands strand 6.2 8.2" "own_strands_solid strand 19.9 21.9 -view anime"
+    "hair_shell shell 19.3 20.4" "hair_shell_anime shell 8.1 9.1 -view anime"
+    "solid_brows shell 0.55 0.8 -hairColor 7 -browColor c01010")
+    string(REPLACE " " ";" look "${look}")
+    list(POP_FRONT look name kind least most)
+    add_tslang_example_test(humanoit_viewer SUFFIX ${name} ARGS -face -time 0.5 -litMin 25 -litMax 45
+        --scene ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/${kind}_hair.gltf ${look} -paintMin ${least} -paintMax ${most})
+endforeach()
 add_tslang_example_test(humanoit_viewer SUFFIX fine_hair_sways ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -yaw 60 -pitch 0
     -warmUp 1 -breeze 1 -swingMin 40 -swingMax 160 -litMin 35.5 -litMax 39)
+add_tslang_example_test(humanoit_viewer SUFFIX own_strands_sway ARGS
+    --scene ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/strand_hair.gltf -face -yaw 60 -pitch 0
+    -warmUp 1 -breeze 1 -swingMin 40 -swingMax 160 -litMin 32 -litMax 35)
 add_tslang_example_test(humanoit_viewer SUFFIX solid_hair_sways ARGS --scene ${HUMANOIT_DRAWN_HAIR} -view anime -face -yaw 60
     -pitch 0 -warmUp 1 -breeze 1 -swingMin 40 -swingMax 160 -litMin 40.8 -litMax 44)
 if (HUMANOIT_RTXCR)

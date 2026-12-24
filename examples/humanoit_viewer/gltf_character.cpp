@@ -332,6 +332,9 @@ struct GltfCharacter
     std::vector<float> hairPoints;
     std::vector<float> hairColors;
     std::vector<int> hairCards;
+    // Of hair that is strands in the file: half their width at the root (0: cards), how many of them there are for one
+    // SampleHair found, and their joint in the draw's skin.
+    std::array<float, 3> hairRibbons = { 0.f, 1.f, 0.f };
     // What FindEye finds, for CopyEye.
     struct EyePoint
     {
@@ -501,6 +504,38 @@ struct GltfCharacter
         return true;
     }
 
+    // The strands of an export that has them: a ribbon each, HAIR_STATIONS pairs of vertices from the root to the tip
+    // (Humanoit's src/studio/game-hair.js). Where there are more than limit, some evenly among them.
+    int SampleRibbons(const CharacterDraw& draw, int limit)
+    {
+        constexpr uint32_t SIZE = HAIR_STATIONS * 2;
+        const uint32_t* first = &indices[size_t(draw.firstIndex)];
+        const uint32_t end = *std::max_element(first, first + draw.indexCount) + 1;
+        if (end % SIZE != 0 || limit < 1)
+            return 0;
+        for (int i = 0; i + 2 < draw.indexCount; i += 3)
+            if (first[i] / SIZE != first[i + 1] / SIZE || first[i] / SIZE != first[i + 2] / SIZE)
+                return 0;
+        const int count = int(end / SIZE);
+        const int kept = std::min(count, limit);
+        const CharacterMaterial& material = materials[size_t(draw.material)];
+        double width = 0.0;
+        for (int i = 0; i < kept; ++i)
+        {
+            const CharacterVertex* v = &vertices[size_t(draw.baseVertex) + size_t(int64_t(i) * count / kept) * SIZE];
+            width += Distance(v[0].position, v[1].position);
+            for (int j = 0; j < HAIR_STATIONS; ++j)
+                for (int k = 0; k < 3; ++k)
+                {
+                    hairPoints.push_back(0.5f * (v[2 * j].position[k] + v[2 * j + 1].position[k]));
+                    hairColors.push_back(material.factors[k] * v[2 * j].color[k]);
+                }
+            hairCards.push_back(0);
+        }
+        hairRibbons = { float(0.5 * width / kept), float(count) / float(kept), float(vertices[size_t(draw.baseVertex)].joints[0]) };
+        return kept;
+    }
+
     // Takes the hair apart into the strands its cards were made from: every card a grid, two or three vertices wide, of
     // rows from the root to the tip, its texture coordinate v the way along it. Wide cards have more strands, all of
     // them limit at most. Curved strands go through the cards' rows without the corners. Returns how many.
@@ -509,8 +544,11 @@ struct GltfCharacter
         hairPoints.clear();
         hairColors.clear();
         hairCards.clear();
+        hairRibbons = { 0.f, 1.f, 0.f };
         if (draw.indexCount < 3)
             return 0;
+        if (materials[size_t(draw.material)].name == "Hair strands")
+            return SampleRibbons(draw, limit);
         // A card's vertices follow each other: one ends where no triangle goes on.
         const uint32_t* first = &indices[size_t(draw.firstIndex)];
         const auto range = std::minmax_element(first, first + draw.indexCount);
@@ -2433,6 +2471,11 @@ extern "C"
         std::copy(c->hairPoints.begin(), c->hairPoints.end(), points);
         std::copy(c->hairColors.begin(), c->hairColors.end(), colors);
         std::copy(c->hairCards.begin(), c->hairCards.end(), cards);
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterRibbons(GltfCharacter* c, float* dst)
+    {
+        std::copy(c->hairRibbons.begin(), c->hairRibbons.end(), dst);
     }
 
     DONUT_API void Donut_CopyGltfCharacterScalp(GltfCharacter* c, int draw, const float* palette, int firstJoint, int hairMatrix, float* dst)
