@@ -10,8 +10,8 @@ import { Lock, STATIONS, STRIDE, clusterStrands } from "./hair_clusters";
 import { clamp, floatZeros, lerp, smooth } from "./drawn_surface";
 
 // Floats of a vertex: position, normal, the middle of the lock, color, and where in the lock it is (across, along),
-// the lock's seed and how much light reaches it.
-export const HAIR_VERTEX_FLOATS = 16;
+// the lock's seed and how much light reaches it; how far from the scalp it is, in metres, and how low the lock grows.
+export const HAIR_VERTEX_FLOATS = 18;
 
 // The strands the locks are made from, at most, and how many the editor has: they decide how much light gets through.
 export const HAIR_STRANDS: int = 4096;
@@ -987,6 +987,8 @@ export class HairLocks {
                 this.vertices.push(along);
                 this.vertices.push(style.seed);
                 this.vertices.push(reach);
+                this.vertices.push(arc);
+                this.vertices.push(low);
             }
         }
     }

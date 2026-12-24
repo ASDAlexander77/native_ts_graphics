@@ -198,6 +198,8 @@ PSOutput Shade(PSInput input, bool front)
 {
     const float4 texel = ClothTexel(input.texCoord);
     float4 base = texel * g_BaseColor * input.color;
+    if (IsDyed())
+        base.rgb = texel.rgb * Dye(input.color.rgb);
     if (g_AlphaMode == 0)
         base.a = 1;
     base.a = ClothCoverage(base.a, texel, input.shade.xy);

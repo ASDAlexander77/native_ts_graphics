@@ -150,6 +150,8 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
     if (!front)
         n = -n;
     float3 base = texel.rgb * g_BaseColor.rgb * input.color.rgb;
+    if (IsDyed())
+        base = texel.rgb * Dye(input.color.rgb);
     if (g_Class == CLASS_SKIN)
         base = saturate(base * g_LookGain.rgb);
     const float4 mr = t_MetallicRoughness.Sample(s_Surface, MapUV(MAP_METALLIC_ROUGHNESS, input.texCoord));
@@ -201,7 +203,9 @@ PSOutput anime_ps(PSInput input, bool front : SV_IsFrontFace)
     }
     else if (g_Class == CLASS_HAIR)
     {
-        const float3 dye = BlurredColor(uv, 128) * g_BaseColor.rgb * input.color.rgb;
+        float3 dye = BlurredColor(uv, 128) * g_BaseColor.rgb * input.color.rgb;
+        if (IsDyed())
+            dye = BlurredColor(uv, 128) * Dye(input.color.rgb);
         const float contact = 1 - KeyLight(input.world, n, 3, input.clip.xy);
         color = HairColor(dye, base, n, radial, eye, contact);
         // The cards' own edges aren't the hair's.

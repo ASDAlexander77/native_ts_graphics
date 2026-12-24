@@ -10,6 +10,7 @@ import { GltfCharacter } from "./gltf_character";
 import { CharacterRig } from "./character_rig";
 import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
 import { EYE_COLORS, EYE_COLOR_COUNT, EYE_SIZE, EyeLook, EyePainter, IRIS_PATTERNS } from "./eye_colors";
+import { HAIR_COLORS, HAIR_COLOR_COUNT, HAIR_LOOK_FLOATS, Dye, HairLook } from "./hair_colors";
 import { DRAWN_SHELLS, DrawnHead, DrawnPart } from "./drawn_head";
 import { OUTLINE_SAMPLES } from "./drawn_outline";
 import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
@@ -47,7 +48,8 @@ import { levelCount, writeLevels } from "./texel_levels";
 // character's own face. Closer than the exports' maps are fine, the skin has its pores and the lips their folds
 // (skin_relief.ts, humanoit_viewer_skin.hlsli), and expressions fold and flush the skin (skin_response.ts,
 // humanoit_viewer_folds.hlsli). Its tone, freckles, oil and wear can be other than the export's (-skin, -skinTone;
-// skin_looks.ts, humanoit_viewer_looks.hlsli), and so can its irises (-eyeColor; eye_colors.ts). Materials are told apart by the names Humanoit gives them.
+// skin_looks.ts, humanoit_viewer_looks.hlsli), and so can its irises (-eyeColor; eye_colors.ts), hair and
+// brows (-hairColor, -browColor; hair_colors.ts). Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -72,7 +74,7 @@ namespace HumanoitViewer {
     const MATRIX_SIZE = 64;
 
     // Constant buffers, in floats (shaders/humanoit_viewer.hlsl's c_Frame and c_Material).
-    const FRAME_FLOATS = 488;
+    const FRAME_FLOATS = 500;
     const FRAME_VIEW_PROJ = 0;
     const FRAME_SHADOW_VIEW_PROJ = 16;
     const FRAME_CLIP_TO_WORLD = 32;
@@ -120,6 +122,7 @@ namespace HumanoitViewer {
     const FRAME_FACE_LOWER = 452;
     const FRAME_FACE_DETAIL = 460;
     const FRAME_LOOK = 464;
+    const FRAME_HAIR_DYE = 488;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
@@ -201,7 +204,8 @@ namespace HumanoitViewer {
     const GROUND_COLOR = [255, 236, 233];
     const HEMISPHERE_INTENSITY = 1.31;
     // Humanoit's for an imported hairstyle: half a strand's width in metres (less than Humanoit's, for more strands), gloss, dark roots, light tips, how much
-    // the strands shade each other; and the color contrast, which as the solid locks' is as in the editor's pictures.
+    // the strands shade each other; and the color contrast, theirs and the solid locks': the files don't have it, this is as in
+    // the editor's pictures of the character this was made with.
     const STRAND_RADIUS = 0.000168;
     const STRAND_FINISH = [0.45, 0.32, 0.375, 0.65];
     const STRAND_CONTRAST = 1.0;
@@ -409,6 +413,8 @@ namespace HumanoitViewer {
         skin: SkinLook = new SkinLook();
         // How the irises do.
         eyes: EyeLook = new EyeLook();
+        // How the hair and the brows do.
+        hair: HairLook = new HairLook();
         // What is painted on the face.
         makeup: Makeup = new Makeup();
         // Whether the locks and the strands move, and the breeze they do in.
@@ -566,6 +572,8 @@ namespace HumanoitViewer {
 
         // The drawn head, if the character can have one, its buffers, and its pipelines: skin, eyes, lines and mouth.
         private drawnHead: DrawnHead[] = [];
+        // The export's color of its brows, linear.
+        private drawnBrows: number[] = [];
         private drawnVertices: BufferHandle;
         private drawnIndices: BufferHandle;
         private drawnOutlines: BufferHandle;
@@ -866,6 +874,7 @@ namespace HumanoitViewer {
             }
             const box: f32[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
             character.copyDrawBounds(body, Ref(this.rig.palette[0]), bodyMatrix, Ref(box[0]));
+            this.drawnBrows = brows;
             const head = new DrawnHead(character, this.rig, body, bodyMatrix, box[4], brows);
             if (!head.ready) {
                 console.log("The character's neck can't be cut for the drawn head");
@@ -913,6 +922,16 @@ namespace HumanoitViewer {
         private drawsFibersOver(): boolean {
             const view = this.settings.viewMode;
             return view == ViewMode.Full || view == ViewMode.Clay;
+        }
+
+        // Whether there are draws of a kind of material.
+        hasClass(materialClass: MaterialClass): boolean {
+            for (let d = 0; d < this.drawMaterial.length; d++) {
+                if (this.materialClass[this.drawMaterial[d]] == materialClass) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         hasFineHair(): boolean {
@@ -1106,6 +1125,7 @@ namespace HumanoitViewer {
                 }
                 input.addVertexAttribute("COLOR", Format.RGB32_FLOAT, 36, 0, size);
                 input.addVertexAttribute("VALUES", Format.RGBA32_FLOAT, 48, 0, size);
+                input.addVertexAttribute("GROWTH", Format.RG32_FLOAT, 64, 0, size);
                 this.hairInputLayouts.push(this.app.createInputLayout(input, this.hairVS[i]));
             }
             const strandLayout = BindingLayoutDesc.create();
@@ -1852,7 +1872,16 @@ namespace HumanoitViewer {
             c[FRAME_ANIME + 6] = settings.animeDetailInk;
             c[FRAME_ANIME + 7] = settings.animeFaceLight;
             c[FRAME_SKIN_TONE + 3] = 0.0;
+            const dyes = settings.hair.hairLook();
+            for (let i = 0; i < HAIR_LOOK_FLOATS; i++) {
+                c[FRAME_HAIR_DYE + i] = dyes[i];
+            }
             if (this.drawsHead()) {
+                const brows: number[] = [];
+                for (let i = 0; i < 3; i++) {
+                    brows.push(settings.hair.brows.kind > 0 ? settings.hair.brows.linear(i) * DRAWN_BROW_SHADE : this.drawnBrows[i]);
+                }
+                this.drawnHead[0].paintBrows(brows);
                 this.updateDrawnHead(commandList, viewProj, key);
             }
             for (let i = 0; i < 16; i++) {
@@ -1860,6 +1889,7 @@ namespace HumanoitViewer {
             }
             c[FRAME_CAMERA_POSITION + 3] = settings.exposure;
             c[FRAME_HAIR_GRID + 3] = 0.0;
+            c[FRAME_HAIR_STYLE + 1] = settings.viewMode == ViewMode.Clay ? 0.0 : settings.hair.hair.kind > 0 ? settings.hair.contrast : STRAND_CONTRAST;
             c[FRAME_HAIR_STYLE + 2] = 0.5 * this.targetHeight * projection[5];
             this.updateEyes();
             this.updateMakeup(commandList);
@@ -1875,7 +1905,6 @@ namespace HumanoitViewer {
                     c[FRAME_HAIR_FINISH + i] = STRAND_FINISH[i];
                 }
                 c[FRAME_HAIR_STYLE] = STRAND_RADIUS;
-                c[FRAME_HAIR_STYLE + 1] = settings.viewMode == ViewMode.Clay ? 0.0 : STRAND_CONTRAST;
                 c[FRAME_HAIR_STYLE + 3] = settings.exposure;
                 // Towards the viewer, in the hair's space.
                 const towards: number[] = [];
@@ -2315,6 +2344,9 @@ namespace HumanoitViewer {
             if (this.viewer.hasSkinDetail() && ImGui.collapsingHeader("Skin")) {
                 this.buildSkin();
             }
+            if ((this.viewer.hasClass(MaterialClass.Hair) || this.viewer.hasClass(MaterialClass.Fiber)) && ImGui.collapsingHeader("Hair colors")) {
+                this.buildHairColors();
+            }
             if (this.viewer.hasMakeup() && ImGui.collapsingHeader("Eye colors")) {
                 this.buildEyeColors();
             }
@@ -2390,6 +2422,40 @@ namespace HumanoitViewer {
             if (gain != s.tone * 1000.0 + s.melanin + s.warmth * 0.001 + s.blood * 0.000001) {
                 this.viewer.matchFoundation();
             }
+        }
+
+        private buildDye(label: string, dye: Dye) {
+            const kind = ImGui.combo(label, dye.kind, HAIR_COLORS);
+            if (kind != dye.kind) {
+                dye.setKind(kind);
+            }
+            if (dye.kind > 0) {
+                this.editDye(`${label} is`, dye);
+            }
+        }
+
+        private editDye(label: string, dye: Dye) {
+            if (ImGui.colorEdit4(label, Ref(dye.color[0]), 170.0)) {
+                dye.setOther();
+            }
+        }
+
+        private buildHairColors() {
+            const hair = this.viewer.settings.hair;
+            ImGui.pushItemWidth(170.0);
+            if (this.viewer.hasClass(MaterialClass.Hair)) {
+                this.buildDye("Hair", hair.hair);
+                if (hair.hair.kind > 0) {
+                    this.editDye("Roots are", hair.root);
+                    hair.rootLength = ImGui.sliderFloat("Root length, mm", hair.rootLength, 0.0, 120.0);
+                    hair.rootBlend = ImGui.sliderFloat("Root blend, mm", hair.rootBlend, 1.0, 80.0);
+                    hair.contrast = ImGui.sliderFloat("Color contrast", hair.contrast, 0.0, 1.0);
+                }
+            }
+            if (this.viewer.hasClass(MaterialClass.Fiber)) {
+                this.buildDye("Brows", hair.brows);
+            }
+            ImGui.popItemWidth();
         }
 
         private buildEyeColors() {
@@ -2526,6 +2592,13 @@ namespace HumanoitViewer {
         skin = "natural";
         // -skinTone <1 to 16>: the skin's tone, from the lightest to the darkest; 0 for the export's.
         skinTone: int = 0;
+        // -hairColor, -browColor <1 to 8 or RRGGBB>: one of Humanoit's swatches or another color; 0 for the export's.
+        // -rootColor, -rootLength <mm>, -rootBlend <mm>: a color the colored hair has grown out in from the scalp.
+        hairColor = "0";
+        browColor = "0";
+        rootColor = "302522";
+        rootLength = 0.0;
+        rootBlend = 14.0;
         // -eyeColor <1 to 12>: one of Humanoit's eyes; 0 for the export's.
         eyeColor: int = 0;
         // -makeup off|natural|evening|cat|mod: what is painted on the character's own face.
@@ -2585,6 +2658,11 @@ namespace HumanoitViewer {
             this.foldDetail = parseFloat(this.optionValue("-foldDetail", "1.0"));
             this.skin = this.optionValue("-skin", "natural");
             this.skinTone = parseInt(this.optionValue("-skinTone", "0"));
+            this.hairColor = this.optionValue("-hairColor", "0");
+            this.browColor = this.optionValue("-browColor", "0");
+            this.rootColor = this.optionValue("-rootColor", "302522");
+            this.rootLength = parseFloat(this.optionValue("-rootLength", "0.0"));
+            this.rootBlend = parseFloat(this.optionValue("-rootBlend", "14.0"));
             this.eyeColor = parseInt(this.optionValue("-eyeColor", "0"));
             this.makeup = this.optionValue("-makeup", "off");
             this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
@@ -2661,6 +2739,24 @@ namespace HumanoitViewer {
             return 1;
         }
         settings.skin.tone = args.skinTone;
+        const hair = settings.hair;
+        if (!hair.hair.parse(args.hairColor) || !hair.brows.parse(args.browColor) || !hair.root.parse(args.rootColor)) {
+            console.log(`-hairColor, -browColor and -rootColor are 1 to ${HAIR_COLOR_COUNT} or six hexadecimal digits`);
+            app.destroy();
+            return 1;
+        }
+        if (!(args.rootLength >= 0.0 && args.rootLength <= 120.0 && args.rootBlend >= 1.0 && args.rootBlend <= 80.0)) {
+            console.log("-rootLength is 0 to 120 mm, -rootBlend 1 to 80 mm");
+            app.destroy();
+            return 1;
+        }
+        if (hair.root.kind == 0 || (args.rootLength > 0.0 && hair.hair.kind == 0)) {
+            console.log("The roots need a color of their own, and a -hairColor to grow out into");
+            app.destroy();
+            return 1;
+        }
+        hair.rootLength = args.rootLength;
+        hair.rootBlend = args.rootBlend;
         if (args.eyeColor < 0 || args.eyeColor > EYE_COLOR_COUNT) {
             console.log(`-eyeColor is 1 to ${EYE_COLOR_COUNT}, or 0 for the export's`);
             app.destroy();
@@ -2707,6 +2803,11 @@ namespace HumanoitViewer {
         }
         if (args.makeup != "off" && !viewer.hasMakeup()) {
             console.log("The character has no face for makeup: eyes with lids, as Humanoit's");
+            app.destroy();
+            return 1;
+        }
+        if ((hair.hair.kind > 0 && !viewer.hasClass(MaterialClass.Hair)) || (hair.brows.kind > 0 && !viewer.hasClass(MaterialClass.Fiber))) {
+            console.log("The character has no such hair or brows to color");
             app.destroy();
             return 1;
         }

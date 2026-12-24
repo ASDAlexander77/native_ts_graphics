@@ -186,6 +186,12 @@ export class DrawnHead {
         this.addIndices(this.mouth.indices);
     }
 
+    // color: linear.
+    paintBrows(color: number[]) {
+        this.leftEye.paintBrow(color);
+        this.rightEye.paintBrow(color);
+    }
+
     // The body's opening from its vertex furthest ahead on.
     private copyRing(character: GltfCharacter, count: int): f32[] {
         const ring = floatZeros(count * RING_FLOATS);

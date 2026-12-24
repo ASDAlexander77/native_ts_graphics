@@ -87,6 +87,15 @@ export class DrawnEye {
         }
     }
 
+    paintBrow(color: number[]) {
+        const first = OPENING_VERTICES + BROW * LINE_VERTICES;
+        for (let i = first; i < first + (STEPS + 1) * 3; i++) {
+            for (let k = 0; k < 3; k++) {
+                this.vertices[i * VERTEX_FLOATS + 6 + k] = color[k];
+            }
+        }
+    }
+
     private closed(t: number): number {
         return arch(t) * (-0.285 + this.smile * 0.52);
     }

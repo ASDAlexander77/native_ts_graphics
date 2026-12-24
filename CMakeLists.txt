@@ -6161,6 +6161,7 @@ if (HUMANOIT_RTXCR)
 endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
     examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/makeup.ts examples/humanoit_viewer/eye_colors.ts
+    examples/humanoit_viewer/hair_colors.ts
     examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts
     examples/humanoit_viewer/skin_looks.ts examples/humanoit_viewer/skin_relief.ts
     examples/humanoit_viewer/skin_response.ts examples/humanoit_viewer/texel_levels.ts
@@ -6220,6 +6221,15 @@ add_tslang_example_test(humanoit_viewer SUFFIX fine_hair ARGS --scene ${HUMANOIT
     -litMin 42.7 -litMax 44.8)
 add_tslang_example_test(humanoit_viewer SUFFIX lit_cards ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
     -hairCards -litMin 52.5 -litMax 54.5)
+# Red hair, by how much of the frame is red, as strands, locks and cards, and with black roots, which leave less of it.
+foreach (look IN ITEMS "fine_red 25.5 27.5" "fine_roots 22.1 24.1 -rootColor 101010 -rootLength 60 -rootBlend 20"
+    "solid_red 22.4 23.2 -view anime" "solid_roots 21.4 22.3 -view anime -rootColor 101010 -rootLength 60 -rootBlend 20"
+    "cards_red 31.5 34 -hairCards")
+    string(REPLACE " " ";" look "${look}")
+    list(POP_FRONT look name least most)
+    add_tslang_example_test(humanoit_viewer SUFFIX ${name} ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
+        -hairColor c01010 ${look} -litMin 30 -litMax 60 -paintMin ${least} -paintMax ${most})
+endforeach()
 # Both in a breeze, which blows them into view from the side.
 add_tslang_example_test(humanoit_viewer SUFFIX fine_hair_sways ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -yaw 60 -pitch 0
     -warmUp 1 -breeze 1 -swingMin 40 -swingMax 160 -litMin 35.5 -litMax 39)
