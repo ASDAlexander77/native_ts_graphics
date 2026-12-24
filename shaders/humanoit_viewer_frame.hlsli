@@ -21,7 +21,8 @@ cbuffer c_Frame : register(b0)
     float4 g_Focus;          // the character's middle; w: whether shadows are on
     float g_ViewMode;
     float g_ClothDetail;     // 1: the garments' materials and folds (humanoit_viewer_cloth.hlsli)
-    float2 g_FramePadding;
+    float g_SkinDetail;      // how strong the skin's finest relief is (humanoit_viewer_skin.hlsli)
+    float g_FramePadding;
     float4 g_ViewRight;
     float4 g_ViewUp;
     float4 g_HeadCenter;     // w: the head's radius

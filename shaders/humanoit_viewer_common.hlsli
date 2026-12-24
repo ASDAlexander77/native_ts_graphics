@@ -94,6 +94,7 @@ struct PSInput
     float2 texCoord : TEXCOORD;
     float4 color : COLOR;
     float3 rest : REST;         // the position before the skeleton moves it
+    float3 neutral : NEUTRAL;   // and before the expressions do
     float3 shade : SHADE;
     // An eye's right and front.
     nointerpolation float3 eyeRight : EYERIGHT;

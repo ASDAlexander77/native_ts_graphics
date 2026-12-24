@@ -6131,6 +6131,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_hair.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_makeup.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_post.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_skin.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_strands.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
 )
@@ -6158,6 +6159,7 @@ if (HUMANOIT_RTXCR)
 endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
     examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/makeup.ts
+    examples/humanoit_viewer/skin_relief.ts examples/humanoit_viewer/texel_levels.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
     examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
     examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
@@ -6242,6 +6244,11 @@ add_tslang_example_test(humanoit_viewer SUFFIX makeup_anime ARGS --scene ${HUMAN
     -view anime -makeup evening -paintMin 1.0 -paintMax 1.6)
 add_tslang_example_test(humanoit_viewer SUFFIX makeup_off ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
     -paintMin 0 -paintMax 0.05)
+# The skin's pores and the lips' folds, on the same face: how much of the frame is uneven from pixel to pixel.
+add_tslang_example_test(humanoit_viewer SUFFIX skin_detail ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
+    -reliefMin 7 -reliefMax 14)
+add_tslang_example_test(humanoit_viewer SUFFIX plain_skin ARGS --scene ${HUMANOIT_MAKEUP_FACE} -yaw 0 -pitch 0 -eyes still
+    -skinDetail 0 -reliefMin 0.5 -reliefMax 3)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     # (Fails for exports without expressions.)
