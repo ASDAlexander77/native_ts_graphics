@@ -12,6 +12,7 @@ build time:
 | `VULKAN_SAMPLES_ASSETS_DIR` | Khronos Vulkan-Samples `assets` folder | most Vulkan-Samples ports |
 | `XBOX_ATG_SAMPLES_DIR` | Xbox-ATG-Samples checkout | `fast_block_compress`, `bokeh`, `raytracing_ao`, `simple_pbr`, `mouse_cursor`, `video_texture` |
 | `DIRECTX_GRAPHICS_SAMPLES_DIR` | DirectX-Graphics-Samples checkout | `opacity_micromaps`, `meshlet_render`, `meshlet_cull`, `meshlet_instancing`, `dynamic_lod`, `dynamic_indexing`, `denoised_rtao`, `multithreading`, `bundles`, `sakura_forest_ser` (a checkout from August 2025 or later), `memory_management` (its TileGrid.dds; without it, only the generated images) |
+| `HUMANOIT_RTXCR_DIR` | [RTXCR](https://github.com/NVIDIA-RTX/RTXCR) checkout, for its shader headers alone (NVIDIA RTX SDKs License: used in place, not copied); `RTXCR_DIR` if empty | `humanoit_viewer`'s `-rtxcrHair`, the fine strands lit by RTXCR's hair BCSDF, and its `rtxcr_hair` test |
 | `HUMANOIT_CHARACTER` | A character `.glb` exported from [Humanoit](https://github.com/azakhary/humanoit) (holds Epic Games' data under Epic's terms: keep it out of the repository) | `humanoit_viewer`'s `character` test; the viewer opens any with `--scene <file.glb>` and shows BrainStem without |
 
 ```

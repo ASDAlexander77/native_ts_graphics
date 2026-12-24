@@ -128,6 +128,11 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterScalp(this.handle, draw, palette, firstJoint, hairMatrix, dst);
     }
 
+    // Whether the build has the shader that lights the hair with RTXCR's formula (HUMANOIT_RTXCR_DIR in CMakeLists.txt).
+    static hasRtxcrHair(): boolean {
+        return Donut_HasRtxcrHair() != 0;
+    }
+
     // How far the body and its clothes, without head and arms, are out from an upright axis: 96 longitudes, from behind to
     // the character's right, front and left, by 80 heights from 0.8 to 1.56, a float each (0: nothing there); then the
     // axis' x and z. The skins' matrices follow each other in palette.
