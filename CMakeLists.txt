@@ -6122,12 +6122,17 @@ donut_compile_shaders_all_platforms(
     SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_anime.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_anime.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_common.hlsli
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_drawn.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_post.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
 )
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
+    examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
+    examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 add_tslang_example_test(humanoit_viewer)
@@ -6146,11 +6151,20 @@ add_tslang_example_test(humanoit_viewer SUFFIX eyes_up ARGS --scene ${HUMANOIT_M
     -litMin 56 -litMax 58)
 add_tslang_example_test(humanoit_viewer SUFFIX eyes_down ARGS --scene ${HUMANOIT_MORPH_BALL} -eyes cursor -cursor 0.5,1
     -litMin 41 -litMax 44)
+# The drawn head, on a generated body (tools/generate_drawn_body.py) held turned by a clip: it covers less of the frame
+# than the body's own.
+set(HUMANOIT_DRAWN_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/drawn_body.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX drawn_head ARGS --scene ${HUMANOIT_DRAWN_BODY} -view anime -face -time 0.5
+    -expression jawOpen=1 -litMin 24 -litMax 26)
+add_tslang_example_test(humanoit_viewer SUFFIX own_head ARGS --scene ${HUMANOIT_DRAWN_BODY} -view anime -face -time 0.5
+    -ownHead -litMin 31 -litMax 34)
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     # (Fails for exports without expressions.)
     add_tslang_example_test(humanoit_viewer SUFFIX character_smile ARGS --scene ${HUMANOIT_CHARACTER} -face -expression Smile)
     add_tslang_example_test(humanoit_viewer SUFFIX character_anime ARGS --scene ${HUMANOIT_CHARACTER} -view anime)
+    add_tslang_example_test(humanoit_viewer SUFFIX character_anime_smile ARGS --scene ${HUMANOIT_CHARACTER} -view anime -face
+        -expression Smile)
 endif()
 
 # environment_map with NRI and NRIFramework: Donut's passes' shaders (shaders/framework), Sponza

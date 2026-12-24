@@ -7,6 +7,7 @@
 // Functions of no Donut object, so donut.ts doesn't wrap them and other examples don't link them.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -307,6 +308,10 @@ struct GltfCharacter
     // The vertices any expression moves are among these.
     int firstMorphed = 0;
     int endMorphed = 0;
+    // Around the opening CutNeck leaves, 14 floats a vertex: position, normal, joints, weights.
+    std::vector<float> neckRing;
+    // The base color there, linear.
+    std::array<float, 3> ringTone{};
 
     bool Load(const char* path)
     {
@@ -356,6 +361,102 @@ struct GltfCharacter
         for (CharacterTexture& texture : textures)
             texture.image = nullptr; // the file's, freed here
         return decoded || Fail("cannot decode a texture of", file);
+    }
+
+    // Appends a draw's triangles without those of the head: from a surface around the neck up, height above the
+    // ground at the back and drop lower ahead of zTo. Only whole triangles go, and what isn't joined to the lowest
+    // vertex then. False if that doesn't leave a single opening.
+    bool CutNeck(const CharacterDraw& draw, float height, float drop, float zFrom, float zTo, int& firstIndex, int& indexCount)
+    {
+        // The vertices at the same place are one: they are split where the texture coordinates are.
+        std::vector<int> welded(size_t(draw.indexCount));
+        std::vector<int> places; // a vertex at each
+        std::map<std::array<int, 3>, int> found;
+        for (int i = 0; i < draw.indexCount; ++i)
+        {
+            const int v = draw.baseVertex + int(indices[size_t(draw.firstIndex + i)]);
+            std::array<int, 3> key;
+            for (int k = 0; k < 3; ++k)
+                key[size_t(k)] = int(std::lround(vertices[size_t(v)].position[k] * 1e5f));
+            const auto place = found.emplace(key, int(places.size()));
+            if (place.second)
+                places.push_back(v);
+            welded[size_t(i)] = place.first->second;
+        }
+        std::vector<char> removed(places.size());
+        std::vector<int> groups(places.size());
+        int lowest = 0;
+        for (size_t i = 0; i < places.size(); ++i)
+        {
+            const float* p = vertices[size_t(places[i])].position;
+            const float t = std::clamp((p[2] - zFrom) / (zTo - zFrom), 0.f, 1.f);
+            removed[i] = p[1] > height - drop * t * t * (3.f - 2.f * t);
+            groups[i] = int(i);
+            if (p[1] < vertices[size_t(places[size_t(lowest)])].position[1])
+                lowest = int(i);
+        }
+        auto group = [&](int i)
+        {
+            while (groups[size_t(i)] != i)
+                i = groups[size_t(i)] = groups[size_t(groups[size_t(i)])];
+            return i;
+        };
+        auto kept = [&](const int* t) { return !removed[size_t(t[0])] && !removed[size_t(t[1])] && !removed[size_t(t[2])]; };
+        for (int i = 0; i + 2 < draw.indexCount; i += 3)
+            if (const int* t = &welded[size_t(i)]; kept(t))
+            {
+                groups[size_t(group(t[1]))] = group(t[0]);
+                groups[size_t(group(t[2]))] = group(t[0]);
+            }
+
+        const size_t before = indices.size();
+        std::map<std::pair<int, int>, int> edges;
+        for (int i = 0; i + 2 < draw.indexCount; i += 3)
+        {
+            const int* t = &welded[size_t(i)];
+            if (!kept(t) || group(t[0]) != group(lowest) || t[0] == t[1] || t[1] == t[2] || t[2] == t[0])
+                continue;
+            for (int k = 0; k < 3; ++k)
+            {
+                indices.push_back(uint32_t(indices[size_t(draw.firstIndex + i + k)]));
+                ++edges[{ t[k], t[(k + 1) % 3] }];
+            }
+        }
+        // The opening's edges, as what was above them went around: to the character's left ahead of it.
+        std::map<int, int> next;
+        for (const auto& edge : edges)
+            if (!edges.count({ edge.first.second, edge.first.first }) && !next.emplace(edge.first.second, edge.first.first).second)
+                next.clear();
+        neckRing.clear();
+        size_t count = 0;
+        if (!next.empty())
+        {
+            const int start = next.begin()->first;
+            int at = start;
+            do
+            {
+                const CharacterVertex& v = vertices[size_t(places[size_t(at)])];
+                neckRing.insert(neckRing.end(), v.position, v.position + 3);
+                neckRing.insert(neckRing.end(), v.normal, v.normal + 3);
+                neckRing.insert(neckRing.end(), v.joints, v.joints + 4);
+                neckRing.insert(neckRing.end(), v.weights, v.weights + 4);
+                const auto following = next.find(at);
+                if (following == next.end())
+                    break;
+                at = following->second;
+                ++count;
+            } while (at != start && count <= next.size());
+        }
+        if (count < 8 || count != next.size())
+        {
+            indices.resize(before);
+            neckRing.clear();
+            return false;
+        }
+        firstIndex = int(before);
+        indexCount = int(indices.size() - before);
+        ringTone = Tone(draw.material);
+        return true;
     }
 
 private:
@@ -705,6 +806,56 @@ private:
         animation.expressionTracks.push_back(std::move(track));
     }
 
+    // The base color, linear, a material has on average around the neck's opening.
+    std::array<float, 3> Tone(int index) const
+    {
+        const CharacterMaterial& material = materials[size_t(index)];
+        std::array<float, 3> tone = { material.factors[0], material.factors[1], material.factors[2] };
+        if (material.textures[0] < 0 || textures[size_t(material.textures[0])].levels.empty())
+            return tone;
+        const CharacterTexture& texture = textures[size_t(material.textures[0])];
+        // A blurred level.
+        size_t level = 0;
+        while (level + 1 < texture.levels.size() && (std::max(texture.width, texture.height) >> level) > 512)
+            ++level;
+        const int width = std::max(texture.width >> level, 1);
+        const int height = std::max(texture.height >> level, 1);
+        const float* m = material.transforms[0];
+        double sum[3] = {};
+        int samples = 0;
+        for (const CharacterVertex& v : vertices)
+        {
+            if (!OnRing(v))
+                continue;
+            float at[2];
+            for (int k = 0; k < 2; ++k)
+            {
+                at[k] = m[k * 3] * v.texCoord[0] + m[k * 3 + 1] * v.texCoord[1] + m[k * 3 + 2];
+                at[k] -= std::floor(at[k]);
+            }
+            const int x = std::min(int(at[0] * float(width)), width - 1);
+            const int y = std::min(int(at[1] * float(height)), height - 1);
+            const uint8_t* texel = &texture.levels[level][(size_t(y) * size_t(width) + size_t(x)) * 4];
+            for (int k = 0; k < 3; ++k)
+            {
+                const float c = float(texel[k]) / 255.f;
+                sum[k] += texture.srgb ? (c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f)) : c;
+            }
+            ++samples;
+        }
+        for (size_t k = 0; k < 3 && samples > 0; ++k)
+            tone[k] *= float(sum[k] / samples);
+        return tone;
+    }
+
+    bool OnRing(const CharacterVertex& v) const
+    {
+        for (size_t i = 0; i < neckRing.size(); i += 14)
+            if (neckRing[i] == v.position[0] && neckRing[i + 1] == v.position[1] && neckRing[i + 2] == v.position[2])
+                return true;
+        return false;
+    }
+
     void AppendFloats(const cgltf_accessor& accessor, int components)
     {
         const size_t first = keys.size();
@@ -872,6 +1023,21 @@ extern "C"
                 dst[3 + k] = std::max(dst[3 + k], p);
             }
         }
+    }
+
+    DONUT_API bool Donut_CutGltfCharacterNeck(GltfCharacter* c, int draw, const float* cut, int* dst, float* tone)
+    {
+        const CharacterDraw d = c->draws[size_t(draw)];
+        if (!c->CutNeck(d, cut[0], cut[1], cut[2], cut[3], dst[0], dst[1]))
+            return false;
+        dst[2] = int(c->neckRing.size() / 14);
+        std::copy(c->ringTone.begin(), c->ringTone.end(), tone);
+        return true;
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterNeckRing(GltfCharacter* c, float* dst)
+    {
+        std::copy(c->neckRing.begin(), c->neckRing.end(), dst);
     }
 
     DONUT_API const char* Donut_GetGltfCharacterMaterialName(GltfCharacter* c, int material)

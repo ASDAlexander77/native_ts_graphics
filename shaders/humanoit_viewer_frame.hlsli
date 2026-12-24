@@ -1,0 +1,42 @@
+// humanoit_viewer's constants of a frame (humanoit_viewer.ts' FRAME_...).
+//
+// Matrices are by columns for column vectors, as glTF's: read as row-major, they're for mul(vector, matrix).
+#pragma pack_matrix(row_major)
+
+#include <donut/shaders/binding_helpers.hlsli>
+
+cbuffer c_Frame : register(b0)
+{
+    float4x4 g_ViewProj;
+    float4x4 g_ShadowViewProj;
+    float4x4 g_ClipToWorld;
+    float4 g_CameraPosition; // w: exposure
+    float4 g_CameraForward;  // w: the shadow map's texel, in world units
+    float4 g_LightDirection[4]; // towards the key, fill, edge and back lights; w: intensity
+    float4 g_LightColor[4];
+    float4 g_SkyColor;       // the hemisphere light's, times its intensity
+    float4 g_GroundColor;
+    float4 g_BackdropCenter; // w: the floor's height
+    float4 g_BackdropEdge;   // w: the floor's radius
+    float4 g_Focus;          // the character's middle; w: whether shadows are on
+    float g_ViewMode;
+    float3 g_FramePadding;
+    float4 g_ViewRight;
+    float4 g_ViewUp;
+    float4 g_HeadCenter;     // w: the head's radius
+    // The anime look: shadow strength, softness, warmth and line weight; highlights, bands and inner lines.
+    float4 g_Anime0;
+    float4 g_Anime1;
+    // The drawn head's (drawn_head.ts): its frame, in heights of the head.
+    float4x4 g_HeadToWorld;
+    float4x4 g_WorldToHead;
+    float4 g_SkinTone;       // w: whether the head is drawn
+    float4 g_HeadLight;      // towards the key light, in the head's frame; w: how far the jaw is open
+    float4 g_HeadFill;       // the light opposite; w: how closed and unmoved the mouth is
+    float4 g_HeadView;       // towards the camera; w: half the mouth's width
+    float4 g_NeckAxis;       // w: the height of the body's opening
+    float4 g_NeckCenter;
+    float4 g_NeckFade;
+    float4 g_OutlineRects[3];
+    float4 g_Gaze;           // the irises' movement in the left and the right eye
+};

@@ -9,6 +9,9 @@ import {
 import { GltfCharacter } from "./gltf_character";
 import { CharacterRig } from "./character_rig";
 import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
+import { DRAWN_SHELLS, DrawnHead, DrawnPart } from "./drawn_head";
+import { OUTLINE_SAMPLES } from "./drawn_outline";
+import { VERTEX_FLOATS } from "./drawn_surface";
 
 // A viewer for the characters Humanoit (github.com/azakhary/humanoit), a character editor for the browser,
 // exports as GLB files (Export > Rigged model, Animation rig, Game-ready GLB): run with --scene <file.glb>.
@@ -21,7 +24,8 @@ import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
 // the surface (Separable SSS), eyes under a clear cornea, brows and lashes, hair cards with a highlight along
 // the strands (from their anisotropy map), and fabric. The files' morph targets are its facial expressions
 // (character_face.ts), blended on the CPU into a second vertex stream; the eyes glance around or follow the cursor
-// by them (character_eyes.ts). Materials are told apart by the names Humanoit gives them.
+// by them (character_eyes.ts). The anime look (-view anime) has Humanoit's drawn head in place of the character's own
+// (drawn_head.ts), which isn't in the files either. Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -44,7 +48,7 @@ namespace HumanoitViewer {
     const MATRIX_SIZE = 64;
 
     // Constant buffers, in floats (shaders/humanoit_viewer.hlsl's c_Frame and c_Material).
-    const FRAME_FLOATS = 192;
+    const FRAME_FLOATS = 256;
     const FRAME_VIEW_PROJ = 0;
     const FRAME_SHADOW_VIEW_PROJ = 16;
     const FRAME_CLIP_TO_WORLD = 32;
@@ -62,6 +66,17 @@ namespace HumanoitViewer {
     const FRAME_VIEW_UP = 116;
     const FRAME_HEAD_CENTER = 120;
     const FRAME_ANIME = 124;
+    const FRAME_HEAD_TO_WORLD = 132;
+    const FRAME_WORLD_TO_HEAD = 148;
+    const FRAME_SKIN_TONE = 164;
+    const FRAME_HEAD_LIGHT = 168;
+    const FRAME_HEAD_FILL = 172;
+    const FRAME_HEAD_VIEW = 176;
+    const FRAME_NECK_AXIS = 180;
+    const FRAME_NECK_CENTER = 184;
+    const FRAME_NECK_FADE = 188;
+    const FRAME_OUTLINE_RECTS = 192;
+    const FRAME_GAZE = 204;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
@@ -134,18 +149,25 @@ namespace HumanoitViewer {
     const BACKDROP_CENTER = [66, 76, 94];
     const BACKDROP_EDGE = [21, 24, 33];
 
-    // Humanoit's Anime fill: its key light, in degrees, and a light studio behind it.
+    // Humanoit's Anime fill: its key light, in degrees, and what's behind it.
     const ANIME_AZIMUTH = -14.0;
     const ANIME_ELEVATION = 45.0;
-    const ANIME_BACKDROP_CENTER = [250, 242, 236];
-    const ANIME_BACKDROP_EDGE = [201, 193, 196];
+    const ANIME_BACKDROP_CENTER = [51, 64, 81];
+    const ANIME_BACKDROP_EDGE = [31, 35, 46];
     // From between the eyes to the middle of the skull, and the head's radius, for a character 1.69 m tall.
     const HEAD_OFFSET = [0.0, 0.04, -0.105];
     const HEAD_RADIUS = 0.135;
+    // The middle and radius of the drawn head's skull, in its height.
+    const DRAWN_SKULL = [0.0, 0.56, -0.01];
+    const DRAWN_SKULL_RADIUS = 0.47;
+    // What the camera looks at to show all of it, in its height.
+    const DRAWN_MIDDLE = 0.44;
+    // The drawn brows' share of the brows' color, which is their hairs'.
+    const DRAWN_BROW_SHADE = 0.6;
 
     // -test: checks the last frame: a lit character in the middle, the backdrop in the top right corner
     // (the settings window is in the left one).
-    function checkFrame(app: App, litMin: number, litMax: number, anime: boolean) {
+    function checkFrame(app: App, litMin: number, litMax: number) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
@@ -154,16 +176,6 @@ namespace HumanoitViewer {
         const height = check.height;
         // The backdrop's colors aren't brighter than this anywhere.
         const bright = check.countInRange(110, 255, 0, 255, 0, 255, 0, 0, width, height);
-        if (anime) {
-            // On a light backdrop: what's darker than it is anywhere.
-            const painted = check.countInRange(0, 255, 0, 175, 0, 255, 0, 0, width, height);
-            const missing = check.share(painted, width * height, litMin, litMax, "Painted character");
-            if (missing != "") {
-                return missing;
-            }
-            const light = check.countInRange(185, 255, 180, 255, 180, 255, width - 16, 0, 16, 16);
-            return check.share(light, 256, 100.0, 100.0, "Light backdrop in the corner");
-        }
         // More than the limbs left in the frame when the pose is wrong.
         const failure = check.share(bright, width * height, litMin, litMax, "Lit character");
         if (failure != "") {
@@ -236,6 +248,9 @@ namespace HumanoitViewer {
         animeHighlight = 0.5;
         animeBands = 0.5;
         animeDetailInk = 0.5;
+        animeFaceLight = 0.5;
+        // The anime look with the drawn head, for the characters it can be joined to.
+        drawnHead = true;
         shadows = true;
         turntable = false;
         idle = true;
@@ -371,6 +386,19 @@ namespace HumanoitViewer {
         private shadowSets: BindingSet[] = [];
         private characterSets: BindingSet[] = [];
 
+        // The drawn head, if the character can have one, its buffers, and its pipelines: skin, eyes, lines and mouth.
+        private drawnHead: DrawnHead[] = [];
+        private drawnVertices: BufferHandle;
+        private drawnIndices: BufferHandle;
+        private drawnOutlines: BufferHandle;
+        private drawnLayout: BindingLayoutHandle;
+        private drawnInputLayout: InputLayoutHandle;
+        private drawnSet: BindingSet;
+        private drawnVS: ShaderHandle;
+        private drawnInkVS: ShaderHandle;
+        private drawnPS: ShaderHandle[] = [];
+        private drawnPipelines: GraphicsPipelineHandle[] = [];
+
         private vertexBuffer: BufferHandle;
         private morphBuffer: BufferHandle;
         private indexBuffer: BufferHandle;
@@ -432,6 +460,7 @@ namespace HumanoitViewer {
             this.settings = settings;
             this.camera = new OrbitCamera();
             this.compositeSet = new BindingSet(null);
+            this.drawnSet = new BindingSet(null);
             for (let i = 0; i < FRAME_FLOATS; i++) {
                 this.frameConstants.push(0.0);
             }
@@ -445,13 +474,20 @@ namespace HumanoitViewer {
             this.characterVS = this.app.createShader(shader, "character_vs", ShaderType.Vertex);
             this.characterPS = this.app.createShader(shader, "character_ps", ShaderType.Pixel);
             this.animePS = this.app.createShader("humanoit_viewer_anime.hlsl", "anime_ps", ShaderType.Pixel);
+            const drawnShader = "humanoit_viewer_drawn.hlsl";
+            this.drawnVS = this.app.createShader(drawnShader, "drawn_vs", ShaderType.Vertex);
+            this.drawnInkVS = this.app.createShader(drawnShader, "drawn_ink_vs", ShaderType.Vertex);
+            this.drawnPS.push(this.app.createShader(drawnShader, "drawn_skin_ps", ShaderType.Pixel));
+            this.drawnPS.push(this.app.createShader(drawnShader, "drawn_eye_ps", ShaderType.Pixel));
+            this.drawnPS.push(this.app.createShader(drawnShader, "drawn_ink_ps", ShaderType.Pixel));
             this.backdropVS = this.app.createShader(shader, "backdrop_vs", ShaderType.Vertex);
             this.backdropPS = this.app.createShader(shader, "backdrop_ps", ShaderType.Pixel);
             this.screenVS = this.app.createShader(postShader, "screen_vs", ShaderType.Vertex);
             this.scatterPS = this.app.createShader(postShader, "scatter_ps", ShaderType.Pixel);
             this.compositePS = this.app.createShader(postShader, "composite_ps", ShaderType.Pixel);
             if (!shadowVS || !shadowPS || !this.characterVS || !this.characterPS || !this.animePS || !this.backdropVS || !this.backdropPS
-                || !this.screenVS || !this.scatterPS || !this.compositePS) {
+                || !this.screenVS || !this.scatterPS || !this.compositePS || !this.drawnVS || !this.drawnInkVS || !this.drawnPS[0]
+                || !this.drawnPS[1] || !this.drawnPS[2]) {
                 return false;
             }
 
@@ -496,8 +532,10 @@ namespace HumanoitViewer {
             this.frameBuffer = this.app.createVolatileConstantBuffer(FRAME_FLOATS * 4, "Frame Constants");
             this.paletteBuffer = this.app.createStructuredBuffer(16, this.rig.matrixCount * 4, "Matrix Palette");
 
+            this.createDrawnHead(character);
             const commandList = this.app.createCommandList();
             commandList.open();
+            this.uploadDrawnHead(commandList);
             this.vertexBuffer = this.app.createStaticVertexBuffer(commandList, character.getVertices(),
                 character.getCount(GltfCharacterCount.Vertices) * VERTEX_SIZE, "Character Vertices");
             const morphBytes = character.getCount(GltfCharacterCount.Vertices) * MORPH_SIZE;
@@ -525,6 +563,81 @@ namespace HumanoitViewer {
             pass.setBackBufferResizingCallback(this.onBackBufferResizing);
             pass.setRenderCallback(this.onRender);
             return true;
+        }
+
+        // Whether the character's own head gives way to the drawn one.
+        private drawsHead(): boolean {
+            return this.settings.viewMode == ViewMode.Anime && this.settings.drawnHead && this.drawnHead.length > 0;
+        }
+
+        hasDrawnHead(): boolean {
+            return this.drawnHead.length > 0;
+        }
+
+        // Makes the drawn head, if the character's skin and skeleton are as Humanoit's.
+        private createDrawnHead(character: GltfCharacter) {
+            if (this.rig.head < 0 || this.rig.neck < 0) {
+                return;
+            }
+            const draw: int[] = [0, 0, 0, 0, 0, 0];
+            const factors: f32[] = [];
+            for (let i = 0; i < MATERIAL_FACTORS + MATERIAL_MAPS * 6; i++) {
+                factors.push(0.0);
+            }
+            const state: int[] = [0, 0, 0, 0, 0, 0];
+            const brows: number[] = [0.0561, 0.0185, 0.0232];
+            let body: int = -1;
+            let bodies: int = 0;
+            let bodyMatrix: int = 0;
+            for (let d = 0; d < character.getCount(GltfCharacterCount.Draws); d++) {
+                character.copyDraw(d, Ref(draw[0]));
+                const name = character.getMaterialName(draw[2]);
+                if (name == "Eyebrows") {
+                    character.copyMaterial(draw[2], Ref(factors[0]), Ref(state[0]));
+                    for (let k = 0; k < 3; k++) {
+                        brows[k] = factors[k] * DRAWN_BROW_SHADE;
+                    }
+                } else if (name == "Character surface" && draw[1] >= 0) {
+                    body = d;
+                    bodies++;
+                    bodyMatrix = this.rig.skinFirstMatrix[draw[1]];
+                }
+            }
+            if (bodies != 1) {
+                return;
+            }
+            const box: f32[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            character.copyDrawBounds(body, Ref(this.rig.palette[0]), bodyMatrix, Ref(box[0]));
+            const head = new DrawnHead(character, this.rig, body, bodyMatrix, box[4], brows);
+            if (!head.ready) {
+                console.log("The character's neck can't be cut for the drawn head");
+                return;
+            }
+            this.drawnHead.push(head);
+        }
+
+        private uploadDrawnHead(commandList: CommandList) {
+            const layout = BindingLayoutDesc.create();
+            layout.layoutVolatileConstantBuffer(0);
+            layout.layoutPushConstants(2, 16);
+            layout.layoutStructuredBufferSRV(0);
+            this.drawnLayout = this.app.createBindingLayout(layout, ShaderType.All);
+            const input = InputLayoutDesc.create();
+            input.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, VERTEX_FLOATS * 4);
+            input.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, VERTEX_FLOATS * 4);
+            input.addVertexAttribute("VALUES", Format.RGBA32_FLOAT, 24, 0, VERTEX_FLOATS * 4);
+            this.drawnInputLayout = this.app.createInputLayout(input, this.drawnVS);
+            for (const head of this.drawnHead) {
+                this.drawnVertices = this.app.createDynamicVertexBuffer(head.vertexCount * VERTEX_FLOATS * 4, "Drawn Head");
+                this.drawnIndices = this.app.createStaticIndexBuffer(commandList, Ref(head.indices[0]), head.indices.length * 4,
+                    "Drawn Head Indices");
+                this.drawnOutlines = this.app.createStructuredBuffer(16, DRAWN_SHELLS * OUTLINE_SAMPLES, "Drawn Head Outlines");
+                const desc = BindingSetDesc.create();
+                desc.bindEntireConstantBuffer(0, this.frameBuffer);
+                desc.bindPushConstants(2, 16);
+                desc.bindStructuredBufferSRV(0, this.drawnOutlines);
+                this.drawnSet = this.app.createBindingSetForLayout(desc, this.drawnLayout);
+            }
         }
 
         // A vertex as gltf_character.cpp lays it out; the shadow pass reads no normals and tangents.
@@ -766,6 +879,14 @@ namespace HumanoitViewer {
                 // The eyes a little above the middle.
                 camera.target = [this.faceCenter[0], this.faceCenter[1] - 0.012 * height, this.faceCenter[2]];
                 camera.distance = 0.095 * height / tangent;
+                if (this.drawsHead()) {
+                    // All of it: it's larger, and its eyes are lower.
+                    const head = this.drawnHead[0].toWorld;
+                    for (let i = 0; i < 3; i++) {
+                        camera.target[i] = head[4 + i] * DRAWN_MIDDLE + head[12 + i];
+                    }
+                    camera.distance = 0.78 * head[5] / tangent;
+                }
                 camera.yaw = 0.35;
                 camera.pitch = 0.02;
             } else {
@@ -842,6 +963,7 @@ namespace HumanoitViewer {
             }
             this.targets = [];
             this.characterPipelines = [];
+            this.drawnPipelines = [];
             this.scatterFramebuffers = [];
             this.scatterSets = [];
             this.targetWidth = 0;
@@ -883,6 +1005,20 @@ namespace HumanoitViewer {
 
             for (let i = 0; i < 6; i++) {
                 this.createCharacterPipelines(i < 3 ? 0 : 1, i % 3);
+            }
+
+            for (let i = 0; i < 3; i++) {
+                const desc = GraphicsPipelineDesc.create(i == 2 ? this.drawnInkVS : this.drawnVS, this.drawnPS[i]);
+                desc.setInputLayout(this.drawnInputLayout);
+                desc.addBindingLayout(this.drawnLayout);
+                desc.setDepthState(1, i == 2 ? 0 : 1, ComparisonFunc.Greater);
+                desc.setDepthClip(true);
+                desc.setRasterState(i == 0 ? CullMode.Back : CullMode.None, FillMode.Solid, 1);
+                if (i == 2) {
+                    desc.setBlendState(true, BlendFactor.SrcAlpha, BlendFactor.InvSrcAlpha, BlendOp.Add,
+                        BlendFactor.Zero, BlendFactor.One, BlendOp.Add);
+                }
+                this.drawnPipelines.push(this.own(this.app.createGraphicsPipelineFromDesc(desc, this.characterFramebuffer)));
             }
 
             this.scatterPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.scatterPS),
@@ -1018,16 +1154,111 @@ namespace HumanoitViewer {
             c[FRAME_ANIME + 4] = settings.animeHighlight;
             c[FRAME_ANIME + 5] = settings.animeBands;
             c[FRAME_ANIME + 6] = settings.animeDetailInk;
+            c[FRAME_ANIME + 7] = settings.animeFaceLight;
+            c[FRAME_SKIN_TONE + 3] = 0.0;
+            if (this.drawsHead()) {
+                this.updateDrawnHead(commandList, viewProj, key);
+            }
             c[FRAME_BACKDROP_CENTER + 3] = this.boundsMin[1];
             c[FRAME_BACKDROP_EDGE + 3] = 2.5 * radius;
             commandList.writeBuffer(this.frameBuffer, Ref(c[0]), FRAME_FLOATS * 4);
         }
 
+        // A direction of the world in the drawn head's frame, into the constants.
+        private setHeadDirection(at: int, toLocal: number[], x: number, y: number, z: number) {
+            const local: number[] = [];
+            for (let i = 0; i < 3; i++) {
+                local.push(toLocal[i] * x + toLocal[4 + i] * y + toLocal[8 + i] * z);
+            }
+            const unit = normalize(local);
+            for (let i = 0; i < 3; i++) {
+                this.frameConstants[at + i] = unit[i];
+            }
+        }
+
+        private updateDrawnHead(commandList: CommandList, viewProj: number[], key: number[]) {
+            const c = this.frameConstants;
+            const head = this.drawnHead[0];
+            head.update(this.rig, this.face);
+            head.outline(viewProj);
+            head.upload(commandList, this.drawnVertices, this.drawnOutlines);
+
+            for (let i = 0; i < 16; i++) {
+                c[FRAME_HEAD_TO_WORLD + i] = head.toWorld[i];
+                c[FRAME_WORLD_TO_HEAD + i] = head.toLocal[i];
+            }
+            const forward = this.camera.forward;
+            this.setHeadDirection(FRAME_HEAD_LIGHT, head.toLocal, key[0], key[1], key[2]);
+            this.setHeadDirection(FRAME_HEAD_FILL, head.toLocal, -key[0], key[1], -key[2]);
+            this.setHeadDirection(FRAME_HEAD_VIEW, head.toLocal, -forward[0], -forward[1], -forward[2]);
+            let square = 0.0;
+            for (let i = 0; i < 3; i++) {
+                c[FRAME_SKIN_TONE + i] = head.skinTone[i];
+                c[FRAME_NECK_AXIS + i] = head.neck.axis[i];
+                c[FRAME_NECK_CENTER + i] = head.neck.center[i];
+                // The hair's ball is the drawn skull.
+                c[FRAME_HEAD_CENTER + i] = head.toWorld[i] * DRAWN_SKULL[0] + head.toWorld[4 + i] * DRAWN_SKULL[1]
+                    + head.toWorld[8 + i] * DRAWN_SKULL[2] + head.toWorld[12 + i];
+                square += head.toWorld[i] * head.toWorld[i];
+            }
+            c[FRAME_HEAD_CENTER + 3] = DRAWN_SKULL_RADIUS * Math.sqrt(square);
+            c[FRAME_SKIN_TONE + 3] = 1.0;
+            c[FRAME_HEAD_LIGHT + 3] = head.jawOpen;
+            c[FRAME_HEAD_FILL + 3] = head.mouth.neutral;
+            c[FRAME_HEAD_VIEW + 3] = head.mouth.halfWidth;
+            c[FRAME_NECK_AXIS + 3] = head.openingHeight;
+            for (let i = 0; i < 4; i++) {
+                c[FRAME_NECK_FADE + i] = head.neck.fade[i];
+                c[FRAME_GAZE + i] = head.gaze[i];
+            }
+            for (let shell = 0; shell < DRAWN_SHELLS; shell++) {
+                for (let i = 0; i < 4; i++) {
+                    c[FRAME_OUTLINE_RECTS + shell * 4 + i] = head.outlines[shell].rect[i];
+                }
+            }
+        }
+
+        // Draws some of the drawn head's triangles (by their order in it), a part's.
+        private drawHeadPart(frame: Frame, pipeline: int, range: int, part: DrawnPart) {
+            const head = this.drawnHead[0];
+            const push: int[] = [part < DRAWN_SHELLS ? part : 0, 0, 0, 0];
+            frame.beginDrawToFramebuffer(this.drawnPipelines[pipeline], this.characterFramebuffer);
+            frame.drawAddBindingSet(this.drawnSet);
+            frame.drawSetIndexBuffer(this.drawnIndices);
+            frame.drawAddVertexBuffer(this.drawnVertices, 0, 0);
+            frame.drawIndexedRangeWithPushConstants(head.indexCount[range], head.firstIndex[range], head.firstVertex[part],
+                Ref(push[0]), 16);
+        }
+
+        private drawDrawnHead(frame: Frame) {
+            const head = this.drawnHead[0];
+            this.drawHeadPart(frame, 0, 0, DrawnPart.Face);
+            this.drawHeadPart(frame, 0, 1, DrawnPart.RightEar);
+            this.drawHeadPart(frame, 0, 2, DrawnPart.LeftEar);
+            this.drawHeadPart(frame, 0, 3, DrawnPart.Neck);
+            if (head.isOpen(DrawnPart.LeftEye)) {
+                this.drawHeadPart(frame, 1, 4, DrawnPart.LeftEye);
+            }
+            if (head.isOpen(DrawnPart.RightEye)) {
+                this.drawHeadPart(frame, 1, 6, DrawnPart.RightEye);
+            }
+            this.drawHeadPart(frame, 2, 5, DrawnPart.LeftEye);
+            this.drawHeadPart(frame, 2, 7, DrawnPart.RightEye);
+            this.drawHeadPart(frame, 2, 8, DrawnPart.Mouth);
+        }
+
         private drawCharacter(frame: Frame, pass: DrawPass, framebuffer: FramebufferHandle, shadow: boolean) {
             const look = this.settings.viewMode == ViewMode.Anime ? 1 : 0;
             const push: int[] = [0, pass == DrawPass.Solid ? 1 : 0, 0, 0];
+            const drawn = this.drawsHead();
             for (let d = 0; d < this.drawIndexCount.length; d++) {
                 const material = this.drawMaterial[d];
+                const materialClass = this.materialClass[material];
+                if (drawn && (materialClass == MaterialClass.Eye || materialClass == MaterialClass.Fiber
+                    || materialClass == MaterialClass.Teeth)) {
+                    // The drawn head has its own.
+                    continue;
+                }
                 const blended = this.materialAlpha[material] == AlphaMode.Blend;
                 if (!shadow && blended != (pass != DrawPass.Opaque)) {
                     continue;
@@ -1044,8 +1275,11 @@ namespace HumanoitViewer {
                 frame.drawAddVertexBuffer(this.vertexBuffer, 0, 0);
                 frame.drawAddVertexBuffer(this.morphBuffer, 1, 0);
                 push[0] = this.drawFirstMatrix[d];
-                frame.drawIndexedRangeWithPushConstants(this.drawIndexCount[d], this.drawFirstIndex[d], this.drawBaseVertex[d],
-                    Ref(push[0]), 16);
+                const headless = drawn && materialClass == MaterialClass.Skin;
+                // The expressions would move the throat away from the drawn neck.
+                push[2] = headless ? 1 : 0;
+                frame.drawIndexedRangeWithPushConstants(headless ? this.drawnHead[0].bodyIndexCount : this.drawIndexCount[d],
+                    headless ? this.drawnHead[0].bodyFirstIndex : this.drawFirstIndex[d], this.drawBaseVertex[d], Ref(push[0]), 16);
             }
         }
 
@@ -1088,6 +1322,9 @@ namespace HumanoitViewer {
             frame.drawAddBindingSet(this.characterSets[0]);
             frame.drawVerticesWithPushConstants(3, Ref(push[0]), 16);
             this.drawCharacter(frame, DrawPass.Opaque, this.characterFramebuffer, false);
+            if (this.drawsHead()) {
+                this.drawDrawnHead(frame);
+            }
             this.drawCharacter(frame, DrawPass.Solid, this.characterFramebuffer, false);
             this.drawCharacter(frame, DrawPass.Blend, this.characterFramebuffer, false);
             commandList.resolveTexture(this.color, this.msColor);
@@ -1156,6 +1393,12 @@ namespace HumanoitViewer {
             ImGui.separator();
             s.viewMode = ImGui.combo("View", s.viewMode, "Realistic|Clay|Normals|Anime");
             if (s.viewMode == ViewMode.Anime) {
+                if (this.viewer.hasDrawnHead()) {
+                    s.drawnHead = ImGui.checkbox("Drawn head", s.drawnHead);
+                    if (s.drawnHead) {
+                        s.animeFaceLight = ImGui.sliderFloat("Face shading", s.animeFaceLight, 0.0, 1.0);
+                    }
+                }
                 s.animeShadow = ImGui.sliderFloat("Shadow strength", s.animeShadow, 0.0, 1.0);
                 s.animeBands = ImGui.sliderFloat("Shadow bands", s.animeBands, 0.0, 1.0);
                 s.animeSoftness = ImGui.sliderFloat("Edge softness", s.animeSoftness, 0.0, 1.0);
@@ -1227,11 +1470,19 @@ namespace HumanoitViewer {
         }
     }
 
+    // An angle not asked for.
+    const NO_ANGLE = 1000.0;
+
     class HumanoitViewerArgs extends Args {
         // -face: starts at the face.
         face = false;
         // -view full (the realistic look)|clay|normals|anime.
         viewMode: int = ViewMode.Full;
+        // -ownHead: the anime look with the character's own head, not the drawn one.
+        ownHead = false;
+        // -yaw, -pitch <degrees>: turns the camera around the character, from the front.
+        yaw = NO_ANGLE;
+        pitch = NO_ANGLE;
         // -scattering <scale>: the skin's scattering, 0 for none.
         scattering = 1.0;
         // -time <seconds>: stops the clip at this time.
@@ -1251,6 +1502,9 @@ namespace HumanoitViewer {
         protected parseOptions() {
             this.face = this.hasFlag("-face");
             this.showUI = this.hasFlag("-ui");
+            this.ownHead = this.hasFlag("-ownHead");
+            this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
+            this.pitch = parseFloat(this.optionValue("-pitch", `${NO_ANGLE}`));
             this.expression = this.optionValue("-expression", "");
             const eyes = this.optionValue("-eyes", "glance");
             if (eyes == "still") {
@@ -1291,6 +1545,7 @@ namespace HumanoitViewer {
         const settings = new Settings();
         settings.viewMode = args.viewMode;
         settings.scattering = args.scattering;
+        settings.drawnHead = !args.ownHead;
         settings.eyeMode = args.eyeMode;
         settings.fixedStep = args.test;
         settings.resizeAt = args.resizeAt;
@@ -1317,6 +1572,12 @@ namespace HumanoitViewer {
         if (args.face) {
             viewer.frameShot(CameraShot.Face);
         }
+        if (args.yaw != NO_ANGLE) {
+            viewer.camera.yaw = args.yaw * Math.PI / 180.0;
+        }
+        if (args.pitch != NO_ANGLE) {
+            viewer.camera.pitch = args.pitch * Math.PI / 180.0;
+        }
         const ui = new UserInterface(viewer);
         if (!args.noUI && (!args.test || args.showUI) && !ui.init(app)) {
             app.destroy();
@@ -1328,7 +1589,7 @@ namespace HumanoitViewer {
         app.run();
         let result = 0;
         if (args.test) {
-            result = app.finishTest(checkFrame(app, args.litMin, args.litMax, args.viewMode == ViewMode.Anime));
+            result = app.finishTest(checkFrame(app, args.litMin, args.litMax));
         }
         app.destroy();
         return result;

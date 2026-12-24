@@ -49,6 +49,14 @@ enum GltfCharacterCount {
 // The box around a draw's vertices as skinned by the matrices of palette (16 floats each, by columns) from
 // firstJoint on: 6 floats into dst, least then greatest corner.
 @nodrops declare function Donut_CopyGltfCharacterDrawBounds(gltfCharacter: GltfCharacterHandle, draw: int, palette: Ref<f32>, firstJoint: int, dst: Ref<f32>): void;
+// Appends a draw's triangles without the head's to the indices: those from a cut around the neck up. The cut (4
+// floats): its height, how much lower it is in front, and the z that drop starts and ends at. 3 ints into dst: the
+// first index, how many, and the vertices around the opening; into tone (3 floats) the linear base color there. False
+// if the cut doesn't leave a single opening.
+@nodrops declare function Donut_CutGltfCharacterNeck(gltfCharacter: GltfCharacterHandle, draw: int, cut: Ref<f32>, dst: Ref<int>, tone: Ref<f32>): boolean;
+// The opening's vertices in order, to the character's left in front, 14 floats each: position, normal, joints and
+// weights (4 each).
+@nodrops declare function Donut_CopyGltfCharacterNeckRing(gltfCharacter: GltfCharacterHandle, dst: Ref<f32>): void;
 // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
 // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
 // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v

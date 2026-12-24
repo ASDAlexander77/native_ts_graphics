@@ -29,10 +29,11 @@
 PSInput character_vs(VSInput input)
 {
     const float4x4 world = Skin(input.joints, input.weights);
+    const float morph = g_Draw.withoutMorphs ? 0 : 1;
     PSInput output;
-    output.world = mul(float4(input.position + input.morphPosition, 1), world).xyz;
+    output.world = mul(float4(input.position + morph * input.morphPosition, 1), world).xyz;
     output.clip = mul(float4(output.world, 1), g_ViewProj);
-    output.normal = mul(input.normal + input.morphNormal, (float3x3)world);
+    output.normal = mul(input.normal + morph * input.morphNormal, (float3x3)world);
     output.tangent = float4(mul(input.tangent.xyz, (float3x3)world), input.tangent.w);
     output.texCoord = input.texCoord;
     output.color = input.color;
@@ -62,7 +63,7 @@ struct ShadowVSInput
 ShadowPSInput shadow_vs(ShadowVSInput input)
 {
     ShadowPSInput output;
-    output.clip = mul(mul(float4(input.position + input.morphPosition, 1), Skin(input.joints, input.weights)), g_ShadowViewProj);
+    output.clip = mul(mul(float4(input.position + (g_Draw.withoutMorphs ? 0 : 1) * input.morphPosition, 1), Skin(input.joints, input.weights)), g_ShadowViewProj);
     output.texCoord = input.texCoord;
     output.alpha = input.color.a;
     return output;

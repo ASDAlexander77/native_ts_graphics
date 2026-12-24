@@ -134,6 +134,12 @@ export class CharacterFace {
         return -1;
     }
 
+    // An expression's weight as last updated, 0 if the character doesn't have it.
+    weight(name: string): number {
+        const index = this.find(name);
+        return index < 0 ? 0.0 : this.weights[index];
+    }
+
     canBlink(): boolean {
         return this.eyes[0].blink >= 0 && this.eyes[1].blink >= 0;
     }

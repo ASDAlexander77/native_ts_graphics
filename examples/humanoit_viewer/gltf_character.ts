@@ -95,6 +95,20 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterDrawBounds(this.handle, draw, palette, firstJoint, dst);
     }
 
+    // Appends a draw's triangles without the head's to the indices: those from a cut around the neck up. The cut (4
+    // floats): its height, how much lower it is in front, and the z that drop starts and ends at. 3 ints into dst: the
+    // first index, how many, and the vertices around the opening; into tone (3 floats) the linear base color there. False
+    // if the cut doesn't leave a single opening.
+    cutNeck(draw: int, cut: Ref<f32>, dst: Ref<int>, tone: Ref<f32>): boolean {
+        return Donut_CutGltfCharacterNeck(this.handle, draw, cut, dst, tone);
+    }
+
+    // The opening's vertices in order, to the character's left in front, 14 floats each: position, normal, joints and
+    // weights (4 each).
+    copyNeckRing(dst: Ref<f32>): void {
+        Donut_CopyGltfCharacterNeckRing(this.handle, dst);
+    }
+
     // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
     // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
     // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v

@@ -66,8 +66,8 @@ export class CharacterRig {
     private keys: f32[];
     // The nodes that breathe and sway, -1 for none.
     private chest: int;
-    private neck: int;
-    private head: int;
+    neck: int;
+    head: int;
     // The value of the channel being sampled.
     private sampled: number[];
 
@@ -134,7 +134,7 @@ export class CharacterRig {
             const name = character.getNodeName(n);
             if (name == "spine_04") {
                 this.chest = n;
-            } else if (name == "neck_01") {
+            } else if (name == "neck_01" || name == "mixamorigNeck") {
                 this.neck = n;
             } else if (name == "head" || name == "mixamorigHead") {
                 this.head = n;
@@ -147,6 +147,15 @@ export class CharacterRig {
     // Whether the skeleton has the bones the idle motion moves.
     canIdle(): boolean {
         return this.chest >= 0 && this.head >= 0;
+    }
+
+    // A node's transform to the world as the last update posed it, by columns.
+    nodeMatrix(node: int): number[] {
+        const m: number[] = [];
+        for (let i = 0; i < MATRIX_FLOATS; i++) {
+            m.push(this.palette[(this.nodesFirstMatrix + node) * MATRIX_FLOATS + i]);
+        }
+        return m;
     }
 
     // A point of the world as one that moves with the head, for follow.
