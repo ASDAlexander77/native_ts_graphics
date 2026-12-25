@@ -6177,6 +6177,7 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/hair_clusters.ts examples/humanoit_viewer/hair_locks.ts
     examples/humanoit_viewer/hair_strands.ts examples/humanoit_viewer/hair_motion.ts
     examples/humanoit_viewer/skirt_motion.ts
+    examples/humanoit_viewer/under_skirt.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
     examples/humanoit_viewer/fbx_motion.cpp examples/humanoit_viewer/skirt_cloth.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)

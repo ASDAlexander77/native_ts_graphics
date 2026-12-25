@@ -25,6 +25,7 @@ import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
 import { STATIONS, STRIDE } from "./hair_clusters";
 import { CARD_GAIN, HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, SCALP_WIDTH, growsFromScalp } from "./hair_locks";
 import { SkirtMotion } from "./skirt_motion";
+import { addShorts } from "./under_skirt";
 import { HairMotion, TORSO_FLOATS } from "./hair_motion";
 import { POSE_NAMES, PoseId } from "./body_pose";
 import { SEAT_ROUGHNESS, StudioSeat } from "./studio_seat";
@@ -932,7 +933,7 @@ namespace HumanoitViewer {
             }
             const motion = new SkirtMotion(character);
             console.log(`Skirt: a net of ${motion.count} points and ${character.getSkirtCount(GltfSkirtPart.Links)} links`);
-            this.shortsAdded = character.getSkirtCount(GltfSkirtPart.Shorts);
+            this.shortsAdded = addShorts(character) ? 1 : 0;
             console.log(`Under the skirt: ${this.shortsAdded == 1 ? "shorts added" : "nothing added"}`);
             const none: f32[] = [0.0];
             const range: int[] = [0, 0];

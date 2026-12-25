@@ -49,6 +49,26 @@ export class GltfCharacter {
         return Donut_GetGltfCharacterIndices(this.handle);
     }
 
+    // Of count vertices from first on, 25 floats each: position, normal, tangent (4), texture coordinates, color, weights (4),
+    // shade (4) and thickness; and their 4 joints in the draw's skin.
+    copyVertices(first: int, count: int, floats: Ref<f32>, joints: Ref<int>): void {
+        Donut_CopyGltfCharacterVertices(this.handle, first, count, floats, joints);
+    }
+
+    copyIndices(first: int, count: int, dst: Ref<int>): void {
+        Donut_CopyGltfCharacterIndices(this.handle, first, count, dst);
+    }
+
+    // Before the uploads: adds a material, its values as copyMaterial has them, or a draw with another one's node and skin, its
+    // vertices as copyVertices has them and its indices from 0. Which it is.
+    addMaterial(name: string, factors: Ref<f32>, state: Ref<int>): int {
+        return Donut_AddGltfCharacterMaterial(this.handle, name, factors, state);
+    }
+
+    addDraw(like: int, material: int, floats: Ref<f32>, joints: Ref<int>, vertexCount: int, indices: Ref<int>, indexCount: int): int {
+        return Donut_AddGltfCharacterDraw(this.handle, like, material, floats, joints, vertexCount, indices, indexCount);
+    }
+
     // Finds the skirts of the clothes, before the vertices are uploaded: from then on those are where deformSkirt has them. False
     // if there are none.
     findSkirts(): boolean {

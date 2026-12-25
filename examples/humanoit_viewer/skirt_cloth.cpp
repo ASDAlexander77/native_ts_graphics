@@ -145,11 +145,6 @@ namespace
     }
 }
 
-bool SkirtCloth::IsTrunkOrLeg(const std::string& name)
-{
-    return BoneOf(name) >= 0;
-}
-
 bool SkirtCloth::Build(const std::vector<ClothPart>& parts, const std::vector<ClothJoint>& joints)
 {
     static constexpr const char* NAMES[8][2] = { { "Hips", "pelvis" }, { "Spine", "spine_01" }, { "Spine1", "spine_03" },
@@ -164,7 +159,7 @@ bool SkirtCloth::Build(const std::vector<ClothPart>& parts, const std::vector<Cl
     if (ends[3] < 0 || ends[6] < 0 || ends[7] < 0)
         return false;
     const Vec thigh = (joints[size_t(found[4])].place + joints[size_t(found[5])].place) * 0.5f;
-    const float hip = m_hip = thigh[1];
+    const float hip = thigh[1];
 
     // The garments' places, the pieces they are joined to, and the skirts among those.
     struct Sheet
@@ -680,23 +675,6 @@ bool SkirtCloth::Build(const std::vector<ClothPart>& parts, const std::vector<Cl
             m_gaps.push_back(r.beside && r.radius > 0 ? r.out - r.radius : 1.f);
         }
     return true;
-}
-
-float SkirtCloth::Room(const std::array<float, 3>& place, const std::array<float, 3>& normal) const
-{
-    constexpr float MOST = 0.02f;
-    constexpr float BESIDE = 0.009f;
-    float room = MOST;
-    for (const Spot& spot : m_spots)
-    {
-        const Vec d = spot.position - place;
-        if (std::abs(d[0]) > MOST || std::abs(d[1]) > MOST || std::abs(d[2]) > MOST)
-            continue;
-        const float along = Dot(d, normal);
-        if (along > -0.004f && along < room && Dot(d, d) - along * along < BESIDE * BESIDE)
-            room = std::max(along, 0.f);
-    }
-    return room;
 }
 
 void SkirtCloth::Targets(const float* palette, float* dst) const
