@@ -6165,6 +6165,7 @@ if (HUMANOIT_RTXCR)
 endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
     examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/idle_routines.ts examples/humanoit_viewer/light_moods.ts
+    examples/humanoit_viewer/studio_lights.ts
     examples/humanoit_viewer/makeup.ts examples/humanoit_viewer/eye_colors.ts
     examples/humanoit_viewer/hair_colors.ts
     examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts examples/humanoit_viewer/studio_seat.ts
@@ -6300,6 +6301,20 @@ add_tslang_example_test(humanoit_viewer SUFFIX mood_carbon ARGS --scene ${HUMANO
     -mood carbon -litMin 5.3 -litMax 6)
 add_tslang_example_test(humanoit_viewer SUFFIX lamps_off ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -time 0.5
     -lamps 0,0,0,0 -litMin 0 -litMax 1)
+# What's other than the rig's: a backdrop of one color (also checked in the corner), all lights red (by how much of the frame is),
+# only a rim light, moved to the front, and lenses, which leave the character as large as it was.
+add_tslang_example_test(humanoit_viewer SUFFIX backdrop ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -time 0.5
+    -backdrop 40c080 -litMin 5.7 -litMax 6.3)
+add_tslang_example_test(humanoit_viewer SUFFIX red_lights ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -time 0.5
+    -keyColor ff0000 -fillColor ff0000 -ambientColor ff0000 -lamps 1,1,0,1 -litMin 5.3 -litMax 6 -paintMin 5 -paintMax 5.7)
+add_tslang_example_test(humanoit_viewer SUFFIX rim_alone ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -time 0.5
+    -lamps 0,0,0,0 -rim 180,10,2 -rimColor ff0000 -litMin 5.3 -litMax 6 -paintMin 5 -paintMax 5.6)
+add_tslang_example_test(humanoit_viewer SUFFIX portrait_lights ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -time 0.5
+    -portraitLights -litMin 5.3 -litMax 6)
+foreach (HUMANOIT_LENS 35 200)
+    add_tslang_example_test(humanoit_viewer SUFFIX lens_${HUMANOIT_LENS} ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0
+        -time 0.5 -lens ${HUMANOIT_LENS} -litMin 5.2 -litMax 6.2)
+endforeach()
 add_tslang_example_test(humanoit_viewer SUFFIX pose_squat ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose squat
     -litMin 3.4 -litMax 3.95)
 add_tslang_example_test(humanoit_viewer SUFFIX pose_stride ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose stride
