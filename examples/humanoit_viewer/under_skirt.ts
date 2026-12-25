@@ -6,7 +6,7 @@
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-import { GltfCharacter } from "./gltf_character";
+import { GltfCharacter, GltfCharacterCount } from "./gltf_character";
 import {
     COLOR, CharacterMesh, FLOATS, NORMAL, PlaceTable, SHADE, SOLID, TEX_COORD, THICKNESS, WEIGHTS, bodyPart
 } from "./character_mesh";
@@ -46,7 +46,6 @@ class Shorts {
 
 @final
 class UnderSkirt {
-    private character: GltfCharacter;
     private hip = 0.0;
     // 1 for the file's vertices that are a skirt's.
     private ofSkirt: int[] = [];
@@ -57,16 +56,14 @@ class UnderSkirt {
     private outs: number[] = [];
 
     constructor(character: GltfCharacter, cloth: SkirtCloth) {
-        this.character = character;
         this.hip = cloth.hip;
-        this.readSkirts(cloth.vertices);
+        this.readSkirts(character, cloth.vertices);
     }
 
-    make(): boolean {
-        const character = this.character;
-        const pattern = this.patternDraw();
+    make(character: GltfCharacter): boolean {
+        const pattern = this.patternDraw(character);
         for (let d = 0; d < character.getCount(GltfCharacterCount.Draws); d++) {
-            if (!this.isSkin(d)) {
+            if (!this.isSkin(character, d)) {
                 continue;
             }
             const body = new CharacterMesh(character, d);
@@ -80,14 +77,14 @@ class UnderSkirt {
                 cloth.readVertices(character);
                 scale = skinScale > 0.0 ? cloth.textureScale() / skinScale : 1.0;
             }
-            this.cut(body, shorts, scale, pattern >= 0);
+            this.cut(character, body, shorts, scale, pattern >= 0);
             if (shorts.indices.length == 0) {
                 continue;
             }
-            if (this.isCovered(shorts)) {
+            if (this.isCovered(character, shorts)) {
                 return false;
             }
-            character.addDraw(d, this.addMaterial(pattern), Ref(shorts.floats[0]), Ref(shorts.joints[0]),
+            character.addDraw(d, this.addMaterial(character, pattern), Ref(shorts.floats[0]), Ref(shorts.joints[0]),
                 shorts.joints.length / 4, Ref(shorts.indices[0]), shorts.indices.length);
             return true;
         }
@@ -95,16 +92,16 @@ class UnderSkirt {
     }
 
     // Whether a draw is of the character's skin.
-    private isSkin(draw: int): boolean {
+    private isSkin(character: GltfCharacter, draw: int): boolean {
         const values: int[] = [0, 0, 0, 0, 0, 0];
-        this.character.copyDraw(draw, Ref(values[0]));
-        return values[1] >= 0 && this.character.getMaterialName(values[2]) == SKIN;
+        character.copyDraw(draw, Ref(values[0]));
+        return values[1] >= 0 && character.getMaterialName(values[2]) == SKIN;
     }
 
     // A skin's joints, 1 for the trunk's and the legs'.
-    private trunkOf(skin: int): int[] {
+    private trunkOf(character: GltfCharacter, skin: int): int[] {
         const trunk: int[] = [];
-        const count = this.character.getSkinJointCount(skin);
+        const count = character.getSkinJointCount(skin);
         const joints: int[] = [0];
         const inverseBind: f32[] = [0.0];
         for (let i = 1; i < count; i++) {
@@ -113,15 +110,14 @@ class UnderSkirt {
         for (let i = 1; i < count * 16; i++) {
             inverseBind.push(0.0);
         }
-        this.character.copySkin(skin, Ref(joints[0]), Ref(inverseBind[0]));
+        character.copySkin(skin, Ref(joints[0]), Ref(inverseBind[0]));
         for (const joint of joints) {
-            trunk.push(bodyPart(this.character.getNodeName(joint)) >= 0 ? 1 : 0);
+            trunk.push(bodyPart(character.getNodeName(joint)) >= 0 ? 1 : 0);
         }
         return trunk;
     }
 
-    private readSkirts(vertices: int[]) {
-        const character = this.character;
+    private readSkirts(character: GltfCharacter, vertices: int[]) {
         const count = character.getCount(GltfCharacterCount.Vertices);
         for (let i = 0; i < count; i++) {
             this.ofSkirt.push(0);
@@ -144,7 +140,7 @@ class UnderSkirt {
     }
 
     // The draw with most of the skirts' vertices that nothing shows through, -1 if there's none.
-    private patternDraw(): int {
+    private patternDraw(character: GltfCharacter): int {
         let most: int = 0;
         let found: int = -1;
         const factors: f32[] = [];
@@ -153,13 +149,13 @@ class UnderSkirt {
         }
         const state: int[] = [0, 0, 0, 0, 0, 0];
         const draw: int[] = [0, 0, 0, 0, 0, 0];
-        for (let d = 0; d < this.character.getCount(GltfCharacterCount.Draws); d++) {
-            this.character.copyDraw(d, Ref(draw[0]));
-            this.character.copyMaterial(draw[2], Ref(factors[0]), Ref(state[0]));
-            if (state[ALPHA_MODE] == 2 || factors[3] < 1.0 || this.isSkin(d)) {
+        for (let d = 0; d < character.getCount(GltfCharacterCount.Draws); d++) {
+            character.copyDraw(d, Ref(draw[0]));
+            character.copyMaterial(draw[2], Ref(factors[0]), Ref(state[0]));
+            if (state[ALPHA_MODE] == 2 || factors[3] < 1.0 || this.isSkin(character, d)) {
                 continue;
             }
-            const mesh = new CharacterMesh(this.character, d);
+            const mesh = new CharacterMesh(character, d);
             let count: int = 0;
             for (const index of mesh.indices) {
                 count += this.ofSkirt[mesh.baseVertex + index];
@@ -172,8 +168,8 @@ class UnderSkirt {
         return found;
     }
 
-    private cut(body: CharacterMesh, shorts: Shorts, scale: number, hems: boolean) {
-        const trunk = this.trunkOf(body.skin);
+    private cut(character: GltfCharacter, body: CharacterMesh, shorts: Shorts, scale: number, hems: boolean) {
+        const trunk = this.trunkOf(character, body.skin);
         // From where to where the hem of the legs and the rest go.
         const edges: number[] = [this.hip + LOW, this.hip + LOW + HEM, this.hip + HIGH];
         const f = body.floats;
@@ -312,7 +308,7 @@ class UnderSkirt {
 
     // Whether the file has its own there, from where the legs meet up: whether nearly all of it has a garment a little further out
     // that isn't the skirt and that nothing shows through.
-    private isCovered(shorts: Shorts): boolean {
+    private isCovered(character: GltfCharacter, shorts: Shorts): boolean {
         // The triangles' middles and normals, 6 floats each.
         const places: number[] = [];
         const bounds: number[] = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
@@ -354,7 +350,7 @@ class UnderSkirt {
         if (kept.length == 0) {
             return false;
         }
-        const triangles = this.garmentsWithin(bounds);
+        const triangles = this.garmentsWithin(character, bounds);
         const step: int = kept.length > SAMPLES ? <int>Math.floor(<number>kept.length / SAMPLES) : 1;
         let count = 0.0;
         let covered = 0.0;
@@ -366,7 +362,7 @@ class UnderSkirt {
     }
 
     // The triangles of solid garments other than skirts in a box, 9 floats each.
-    private garmentsWithin(bounds: number[]): number[] {
+    private garmentsWithin(character: GltfCharacter, bounds: number[]): number[] {
         const triangles: number[] = [];
         const factors: f32[] = [];
         for (let i = 0; i < MATERIAL_FLOATS; i++) {
@@ -374,14 +370,14 @@ class UnderSkirt {
         }
         const state: int[] = [0, 0, 0, 0, 0, 0];
         const draw: int[] = [0, 0, 0, 0, 0, 0];
-        for (let d = 0; d < this.character.getCount(GltfCharacterCount.Draws); d++) {
-            this.character.copyDraw(d, Ref(draw[0]));
-            this.character.copyMaterial(draw[2], Ref(factors[0]), Ref(state[0]));
-            if (draw[1] < 0 || state[ALPHA_MODE] != 0 || this.isSkin(d)) {
+        for (let d = 0; d < character.getCount(GltfCharacterCount.Draws); d++) {
+            character.copyDraw(d, Ref(draw[0]));
+            character.copyMaterial(draw[2], Ref(factors[0]), Ref(state[0]));
+            if (draw[1] < 0 || state[ALPHA_MODE] != 0 || this.isSkin(character, d)) {
                 continue;
             }
-            const mesh = new CharacterMesh(this.character, d);
-            mesh.readVertices(this.character);
+            const mesh = new CharacterMesh(character, d);
+            mesh.readVertices(character);
             for (let i = 0; i + 2 < mesh.indices.length; i += 3) {
                 const a = mesh.indices[i];
                 const b = mesh.indices[i + 1];
@@ -450,8 +446,7 @@ class UnderSkirt {
     }
 
     // The skirt's, or if there's none that's solid a plain dark one.
-    private addMaterial(pattern: int): int {
-        const character = this.character;
+    private addMaterial(character: GltfCharacter, pattern: int): int {
         const factors: f32[] = [];
         for (let i = 0; i < MATERIAL_FLOATS; i++) {
             factors.push(0.0);
@@ -481,5 +476,5 @@ class UnderSkirt {
 // After SkirtCloth.build and before the vertices are uploaded. False if the file has its own, or no skin there.
 export function addShorts(character: GltfCharacter, cloth: SkirtCloth): boolean {
     const under = new UnderSkirt(character, cloth);
-    return under.make();
+    return under.make(character);
 }

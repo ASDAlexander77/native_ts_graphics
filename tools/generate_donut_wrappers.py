@@ -102,7 +102,7 @@ CLASSES = {
     "sdkMesh": "SdkMesh",
     "meshletModel": "MeshletModel",
     "objModel": "ObjModel",
-    "gltfCharacter": "GltfCharacter",
+    "gltfFile": "GltfFile",
     "pagedImageSet": "PagedImageSet",
     "ommBaker": "OmmBaker",
     "ptlas": "Ptlas",
@@ -130,7 +130,8 @@ MODULES = {
     "SdkMesh": ("sdk_mesh", "core/sdkmesh.cpp"),
     "MeshletModel": ("meshlet_model", "core/meshlet_model.cpp"),
     "ObjModel": ("obj_model", "examples/sakura_forest_ser/obj_model.cpp"),
-    "GltfCharacter": ("gltf_character", "examples/humanoit_viewer/gltf_character.cpp"),
+    "GltfFile": ("gltf_file", "examples/humanoit_viewer/gltf_file.cpp"),
+    "GltfTools": ("gltf_file", "examples/humanoit_viewer/gltf_file.cpp"),
     "PagedImageSet": ("paged_images", "examples/memory_management/paged_images.cpp"),
     "OmmBaker": ("omm_bake", "examples/opacity_micromaps/omm_bake.cpp"),
     "Ptlas": ("ptlas", "core/ptlas.cpp"),
@@ -180,6 +181,7 @@ STATIC_ONLY = {
     "Rotation": ("Donut_QuaternionRotation", "Donut_MatrixRotation"),
     "Images": ("Donut_DecodeWicImage",),
     "Rtao": ("Donut_GenerateRtao",),
+    "GltfTools": ("Donut_FreeGltfImage", "Donut_FindGltfPath", "Donut_InflateGltfData", "Donut_HasRtxcrHair"),
 }
 
 # Words dropped from a function's name to make its method's name, besides the class name itself
@@ -189,6 +191,7 @@ NOUNS = {
     "RtPipelineDesc": ["RtPipeline"],
     "GraphicsPipelineDesc": ["GraphicsPipeline"],
     "ImGui": ["ImGui"],
+    "GltfTools": ["Gltf"],
     "ImGuiPass": ["ImGui"],
     "ImGuiFont": ["ImGui"],
     "CubemapTarget": ["Cubemap"],
@@ -598,7 +601,7 @@ MODULE_DIRS = {
     "rtxmg": "examples/rtxmg_demo",
     "rtxpt_renderer": "examples/rtxpt",
     "obj_model": "examples/sakura_forest_ser",
-    "gltf_character": "examples/humanoit_viewer",
+    "gltf_file": "examples/humanoit_viewer",
     "paged_images": "examples/memory_management",
     "omm_bake": "examples/opacity_micromaps",
     "audio_output": "examples/golden_line",

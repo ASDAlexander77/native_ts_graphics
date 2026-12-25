@@ -5,7 +5,7 @@
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-import { GltfCharacter } from "./gltf_character";
+import { GltfTools } from "./gltf_file";
 
 const TWO_32 = 4294967296.0;
 // The most bytes that are unpacked at once.
@@ -84,7 +84,7 @@ export class FileBytes {
             for (let i = 0; i < count; i++) {
                 this.bytes[i] = from.bytes[at + i];
             }
-        } else if (stored == 0 || !GltfCharacter.inflate(Ref(from.bytes[at]), stored, header, Ref(this.bytes[0]), count)) {
+        } else if (stored == 0 || !GltfTools.inflateData(Ref(from.bytes[at]), stored, header, Ref(this.bytes[0]), count)) {
             throw new Error("it can't be unpacked");
         }
     }

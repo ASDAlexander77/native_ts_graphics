@@ -7,7 +7,7 @@
 /// <reference path="../../core/donut_interop.d.ts" />
 
 import { BufferHandle, CommandList } from "../../core/donut";
-import { GltfCharacter } from "./gltf_character";
+import { GltfCharacter, GltfCharacterCount } from "./gltf_character";
 import {
     CharacterMesh, FLOATS, NORMAL, PlaceTable, WEIGHTS, bodyPart, rootOf, rounded, sortedOrder, weldedPlace
 } from "./character_mesh";

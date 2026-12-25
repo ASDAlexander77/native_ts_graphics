@@ -4,7 +4,7 @@
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-import { GltfCharacter } from "./gltf_character";
+import { GltfCharacter, GltfCharacterCount } from "./gltf_character";
 import { CharacterMesh, FLOATS, WEIGHTS, rounded } from "./character_mesh";
 import { clamp, floatZeros } from "./drawn_surface";
 

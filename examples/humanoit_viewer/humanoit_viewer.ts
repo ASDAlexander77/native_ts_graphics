@@ -6,7 +6,8 @@ import {
     App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
     InputLayoutDesc, Program
 } from "../../core/donut";
-import { GltfCharacter } from "./gltf_character";
+import { GltfCharacter, GltfCharacterCount } from "./gltf_character";
+import { GltfTools } from "./gltf_file";
 import { CharacterRig } from "./character_rig";
 import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
 import { ROUTINES, Routine, findRoutine } from "./idle_routines";
@@ -830,7 +831,7 @@ namespace HumanoitViewer {
                 || !this.strandVS || !this.strandPS || !this.fiberPS) {
                 return false;
             }
-            if (GltfCharacter.hasRtxcrHair()) {
+            if (GltfTools.hasRtxcrHair()) {
                 this.rtxcrStrandVS = this.app.createShader("humanoit_viewer_rtxcr.hlsl", "strand_vs", ShaderType.Vertex);
                 this.rtxcrScatterPS = this.app.createShader("humanoit_viewer_rtxcr_skin.hlsl", "scatter_ps", ShaderType.Pixel);
                 if (!this.rtxcrStrandVS || !this.rtxcrScatterPS) {
@@ -838,11 +839,14 @@ namespace HumanoitViewer {
                 }
             }
 
-            const character = GltfCharacter.load(scenePath);
-            if (!character.isNull()) {
-                measureCharacter(character);
+            const shared = GltfCharacter.load(scenePath);
+            if (shared == null) {
+                console.log(`Cannot load the character ${scenePath}`);
+                return false;
             }
-            if (character.isNull() || !character.finishTextures()) {
+            const character = shared.value;
+            measureCharacter(character);
+            if (!character.finishTextures()) {
                 console.log(`Cannot load the character ${scenePath}`);
                 return false;
             }
@@ -853,7 +857,7 @@ namespace HumanoitViewer {
                 console.log(`No movements for the character in ${this.motionPath}`);
                 return false;
             }
-            this.face = new CharacterFace(character);
+            this.face = new CharacterFace(shared);
             if (ownClips == 0) {
                 this.settings.animation = -1;
             }
@@ -1379,7 +1383,7 @@ namespace HumanoitViewer {
             this.strands.push(strands);
         }
 
-        // A vertex as gltf_character.cpp lays it out; the shadow pass reads no normals and tangents.
+        // A vertex as gltf_character.ts lays it out; the shadow pass reads no normals and tangents.
         private createCharacterInputLayout(vertexShader: ShaderHandle, withNormals: boolean): InputLayoutHandle {
             const desc = InputLayoutDesc.create();
             desc.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, VERTEX_SIZE);
@@ -1930,7 +1934,7 @@ namespace HumanoitViewer {
 
             // Over each other, their colors already times their share.
             this.strandPipeline = this.createStrandPipeline(this.strandVS);
-            if (GltfCharacter.hasRtxcrHair()) {
+            if (GltfTools.hasRtxcrHair()) {
                 this.rtxcrStrandPipeline = this.createStrandPipeline(this.rtxcrStrandVS);
             }
             const fibers = GraphicsPipelineDesc.create(this.characterVS, this.fiberPS);
@@ -1945,7 +1949,7 @@ namespace HumanoitViewer {
 
             this.scatterPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.scatterPS),
                 this.scatterFramebuffers[0]));
-            if (GltfCharacter.hasRtxcrHair()) {
+            if (GltfTools.hasRtxcrHair()) {
                 this.rtxcrScatterPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.rtxcrScatterPS),
                     this.scatterFramebuffers[1]));
             }
@@ -2611,12 +2615,12 @@ namespace HumanoitViewer {
             } else {
                 if (this.viewer.hasFineHair()) {
                     s.fineHair = ImGui.checkbox("Fine strands", s.fineHair);
-                    if (GltfCharacter.hasRtxcrHair() && s.fineHair) {
+                    if (GltfTools.hasRtxcrHair() && s.fineHair) {
                         s.rtxcrHair = ImGui.checkbox("RTXCR hair light", s.rtxcrHair);
                     }
                 }
                 s.scattering = ImGui.sliderFloat("Skin scattering", s.scattering, 0.0, 3.0);
-                if (GltfCharacter.hasRtxcrHair()) {
+                if (GltfTools.hasRtxcrHair()) {
                     s.rtxcrSkin = ImGui.checkbox("RTXCR skin scattering", s.rtxcrSkin);
                 }
             }
@@ -3161,7 +3165,7 @@ namespace HumanoitViewer {
         settings.skinDetail = args.skinDetail;
         settings.skinGlow = args.skinGlow;
         settings.foldDetail = args.foldDetail;
-        if ((args.rtxcrHair || args.rtxcrSkin) && !GltfCharacter.hasRtxcrHair()) {
+        if ((args.rtxcrHair || args.rtxcrSkin) && !GltfTools.hasRtxcrHair()) {
             console.log("This build has no RTXCR: configure it with HUMANOIT_RTXCR_DIR (CMakeLists.txt)");
             app.destroy();
             return 1;

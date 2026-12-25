@@ -7,7 +7,7 @@
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-import { GltfCharacter } from "./gltf_character";
+import { GltfCharacter, GltfCharacterCount } from "./gltf_character";
 import { CharacterMesh, FLOATS, NORMAL, SHADE, TEX_COORD, sortedOrder } from "./character_mesh";
 import { Eyelids, FaceMeshes, LID_PLACES, LiddedEye } from "./eyelids";
 import { clamp, lerp, smooth } from "./drawn_surface";
