@@ -36,6 +36,9 @@ cbuffer c_Material : register(b1)
     int2 g_MaterialPadding;
     // Of the base color, metallic-roughness, normal and anisotropy maps' coordinates: two rows (x, y, offset) each.
     float4 g_MapTransforms[8];
+    // An eye's (gltf_character.cpp's ReadEye): the iris' radius, the depth of the chamber before it, the wetness, and what its
+    // relief is: 0 the base color's alpha, 1 that, made of a normal map, 2 a normal map of Epic's.
+    float4 g_Eye;
 };
 
 struct DrawConstants

@@ -74,7 +74,7 @@ namespace HumanoitViewer {
     const MATRIX_SIZE = 64;
 
     // Constant buffers, in floats (shaders/humanoit_viewer.hlsl's c_Frame and c_Material).
-    const FRAME_FLOATS = 500;
+    const FRAME_FLOATS = 504;
     const FRAME_VIEW_PROJ = 0;
     const FRAME_SHADOW_VIEW_PROJ = 16;
     const FRAME_CLIP_TO_WORLD = 32;
@@ -123,10 +123,15 @@ namespace HumanoitViewer {
     const FRAME_FACE_DETAIL = 460;
     const FRAME_LOOK = 464;
     const FRAME_HAIR_DYE = 488;
+    const FRAME_EYE_LIFE = 500;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
     const MATERIAL_TRANSFORMS = 16;
+    // Where the constants have what copyMaterial has last, of an eye, and how many values that has.
+    const MATERIAL_EYE = 48;
+    const EYE_VALUES = 4;
+    const MATERIAL_VALUES = MATERIAL_FACTORS + MATERIAL_MAPS * 6 + EYE_VALUES;
 
     // The poses of each clip the character's extent is taken from.
     const CLIP_BOUNDS_SAMPLES = 32;
@@ -853,7 +858,7 @@ namespace HumanoitViewer {
             }
             const draw: int[] = [0, 0, 0, 0, 0, 0];
             const factors: f32[] = [];
-            for (let i = 0; i < MATERIAL_FACTORS + MATERIAL_MAPS * 6; i++) {
+            for (let i = 0; i < MATERIAL_VALUES; i++) {
                 factors.push(0.0);
             }
             const state: int[] = [0, 0, 0, 0, 0, 0];
@@ -1357,7 +1362,7 @@ namespace HumanoitViewer {
             this.grainTexture = this.createRelief("Skin Grain", GRAIN_SIZE, GRAIN_SIZE);
             this.lipsTexture = this.createRelief("Lips", LIPS_WIDTH, LIPS_HEIGHT);
             const factors: f32[] = [];
-            for (let i = 0; i < MATERIAL_FACTORS + MATERIAL_MAPS * 6; i++) {
+            for (let i = 0; i < MATERIAL_VALUES; i++) {
                 factors.push(0.0);
             }
             const state: int[] = [0, 0, 0, 0, 0, 0];
@@ -1399,6 +1404,9 @@ namespace HumanoitViewer {
                     for (let i = 0; i < 3; i++) {
                         constants[MATERIAL_TRANSFORMS + row * 4 + i] = factors[MATERIAL_FACTORS + row * 3 + i];
                     }
+                }
+                for (let i = 0; i < EYE_VALUES; i++) {
+                    constants[MATERIAL_EYE + i] = factors[MATERIAL_VALUES - EYE_VALUES + i];
                 }
                 const buffer = this.app.createConstantBuffer(MATERIAL_FLOATS * 4, "Material Constants");
                 commandList.writeBuffer(buffer, Ref(constants[0]), MATERIAL_FLOATS * 4);
@@ -1974,6 +1982,8 @@ namespace HumanoitViewer {
         private updateEyes() {
             const c = this.frameConstants;
             const eye = this.eyeValues;
+            c[FRAME_EYE_LIFE] = this.face.pupil();
+            c[FRAME_EYE_LIFE + 1] = this.settings.eyes.color > 0 && this.eyeTextures.length > 0 ? 1.0 : 0.0;
             for (let side = 0; side < 2; side++) {
                 this.face.copyEye(side, Ref(eye[0]));
                 for (let axis = 0; axis < 3; axis++) {

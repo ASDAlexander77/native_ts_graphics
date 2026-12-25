@@ -81,12 +81,19 @@ namespace
         int textures[4] = { -1, -1, -1, -1 }; // base color, metallic-roughness, normal, anisotropy
         // Each of those maps' texture coordinates: u' = [0] u + [1] v + [2], v' = [3] u + [4] v + [5].
         float transforms[4][6] = { { 1, 0, 0, 0, 1, 0 }, { 1, 0, 0, 0, 1, 0 }, { 1, 0, 0, 0, 1, 0 }, { 1, 0, 0, 0, 1, 0 } };
+        // Of an eye of Humanoit's: the iris' radius in its millimetres, the depth of the chamber before it and the wetness (0
+        // to 1), and how it's exported: 0 with the relief as the base color's alpha, 1 as a normal map, 2 as the normal map of
+        // an iris of Epic's. The first three are Humanoit's defaults.
+        float eye[4] = { 6.04f, 0.55f, 0.62f, 0.f };
     };
 
     // A texture as a material uses it: the same image in sRGB (base colors) and in linear is two.
     struct CharacterTexture
     {
         const cgltf_image* image = nullptr;
+        // Of an iris: the normal map its alpha is to be the height of, or whether that's to be none.
+        const cgltf_image* relief = nullptr;
+        bool flat = false;
         bool srgb = false;
         bool repeat = false;
         int width = 0;
@@ -228,28 +235,79 @@ namespace
         }
     }
 
+    // An image's RGBA8 texels, nothing if it can't be decoded; stbi_image_free frees them.
+    stbi_uc* DecodeImage(const cgltf_image& image, const std::filesystem::path& folder, int& width, int& height)
+    {
+        int channels = 0;
+        if (image.buffer_view)
+        {
+            const uint8_t* bytes = cgltf_buffer_view_data(image.buffer_view);
+            return bytes ? stbi_load_from_memory(bytes, int(image.buffer_view->size), &width, &height, &channels, 4) : nullptr;
+        }
+        if (!image.uri || strncmp(image.uri, "data:", 5) == 0)
+            return nullptr;
+        std::string uri = image.uri;
+        uri.resize(cgltf_decode_uri(uri.data()));
+        return stbi_load((folder / std::filesystem::u8path(uri)).string().c_str(), &width, &height, &channels, 4);
+    }
+
+    // Puts the height a normal map of Humanoit's (cornea.js' portableEye) was made of back into the alpha of texels as large:
+    // its slopes are the differences of the texels to both sides, and it's 0.5 at the image's edges. They're added up along
+    // each row and column, what's left at the end is spread over the way, and the two are averaged.
+    void RestoreHeight(uint8_t* texels, const uint8_t* normals, int width, int height)
+    {
+        std::vector<float> sum(size_t(width) * size_t(height), 0.f);
+        auto integrate = [&](int first, int step, int count, int axis)
+        {
+            std::vector<float> line(size_t(count), 0.f);
+            // Even and odd texels are apart from each other.
+            for (int start = 0; start < 2; ++start)
+            {
+                int last = start;
+                for (int i = start + 2; i < count; i += 2)
+                {
+                    const uint8_t* n = &normals[size_t(first + (i - 1) * step) * 4];
+                    const float z = std::max((float(n[2]) - 127.5f) / 127.5f, 0.05f);
+                    // (A flat texel's 127.5 is stored as 128.)
+                    const float slope = n[axis] == 128 ? 0.f : (float(n[axis]) - 127.5f) / 127.5f / z;
+                    line[size_t(i)] = line[size_t(i - 2)] - slope;
+                    last = i;
+                }
+                const float rest = line[size_t(last)];
+                for (int i = start; i <= last; i += 2)
+                    line[size_t(i)] -= rest * float(i - start) / float(std::max(last - start, 1));
+            }
+            for (int i = 0; i < count; ++i)
+                sum[size_t(first + i * step)] += 0.5f * line[size_t(i)];
+        };
+        for (int y = 0; y < height; ++y)
+            integrate(y * width, 1, width, 0);
+        for (int x = 0; x < width; ++x)
+            integrate(x, width, height, 1);
+        for (size_t i = 0; i < sum.size(); ++i)
+            texels[i * 4 + 3] = uint8_t(std::clamp(128.f + 255.f * sum[i] + 0.5f, 0.f, 255.f));
+    }
+
     // Decodes the image and makes its levels down to 1 x 1, each texel the average of the four over it:
     // of their linear values for sRGB, their colors weighted by their alpha (a cutout's edge doesn't
     // take the color of what isn't there). Returns false if it can't be decoded.
     bool DecodeTexture(CharacterTexture& texture, const std::filesystem::path& folder)
     {
-        int channels = 0;
-        stbi_uc* pixels = nullptr;
-        const cgltf_image& image = *texture.image;
-        if (image.buffer_view)
-        {
-            const uint8_t* bytes = cgltf_buffer_view_data(image.buffer_view);
-            if (bytes)
-                pixels = stbi_load_from_memory(bytes, int(image.buffer_view->size), &texture.width, &texture.height, &channels, 4);
-        }
-        else if (image.uri && strncmp(image.uri, "data:", 5) != 0)
-        {
-            std::string uri = image.uri;
-            uri.resize(cgltf_decode_uri(uri.data()));
-            pixels = stbi_load((folder / std::filesystem::u8path(uri)).string().c_str(), &texture.width, &texture.height, &channels, 4);
-        }
+        stbi_uc* pixels = DecodeImage(*texture.image, folder, texture.width, texture.height);
         if (!pixels)
             return false;
+        if (texture.relief || texture.flat)
+        {
+            const size_t count = size_t(texture.width) * size_t(texture.height);
+            for (size_t i = 0; i < count; ++i)
+                pixels[i * 4 + 3] = 128;
+            int width = 0;
+            int height = 0;
+            stbi_uc* normals = texture.relief ? DecodeImage(*texture.relief, folder, width, height) : nullptr;
+            if (normals && width == texture.width && height == texture.height)
+                RestoreHeight(pixels, normals, width, height);
+            stbi_image_free(normals);
+        }
         texture.levels.emplace_back(pixels, pixels + size_t(texture.width) * size_t(texture.height) * 4);
         stbi_image_free(pixels);
 
@@ -379,7 +437,7 @@ struct GltfCharacter
         }
 
         for (cgltf_size i = 0; i < data->materials_count; ++i)
-            AddMaterial(data->materials[i]);
+            AddMaterial(data->materials[i], file.parent_path());
         materials.emplace_back(); // for the primitives without one
         LoadNodes(*data);
         for (cgltf_size i = 0; i < data->nodes_count; ++i)
@@ -912,7 +970,36 @@ private:
         return int(textures.size() - 1);
     }
 
-    void AddMaterial(const cgltf_material& source)
+    // What the glTF extensions have of an eye, in exports with the iris' relief as a normal map (cornea.js' portableEye).
+    void ReadEye(const cgltf_material& source, CharacterMaterial& material, const std::filesystem::path& folder)
+    {
+        if (material.name != "Cornea and iris" || material.textures[0] < 0 || material.textures[2] < 0 || !source.has_volume)
+            return;
+        const bool creator = source.has_ior && source.ior.ior > 1.38f;
+        material.eye[3] = creator ? 2.f : 1.f;
+        CharacterTexture& color = textures[size_t(material.textures[0])];
+        color.flat = creator;
+        color.relief = creator ? nullptr : source.normal_texture.texture->image;
+        material.eye[1] = std::clamp((source.volume.thickness_factor * 1000.f - 1.05f) / 3.1f, 0.f, 1.f);
+        if (source.has_clearcoat)
+            material.eye[2] = std::clamp((source.clearcoat.clearcoat_factor - 0.12f) / 0.77f, 0.f, 1.f);
+        // The thickness is 1 - r * r of the iris, in green: half its area altogether.
+        const cgltf_texture* mask = source.volume.thickness_texture.texture;
+        int width = 0;
+        int height = 0;
+        stbi_uc* texels = mask && mask->image ? DecodeImage(*mask->image, folder, width, height) : nullptr;
+        if (!texels)
+            return;
+        double area = 0.0;
+        for (size_t i = 0; i < size_t(width) * size_t(height); ++i)
+            area += double(texels[i * 4 + 1]) / 255.0;
+        stbi_image_free(texels);
+        const double radius = 26.18 * std::sqrt(2.0 * area / (3.14159265 * double(width) * double(height)));
+        if (radius > 3.0 && radius < 10.0)
+            material.eye[0] = float(radius);
+    }
+
+    void AddMaterial(const cgltf_material& source, const std::filesystem::path& folder)
     {
         CharacterMaterial material;
         material.name = source.name ? source.name : "";
@@ -940,6 +1027,7 @@ private:
         }
         material.alphaMode = source.alpha_mode == cgltf_alpha_mode_mask ? 1 : source.alpha_mode == cgltf_alpha_mode_blend ? 2 : 0;
         material.doubleSided = source.double_sided ? 1 : 0;
+        ReadEye(source, material, folder);
         materials.push_back(std::move(material));
     }
 
@@ -2522,6 +2610,7 @@ extern "C"
         const CharacterMaterial& m = c->materials[size_t(material)];
         std::copy_n(m.factors, 10, factors);
         std::copy_n(&m.transforms[0][0], 24, factors + 10);
+        std::copy_n(m.eye, 4, factors + 34);
         state[0] = m.alphaMode;
         state[1] = m.doubleSided;
         std::copy_n(m.textures, 4, state + 2);

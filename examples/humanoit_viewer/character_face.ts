@@ -221,6 +221,11 @@ export class CharacterFace {
         return this.character.blendExpressions(Ref(this.weights[0]));
     }
 
+    // How much wider than the eyes' colors have them the pupils are, in shares of the iris.
+    pupil(): number {
+        return this.glancing ? this.motion.pupil : 0.0;
+    }
+
     // Adds the eyes' own movements to the expression's, the less the further it closes the eye.
     private moveEye(index: int) {
         const shapes = this.eyes[index];
