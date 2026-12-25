@@ -6245,17 +6245,26 @@ foreach (look IN ITEMS "fine_red 25.5 27.5" "fine_roots 22.1 24.1 -rootColor 101
     add_tslang_example_test(humanoit_viewer SUFFIX ${name} ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
         -hairColor c01010 ${look} -litMin 30 -litMax 60 -paintMin ${least} -paintMax ${most})
 endforeach()
-# Both in a breeze, which blows them into view from the side.
+# Red locks among the export's hair or colored hair, by how much of the frame is red: all of them, and half.
+foreach (look IN ITEMS "accent_all 25.8 27.8 -accentShare 1" "accent_half 10.9 12.9 -accentShare 0.5"
+    "accent_solid 6.9 8.2 -accentShare 0.5 -hairColor 7 -view anime")
+    string(REPLACE " " ";" look "${look}")
+    list(POP_FRONT look name least most)
+    add_tslang_example_test(humanoit_viewer SUFFIX ${name} ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
+        -accentColor c01010 ${look} -litMin 30 -litMax 60 -paintMin ${least} -paintMax ${most})
+endforeach()
 # What the editor's "Game hair" and "Game brows and lashes" choices export: its own strands, and a closed shell with solid
-# brows and lashes. By how much is red: the hair, or the brows.
+# brows and lashes. By how much is red: the hair, the brows, or the lashes.
 foreach (look IN ITEMS "own_strands strand 6.2 8.2" "own_strands_solid strand 19.9 21.9 -view anime"
     "hair_shell shell 19.3 20.4" "hair_shell_anime shell 8.1 9.1 -view anime"
-    "solid_brows shell 0.55 0.8 -hairColor 7 -browColor c01010")
+    "solid_brows shell 0.55 0.8 -hairColor 7 -browColor c01010"
+    "solid_lashes shell 0.24 0.37 -hairColor 7 -lashColor c01010")
     string(REPLACE " " ";" look "${look}")
     list(POP_FRONT look name kind least most)
     add_tslang_example_test(humanoit_viewer SUFFIX ${name} ARGS -face -time 0.5 -litMin 25 -litMax 45
         --scene ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/${kind}_hair.gltf ${look} -paintMin ${least} -paintMax ${most})
 endforeach()
+# Hair in a breeze, which blows it into view from the side.
 add_tslang_example_test(humanoit_viewer SUFFIX fine_hair_sways ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -yaw 60 -pitch 0
     -warmUp 1 -breeze 1 -swingMin 40 -swingMax 160 -litMin 35.5 -litMax 39)
 add_tslang_example_test(humanoit_viewer SUFFIX own_strands_sway ARGS

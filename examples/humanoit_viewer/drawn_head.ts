@@ -192,6 +192,12 @@ export class DrawnHead {
         this.rightEye.paintBrow(color);
     }
 
+    // color: linear; none: as they are drawn.
+    paintLashes(color: number[]) {
+        this.leftEye.paintLashes(color);
+        this.rightEye.paintLashes(color);
+    }
+
     // The body's opening from its vertex furthest ahead on.
     private copyRing(character: GltfCharacter, count: int): f32[] {
         const ring = floatZeros(count * RING_FLOATS);

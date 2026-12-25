@@ -87,6 +87,21 @@ export class DrawnEye {
         }
     }
 
+    // The lines of the lids and lashes, linear; none: as they are drawn.
+    paintLashes(color: number[]) {
+        for (let line = 0; line < LINES; line++) {
+            if (line == BROW || line == FOLD) {
+                continue;
+            }
+            const first = OPENING_VERTICES + line * LINE_VERTICES;
+            for (let i = first; i < first + (STEPS + 1) * 2; i++) {
+                for (let k = 0; k < 3; k++) {
+                    this.vertices[i * VERTEX_FLOATS + 6 + k] = color.length > 0 ? color[k] : LASH_COLOR[k];
+                }
+            }
+        }
+    }
+
     paintBrow(color: number[]) {
         const first = OPENING_VERTICES + BROW * LINE_VERTICES;
         for (let i = first; i < first + (STEPS + 1) * 3; i++) {

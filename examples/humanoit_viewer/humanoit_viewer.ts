@@ -15,7 +15,7 @@ import {
     lampDirection, lampPower
 } from "./light_moods";
 import { EYE_COLORS, EYE_COLOR_COUNT, EYE_SIZE, EyeLook, EyePainter, IRIS_PATTERNS } from "./eye_colors";
-import { HAIR_COLORS, HAIR_COLOR_COUNT, HAIR_LOOK_FLOATS, Dye, HairLook } from "./hair_colors";
+import { HAIR_COLORS, HAIR_COLOR_COUNT, ACCENT_FLOATS, HAIR_LOOK_FLOATS, Dye, HairLook } from "./hair_colors";
 import { DRAWN_SHELLS, DrawnHead, DrawnPart } from "./drawn_head";
 import { OUTLINE_SAMPLES } from "./drawn_outline";
 import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
@@ -58,7 +58,7 @@ import { levelCount, writeLevels } from "./texel_levels";
 // (skin_relief.ts, humanoit_viewer_skin.hlsli), and expressions fold and flush the skin (skin_response.ts,
 // humanoit_viewer_folds.hlsli). Its tone, freckles, oil and wear can be other than the export's (-skin, -skinTone;
 // skin_looks.ts, humanoit_viewer_looks.hlsli), and so can its irises (-eyeColor; eye_colors.ts), hair and
-// brows (-hairColor, -browColor; hair_colors.ts). Materials are told apart by the names Humanoit gives them.
+// brows (-hairColor, -browColor, -accentShare, -lashColor; hair_colors.ts). Materials are told apart by the names Humanoit gives them.
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -83,7 +83,7 @@ namespace HumanoitViewer {
     const MATRIX_SIZE = 64;
 
     // Constant buffers, in floats (shaders/humanoit_viewer.hlsl's c_Frame and c_Material).
-    const FRAME_FLOATS = 524;
+    const FRAME_FLOATS = 532;
     const FRAME_VIEW_PROJ = 0;
     const FRAME_SHADOW_VIEW_PROJ = 16;
     const FRAME_CLIP_TO_WORLD = 32;
@@ -135,6 +135,7 @@ namespace HumanoitViewer {
     const FRAME_EYE_LIFE = 500;
     const FRAME_BACKDROP_STOPS = 504;
     const FRAME_STUDIO = 520;
+    const FRAME_HAIR_ACCENT = 524;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
@@ -1010,6 +1011,11 @@ namespace HumanoitViewer {
         }
 
         // Whether the hair is drawn as solid locks in place of its cards.
+        // Whether the hair is drawn by the lock, not as the export's cards or shell.
+        hasLocks(): boolean {
+            return this.drawsLocks() || this.drawsStrands();
+        }
+
         private drawsLocks(): boolean {
             return this.settings.viewMode == ViewMode.Anime && this.settings.solidHair && this.hairIndexCount > 0;
         }
@@ -2098,12 +2104,21 @@ namespace HumanoitViewer {
             for (let i = 0; i < HAIR_LOOK_FLOATS; i++) {
                 c[FRAME_HAIR_DYE + i] = dyes[i];
             }
+            const accents = settings.hair.accentLook();
+            for (let i = 0; i < ACCENT_FLOATS; i++) {
+                c[FRAME_HAIR_ACCENT + i] = accents[i];
+            }
             if (this.drawsHead()) {
                 const brows: number[] = [];
                 for (let i = 0; i < 3; i++) {
                     brows.push(settings.hair.brows.kind > 0 ? settings.hair.brows.linear(i) * DRAWN_BROW_SHADE : this.drawnBrows[i]);
                 }
                 this.drawnHead[0].paintBrows(brows);
+                const lashes: number[] = [];
+                for (let i = 0; i < 3 && settings.hair.lashes.kind > 0; i++) {
+                    lashes.push(accents[4 + i]);
+                }
+                this.drawnHead[0].paintLashes(lashes);
                 this.updateDrawnHead(commandList, viewProj, key);
             }
             for (let i = 0; i < 16; i++) {
@@ -2737,8 +2752,23 @@ namespace HumanoitViewer {
                     hair.contrast = ImGui.sliderFloat("Color contrast", hair.contrast, 0.0, 1.0);
                 }
             }
+            if (this.viewer.hasLocks()) {
+                hair.accentShare = ImGui.sliderFloat("Accent locks", hair.accentShare, 0.0, 1.0);
+                if (hair.accentShare > 0.0) {
+                    this.editDye("Accent is", hair.accent);
+                }
+            }
             if (this.viewer.hasClass(MaterialClass.Fiber)) {
                 this.buildDye("Brows", hair.brows);
+            }
+            if (this.viewer.hasClass(MaterialClass.Lash)) {
+                this.buildDye("Lashes", hair.lashes);
+                if (hair.lashes.kind > 0) {
+                    hair.lashPigment = ImGui.sliderFloat("Lash pigment", hair.lashPigment, 0.0, 1.0);
+                    hair.lashRedness = ImGui.sliderFloat("Lash redness", hair.lashRedness, 0.0, 1.0);
+                    hair.lashLightness = ImGui.sliderFloat("Lash lightness", hair.lashLightness, 0.0, 1.0);
+                    hair.whiteLashes = ImGui.sliderFloat("White lashes", hair.whiteLashes, 0.0, 1.0);
+                }
             }
             ImGui.popItemWidth();
         }
@@ -2890,6 +2920,14 @@ namespace HumanoitViewer {
         rootColor = "302522";
         rootLength = 0.0;
         rootBlend = 14.0;
+        // -accentColor <1 to 8 or RRGGBB>, -accentShare <0 to 1>: another color for that share of the hair's locks.
+        accentColor = "bc6746";
+        accentShare = 0.0;
+        // -lashColor <1 to 8 or RRGGBB>: the lashes' dye; 0 for the export's color. -lashPigment, -lashRedness <0 to 1>: their own
+        // pigment under it, and how red that is (white, ffffff, for lashes without dye).
+        lashColor = "0";
+        lashPigment = 0.0;
+        lashRedness = 0.0;
         // -eyeColor <1 to 12>: one of Humanoit's eyes; 0 for the export's.
         eyeColor: int = 0;
         // -makeup off|natural|evening|cat|mod: what is painted on the character's own face.
@@ -2966,6 +3004,11 @@ namespace HumanoitViewer {
             this.rootColor = this.optionValue("-rootColor", "302522");
             this.rootLength = parseFloat(this.optionValue("-rootLength", "0.0"));
             this.rootBlend = parseFloat(this.optionValue("-rootBlend", "14.0"));
+            this.accentColor = this.optionValue("-accentColor", "bc6746");
+            this.accentShare = parseFloat(this.optionValue("-accentShare", "0.0"));
+            this.lashColor = this.optionValue("-lashColor", "0");
+            this.lashPigment = parseFloat(this.optionValue("-lashPigment", "0.0"));
+            this.lashRedness = parseFloat(this.optionValue("-lashRedness", "0.0"));
             this.eyeColor = parseInt(this.optionValue("-eyeColor", "0"));
             this.makeup = this.optionValue("-makeup", "off");
             this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
@@ -3052,6 +3095,29 @@ namespace HumanoitViewer {
             console.log(`-hairColor, -browColor and -rootColor are 1 to ${HAIR_COLOR_COUNT} or six hexadecimal digits`);
             app.destroy();
             return 1;
+        }
+        if (!hair.accent.parse(args.accentColor) || hair.accent.kind == 0 || !hair.lashes.parse(args.lashColor)) {
+            console.log(`-accentColor and -lashColor are 1 to ${HAIR_COLOR_COUNT} or six hexadecimal digits`);
+            app.destroy();
+            return 1;
+        }
+        if (!(args.accentShare >= 0.0 && args.accentShare <= 1.0 && args.lashPigment >= 0.0 && args.lashPigment <= 1.0
+            && args.lashRedness >= 0.0 && args.lashRedness <= 1.0)) {
+            console.log("-accentShare, -lashPigment and -lashRedness are 0 to 1");
+            app.destroy();
+            return 1;
+        }
+        if (args.lashPigment + args.lashRedness > 0.0 && hair.lashes.kind == 0) {
+            console.log("-lashPigment and -lashRedness need a -lashColor: ffffff for lashes without dye");
+            app.destroy();
+            return 1;
+        }
+        hair.accentShare = args.accentShare;
+        hair.lashPigment = args.lashPigment;
+        hair.lashRedness = args.lashRedness;
+        if (hair.lashes.kind > 0) {
+            const lash = hair.lashColor();
+            console.log(`Lashes: ${lash[0]} ${lash[1]} ${lash[2]}`);
         }
         if (!(args.rootLength >= 0.0 && args.rootLength <= 120.0 && args.rootBlend >= 1.0 && args.rootBlend <= 80.0)) {
             console.log("-rootLength is 0 to 120 mm, -rootBlend 1 to 80 mm");
