@@ -35,7 +35,6 @@
 #include <donut/core/log.h>
 
 #include "../../core/donut_api.h"
-#include "fbx_motion.h"
 
 namespace
 {
@@ -443,33 +442,6 @@ struct GltfCharacter
         return decoded || Fail("cannot decode a texture of", m_File);
     }
 
-    // Adds the movements of FBX files (fbx_motion.h) to the clips: how many.
-    int AddMotions(const char* path)
-    {
-        std::filesystem::path place = std::filesystem::u8path(path);
-        if (place.is_relative() && !std::filesystem::exists(place))
-            place = ModuleDirectory() / place;
-        std::vector<std::string> problems;
-        const std::vector<MotionClip> clips = LoadMotions(place.string(), { nodeNames, nodeParents, nodeOrder, nodeTransforms }, problems);
-        for (const std::string& problem : problems)
-            donut::log::warning("GltfCharacter: cannot use the movement %s", problem.c_str());
-        for (const MotionClip& clip : clips)
-        {
-            CharacterAnimation animation;
-            animation.name = clip.name;
-            animation.duration = clip.times.back();
-            const int firstTime = int(keys.size());
-            keys.insert(keys.end(), clip.times.begin(), clip.times.end());
-            for (const MotionTrack& track : clip.tracks)
-            {
-                animation.channels.push_back({ track.node, track.rotates ? 1 : 0, 0, int(clip.times.size()), firstTime, int(keys.size()) });
-                keys.insert(keys.end(), track.values.begin(), track.values.end());
-            }
-            animations.push_back(std::move(animation));
-        }
-        return int(clips.size());
-    }
-
 private:
     // The file, and what's decoding its textures, which ends before that and them.
     std::filesystem::path m_File;
@@ -862,9 +834,23 @@ extern "C"
         return c->FinishTextures();
     }
 
-    DONUT_API int Donut_AddGltfCharacterMotions(GltfCharacter* gltfCharacter, const char* path)
+    DONUT_API const char* Donut_FindGltfCharacterFile(const char* path)
     {
-        return gltfCharacter->AddMotions(path);
+        static std::string found;
+        std::filesystem::path file = std::filesystem::u8path(path);
+        std::error_code error;
+        if (file.is_relative() && !std::filesystem::exists(file, error))
+            file = ModuleDirectory() / file;
+        found = file.u8string();
+        return found.c_str();
+    }
+
+    DONUT_API bool Donut_Inflate(const uint8_t* packed, int packedSize, bool hasHeader, uint8_t* dst, int size)
+    {
+        const auto* from = reinterpret_cast<const char*>(packed);
+        auto* to = reinterpret_cast<char*>(dst);
+        return size == (hasHeader ? stbi_zlib_decode_buffer(to, size, from, packedSize)
+            : stbi_zlib_decode_noheader_buffer(to, size, from, packedSize));
     }
 
     DONUT_API void Donut_DestroyGltfCharacter(GltfCharacter* gltfCharacter)

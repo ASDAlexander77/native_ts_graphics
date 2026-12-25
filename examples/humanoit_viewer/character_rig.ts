@@ -10,6 +10,7 @@ import { SolePoints } from "./body_measures";
 import { BodyPose, PoseId } from "./body_pose";
 import { IdleMotion } from "./idle_motion";
 import { Routine } from "./idle_routines";
+import { loadMotions, MotionSkeleton } from "./motion_fit";
 import { TRANSFORM_FLOATS } from "./skeleton_math";
 
 const MATRIX_FLOATS = 16;
@@ -17,9 +18,11 @@ const MATRIX_FLOATS = 16;
 const CHANNEL_INTS = 6;
 
 // The channel interpolations.
+const INTERPOLATION_LINEAR = 0;
 const INTERPOLATION_STEP = 1;
 const INTERPOLATION_CUBIC = 2;
-// The channel path that is a rotation.
+// The channel paths that are a translation and a rotation.
+const PATH_TRANSLATION = 0;
 const PATH_ROTATION = 1;
 // Seconds from a body pose to another.
 const POSE_SECONDS = 0.7;
@@ -86,8 +89,7 @@ export class CharacterRig {
     // The value of the channel being sampled.
     private sampled: number[];
 
-    constructor(character: GltfCharacter, firstMotion: int) {
-        this.firstMotion = firstMotion;
+    constructor(character: GltfCharacter) {
         this.hips = -1;
         this.hipsRest = [0.0, 0.0, 0.0];
         this.nodeCount = character.getCount(GltfCharacterCount.Nodes);
@@ -125,6 +127,7 @@ export class CharacterRig {
         this.channelCount = [];
         const channel = intZeros(CHANNEL_INTS);
         const animationCount = character.getCount(GltfCharacterCount.Animations);
+        this.firstMotion = animationCount;
         for (let a = 0; a < animationCount; a++) {
             this.animationNames.push(character.getAnimationName(a));
             this.animationDurations.push(character.getAnimationDuration(a));
@@ -332,6 +335,48 @@ export class CharacterRig {
                 + this.palette[m + 12 + i]);
         }
         return point;
+    }
+
+    // Adds skeleton movements to the clips, fitted to the skeleton, by the files' names: of a binary .fbx file with Mixamo's
+    // skeleton, or of all in a folder or a .zip archive. How many; why others can't be used is logged.
+    addMotions(character: GltfCharacter, path: string): int {
+        const skeleton = new MotionSkeleton();
+        for (let n = 0; n < this.nodeCount; n++) {
+            skeleton.names.push(character.getNodeName(n));
+            skeleton.parents.push(this.parents[n]);
+            skeleton.order.push(this.order[n]);
+        }
+        for (const v of this.rest) {
+            skeleton.transforms.push(v);
+        }
+        const clips = loadMotions(GltfCharacter.findFile(path), skeleton);
+        for (const clip of clips) {
+            const first: int = this.keys.length;
+            for (const v of clip.keys) {
+                this.keys.push(v);
+            }
+            this.animationNames.push(clip.name);
+            this.animationDurations.push(clip.keys[clip.count - 1]);
+            this.firstChannel.push(this.channels.length / CHANNEL_INTS);
+            this.channelCount.push(clip.nodes.length + 1);
+            let values = first + clip.count;
+            for (const node of clip.nodes) {
+                this.addChannel(node, PATH_ROTATION, clip.count, first, values);
+                values += 4 * clip.count;
+            }
+            this.addChannel(clip.hips, PATH_TRANSLATION, clip.count, first, values);
+        }
+        return clips.length;
+    }
+
+    // One that's straight between its keys, as GltfCharacter.copyAnimationChannel gives them.
+    private addChannel(node: int, path: int, count: int, times: int, values: int) {
+        this.channels.push(node);
+        this.channels.push(path);
+        this.channels.push(INTERPOLATION_LINEAR);
+        this.channels.push(count);
+        this.channels.push(times);
+        this.channels.push(values);
     }
 
     // A time in seconds as one within a clip, which loops.
