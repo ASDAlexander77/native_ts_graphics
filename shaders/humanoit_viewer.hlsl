@@ -48,6 +48,16 @@ PSInput character_vs(VSInput input)
     output.clip = mul(float4(output.world, 1), g_ViewProj);
     output.normal = mul(input.normal + morph * input.morphNormal, (float3x3)world);
     output.tangent = float4(mul(input.tangent.xyz, (float3x3)world), input.tangent.w);
+    if (g_Class == CLASS_FABRIC && morph * dot(input.morphNormal, input.morphNormal) > 1e-6)
+    {
+        // Cloth that has turned took its tangent along.
+        const float3 from = normalize(input.normal);
+        const float3 to = normalize(input.normal + input.morphNormal);
+        const float3 axis = cross(from, to);
+        const float along = dot(from, to);
+        const float3 t = input.tangent.xyz;
+        output.tangent.xyz = mul(along * t + cross(axis, t) + axis * (dot(axis, t) / max(1 + along, 1e-3)), (float3x3)world);
+    }
     output.texCoord = input.texCoord;
     output.shade = input.shade;
     output.thickness = input.thickness;

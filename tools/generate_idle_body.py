@@ -1,13 +1,15 @@
-"""Writes two of examples/humanoit_viewer/test_data's figures of boxes, a box a bone, with their arms out to the sides and
+"""Writes three of examples/humanoit_viewer/test_data's figures of boxes, a box a bone, with their arms out to the sides and
 Mixamo's bone names. idle_body.gltf, humanoit_viewer's test of the idle motion, is dark but for the arms: from the side they're
 there when they hang. pose_body.gltf, its test of the poses, has toes and bright legs too, and its bones have axes as in
-Humanoit's exports: x along the bone (against it in the left leg and the right arm), and z the one it bends about.
+Humanoit's exports: x along the bone (against it in the left leg and the right arm), and z the one it bends about. skirt_body.gltf, its test of a skirt that moves,
+is idle_body in a bright skirt down to the knees, which goes with the hips and the thighs.
 
     python tools/generate_idle_body.py
 """
 
 import base64
 import json
+import math
 import os
 import struct
 
@@ -48,7 +50,7 @@ def quaternion(m):
     return [round(x / size, 6) for x in row]
 
 
-def write(file_name, bones, posed):
+def write(file_name, bones, posed, skirt=False):
     lit = ("Arm", "Hand", "Leg") if posed else ("Arm", "Hand")
     names = [bone[0] for bone in bones]
 
@@ -73,6 +75,28 @@ def write(file_name, bones, posed):
                     weights.append((1, 0, 0, 0))
                 corners = (0, 1, 2, 0, 2, 3) if sign > 0 else (0, 2, 1, 0, 3, 2)
                 (bright if any(part in bones[joint][0] for part in lit) else dark).extend(first + c for c in corners)
+
+    if skirt:
+        # A cone around the hips, in rows from the waist to the hem.
+        rows, sides = 14, 48
+        first = len(positions)
+        for row in range(rows + 1):
+            t = row / rows
+            for side in range(sides):
+                angle = 2 * math.pi * side / sides
+                radius = 0.17 + 0.15 * t
+                positions.append([radius * math.sin(angle), 1.06 - 0.44 * t, radius * math.cos(angle)])
+                length = math.hypot(0.44, 0.15)
+                normals.append([math.sin(angle) * 0.44 / length, 0.15 / length, math.cos(angle) * 0.44 / length])
+                thigh = min(1, max(0, 1.6 * t - 0.5))
+                left = 0.5 + 0.5 * math.sin(angle)
+                joints.append((names.index("Hips"), names.index("LeftUpLeg"), names.index("RightUpLeg"), 0))
+                weights.append((1 - thigh, thigh * left, thigh * (1 - left), 0))
+        dark, bright = dark + bright, []
+        for row in range(rows):
+            for side in range(sides):
+                a, b = first + row * sides + side, first + row * sides + (side + 1) % sides
+                bright.extend((a, a + sides, b, b, a + sides, b + sides))
 
     buffer, views, accessors = bytearray(), [], []
 
@@ -118,7 +142,7 @@ def write(file_name, bones, posed):
         "scenes": [{"nodes": [0, 1]}],
         "nodes": nodes,
         "materials": [{"name": name, "pbrMetallicRoughness": {"baseColorFactor": [color] * 3 + [1], "metallicFactor": 0}}
-                      for name, color in (("Body", 0.01), ("Arms", 0.8))],
+                      for name, color in (("Body", 0.01), ("Skirt" if skirt else "Arms", 0.8))],
         "meshes": [{"primitives": [{"attributes": attributes, "indices": accessor([(i,) for i in part], "SCALAR", "H"), "material": m}
                                    for m, part in enumerate((dark, bright))]}],
         "skins": [{"joints": list(range(1, len(bones) + 1)), "inverseBindMatrices": inverse}],
@@ -133,5 +157,6 @@ def write(file_name, bones, posed):
 
 
 write("idle_body.gltf", BONES, False)
+write("skirt_body.gltf", BONES, False, True)
 write("pose_body.gltf", BONES + [(side + "ToeBase", side + "Foot", (x, 0.03, 0.14), (x, 0.03, 0.2), 0.03)
                                  for side, x in (("Left", 0.09), ("Right", -0.09))], True)

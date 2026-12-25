@@ -21,6 +21,7 @@ import { OUTLINE_SAMPLES } from "./drawn_outline";
 import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
 import { STATIONS, STRIDE } from "./hair_clusters";
 import { CARD_GAIN, HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, SCALP_WIDTH, growsFromScalp } from "./hair_locks";
+import { SkirtMotion } from "./skirt_motion";
 import { HairMotion, TORSO_FLOATS } from "./hair_motion";
 import { POSE_NAMES, PoseId } from "./body_pose";
 import { SEAT_ROUGHNESS, StudioSeat } from "./studio_seat";
@@ -51,7 +52,8 @@ import { levelCount, writeLevels } from "./texel_levels";
 // (drawn_head.ts), which isn't in the files either, and the hair cards as solid locks (hair_locks.ts); the realistic one
 // takes them apart into fine strands (hair_strands.ts), blended over the image as its colors, and lit as Humanoit does or,
 // in builds with a checkout of NVIDIA's RTXCR, by its hair BCSDF (humanoit_viewer_rtxcr.hlsl; its skin's
-// diffusion profile, humanoit_viewer_rtxcr_skin.hlsl, is another option). Both swing (hair_motion.ts). Makeup (-makeup) is painted as Humanoit does (makeup.ts, humanoit_viewer_makeup.hlsli), on the
+// diffusion profile, humanoit_viewer_rtxcr_skin.hlsl, is another option). Both swing (hair_motion.ts), and
+// so do skirts, as cloth over shorts the files lack (skirt_motion.ts, skirt_cloth.cpp). Makeup (-makeup) is painted as Humanoit does (makeup.ts, humanoit_viewer_makeup.hlsli), on the
 // character's own face. Closer than the exports' maps are fine, the skin has its pores and the lips their folds
 // (skin_relief.ts, humanoit_viewer_skin.hlsli), and expressions fold and flush the skin (skin_response.ts,
 // humanoit_viewer_folds.hlsli). Its tone, freckles, oil and wear can be other than the export's (-skin, -skinTone;
@@ -444,6 +446,8 @@ namespace HumanoitViewer {
         makeup: Makeup = new Makeup();
         // Whether the locks and the strands move, and the breeze they do in.
         hairSways = true;
+        // Whether skirts move as cloth, not with the bones.
+        skirtSways = true;
         breeze = 0.25;
         shadows = true;
         turntable = false;
@@ -643,6 +647,9 @@ namespace HumanoitViewer {
         // How the solid locks (none or one) and the strands' cards move, and by how much they have.
         private lockMotion: HairMotion[] = [];
         private cardMotion: HairMotion[] = [];
+        // The skirts, if the clothes have any, and which vertices are theirs: the first and how many of each run.
+        private skirtMotion: SkirtMotion[] = [];
+        private skirtRanges: int[] = [];
         private lockOffsets: BufferHandle;
         private cardOffsets: BufferHandle;
         private strandVolume: TextureHandle;
@@ -817,6 +824,7 @@ namespace HumanoitViewer {
                 console.log(`Cannot load the character ${scenePath}`);
                 return false;
             }
+            this.createSkirt(character);
             const ownClips = character.getCount(GltfCharacterCount.Animations);
             if (this.motionPath != "" && character.addMotions(this.motionPath) == 0) {
                 console.log(`No movements for the character in ${this.motionPath}`);
@@ -893,6 +901,36 @@ namespace HumanoitViewer {
             pass.setBackBufferResizingCallback(this.onBackBufferResizing);
             pass.setRenderCallback(this.onRender);
             return true;
+        }
+
+        // Whether the clothes have a skirt that moves.
+        hasSkirt(): boolean {
+            return this.skirtMotion.length > 0;
+        }
+
+        private createSkirt(character: GltfCharacter) {
+            if (!character.findSkirts()) {
+                return;
+            }
+            const motion = new SkirtMotion(character);
+            console.log(`Skirt: a net of ${motion.count} points and ${character.getSkirtCount(GltfSkirtPart.Links)} links`);
+            const none: f32[] = [0.0];
+            const range: int[] = [0, 0];
+            for (let i = 0; i < character.getSkirtCount(GltfSkirtPart.Ranges); i++) {
+                character.copySkirt(GltfSkirtPart.Ranges, i, Ref(none[0]), Ref(range[0]));
+                this.skirtRanges.push(range[0]);
+                this.skirtRanges.push(range[1]);
+            }
+            this.skirtMotion.push(motion);
+        }
+
+        // Moves the skirts by a frame's seconds. On a seat their bones have them.
+        private swingSkirt(seconds: number, breeze: number) {
+            if (this.hasSkirt()) {
+                const settings = this.settings;
+                this.skirtMotion[0].update(this.rig, seconds, breeze, settings.skirtSways && !this.rig.isSeated(),
+                    settings.stillFace);
+            }
         }
 
         // Whether the character's own head gives way to the drawn one.
@@ -2295,12 +2333,15 @@ namespace HumanoitViewer {
             }
         }
 
-        // How far the hair is from its style, in millimetres.
+        // How far the hair is from its style, or without hair the skirt from where the bones have it, in millimetres.
         hairSwing(): number {
             if (this.drawsLocks()) {
                 return 1000.0 * this.lockMotion[0].farthest();
             }
-            return this.drawsStrands() ? 1000.0 * this.cardMotion[0].farthest() : 0.0;
+            if (this.drawsStrands()) {
+                return 1000.0 * this.cardMotion[0].farthest();
+            }
+            return this.hasSkirt() ? 1000.0 * this.skirtMotion[0].farthest() : 0.0;
         }
 
         private createStrandPipeline(vertexShader: ShaderHandle): GraphicsPipelineHandle {
@@ -2316,6 +2357,7 @@ namespace HumanoitViewer {
 
         // The drawn hair's movement for a frame of a test, before it's drawn.
         private swingHair(breeze: number) {
+            this.swingSkirt(TEST_FRAME_SECONDS, breeze);
             if (!this.settings.hairSways) {
                 return;
             }
@@ -2383,6 +2425,14 @@ namespace HumanoitViewer {
             const clipSeconds = settings.animation >= 0 ? this.rig.clipTime(settings.animation, settings.time) : 0.0;
             const faceSeconds = settings.stillFace ? 0.0 : settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
             const hairSeconds = settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
+            if (this.hasSkirt()) {
+                this.swingSkirt(hairSeconds, settings.breeze);
+                for (let i = 0; i < this.skirtRanges.length; i += 2) {
+                    const first = this.skirtRanges[i];
+                    commandList.writeBufferAt(this.morphBuffer, first * MORPH_SIZE, this.skirtMotion[0].morphs(first),
+                        this.skirtRanges[i + 1] * MORPH_SIZE);
+                }
+            }
             if (this.drawsStrands()) {
                 this.moveHair(commandList, this.cardMotion[0], this.cardOffsets, hairSeconds);
             }
@@ -2572,6 +2622,9 @@ namespace HumanoitViewer {
             }
             if (this.viewer.hasFineHair() || this.viewer.hasSolidHair()) {
                 s.hairSways = ImGui.checkbox("Hair sways", s.hairSways);
+                if (this.viewer.hasSkirt()) {
+                    s.skirtSways = ImGui.checkbox("Skirt sways", s.skirtSways);
+                }
                 s.breeze = ImGui.sliderFloat("Breeze", s.breeze, 0.0, 1.0);
             }
             if (s.viewMode != ViewMode.Anime) {
@@ -2850,6 +2903,8 @@ namespace HumanoitViewer {
         lightHeight = 15.0;
         // -time <seconds>: stops the clip at this time.
         time = -1.0;
+        // -skinnedSkirt: skirts go with the bones, not as cloth.
+        skinnedSkirt = false;
         // -breeze <strength>: the breeze the hair moves in, 0 for none (as it is with -time), or 1.
         breeze = -1.0;
         // -warmUp <seconds>: the first frame shows the character after it has moved this long.
@@ -2875,7 +2930,7 @@ namespace HumanoitViewer {
         // -litMin, -litMax <percent>: how much of the frame -test wants the lit character to cover.
         litMin = 4.0;
         litMax = 60.0;
-        // -swingMin, -swingMax <millimetres>: how far -test wants the hair to have swung at most.
+        // -swingMin, -swingMax <millimetres>: how far -test wants the hair, or a skirt, to have swung at most.
         swingMin = 0.0;
         swingMax = -1.0;
         // -paintMin, -paintMax <percent>: how much of the frame -test wants red makeup on dark skin to cover.
@@ -2900,6 +2955,7 @@ namespace HumanoitViewer {
             this.rtxcrSkin = this.hasFlag("-rtxcrSkin");
             this.closeUp = this.optionValue("-closeUp", "");
             this.plainCloth = this.hasFlag("-plainCloth");
+            this.skinnedSkirt = this.hasFlag("-skinnedSkirt");
             this.skinDetail = parseFloat(this.optionValue("-skinDetail", "1.0"));
             this.skinGlow = parseFloat(this.optionValue("-skinGlow", "1.0"));
             this.foldDetail = parseFloat(this.optionValue("-foldDetail", "1.0"));
@@ -2971,6 +3027,7 @@ namespace HumanoitViewer {
         settings.rtxcrHair = args.rtxcrHair;
         settings.rtxcrSkin = args.rtxcrSkin;
         settings.clothDetail = !args.plainCloth;
+        settings.skirtSways = !args.skinnedSkirt;
         settings.skinDetail = args.skinDetail;
         settings.skinGlow = args.skinGlow;
         settings.foldDetail = args.foldDetail;
@@ -3130,9 +3187,9 @@ namespace HumanoitViewer {
                 viewer.settings.viewMode == ViewMode.Anime ? Mood.Nocturne : viewer.settings.mood);
             if (args.swingMax >= 0.0) {
                 const swing = viewer.hairSwing();
-                console.log(`Hair swing: ${swing} mm`);
+                console.log(`Swing: ${swing} mm`);
                 if (failure == "" && (swing < args.swingMin || swing > args.swingMax)) {
-                    failure = `the hair has swung ${swing} mm, not ${args.swingMin} to ${args.swingMax}`;
+                    failure = `it has swung ${swing} mm, not ${args.swingMin} to ${args.swingMax}`;
                 }
             }
             if (args.paintMax >= 0.0) {

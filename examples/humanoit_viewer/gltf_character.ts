@@ -49,6 +49,30 @@ export class GltfCharacter {
         return Donut_GetGltfCharacterIndices(this.handle);
     }
 
+    // Finds the skirts of the clothes, before the vertices are uploaded: from then on those are where deformSkirt has them. False
+    // if there are none.
+    findSkirts(): boolean {
+        return Donut_FindGltfCharacterSkirts(this.handle);
+    }
+
+    getSkirtCount(part: GltfSkirtPart): int {
+        return Donut_GetGltfCharacterSkirtCount(this.handle, part);
+    }
+
+    copySkirt(part: GltfSkirtPart, index: int, floats: Ref<f32>, ints: Ref<int>): void {
+        Donut_CopyGltfCharacterSkirt(this.handle, part, index, floats, ints);
+    }
+
+    // Where the pose of the rig's palette has the skirts' points: 3 floats each.
+    copySkirtTargets(palette: Ref<f32>, dst: Ref<f32>): void {
+        Donut_CopyGltfCharacterSkirtTargets(this.handle, palette, dst);
+    }
+
+    // Has the vertices' morphs take them to where the points are, or for an amount of 0 to where their bones have them.
+    deformSkirt(palette: Ref<f32>, points: Ref<f32>, amount: number): void {
+        Donut_DeformGltfCharacterSkirt(this.handle, palette, points, amount);
+    }
+
     // Frees what only the upload to the GPU needs: the vertices, indices and texels (their counts are 0 then).
     releaseUploads(): void {
         Donut_ReleaseGltfCharacterUploads(this.handle);
