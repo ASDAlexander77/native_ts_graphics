@@ -1,6 +1,6 @@
 // The Golden Line's soundtrack (the original's src/audio: index.js, engine.js, graph.js, spatial.js and
 // layers/*.js), synthesised from the sound bank (golden_line_soundbank.ts) through Web Audio's nodes
-// (examples/golden_line/web_audio.cpp, which renders them as Chrome does): the wheels on the rail joints, the engine's
+// (web_audio.ts, which renders them as Chrome does): the wheels on the rail joints, the engine's
 // exhaust beats and steam, the rolling roar of the train, the chime whistle, the wind, birds and
 // crickets, and what the window seat adds. Made of the same calls in the same order as the page makes
 // (a node's number is its place in that order); every frame turns the ride's state into parameter
@@ -196,8 +196,7 @@ export class SnDesk {
         const audio = this.audio;
         if (audio != null) {
             for (let c = 0; c < channels.length; c++) {
-                const data = channels[c];
-                audio.setBufferData(id, c, Ref(data[0]));
+                audio.setBufferData(id, c, channels[c]);
             }
         }
         return id;
@@ -208,7 +207,7 @@ export class SnDesk {
         const id = this.openBuffer(1, x.length, rate);
         const audio = this.audio;
         if (audio != null) {
-            audio.setBufferData(id, 0, Ref(x[0]));
+            audio.setBufferData(id, 0, x);
         }
         return id;
     }
@@ -237,10 +236,20 @@ export class SnDesk {
         this.record(`{"op":"setBuffer","id":${node},"buffer":${buffer}`);
     }
 
+    /** A convolver's impulse response. */
+    impulse(node: int, channels: f32[][], rate: number) {
+        const id = this.openBuffer(channels.length, channels[0].length, rate);
+        const audio = this.audio;
+        if (audio != null) {
+            audio.setImpulse(node, channels);
+        }
+        this.record(`{"op":"setBuffer","id":${node},"buffer":${id}`);
+    }
+
     setLoop(node: int, loop: boolean) {
         const audio = this.audio;
         if (audio != null) {
-            audio.setLoop(node, loop ? 1 : 0);
+            audio.setLoop(node, loop);
         }
         this.record(`{"op":"loop","id":${node},"loop":${loop ? 1 : 0}`);
     }
@@ -248,7 +257,7 @@ export class SnDesk {
     setCurve(node: int, curve: f32[]) {
         const audio = this.audio;
         if (audio != null) {
-            audio.setCurve(node, Ref(curve[0]), curve.length);
+            audio.setCurve(node, curve);
         }
         this.record(`{"op":"curve","id":${node}`);
     }
@@ -256,7 +265,7 @@ export class SnDesk {
     setWave(node: int, imag: f32[]) {
         const audio = this.audio;
         if (audio != null) {
-            audio.setPeriodicWave(node, Ref(imag[0]), imag.length);
+            audio.setPeriodicWave(node, imag);
         }
         this.record(`{"op":"wave","id":${node}`);
     }
@@ -454,8 +463,8 @@ export class SnGraph {
     /** The two convolvers' responses (the page's impulse jobs). */
     impulses(bank: SoundBank) {
         const desk = this.desk.value;
-        desk.setBuffer(this.tunnelConv, desk.buffer(bank.tunnel, SB_IMPULSE_RATE));
-        desk.setBuffer(this.valleyConv, desk.buffer(bank.valley, SB_IMPULSE_RATE));
+        desk.impulse(this.tunnelConv, bank.tunnel, SB_IMPULSE_RATE);
+        desk.impulse(this.valleyConv, bank.valley, SB_IMPULSE_RATE);
     }
 
     private addAll(list: SnBuffer[], samples: f32[][], rate: number) {
@@ -2412,14 +2421,15 @@ export class Sound {
     private impulsesAt = 0.0;
     private impulsesDone = false;
 
-    constructor(enabled: boolean) {
+    /** (silent: on no output, at the same pace, what was late of it logged at the end: -silentSound) */
+    constructor(enabled: boolean, private silent: boolean) {
         if (!enabled) {
             this.unavailable = true;
             this.builder = null;
             return;
         }
-        const audio = WebAudio.create(1, SB_IMPULSE_RATE);
-        if (audio.isNull()) {
+        const audio = new WebAudio(SB_IMPULSE_RATE);
+        if (!audio.play(silent)) {
             this.unavailable = true;
             this.builder = null;
             return;
@@ -2455,7 +2465,7 @@ export class Sound {
     suspend(suspended: boolean) {
         const audio = this.desk.value.audio;
         if (audio != null) {
-            audio.suspend(suspended ? 1 : 0);
+            audio.suspend(suspended);
         }
     }
 
@@ -2514,6 +2524,9 @@ export class Sound {
     destroy() {
         const audio = this.desk.value.audio;
         if (audio != null) {
+            if (this.silent) {
+                console.log(`Sound: ${audio.getTime()} s rendered, ${audio.getMissedFrames() * 1000.0 / audio.sampleRate} ms missed`);
+            }
             audio.destroy();
             this.desk.value.audio = null;
         }

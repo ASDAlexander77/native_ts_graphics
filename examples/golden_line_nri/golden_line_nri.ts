@@ -46,7 +46,7 @@ namespace GoldenLineNri {
     // out to the drone, D director mode, W/S the throttle while held, H photo mode (Esc, or a click, back out
     // of it), ? the keys; dragging with the left button (a finger on Android) looks about. The HUD
     // (golden_line_nri_hud.ts) and the settings panel are drawn with NRIFramework's ImGui. The soundtrack is the
-    // Donut example's (golden_line_sound.ts over web_audio.cpp's Web Audio, on miniaudio's default output): M or
+    // Donut example's (golden_line_sound.ts over web_audio.ts' Web Audio, on miniaudio's default output): M or
     // the HUD's button mutes it, -nosound goes without (as a -test does).
 
     // Test mode: the frames rendered (the Donut example's 30: the same clock at the capture, so the two compare).
@@ -119,6 +119,8 @@ namespace GoldenLineNri {
         noUi = false;
         // -nosound: no sound (a -test never has any)
         noSound = false;
+        // -silentSound: the sound is made but played on no output, and what was late of it is logged at the end
+        silentSound = false;
         // -profile: the GPU's milliseconds per pass and the frame's, logged every 120 frames
         profile = false;
         // -scale <s>: the scene drawn at s times the output's size (0.25 to 1), scaled up by the tone mapping; the
@@ -152,6 +154,7 @@ namespace GoldenLineNri {
             sample.addExampleOption("-nohud");
             sample.addExampleOption("-noui");
             sample.addExampleOption("-nosound");
+            sample.addExampleOption("-silentSound");
             sample.addExampleOption("-profile");
             sample.addExampleOptionWithValues("-scale", 1);
             sample.addExampleOption("-mobile");
@@ -176,6 +179,8 @@ namespace GoldenLineNri {
                     this.noHud = true;
                 } else if (arg == "-noui") {
                     this.noUi = true;
+                } else if (arg == "-silentSound") {
+                    this.silentSound = true;
                 } else if (arg == "-nosound") {
                     this.noSound = true;
                 } else if (arg == "-profile") {
@@ -503,7 +508,7 @@ namespace GoldenLineNri {
                 this.keptRows.push(<f32>0.0);
             }
             this.ui = args.ui;
-            this.sound = new Sound(!args.test && !args.noSound);
+            this.sound = new Sound(!args.test && !args.noSound, args.silentSound);
             this.hud.enabled = args.ui && !args.noHud;
             this.hud.still = args.test && args.hud;
             this.tod = new TimeOfDay(args.ride.time);

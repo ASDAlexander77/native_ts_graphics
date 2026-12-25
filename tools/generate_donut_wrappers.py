@@ -116,7 +116,7 @@ CLASSES = {
     "stagingTexture": "StagingTexture",
     "randomEngine": "RandomEngine",
     "hostCopiedTexture": "HostCopiedTexture",
-    "webAudio": "WebAudio",
+    "audioOutput": "AudioOutput",
 }
 
 # Classes whose functions an optional C++ file defines -> (module in core/, that file): emitted into
@@ -134,7 +134,7 @@ MODULES = {
     "PagedImageSet": ("paged_images", "examples/memory_management/paged_images.cpp"),
     "OmmBaker": ("omm_bake", "examples/opacity_micromaps/omm_bake.cpp"),
     "Ptlas": ("ptlas", "core/ptlas.cpp"),
-    "WebAudio": ("web_audio", "examples/golden_line/web_audio.cpp"),
+    "AudioOutput": ("audio_output", "examples/golden_line/audio_output.cpp"),
     "Clas": ("clas", "core/clas.cpp"),
     "Fsr": ("fsr", "core/fsr.cpp"),
     "Nrd": ("nrd", "core/nrd.cpp"),
@@ -601,7 +601,7 @@ MODULE_DIRS = {
     "gltf_character": "examples/humanoit_viewer",
     "paged_images": "examples/memory_management",
     "omm_bake": "examples/opacity_micromaps",
-    "web_audio": "examples/golden_line",
+    "audio_output": "examples/golden_line",
     "fbc_texture": "examples/fast_block_compress",
     "video_player": "examples/video_texture",
 }

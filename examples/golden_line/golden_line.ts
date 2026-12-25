@@ -80,7 +80,7 @@ import {
 // (golden_line_hud.ts, hud.js) shows the hour, the next station, the speed and the buttons; H (or its button)
 // hides it all for photo mode, a click or Escape brings it back, / shows the keys (-nohud: no HUD; -hud: in
 // a -test still too). The soundtrack (golden_line_sound.ts, audio/*.js) is synthesised from a bank of samples
-// built in code (golden_line_soundbank.ts) through Web Audio's nodes (examples/golden_line/web_audio.cpp, on miniaudio): M
+// built in code (golden_line_soundbank.ts) through Web Audio's nodes (examples/golden_line/web_audio.ts, on miniaudio): M
 // (or its button) mutes it; -nosound goes without (as a -test does).
 namespace GoldenLine {
     // the exposure multiplier of an eye used to the dark (main.js)
@@ -639,6 +639,8 @@ namespace GoldenLine {
         noShadows = false;
         // -nosound: no sound (a -test never has any).
         noSound = false;
+        // -silentSound: the sound is made but played on no output, and what was late of it is logged at the end.
+        silentSound = false;
         // -msaa <1|2|4|8>: the scene's samples per pixel (4, the original's pass, by default; fewer where the
         // device can't): the cut-out leaves, grass and reeds, the ivy and the wires by alpha to coverage.
         msaa: int = 4;
@@ -735,6 +737,8 @@ namespace GoldenLine {
                     i++;
                 } else if (arg == "-noshadows") {
                     this.noShadows = true;
+                } else if (arg == "-silentSound") {
+                    this.silentSound = true;
                 } else if (arg == "-nosound") {
                     this.noSound = true;
                 } else if (arg == "-hud") {
@@ -999,7 +1003,7 @@ namespace GoldenLine {
             // (in a -test still only when asked for: its shades cover the corners the test looks at)
             this.hud.enabled = !args.noUI && !args.noHud && (!args.test || args.hud);
             this.hud.still = args.test && args.hud;
-            this.sound = new Sound(!args.test && !args.noSound);
+            this.sound = new Sound(!args.test && !args.noSound, args.silentSound);
             this.birds = new Birds(app, this.world);
             this.structures = new StructuresRenderer(app, this.world);
             this.shadows = new SunShadows(app);
