@@ -1,7 +1,7 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
-import { MeshletModel } from "../../core/meshlet_model";
+import { MeshletModel, MeshletModelData } from "../../core/meshlet_model";
 import {
     matrixInverse, matrixMultiply, matrixPerspectiveFovRH, matrixTranslation, matrixTranspose,
     planeNormalize, row, vadd, vsub, XM_PI,
@@ -11,7 +11,7 @@ import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, Nri
 
 namespace DynamicLodNri {
     // dynamic_lod, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
-    // and NVRHI: the same shaders (dynamic_lod.hlsl's) and models (core/meshlet_model.cpp reads
+    // and NVRHI: the same shaders (dynamic_lod.hlsl's) and models (core/meshlet_model.ts reads
     // them), through the NRI calls core/nri/nri_interop.d.ts binds. This example creates everything
     // it runs, and does the rendering. SimpleCamera's keys are Donut's Key values (GLFW's key codes),
     // which NriSample.isKeyPressed takes.
@@ -408,15 +408,13 @@ namespace DynamicLodNri {
                     console.log(`Cannot load ${path} (the sample's model: build with DIRECTX_GRAPHICS_SAMPLES_DIR set)`);
                     return false;
                 }
-                const loaded = MeshletModel.load(file.getData(), file.getSize());
+                const model = MeshletModel.load(file.getData(), file.getSize());
                 file.destroy();
-                if (loaded.isNull()) {
+                if (!model) {
                     return false;
                 }
-                const model = loaded;
                 if (model.getVertexBufferStride(0, 0) != VERTEX_STRIDE) {
                     console.log(`${path}: vertices of another layout than the mesh shader's`);
-                    model.destroy();
                     return false;
                 }
                 // The finest LOD's bounding sphere spaces the instances.
@@ -459,7 +457,6 @@ namespace DynamicLodNri {
                     primitives.push(0);
                 }
                 model.copyData(0, MeshletModelData.PrimitiveIndices, Ref(primitives[0]));
-                model.destroy();
 
                 const vertexBuffer = this.createShaderBuffer(device, vertices, vertexSize, 4);
                 const meshletBuffer = this.createShaderBuffer(device, meshlets, meshletCount * MESHLET_STRIDE, MESHLET_STRIDE);

@@ -174,7 +174,7 @@ namespace MouseCursor {
 
     // --- Models -------------------------------------------------------------------------------
 
-    // A SDKMESH model as DirectXTK's Model::CreateFromSDKMESH makes it (core/sdkmesh.cpp parses the
+    // A SDKMESH model as DirectXTK's Model::CreateFromSDKMESH makes it (core/sdk_mesh.ts parses the
     // file): its vertex and index buffers, its mesh parts (one per subset), and per material the
     // effect's diffuse color, specular color and power, emissive color, and textures (the diffuse texture; the
     // specular texture, which is DualTextureEffect's second texture).
@@ -223,13 +223,12 @@ namespace MouseCursor {
                 console.log(`Cannot load ${file}: set XBOX_ATG_SAMPLES_DIR when configuring`);
                 return false;
             }
-            const loaded = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
-            if (loaded.isNull()) {
+            const mesh = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
+            if (!mesh) {
                 app.releaseObject(binaryFile.handle);
                 console.log(`${file}: not a SDKMESH file`);
                 return false;
             }
-            const mesh = loaded;
 
             // Position, normal, texture coordinates (and a second set for the dual texture effect).
             let ok = true;
@@ -286,7 +285,7 @@ namespace MouseCursor {
                     this.materialColors.push(colors[1]);
                     this.materialColors.push(colors[2]);
                     this.materialColors.push(colors[3] != 1.0 && colors[3] != 0.0 ? colors[3] : 1.0);
-                    // Donut_CopySdkMeshMaterialColors: diffuse, ambient, specular, emissive, power.
+                    // SdkMesh.copyMaterialColors: diffuse, ambient, specular, emissive, power.
                     const power = colors[16];
                     if (power > 0.0 && (colors[8] != 0.0 || colors[9] != 0.0 || colors[10] != 0.0)) {
                         this.materialSpecular.push(colors[8]);
@@ -310,7 +309,7 @@ namespace MouseCursor {
                     this.materialTextures.push(texture as TextureHandle);
                 }
                 if (dualTexture) {
-                    // The SDKMESH material's specular texture (Donut_GetSdkMeshMaterialTexture's 2).
+                    // The SDKMESH material's specular texture (SdkMesh.getMaterialTexture's 2).
                     const texture2Name = mesh.getMaterialTexture(m, 2);
                     const texture2 = texture2Name == "" ? null : app.loadTexture(commandList, MEDIA_DIR + texture2Name, 0);
                     if (!texture2) {
@@ -338,7 +337,6 @@ namespace MouseCursor {
                 }
             }
 
-            mesh.destroy();
             app.releaseObject(binaryFile.handle);
             return ok;
         }

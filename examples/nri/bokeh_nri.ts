@@ -11,7 +11,7 @@ import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, Nri
 namespace BokehNri {
     // bokeh, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and
     // NVRHI: the same shaders (bokeh.hlsl's, bokeh_energy.hlsl's and bokeh_scene.hlsl's, the Xbox ATG
-    // Bokeh12 sample's) and SDKMESH reader (core/sdkmesh.cpp, which nri_interop.dll holds), through
+    // Bokeh12 sample's) and SDKMESH reader (core/sdk_mesh.ts), through
     // the NRI calls core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the sample's HUD
     // (its colors stored as they are, as Donut's ImGui renderer stores them in the UNORM back buffer).
     // Its Key values come from donut_interop.d.ts (declarations only, through core/sdk_mesh.ts). This
@@ -218,7 +218,7 @@ namespace BokehNri {
 
     // --- Models -----------------------------------------------------------------------------
 
-    // A SDKMESH model as DirectXTK's Model::CreateFromSDKMESH makes it (core/sdkmesh.cpp parses the
+    // A SDKMESH model as DirectXTK's Model::CreateFromSDKMESH makes it (core/sdk_mesh.ts parses the
     // file): its vertex and index buffers, its mesh parts (one per subset, drawn with their mesh's
     // buffers), and its materials' diffuse colors and textures.
     class Model {
@@ -245,7 +245,7 @@ namespace BokehNri {
                 return false;
             }
             const mesh = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
-            if (mesh.isNull()) {
+            if (!mesh) {
                 binaryFile.destroy();
                 return false;
             }
@@ -331,7 +331,6 @@ namespace BokehNri {
                 }
             }
 
-            mesh.destroy();
             binaryFile.destroy();
             return ok;
         }

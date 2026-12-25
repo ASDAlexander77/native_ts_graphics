@@ -1,7 +1,7 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
-import { MeshletModel } from "../../core/meshlet_model";
+import { MeshletModel, MeshletModelData } from "../../core/meshlet_model";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDevice, NriFile, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import {
     dot3, matrixInverse, matrixLookToRH, matrixMultiply, matrixPerspectiveFovRH,
@@ -12,7 +12,7 @@ import {
 namespace MeshletCullNri {
     // meshlet_cull, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
     // and NVRHI: the same shaders (meshlet_cull.hlsl's and meshlet_cull_visualizers.hlsl's) and models
-    // (core/meshlet_model.cpp reads them), through the NRI calls core/nri/nri_interop.d.ts binds. This
+    // (core/meshlet_model.ts reads them), through the NRI calls core/nri/nri_interop.d.ts binds. This
     // example creates everything it runs, and does the rendering. The keys are Donut's Key values
     // (GLFW's key codes), which NriSample.isKeyPressed takes.
 
@@ -710,12 +710,11 @@ namespace MeshletCullNri {
                 console.log(`Cannot load ${path} (the sample's model: build with DIRECTX_GRAPHICS_SAMPLES_DIR set)`);
                 return false;
             }
-            const loaded = MeshletModel.load(file.getData(), file.getSize());
+            const model = MeshletModel.load(file.getData(), file.getSize());
             file.destroy();
-            if (loaded.isNull()) {
+            if (!model) {
                 return false;
             }
-            const model = loaded;
             const obj = new SceneObject(INSTANCES_OFFSET + index * INSTANCE_SIZE, OBJECT_FLAGS[index], OBJECT_SCALES[index]);
             this.objects.push(obj);
 
@@ -724,18 +723,15 @@ namespace MeshletCullNri {
                 // The mesh shader reads the first vertex buffer as positions and normals.
                 if (model.getVertexBufferStride(i, 0) != VERTEX_STRIDE) {
                     console.log(`${path}: vertices of another layout than the mesh shader's`);
-                    model.destroy();
                     return false;
                 }
                 const mesh = this.loadMesh(device, model, i);
                 if (!mesh) {
                     console.log(`${path}: cannot create its buffers`);
-                    model.destroy();
                     return false;
                 }
                 obj.meshes.push(mesh);
             }
-            model.destroy();
             return true;
         }
 

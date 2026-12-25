@@ -128,9 +128,6 @@ HANDLES = {
     "TsImGuiPass": "ImGuiPassHandle",
     "donut::app::RegisteredFont": "ImGuiFontHandle",
     "VideoPlayer": "VideoPlayerHandle",
-    "SdkMesh": "SdkMeshHandle",
-    "MeshletModel": "MeshletModelHandle",
-    "ObjModel": "ObjModelHandle",
     "GltfFile": "GltfFileHandle",
     "PbrtScene": "PbrtSceneHandle",
     "RtxcrScene": "RtxcrSceneHandle",
@@ -183,8 +180,6 @@ CPP_ONLY = {"Donut_SetExecutablePath"}
 # (function, parameter) pairs that are raw memory and stay void* under --strict; a parameter name
 # of "*" stands for the return value.
 RAW_MEMORY = {
-    ("Donut_CopyMeshletModelData", "dst"),
-    ("Donut_CopyMeshletModelVertexBuffer", "dst"),
     ("Donut_CopyBufferDeviceAddress", "dst"),
     # The app's nvrhi::IDevice, handed to modules that use NVRHI directly.
     ("Donut_GetNvrhiDevice", "*"),

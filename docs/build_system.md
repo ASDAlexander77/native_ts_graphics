@@ -34,8 +34,8 @@ tslang --emit=jit --shared-libs=build/bin/donut_interop_shared.dll examples/basi
   module is compiled again when it, a file it imports, its options or tslang change. Needs
   pre-alpha94 or later: pre-alpha93's cache crashed a run that compiled two or more modules
   ([TypeScriptCompiler#548](https://github.com/ASDAlexander77/TypeScriptCompiler/pull/548)).
-- The shared library also holds the C++ modules some examples link (`core/sdkmesh.cpp`,
-  `core/meshlet_model.cpp`, `examples/memory_management/paged_images.cpp`, ...), and applies the D3D12 Agility SDK
+- The shared library also holds the C++ modules some examples link (`core/directx_collision.cpp`,
+  `examples/memory_management/paged_images.cpp`, ...), and applies the D3D12 Agility SDK
   runtime from `bin/D3D12` (the executables that need it opt in through their exports, which
   `tslang.exe` doesn't have).
 

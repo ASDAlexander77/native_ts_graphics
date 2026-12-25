@@ -91,7 +91,7 @@ NRI's headers. Examples using something NRI lacks are excluded.
 | gravity_light_bending_nri | Donut's ThirdPersonCamera as a shared module (core/donut_third_person_camera.ts) |
 | compute_nbody_collisions_nri | nothing new (the ThirdPersonCamera module) |
 | simple_hdr_nri | 10-bit and HDR10 swap chains (`Nri_CreateSwapChainWithFormat`, `Nri_IsDisplayHdr`), 10-bit back buffers read back (`Nri_ReadBufferRGBA8`), ImGui fonts (`Nri_ImguiCreateFont`, `Nri_ImguiPushFont`) and text drawn without NRI's linear conversion (`Nri_CmdDrawImguiUnconverted`) |
-| simple_pbr_nri | the SDKMESH reader (core/sdkmesh.cpp) compiled into nri_interop, legacy FourCC DDS files (DXT1, BC5U) with BC1 and BC5 |
+| simple_pbr_nri | the SDKMESH reader (core/sdk_mesh.ts), legacy FourCC DDS files (DXT1, BC5U) with BC1 and BC5 |
 | bokeh_nri | several viewports with scissors (`Nri_CmdSetViewportsAndScissors`), a border sampler with a mip filter, `NriTextureState.GeometryShaderResource`, R16F DDS files |
 | mouse_cursor_nri | the cursor's position and the window's focus (`Nri_SetCursorPosition`, `Nri_IsWindowFocused`) |
 | hdr_display_nri | 16-bit float (scRGB) swap chains, their `-testOutput` (`Nri_WriteTestOutputRGBA16F`) |

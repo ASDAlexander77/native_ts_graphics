@@ -11,7 +11,7 @@ classes of static methods, holding no handle).
     python tools/generate_donut_wrappers.py
 
 The classes of objects that an optional C++ file defines (one some examples link, as
-core/sdkmesh.cpp) go to a module of their own instead (MODULES), which those examples import:
+core/basis_transcoder.cpp) go to a module of their own instead (MODULES), which those examples import:
 donut.ts is linked into every example.
 
 Run it after changing the declarations, and commit donut.ts, donut_globals.d.ts and the
@@ -99,9 +99,6 @@ CLASSES = {
     "rtxcrNrd": "RtxcrNrd",
     "rtxmgDemo": "RtxmgDemo",
     "rtxptRenderer": "RtxptRenderer",
-    "sdkMesh": "SdkMesh",
-    "meshletModel": "MeshletModel",
-    "objModel": "ObjModel",
     "gltfFile": "GltfFile",
     "pagedImageSet": "PagedImageSet",
     "ommBaker": "OmmBaker",
@@ -127,9 +124,6 @@ MODULES = {
     "RtxcrNrd": ("rtxcr_scene", "core/rtxcr.cpp"),
     "RtxmgDemo": ("rtxmg", "examples/rtxmg_demo/rtxmg.cpp"),
     "RtxptRenderer": ("rtxpt_renderer", "examples/rtxpt/rtxpt.cpp"),
-    "SdkMesh": ("sdk_mesh", "core/sdkmesh.cpp"),
-    "MeshletModel": ("meshlet_model", "core/meshlet_model.cpp"),
-    "ObjModel": ("obj_model", "examples/sakura_forest_ser/obj_model.cpp"),
     "GltfFile": ("gltf_file", "examples/humanoit_viewer/gltf_file.cpp"),
     "GltfTools": ("gltf_file", "examples/humanoit_viewer/gltf_file.cpp"),
     "PagedImageSet": ("paged_images", "examples/memory_management/paged_images.cpp"),
@@ -600,7 +594,6 @@ MODULE_DIRS = {
     "pbrt_scene": "examples/denoised_rtao",
     "rtxmg": "examples/rtxmg_demo",
     "rtxpt_renderer": "examples/rtxpt",
-    "obj_model": "examples/sakura_forest_ser",
     "gltf_file": "examples/humanoit_viewer",
     "paged_images": "examples/memory_management",
     "omm_bake": "examples/opacity_micromaps",

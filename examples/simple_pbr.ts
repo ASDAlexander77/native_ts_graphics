@@ -226,12 +226,11 @@ namespace SimplePbr {
             if (binaryFile.isNull()) {
                 return false;
             }
-            const loaded = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
-            if (loaded.isNull()) {
+            const mesh = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
+            if (!mesh) {
                 app.releaseObject(binaryFile.handle);
                 return false;
             }
-            const mesh = loaded;
             let ok = true;
             this.vertexStride = mesh.getVertexBufferStride(0);
             for (let i = 0; i < mesh.getVertexBufferCount(); i++) {
@@ -263,7 +262,6 @@ namespace SimplePbr {
                     this.partVertexOffsets.push(mesh.getSubsetVertexStart(subset));
                 }
             }
-            mesh.destroy();
             app.releaseObject(binaryFile.handle);
 
             const albedo = app.loadTexture(commandList, MEDIA_DIR + name + "_BaseColor.dds", 1);

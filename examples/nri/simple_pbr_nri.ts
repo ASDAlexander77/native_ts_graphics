@@ -8,7 +8,7 @@ import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, Nri
 namespace SimplePbrNri {
     // simple_pbr, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
     // and NVRHI: the same shaders (simple_pbr.hlsl's, simple_pbr_sky.hlsl's, simple_pbr_tonemap.hlsl's),
-    // the same SDKMESH reader (core/sdkmesh.cpp, in nri_interop), through the NRI calls
+    // the same SDKMESH reader (core/sdk_mesh.ts), through the NRI calls
     // core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui drawing the HUD's text into the HDR
     // scene as Donut's does. This example creates everything it runs, and does the rendering.
 
@@ -229,7 +229,7 @@ namespace SimplePbrNri {
                 return false;
             }
             const mesh = SdkMesh.load(file.getData(), file.getSize());
-            if (mesh.isNull()) {
+            if (!mesh) {
                 file.destroy();
                 return false;
             }
@@ -274,7 +274,6 @@ namespace SimplePbrNri {
                     this.partVertexOffsets.push(mesh.getSubsetVertexStart(subset));
                 }
             }
-            mesh.destroy();
             file.destroy();
 
             // DDS files: the albedo (BC1) as sRGB, as Donut's loadTexture(..., sRGB) loads it; the
