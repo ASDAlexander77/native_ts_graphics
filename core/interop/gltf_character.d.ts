@@ -30,6 +30,14 @@ enum GltfCharacterCount {
 // the 32-bit indices.
 @nodrops declare function Donut_GetGltfCharacterVertices(gltfCharacter: GltfCharacterHandle): Opaque;
 @nodrops declare function Donut_GetGltfCharacterIndices(gltfCharacter: GltfCharacterHandle): Opaque;
+// Of count vertices from first on, 25 floats each: position, normal, tangent (4), texture coordinates, color, weights (4),
+// shade (4) and thickness; and their 4 joints in the draw's skin.
+@nodrops declare function Donut_CopyGltfCharacterVertices(gltfCharacter: GltfCharacterHandle, first: int, count: int, floats: Ref<f32>, joints: Ref<int>): void;
+@nodrops declare function Donut_CopyGltfCharacterIndices(gltfCharacter: GltfCharacterHandle, first: int, count: int, dst: Ref<int>): void;
+// Before the uploads: adds a material, its values as Donut_CopyGltfCharacterMaterial has them, or a draw with another one's node
+// and skin, its vertices as Donut_CopyGltfCharacterVertices has them and its indices from 0. Which it is.
+@nodrops declare function Donut_AddGltfCharacterMaterial(gltfCharacter: GltfCharacterHandle, name: string, factors: Ref<f32>, state: Ref<int>): int;
+@nodrops declare function Donut_AddGltfCharacterDraw(gltfCharacter: GltfCharacterHandle, like: int, material: int, floats: Ref<f32>, joints: Ref<int>, vertexCount: int, indices: Ref<int>, indexCount: int): int;
 // Frees what only the upload to the GPU needs: the vertices, indices and texels (their counts are 0 then).
 @nodrops declare function Donut_ReleaseGltfCharacterUploads(gltfCharacter: GltfCharacterHandle): void;
 // Expressions: the morph targets, meshes sharing those of the same name. Their weights, a float each: the
@@ -125,7 +133,9 @@ enum GltfSkirtPart {
     // Of a point: how far it is outside each of the bones in the file.
     Gaps = 6,
     // The first of the file's vertices that are a skirt's, and how many follow.
-    Ranges = 7
+    Ranges = 7,
+    // Int: one of the file's vertices that are a skirt's.
+    Vertices = 8
 }
 
 // Finds the skirts of the clothes, before the vertices are uploaded: from then on those are where

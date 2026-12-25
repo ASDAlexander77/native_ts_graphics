@@ -145,11 +145,6 @@ namespace
     }
 }
 
-bool SkirtCloth::IsTrunkOrLeg(const std::string& name)
-{
-    return BoneOf(name) >= 0;
-}
-
 bool SkirtCloth::Build(const std::vector<ClothPart>& parts, const std::vector<ClothJoint>& joints)
 {
     static constexpr const char* NAMES[8][2] = { { "Hips", "pelvis" }, { "Spine", "spine_01" }, { "Spine1", "spine_03" },
@@ -164,7 +159,7 @@ bool SkirtCloth::Build(const std::vector<ClothPart>& parts, const std::vector<Cl
     if (ends[3] < 0 || ends[6] < 0 || ends[7] < 0)
         return false;
     const Vec thigh = (joints[size_t(found[4])].place + joints[size_t(found[5])].place) * 0.5f;
-    const float hip = m_hip = thigh[1];
+    const float hip = thigh[1];
 
     // The garments' places, the pieces they are joined to, and the skirts among those.
     struct Sheet
@@ -250,16 +245,22 @@ bool SkirtCloth::Build(const std::vector<ClothPart>& parts, const std::vector<Cl
     bool any = false;
     for (Sheet& sheet : sheets)
     {
-        // Ahead of and behind where the legs meet: trousers have nothing there.
+        // Goes from side to side ahead of and behind where the legs meet: trousers have nothing there, or, if they're tight and the
+        // legs touch, a surface for each leg. Loose ones, as pyjamas, may meet lower, so what's long is looked at lower.
+        const bool isLong = sheet.low < hip - 0.3f;
+        const float from = isLong ? -0.17f : -0.1f;
+        const float to = isLong ? -0.3f : -0.2f;
         bool ahead = false;
         bool behind = false;
         for (const int i : sheet.spots)
         {
             const Vec d = spots[size_t(i)].position - thigh;
-            if (d[1] > -0.1f || d[1] < -0.2f || std::abs(d[0]) > 0.02f)
+            if (d[1] > from || d[1] < to || d[0] > 0)
                 continue;
-            ahead = ahead || d[2] > 0.05f;
-            behind = behind || d[2] < -0.05f;
+            const bool crosses = std::any_of(neighbors[size_t(i)].begin(), neighbors[size_t(i)].end(),
+                [&](int n) { return spots[size_t(n)].position[0] > thigh[0]; });
+            ahead = ahead || (crosses && d[2] > 0.05f);
+            behind = behind || (crosses && d[2] < -0.05f);
         }
         sheet.skirt = ahead && behind && sheet.high > hip - 0.12f && sheet.low > joints[size_t(ends[6])].place[1];
         any = any || sheet.skirt;
@@ -674,23 +675,6 @@ bool SkirtCloth::Build(const std::vector<ClothPart>& parts, const std::vector<Cl
             m_gaps.push_back(r.beside && r.radius > 0 ? r.out - r.radius : 1.f);
         }
     return true;
-}
-
-float SkirtCloth::Room(const std::array<float, 3>& place, const std::array<float, 3>& normal) const
-{
-    constexpr float MOST = 0.02f;
-    constexpr float BESIDE = 0.009f;
-    float room = MOST;
-    for (const Spot& spot : m_spots)
-    {
-        const Vec d = spot.position - place;
-        if (std::abs(d[0]) > MOST || std::abs(d[1]) > MOST || std::abs(d[2]) > MOST)
-            continue;
-        const float along = Dot(d, normal);
-        if (along > -0.004f && along < room && Dot(d, d) - along * along < BESIDE * BESIDE)
-            room = std::max(along, 0.f);
-    }
-    return room;
 }
 
 void SkirtCloth::Targets(const float* palette, float* dst) const
