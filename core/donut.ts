@@ -633,7 +633,7 @@ export class App {
         return Donut_GetRendererString(this.handle);
     }
 
-    // The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. examples/memory_management/paged_images.cpp).
+    // The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. examples/memory_management/paging_device.cpp).
     getNvrhiDevice(): Opaque {
         return Donut_GetNvrhiDevice(this.handle);
     }
