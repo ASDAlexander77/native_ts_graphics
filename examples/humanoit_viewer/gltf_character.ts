@@ -215,6 +215,12 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterSkin(this.handle, skin, joints, inverseBind);
     }
 
+    // Adds skeleton movements to the character's animations, fitted to its skeleton, by the files' names: of a binary .fbx file
+    // with Mixamo's skeleton, or of all in a folder or a .zip archive. How many; why others can't be used is logged.
+    addMotions(path: string): int {
+        return Donut_AddGltfCharacterMotions(this.handle, path);
+    }
+
     getAnimationName(animation: int): string {
         return Donut_GetGltfCharacterAnimationName(this.handle, animation);
     }

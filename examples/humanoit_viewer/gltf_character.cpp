@@ -36,6 +36,7 @@
 #include <donut/core/log.h>
 
 #include "../../core/donut_api.h"
+#include "fbx_motion.h"
 
 namespace
 {
@@ -772,6 +773,33 @@ struct GltfCharacter
     // palette.
     static constexpr int TORSO_WIDTH = 96;
     static constexpr int TORSO_HEIGHT = 80;
+    // Adds the movements of FBX files (fbx_motion.h) to the clips: how many.
+    int AddMotions(const char* path)
+    {
+        std::filesystem::path place = std::filesystem::u8path(path);
+        if (place.is_relative() && !std::filesystem::exists(place))
+            place = ModuleDirectory() / place;
+        std::vector<std::string> problems;
+        const std::vector<MotionClip> clips = LoadMotions(place.string(), { nodeNames, nodeParents, nodeOrder, nodeTransforms }, problems);
+        for (const std::string& problem : problems)
+            donut::log::warning("GltfCharacter: cannot use the movement %s", problem.c_str());
+        for (const MotionClip& clip : clips)
+        {
+            CharacterAnimation animation;
+            animation.name = clip.name;
+            animation.duration = clip.times.back();
+            const int firstTime = int(keys.size());
+            keys.insert(keys.end(), clip.times.begin(), clip.times.end());
+            for (const MotionTrack& track : clip.tracks)
+            {
+                animation.channels.push_back({ track.node, track.rotates ? 1 : 0, 0, int(clip.times.size()), firstTime, int(keys.size()) });
+                keys.insert(keys.end(), track.values.begin(), track.values.end());
+            }
+            animations.push_back(std::move(animation));
+        }
+        return int(clips.size());
+    }
+
     // The least of plane's (x, y, z, offset) values over a foot's sole and what it wears: the vertices near the floor, to the
     // character's left (0) or right (1).
     double SoleHeight(const float* palette, int side, const float* plane) const
@@ -2414,6 +2442,11 @@ extern "C"
     {
         auto character = std::make_unique<GltfCharacter>();
         return character->Load(path) ? character.release() : nullptr;
+    }
+
+    DONUT_API int Donut_AddGltfCharacterMotions(GltfCharacter* gltfCharacter, const char* path)
+    {
+        return gltfCharacter->AddMotions(path);
     }
 
     DONUT_API void Donut_DestroyGltfCharacter(GltfCharacter* gltfCharacter)
