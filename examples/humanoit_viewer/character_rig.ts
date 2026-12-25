@@ -5,7 +5,8 @@
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-import { GltfCharacter } from "./gltf_character";
+import { GltfCharacter, GltfCharacterCount } from "./gltf_character";
+import { GltfTools } from "./gltf_file";
 import { SolePoints } from "./body_measures";
 import { BodyPose, PoseId } from "./body_pose";
 import { IdleMotion } from "./idle_motion";
@@ -349,7 +350,7 @@ export class CharacterRig {
         for (const v of this.rest) {
             skeleton.transforms.push(v);
         }
-        const clips = loadMotions(GltfCharacter.findFile(path), skeleton);
+        const clips = loadMotions(GltfTools.findPath(path), skeleton);
         for (const clip of clips) {
             const first: int = this.keys.length;
             for (const v of clip.keys) {

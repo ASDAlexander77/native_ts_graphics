@@ -5,7 +5,7 @@
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-import { GltfCharacter } from "./gltf_character";
+import { GltfCharacter, GltfCharacterCount } from "./gltf_character";
 import { EyeMotion } from "./character_eyes";
 import { Eyelids } from "./eyelids";
 import { Routine, accent, accentStrength } from "./idle_routines";
@@ -95,15 +95,16 @@ export class CharacterFace {
     vertexCount: int;
     lids: Eyelids = new Eyelids();
 
-    private character: GltfCharacter;
+    private character: Shared<GltfCharacter>;
     private rest: number[];
     private eased: number[];
     private weights: f32[];
     private eyes: EyeShapes[];
     private motion: EyeMotion;
 
-    constructor(character: GltfCharacter) {
-        this.character = character;
+    constructor(shared: Shared<GltfCharacter>) {
+        this.character = shared;
+        const character = shared.value;
         this.names = [];
         this.targets = [];
         this.rest = [];
@@ -209,7 +210,7 @@ export class CharacterFace {
             this.weights[i] = 0.0;
         }
         if (animation >= 0) {
-            this.character.sampleExpressions(animation, clipSeconds, Ref(this.weights[0]));
+            this.character.value.sampleExpressions(animation, clipSeconds, Ref(this.weights[0]));
         }
         const step = atOnce ? 1.0 : 1.0 - Math.exp(-seconds / EASE_SECONDS);
         for (let i = 0; i < count; i++) {
@@ -234,7 +235,7 @@ export class CharacterFace {
                 this.moveEye(i);
             }
         }
-        return this.character.blendExpressions(Ref(this.weights[0]));
+        return this.character.value.blendExpressions(Ref(this.weights[0]));
     }
 
     // How much wider than the eyes' colors have them the pupils are, in shares of the iris.
@@ -291,11 +292,11 @@ export class CharacterFace {
 
     // The left (0) or right (1) eye as it's turned and its lids are (Eyelids.copy).
     copyEye(eye: int, dst: f32[]) {
-        this.lids.copy(this.character, eye, dst);
+        this.lids.copy(this.character.value, eye, dst);
     }
 
     // What the expressions add to the vertices from firstVertex on, 24 bytes each.
     morphs(): Opaque {
-        return this.character.getMorphs(this.firstVertex);
+        return this.character.value.getMorphs(this.firstVertex);
     }
 }

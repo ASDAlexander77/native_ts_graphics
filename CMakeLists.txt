@@ -974,7 +974,7 @@ endif()
 # the pinned Agility SDK, not the preview: Vulkan only), and (Windows) the video player.
 set(JIT_MODULE_SOURCES
     examples/sakura_forest_ser/obj_model.cpp
-    examples/humanoit_viewer/gltf_character.cpp
+    examples/humanoit_viewer/gltf_file.cpp
     core/sdkmesh.cpp
     core/meshlet_model.cpp
     core/directx_collision.cpp
@@ -6167,7 +6167,7 @@ if (HUMANOIT_RTXCR)
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer/dxil
         SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer/spirv
     )
-    set_source_files_properties(examples/humanoit_viewer/gltf_character.cpp PROPERTIES COMPILE_DEFINITIONS HUMANOIT_WITH_RTXCR)
+    set_source_files_properties(examples/humanoit_viewer/gltf_file.cpp PROPERTIES COMPILE_DEFINITIONS HUMANOIT_WITH_RTXCR)
 endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
     examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/idle_routines.ts examples/humanoit_viewer/light_moods.ts
@@ -6193,7 +6193,9 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/face_chart.ts
     examples/humanoit_viewer/skirt_cloth.ts
     examples/humanoit_viewer/under_skirt.ts
-    examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
+    examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_textures.ts
+    examples/humanoit_viewer/gltf_expressions.ts
+    examples/humanoit_viewer/json_tree.ts examples/humanoit_viewer/gltf_file.ts examples/humanoit_viewer/gltf_file.cpp
     examples/humanoit_viewer/fbx_file.ts examples/humanoit_viewer/fbx_motion.ts examples/humanoit_viewer/motion_fit.ts
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 if (HUMANOIT_RTXCR)
@@ -6210,6 +6212,13 @@ add_tslang_example_test(humanoit_viewer SUFFIX expression ARGS --scene ${HUMANOI
     -litMin 49 -litMax 51)
 add_tslang_example_test(humanoit_viewer SUFFIX expression_clip ARGS --scene ${HUMANOIT_MORPH_BALL} -time 1.5
     -litMin 54 -litMax 56)
+# A file that isn't there: it says so and ends.
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
+    add_test(NAME humanoit_viewer.no_file.vk COMMAND $<TARGET_FILE:humanoit_viewer> -vk -test --scene no_such_character.gltf
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(humanoit_viewer.no_file.vk PROPERTIES LABELS vk TIMEOUT 120
+        PASS_REGULAR_EXPRESSION "Cannot load the character no_such_character.gltf")
+endif()
 # Eyes that follow the cursor: the ball's stretch and flatten it.
 add_tslang_example_test(humanoit_viewer SUFFIX eyes_up ARGS --scene ${HUMANOIT_MORPH_BALL} -eyes cursor -cursor 0.5,0
     -litMin 56 -litMax 58)

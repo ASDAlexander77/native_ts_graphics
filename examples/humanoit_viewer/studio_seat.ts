@@ -8,7 +8,7 @@ export const SEAT_ROUGHNESS = 0.87;
 // How high the hips are over the floor where the sofa has its own size.
 const HIP_HEIGHT = 0.537;
 const TURNED = 0.11;
-// gltf_character.cpp's vertex: position, normal, tangent, texture coordinates, color, joints, weights, shade, thickness.
+// gltf_character.ts' vertex: position, normal, tangent, texture coordinates, color, joints, weights, shade, thickness.
 const VERTEX_FLOATS = 27;
 const NORMAL = 3;
 const COLOR = 12;
