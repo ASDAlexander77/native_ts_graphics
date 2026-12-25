@@ -2,7 +2,9 @@
 Humanoit's material for eyes behind a dark sheet of its skin with an opening before each, which the morph targets
 "eyeBlinkLeft" and "eyeBlinkRight" close. And makeup_face.gltf, its test of the makeup: the same with a sheet
 below them that "jawOpen" tears along a mouth. And fold_face.gltf, its test of what expressions do to the skin: a lighter one
-whose other expressions move nothing.
+whose other expressions move nothing. And relief_eyes.gltf and creator_eyes.gltf, lidded_eyes.gltf with the irises as
+Humanoit's newer exports have them: their relief a normal map, their size, depth and wetness in glTF's extensions; the
+second as those with Epic's irises.
 
     python tools/generate_lidded_eyes.py
 """
@@ -12,6 +14,7 @@ import json
 import math
 import os
 import struct
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EYE_X, EYE_Y, EYE_Z, RADIUS = 0.032, 1.57, 0.1, 0.0131
@@ -113,7 +116,56 @@ def material(name, color):
     return {"name": name, "pbrMetallicRoughness": {"baseColorFactor": [color] * 3 + [1], "metallicFactor": 0}}
 
 
-def write(name, skin, face, still=()):
+def png(size, texel):
+    """A square image of RGB texels, 0 to 1 at the texels' middles."""
+    rows = bytearray()
+    for y in range(size):
+        rows.append(0)
+        for x in range(size):
+            rows += bytes(max(0, min(255, int(255 * c + 0.5))) for c in texel(x, y))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
+
+
+def relief_eye(ior):
+    """The eyes' material, its images, and the views of those: a gray iris of 7.4 mm whose fibers are only relief."""
+    size, radius = 256, 7.4
+
+    def place(x, y, n):
+        return ((x + 0.5) / n - 0.5) * 26.18, ((y + 0.5) / n - 0.5) * 26.18 + 1.18
+
+    def height(x, y):
+        u, v = place(x, y, size)
+        r = math.hypot(u, v) / radius
+        return 0.5 * math.sin(44 * math.atan2(v, u)) * max(0, 1 - ((r - 0.6) / 0.4) ** 4)
+
+    def normal(x, y):
+        n = (height(x - 1, y) - height(x + 1, y), height(x, y - 1) - height(x, y + 1), 1)
+        return [0.5 + 0.5 * c / math.hypot(*n) for c in n]
+
+    def mask(x, y):
+        u, v = place(x, y, 64)
+        return 0, max(0, 1 - (u * u + v * v) / radius ** 2), 0
+
+    images = [png(size, lambda x, y: (0.6, 0.6, 0.6)), png(size, normal), png(64, mask)]
+    return images, {
+        "name": "Cornea and iris",
+        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0, "roughnessFactor": 0.35},
+        "normalTexture": {"index": 1, "scale": 0.32},
+        "extensions": {
+            "KHR_materials_clearcoat": {"clearcoatFactor": 0.89, "clearcoatRoughnessFactor": 0.06},
+            "KHR_materials_ior": {"ior": ior},
+            "KHR_materials_transmission": {"transmissionFactor": 0.12, "transmissionTexture": {"index": 2}},
+            "KHR_materials_volume": {"thicknessFactor": 0.00415, "thicknessTexture": {"index": 2}},
+        },
+    }
+
+
+def write(name, skin, face, still=(), ior=0):
     del buffer[:], views[:], accessors[:]
     lids = sheet()
     if still:
@@ -131,18 +183,24 @@ def write(name, skin, face, still=()):
     if face:
         meshes.append({"primitives": [mouth()], "weights": [0], "extras": {"targetNames": ["jawOpen"]}})
         nodes.append({"mesh": 3, "name": "Mouth"})
+    images, eye = relief_eye(ior) if ior else ([], material("Cornea and iris", 0.7))
+    images = [{"mimeType": "image/png", "bufferView": view(image)} for image in images]
     gltf = {
         "asset": {"version": "2.0", "generator": "tools/generate_lidded_eyes.py"},
         "scene": 0,
         "scenes": [{"nodes": list(range(len(nodes)))}],
         "nodes": nodes,
-        "materials": [material("Character surface", skin), material("Cornea and iris", 0.7)],
+        "materials": [material("Character surface", skin), eye],
         "meshes": meshes,
         "accessors": accessors,
         "bufferViews": views,
         "buffers": [{"byteLength": len(buffer),
                      "uri": "data:application/octet-stream;base64," + base64.b64encode(buffer).decode()}],
     }
+    if images:
+        gltf["images"] = images
+        gltf["textures"] = [{"source": i} for i in range(len(images))]
+        gltf["extensionsUsed"] = list(eye["extensions"])
     path = os.path.join(ROOT, "examples", "humanoit_viewer", "test_data", name)
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         json.dump(gltf, file, indent=1)
@@ -152,3 +210,5 @@ def write(name, skin, face, still=()):
 write("lidded_eyes.gltf", 0.01, False)
 write("makeup_face.gltf", 0.05, True)
 write("fold_face.gltf", 0.4, True, ("browInnerUp", "mouthSmileLeft", "mouthSmileRight", "eyeSquintLeft", "eyeSquintRight"))
+write("relief_eyes.gltf", 0.01, False, ior=1.336)
+write("creator_eyes.gltf", 0.01, False, ior=1.41)

@@ -62,6 +62,8 @@ export class EyeMotion {
     // How far the lids are closed, and how far the lower lid and the cheek gather with them.
     blink = 0.0;
     squeeze = 0.0;
+    // How much of the iris the pupils open over, which is never still and wider at a glance to the side.
+    pupil = 0.0;
 
     // Where to look and when to blink are decided apart.
     private aim: RandomStream;
@@ -160,6 +162,7 @@ export class EyeMotion {
         this.microY *= fade;
         this.x = this.gazeX + this.microX + 0.0037 * Math.sin(t * 3.2 + this.phase) + 0.0022 * Math.sin(6.7 * t);
         this.y = this.gazeY + this.microY + 0.0031 * Math.sin(t * 4.7) + 0.002 * Math.cos(t * 2.3 + this.phase);
+        this.pupil = 0.011 * Math.sin(2.35 * t + this.phase) + 0.005 * Math.sin(4.85 * t) + 0.008 * saturate(Math.abs(this.gazeX) * 3.0);
     }
 
     private moveLids(dt: number) {

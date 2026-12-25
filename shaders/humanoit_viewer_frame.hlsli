@@ -82,6 +82,7 @@ cbuffer c_Frame : register(b0)
     float4 g_HairDye;
     float4 g_HairRoot;
     float4 g_BrowDye;
+    float4 g_EyeLife;        // how much wider the pupils are, in shares of the iris; y: 1 if the irises have another color
 };
 
 // The other color of the hair arc metres from the scalp: every lock (id) has grown out a little differently, and with seed, 0

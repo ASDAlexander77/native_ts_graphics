@@ -6203,6 +6203,14 @@ add_tslang_example_test(humanoit_viewer SUFFIX eyes_brown ARGS --scene ${HUMANOI
     -skinDetail 0 -eyeColor 3 -litMin 3.5 -litMax 4.0 -paintMin 0.05 -paintMax 0.11 -reliefMin 2.1 -reliefMax 2.6)
 add_tslang_example_test(humanoit_viewer SUFFIX eyes_gray ARGS --scene ${HUMANOIT_LIDDED_EYES} -yaw 0 -pitch 0 -eyes still
     -skinDetail 0 -eyeColor 12 -litMin 3.5 -litMax 4.0 -paintMin 0 -paintMax 0.035 -reliefMin 2.2 -reliefMax 2.8)
+# Irises as newer exports have them, a normal map for their relief, and gray but for that (0.9% without it); and as the ones with
+# Epic's irises do.
+add_tslang_example_test(humanoit_viewer SUFFIX eye_relief ARGS -yaw 0 -pitch 0 -eyes still -skinDetail 0
+    --scene ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/relief_eyes.gltf
+    -litMin 5.8 -litMax 6.3 -reliefMin 1.7 -reliefMax 1.99)
+add_tslang_example_test(humanoit_viewer SUFFIX creator_eyes ARGS -yaw 0 -pitch 0 -eyes still -skinDetail 0
+    --scene ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/creator_eyes.gltf
+    -litMin 5.7 -litMax 6.2 -reliefMin 1.99 -reliefMax 2.25)
 # The drawn head, on a generated body (tools/generate_drawn_body.py) held turned by a clip: it covers less of the frame
 # than the body's own.
 set(HUMANOIT_DRAWN_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/drawn_body.gltf)

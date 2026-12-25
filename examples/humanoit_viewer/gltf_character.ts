@@ -165,10 +165,11 @@ export class GltfCharacter {
         return Donut_PlaceGltfCharacterMakeup(this.handle, tone);
     }
 
-    // Materials, one more than the file's: the last is for primitives without one. 34 floats into factors
+    // Materials, one more than the file's: the last is for primitives without one. 38 floats into factors
     // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
     // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v
-    // + [2], v' = [3] u + [4] v + [5]), 6 ints
+    // + [2], v' = [3] u + [4] v + [5]; then of an eye the iris' radius in millimetres of Humanoit's, the depth before
+    // it and the wetness, 0 to 1, and how its relief was exported: 0 as alpha, 1 a normal map, 2 one of Epic's), 6 ints
     // into state (alpha mode: 0 opaque, 1 mask, 2 blend; double sided; the base color, metallic-roughness,
     // normal and anisotropy textures, -1 for none).
     getMaterialName(material: int): string {
