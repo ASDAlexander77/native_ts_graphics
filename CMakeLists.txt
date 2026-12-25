@@ -978,7 +978,7 @@ set(JIT_MODULE_SOURCES
     core/basis_transcoder.cpp
     examples/fast_block_compress/fast_block_compress.cpp
     examples/fast_block_compress/fbc_cpu.cpp
-    examples/memory_management/paged_images.cpp
+    examples/memory_management/paging_device.cpp
     examples/opacity_micromaps/omm_bake.cpp
     core/ptlas.cpp
     core/clas.cpp
@@ -5952,7 +5952,7 @@ endif()
 # 4096 x 4096 generated checkerboards) streamed into video memory a mip level at a time under the
 # process's DXGI budget: reserved textures, each level backed by heaps of its own, mapped and filled
 # on a copy queue by a paging thread that makes them resident again (MakeResident) or evicts them
-# (Evict) by priority (examples/memory_management/paged_images.cpp). D3D12 only. TileGrid.dds comes from
+# (Evict) by priority (examples/memory_management/paged_images.ts). D3D12 only. TileGrid.dds comes from
 # DIRECTX_GRAPHICS_SAMPLES_DIR (without it, only the generated images). The tests: everything paged
 # in under the kernel's budget (a 16 GB card's), paging under a 512 MB override, and trimming to it
 # once everything is in.
@@ -5964,7 +5964,8 @@ if (NVRHI_WITH_DX12)
         SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/memory_management.hlsl
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/memory_management/dxil
     )
-    add_tslang_example(memory_management examples/memory_management/paged_images.ts examples/memory_management/paged_images.cpp MEDIA fonts)
+    add_tslang_example(memory_management examples/memory_management/paged_images.ts
+        examples/memory_management/paging_device.ts examples/memory_management/paging_device.cpp core/model_bytes.ts MEDIA fonts)
     add_dxgs_media(memory_management memory_management TechniqueDemos/D3D12MemoryManagement/src/TileGrid.dds)
     add_tslang_example_test(memory_management APIS dx12)
     add_tslang_example_test(memory_management SUFFIX budget APIS dx12 ARGS -budget 512)

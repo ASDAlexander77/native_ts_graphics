@@ -3771,7 +3771,7 @@ extern "C"
         return app->deviceManager->GetRendererString();
     }
 
-    // The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. examples/memory_management/paged_images.cpp).
+    // The app's nvrhi::IDevice, for code that works with NVRHI directly (e.g. examples/memory_management/paging_device.cpp).
     DONUT_API void* Donut_GetNvrhiDevice(App* app)
     {
         return app->device();

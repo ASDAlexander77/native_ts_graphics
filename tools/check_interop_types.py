@@ -152,7 +152,7 @@ HANDLES = {
     "PushDescriptorPipeline": "PushDescriptorPipelineHandle",
     "DescriptorBuffer": "DescriptorBufferHandle",
     "DescriptorBufferPipeline": "DescriptorBufferPipelineHandle",
-    "PagedImageSet": "PagedImageSetHandle",
+    "PagingDevice": "PagingDeviceHandle",
     "OmmBaker": "OmmBakerHandle",
     "Ptlas": "PtlasHandle",
     "Clas": "ClasHandle",
@@ -185,7 +185,7 @@ RAW_MEMORY = {
     ("Donut_GetNvrhiDevice", "*"),
     # An nvrhi::IMessageCallback implemented in tslang (core/nvrhi.ts), handed to NVRHI.
     ("Donut_SetNvrhiMessageCallback", "callback"),
-    ("Donut_InitPagedImageSet", "device"),
+    ("Donut_CreatePagingDevice", "device"),
     ("Donut_CreateOmmBaker", "device"),
     ("Donut_CreatePtlas", "device"),
     ("Donut_CreateClas", "device"),

@@ -150,13 +150,13 @@ namespace MemoryManagement {
     // whose levels are backed by heaps of their own, mapped and filled on a copy queue, made
     // resident again or evicted by priority (the level visible at the camera's zoom, then the one
     // above it and the visible ones of images near the view, then everything round-robin), each
-    // drawn from its most detailed level resident (examples/memory_management/paged_images.cpp). The UI: mip overlays
+    // drawn from its most detailed level resident (examples/memory_management/paged_images.ts). The UI: mip overlays
     // (m), statistics with a memory graph (s), budget overrides in 128 MB steps (+/-), a detached
     // paging camera (d) and which camera the mouse moves (c), v-sync (v). D3D12 only (residency is
     // D3D12's: MakeResident / Evict).
     class MemoryManagementPass {
         private app: App;
-        private images: PagedImageSet;
+        readonly images: PagedImageSet;
         private imageCount: int;
         private bounds: number[][];
         private mipCounts: int[];
@@ -784,10 +784,9 @@ namespace MemoryManagement {
         }
         console.log(`Renderer: ${app.getRendererString()}`);
 
-        const images = PagedImageSet.create();
-        if (images.init(app.getNvrhiDevice(), TILE_GRID_PATH, MAX_GENERATED_IMAGES) == 0 || images.getCount() == 0) {
+        const images = PagedImageSet.create(app, TILE_GRID_PATH, MAX_GENERATED_IMAGES);
+        if (!images) {
             console.log("Cannot create the paged images (tiled resources on D3D12)");
-            images.destroy();
             app.destroy();
             return 1;
         }
@@ -805,14 +804,14 @@ namespace MemoryManagement {
             sample.delayedBudgetFrame = args.budgetFrame;
         }
         if (!sample.init()) {
-            images.destroy();
+            sample.images.destroy();
             app.destroy();
             return 1;
         }
         const gui = new UserInterface(sample, app);
         if (!gui.init()) {
             console.log("Cannot initialize the user interface");
-            images.destroy();
+            sample.images.destroy();
             app.destroy();
             return 1;
         }
@@ -822,9 +821,9 @@ namespace MemoryManagement {
         app.run();
         let result = 0;
         if (args.test) {
-            result =app.finishTest(checkResult(app, images, budgetOverride));
+            result = app.finishTest(checkResult(app, sample.images, budgetOverride));
         }
-        images.destroy();
+        sample.images.destroy();
         app.destroy();
         return result;
     }
