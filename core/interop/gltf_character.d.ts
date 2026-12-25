@@ -36,6 +36,8 @@ enum GltfCharacterCount {
 @nodrops declare function Donut_CopyGltfCharacterIndices(gltfCharacter: GltfCharacterHandle, first: int, count: int, dst: Ref<int>): void;
 // Before the uploads: has a vertex go with one joint of its draw's skin.
 @nodrops declare function Donut_SetGltfCharacterVertexJoint(gltfCharacter: GltfCharacterHandle, vertex: int, joint: int): void;
+// Before the uploads: has count vertices from first on have the shade of Donut_CopyGltfCharacterVertices, 4 floats each.
+@nodrops declare function Donut_SetGltfCharacterVertexShades(gltfCharacter: GltfCharacterHandle, first: int, count: int, shades: Ref<f32>): void;
 // Before the uploads: adds a material, its values as Donut_CopyGltfCharacterMaterial has them, or a draw with another one's node
 // and skin, its vertices as Donut_CopyGltfCharacterVertices has them and its indices from 0. Which it is.
 @nodrops declare function Donut_AddGltfCharacterMaterial(gltfCharacter: GltfCharacterHandle, name: string, factors: Ref<f32>, state: Ref<int>): int;
@@ -47,12 +49,17 @@ enum GltfCharacterCount {
 @nodrops declare function Donut_GetGltfCharacterExpressionName(gltfCharacter: GltfCharacterHandle, expression: int): string;
 @nodrops declare function Donut_CopyGltfCharacterExpressionWeights(gltfCharacter: GltfCharacterHandle, weights: Ref<f32>): void;
 @nodrops declare function Donut_SampleGltfCharacterExpressions(gltfCharacter: GltfCharacterHandle, animation: int, time: number, weights: Ref<f32>): void;
+// The vertices an expression moves, and what it adds to their positions and normals, 6 floats each.
+@nodrops declare function Donut_GetGltfCharacterExpressionDeltaCount(gltfCharacter: GltfCharacterHandle, expression: int): int;
+@nodrops declare function Donut_CopyGltfCharacterExpressionDeltas(gltfCharacter: GltfCharacterHandle, expression: int, vertices: Ref<int>, deltas: Ref<f32>): void;
 // Blends the expressions by their weights; false if they are the last blend's (at first all 0).
 @nodrops declare function Donut_BlendGltfCharacterExpressions(gltfCharacter: GltfCharacterHandle, weights: Ref<f32>): boolean;
 // 2 ints into dst: the first vertex any expression moves, and how many there are from it to the last.
 @nodrops declare function Donut_CopyGltfCharacterMorphRange(gltfCharacter: GltfCharacterHandle, dst: Ref<int>): void;
 // What the blend adds to the vertices from firstVertex on, 24 bytes each: position and normal (float3).
 @nodrops declare function Donut_GetGltfCharacterMorphs(gltfCharacter: GltfCharacterHandle, firstVertex: int): Opaque;
+// The same of one vertex, 6 floats.
+@nodrops declare function Donut_CopyGltfCharacterMorph(gltfCharacter: GltfCharacterHandle, vertex: int, dst: Ref<f32>): void;
 // 6 ints into dst (Ref of an int array element): node, skin (-1 for none), material, first index, index
 // count, base vertex.
 @nodrops declare function Donut_CopyGltfCharacterDraw(gltfCharacter: GltfCharacterHandle, draw: int, dst: Ref<int>): void;
@@ -88,15 +95,6 @@ declare function Donut_HasRtxcrHair(): int;
 // The least of a plane's values (x, y, z and an offset, 4 floats) over the soles of the left (0) or right (1) foot and what it
 // wears, skinned by palette, where the skins' matrices follow each other; 0 if there are none.
 @nodrops declare function Donut_GetGltfCharacterSoleHeight(gltfCharacter: GltfCharacterHandle, palette: Ref<f32>, side: int, plane: Ref<f32>): number;
-// Finds the lids around an eye from the draws of its ball and of the skin, before the uploads are released: false if it
-// can't. Then as the last blend has them, in the model's own pose, 78 floats of the left (0) or right (1) eye: the axes that turn
-// with the ball (9), the inner corner's |x|, how far the outer one is and a millimetre of Humanoit's (0: no eye found),
-// and the heights of the upper and lower lid at 33 places from corner to corner.
-@nodrops declare function Donut_FindGltfCharacterEye(gltfCharacter: GltfCharacterHandle, eyeDraw: int, skinDraw: int): boolean;
-@nodrops declare function Donut_CopyGltfCharacterEye(gltfCharacter: GltfCharacterHandle, eye: int, dst: Ref<f32>): void;
-// Before the vertices are uploaded: finds where on the chart of makeup.ts the skin's points are, and the forehead's linear
-// color (3 floats) into tone. False if the character has no eyes with lids to find them by.
-@nodrops declare function Donut_PlaceGltfCharacterMakeup(gltfCharacter: GltfCharacterHandle, tone: Ref<f32>): boolean;
 // Materials, one more than the file's: the last is for primitives without one. 38 floats into factors
 // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
 // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v
@@ -110,6 +108,8 @@ declare function Donut_HasRtxcrHair(): int;
 // rows unpadded.
 @nodrops declare function Donut_CopyGltfCharacterTexture(gltfCharacter: GltfCharacterHandle, texture: int, dst: Ref<int>): void;
 @nodrops declare function Donut_GetGltfCharacterTextureLevel(gltfCharacter: GltfCharacterHandle, texture: int, level: int): Opaque;
+// A texel of the first level, before the uploads are released: red, and green and blue a byte and two higher.
+@nodrops declare function Donut_GetGltfCharacterTexel(gltfCharacter: GltfCharacterHandle, texture: int, x: int, y: int): int;
 @nodrops declare function Donut_GetGltfCharacterNodeName(gltfCharacter: GltfCharacterHandle, node: int): string;
 // Per node: its parent (-1 for none); the nodes with parents before children; 10 floats each of
 // translation, rotation (x, y, z, w) and scale.

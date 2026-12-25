@@ -64,6 +64,11 @@ export class GltfCharacter {
         Donut_SetGltfCharacterVertexJoint(this.handle, vertex, joint);
     }
 
+    // Before the uploads: has count vertices from first on have the shade of copyVertices, 4 floats each.
+    setVertexShades(first: int, count: int, shades: Ref<f32>): void {
+        Donut_SetGltfCharacterVertexShades(this.handle, first, count, shades);
+    }
+
     // Before the uploads: adds a material, its values as copyMaterial has them, or a draw with another one's node and skin, its
     // vertices as copyVertices has them and its indices from 0. Which it is.
     addMaterial(name: string, factors: Ref<f32>, state: Ref<int>): int {
@@ -93,6 +98,15 @@ export class GltfCharacter {
         Donut_SampleGltfCharacterExpressions(this.handle, animation, time, weights);
     }
 
+    // The vertices an expression moves, and what it adds to their positions and normals, 6 floats each.
+    getExpressionDeltaCount(expression: int): int {
+        return Donut_GetGltfCharacterExpressionDeltaCount(this.handle, expression);
+    }
+
+    copyExpressionDeltas(expression: int, vertices: Ref<int>, deltas: Ref<f32>): void {
+        Donut_CopyGltfCharacterExpressionDeltas(this.handle, expression, vertices, deltas);
+    }
+
     // Blends the expressions by their weights; false if they are the last blend's (at first all 0).
     blendExpressions(weights: Ref<f32>): boolean {
         return Donut_BlendGltfCharacterExpressions(this.handle, weights);
@@ -106,6 +120,11 @@ export class GltfCharacter {
     // What the blend adds to the vertices from firstVertex on, 24 bytes each: position and normal (float3).
     getMorphs(firstVertex: int): Opaque {
         return Donut_GetGltfCharacterMorphs(this.handle, firstVertex);
+    }
+
+    // The same of one vertex, 6 floats.
+    copyMorph(vertex: int, dst: Ref<f32>): void {
+        Donut_CopyGltfCharacterMorph(this.handle, vertex, dst);
     }
 
     // 6 ints into dst (Ref of an int array element): node, skin (-1 for none), material, first index, index
@@ -177,25 +196,6 @@ export class GltfCharacter {
         return Donut_GetGltfCharacterSoleHeight(this.handle, palette, side, plane);
     }
 
-    // Finds the lids around an eye from the draws of its ball and of the skin, before the uploads are released: false if
-    // it can't.
-    findEye(eyeDraw: int, skinDraw: int): boolean {
-        return Donut_FindGltfCharacterEye(this.handle, eyeDraw, skinDraw);
-    }
-
-    // The left (0) or right (1) eye as the last blend has it, in the model's own pose, 78 floats: the axes that turn with
-    // the ball (9), the inner corner's |x|, how far the outer one is and a millimetre of Humanoit's (0: no eye found),
-    // and the heights of the upper and lower lid at 33 places from corner to corner.
-    copyEye(eye: int, dst: Ref<f32>): void {
-        Donut_CopyGltfCharacterEye(this.handle, eye, dst);
-    }
-
-    // Before the vertices are uploaded: finds where on the chart of makeup.ts the skin's points are, and the forehead's linear
-    // color (3 floats) into tone. False if the character has no eyes with lids to find them by.
-    placeMakeup(tone: Ref<f32>): boolean {
-        return Donut_PlaceGltfCharacterMakeup(this.handle, tone);
-    }
-
     // Materials, one more than the file's: the last is for primitives without one. 38 floats into factors
     // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
     // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v
@@ -219,6 +219,11 @@ export class GltfCharacter {
 
     getTextureLevel(texture: int, level: int): Opaque {
         return Donut_GetGltfCharacterTextureLevel(this.handle, texture, level);
+    }
+
+    // A texel of the first level, before the uploads are released: red, and green and blue a byte and two higher.
+    getTexel(texture: int, x: int, y: int): int {
+        return Donut_GetGltfCharacterTexel(this.handle, texture, x, y);
     }
 
     getNodeName(node: int): string {

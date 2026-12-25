@@ -46,7 +46,7 @@ cbuffer c_Frame : register(b0)
     float4 g_HairGrid;
     float4 g_HairFinish;     // gloss, dark roots, light tips, and how much they shade each other
     float4 g_HairStyle;      // half a strand's width, color contrast, pixels a metre 1 m away is (always there), exposure
-    // The left and the right eye's, in the model's own pose (gltf_character.cpp's CopyEye): the axes that turned with it;
+    // The left and the right eye's, in the model's own pose (eyelids.ts): the axes that turned with it;
     // the lids' inner corner and how far the outer one is, and a millimetre of Humanoit's (0: not found); and the heights of
     // the upper and the lower lid at 33 places from corner to corner, two of them each.
     float4 g_EyeAxes[6];

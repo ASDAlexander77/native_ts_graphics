@@ -9,6 +9,7 @@
 import { BufferHandle, CommandList } from "../../core/donut";
 import { GltfCharacter } from "./gltf_character";
 import { CharacterMesh, FLOATS, NORMAL, PlaceTable, WEIGHTS, bodyPart, sortedOrder } from "./character_mesh";
+import { cross } from "./skeleton_math";
 import { floatZeros } from "./drawn_surface";
 
 // The points a place follows; a bone's floats: its origin and three axes, where it begins and ends along the first, and how far
@@ -119,10 +120,6 @@ function smooth(t: number): number {
 
 function rounded(value: number): number {
     return value < 0.0 ? -Math.floor(0.5 - value) : Math.floor(value + 0.5);
-}
-
-function cross(a: number[], b: number[]): number[] {
-    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 function dot(a: number[], b: number[]): number {

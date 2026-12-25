@@ -109,7 +109,7 @@ SkinRelief FindRelief(float3 rest, float2 chart, float2 uv, float visible)
     const float over = 1200 - onChart.y;
     const float rim = LipRim(side, over);
     const float reach = abs(over) / max(rim, 1);
-    // (gltf_character.cpp's PlaceMakeup has the rows closer together towards the line.)
+    // (face_chart.ts has the rows closer together towards the line.)
     const float across = pow(max(reach, 1e-5), 1 / 0.75) * (over > 0 ? 1 : -1);
     const float2 lipAt = float2(0.5 + 0.502 * side, 0.5 - 0.5 * clamp(across, -1, 1));
     const float2 lipX = ddx(lipAt), lipY = ddy(lipAt);

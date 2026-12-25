@@ -6177,6 +6177,8 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/hair_strands.ts examples/humanoit_viewer/hair_motion.ts
     examples/humanoit_viewer/skirt_motion.ts
     examples/humanoit_viewer/character_mesh.ts
+    examples/humanoit_viewer/eyelids.ts
+    examples/humanoit_viewer/face_chart.ts
     examples/humanoit_viewer/skirt_cloth.ts
     examples/humanoit_viewer/under_skirt.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
