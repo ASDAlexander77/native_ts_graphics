@@ -12,12 +12,19 @@
 import {
     aim, back, lengthOf, minus, placeOf, rotate, rotationOf, setRotation, TRANSFORM_FLOATS, turn, turnBy
 } from "./skeleton_math";
+import { Routine, stance } from "./idle_routines";
 
 // Seconds of a breath.
 const BREATH_SECONDS = 4.2;
 // How far the hips go to a side, and down with it, in shares of a leg's length.
 const SHIFT = 0.021;
 const DROP = 0.003;
+// In a routine: how far the hips go, in shares of the way between the ankles, how they tilt, and the spine back (Humanoit's
+// src/dynamics/engine.js); and how much of a leg's length they may use, for the knees to stay a little bent.
+const ROUTINE_SHIFT = 0.32;
+const ROUTINE_ROLL = 0.065;
+const ROUTINE_COUNTER = 0.027;
+const LEG_REACH = 0.9988;
 // How far from straight down the upper arms and the forearms hang: to the side, and ahead.
 const UPPER_ARM_OUT = 0.24;
 const UPPER_ARM_AHEAD = -0.03;
@@ -97,8 +104,8 @@ export class IdleMotion {
     }
 
     // Moves a pose: the nodes' transforms and their parents. The arms come down to hang, unless posed: then they, and the
-    // way the knees point, are as the pose has them.
-    apply(pose: f32[], parents: int[], seconds: number, posed: boolean) {
+    // way the knees point, are as the pose has them. In a routine the weight goes where that has it.
+    apply(pose: f32[], parents: int[], seconds: number, posed: boolean, routine: int) {
         const hips = this.bones[Bone.Hips];
         // Where the feet are, and stay.
         const feet: number[][] = [];
@@ -114,20 +121,28 @@ export class IdleMotion {
 
         // On one leg, then on the other, with time on each.
         const swing = 1.35 * wander(seconds, 11.0, 0.9);
-        const shift = swing / Math.sqrt(1.0 + swing * swing);
+        const inRoutine = routine != Routine.None;
+        const onLeft = inRoutine ? stance(routine, seconds) : 0.0;
+        const shift = inRoutine ? onLeft : swing / Math.sqrt(1.0 + swing * swing);
         const breath = Math.sin(2.0 * Math.PI * seconds / BREATH_SECONDS);
-        const roll = 0.028 * shift;
+        const roll = (inRoutine ? ROUTINE_ROLL : 0.028) * shift;
         const yaw = 0.022 * wander(seconds, 13.7, 2.1);
-        this.move(pose, parents, hips, [SHIFT * leg * shift, -DROP * leg * (0.6 + 0.4 * shift * shift), 0.004 * leg * wander(seconds, 8.3, 0.4)]);
+        const across = inRoutine ? ROUTINE_SHIFT * (feet[0][0] - feet[1][0]) * shift : SHIFT * leg * shift;
+        this.move(pose, parents, hips, [across, -DROP * leg * (0.6 + 0.4 * shift * shift), 0.004 * leg * wander(seconds, 8.3, 0.4)]);
         turn(pose, parents, hips, turnBy(0.006 * wander(seconds, 9.1, 1.7), yaw, roll));
 
+        if (inRoutine) {
+            this.lowerHips(pose, parents, hips, feet);
+        }
+
         // The spine takes the hips' tilt back, and breathes.
-        turn(pose, parents, this.bones[Bone.Spine], turnBy(0.0, 0.0, -0.6 * roll));
-        turn(pose, parents, this.bones[Bone.Spine + 1], turnBy(0.004 * breath, -0.4 * yaw, -0.6 * roll));
-        turn(pose, parents, this.bones[Bone.Chest], turnBy(-0.014 * breath, -0.4 * yaw, -0.2 * roll));
+        const lean = inRoutine ? 0.0 : roll;
+        turn(pose, parents, this.bones[Bone.Spine], turnBy(0.0, 0.0, inRoutine ? -ROUTINE_COUNTER * shift : -0.6 * roll));
+        turn(pose, parents, this.bones[Bone.Spine + 1], turnBy(0.004 * breath, -0.4 * yaw, -0.6 * lean));
+        turn(pose, parents, this.bones[Bone.Chest], turnBy(-0.014 * breath, -0.4 * yaw, -0.2 * lean));
         turn(pose, parents, this.bones[Bone.Neck], turnBy(0.007 * breath, 0.03 * wander(seconds, 7.9, 3.3), 0.012 * wander(seconds, 10.3, 5.2)));
         turn(pose, parents, this.bones[Bone.Head], turnBy(0.005 * breath + 0.02 * wander(seconds, 9.7, 0.2),
-            0.055 * wander(seconds, 7.9, 3.1), 0.022 * wander(seconds, 10.3, 5.0) + 0.25 * roll));
+            0.055 * wander(seconds, 7.9, 3.1), 0.022 * wander(seconds, 10.3, 5.0) + 0.25 * lean));
 
         for (let side = 0; side < 2; side++) {
             const first = Bone.LeftSide + side * 7;
@@ -148,6 +163,24 @@ export class IdleMotion {
             this.plant(pose, parents, thigh, calf, foot, feet[side], knees[side]);
             setRotation(pose, parents, foot, soles[side]);
         }
+    }
+
+    // Lowers the hips as far as both legs need to reach the feet.
+    private lowerHips(pose: f32[], parents: int[], hips: int, feet: number[][]) {
+        let down = 0.0;
+        for (let side = 0; side < 2; side++) {
+            const first = Bone.LeftSide + side * 7;
+            const hip = placeOf(pose, parents, this.bones[first + Limb.Thigh]);
+            const knee = placeOf(pose, parents, this.bones[first + Limb.Calf]);
+            const ankle = placeOf(pose, parents, this.bones[first + Limb.Foot]);
+            const reach = LEG_REACH * (lengthOf(minus(knee, hip)) + lengthOf(minus(ankle, knee)));
+            const x = hip[0] - feet[side][0];
+            const z = hip[2] - feet[side][2];
+            const square = reach * reach - x * x - z * z;
+            const over = hip[1] - feet[side][1] - (square > 0.0 ? Math.sqrt(square) : 0.0);
+            down = over > down ? over : down;
+        }
+        this.move(pose, parents, hips, [0.0, -down, 0.0]);
     }
 
     // Moves a node along the character's axes.

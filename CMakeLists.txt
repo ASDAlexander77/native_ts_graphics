@@ -6160,7 +6160,7 @@ if (HUMANOIT_RTXCR)
     set_source_files_properties(examples/humanoit_viewer/gltf_character.cpp PROPERTIES COMPILE_DEFINITIONS HUMANOIT_WITH_RTXCR)
 endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
-    examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/makeup.ts examples/humanoit_viewer/eye_colors.ts
+    examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/idle_routines.ts examples/humanoit_viewer/makeup.ts examples/humanoit_viewer/eye_colors.ts
     examples/humanoit_viewer/hair_colors.ts
     examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts
     examples/humanoit_viewer/skin_looks.ts examples/humanoit_viewer/skin_relief.ts
@@ -6271,6 +6271,9 @@ add_tslang_example_test(humanoit_viewer SUFFIX still ARGS --scene ${HUMANOIT_IDL
 # Humanoit's poses, on a figure whose bones have the axes of its exports': bright arms and legs, 2.3% (from the side) and 5.7%
 # (from the front) of the frame as the file has them.
 set(HUMANOIT_POSE_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/pose_body.gltf)
+# An idle routine takes the hips to a side, for the legs to be seen apart (2.93% without it).
+add_tslang_example_test(humanoit_viewer SUFFIX routine_stands ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0
+    -routine standard -time 2.5 -litMin 3.05 -litMax 3.2)
 add_tslang_example_test(humanoit_viewer SUFFIX pose_squat ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose squat
     -litMin 3.4 -litMax 3.95)
 add_tslang_example_test(humanoit_viewer SUFFIX pose_stride ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose stride
@@ -6315,6 +6318,9 @@ set(HUMANOIT_FOLD_FACE ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test
 set(HUMANOIT_FOLDS browInnerUp=1,mouthSmileLeft=1,mouthSmileRight=1,eyeSquintLeft=1,eyeSquintRight=1)
 add_tslang_example_test(humanoit_viewer SUFFIX skin_folds ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
     -expression ${HUMANOIT_FOLDS} -skinDetail 0 -foldDetail 2 -reliefMin 2.1 -reliefMax 2.5)
+# An idle routine's smile, which folds the skin (1.44% without it).
+add_tslang_example_test(humanoit_viewer SUFFIX routine_smiles ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
+    -routine expressive -time 3.4 -skinDetail 0 -foldDetail 2 -reliefMin 1.57 -reliefMax 1.72)
 add_tslang_example_test(humanoit_viewer SUFFIX no_skin_folds ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
     -expression ${HUMANOIT_FOLDS} -skinDetail 0 -foldDetail 0 -reliefMin 1.2 -reliefMax 1.6)
 if (HUMANOIT_CHARACTER)

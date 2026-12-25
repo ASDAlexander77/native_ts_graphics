@@ -7,6 +7,7 @@
 
 import { GltfCharacter } from "./gltf_character";
 import { EyeMotion } from "./character_eyes";
+import { Routine, accent, accentStrength } from "./idle_routines";
 
 // A combo box's items; recipe gives each one's weights.
 export const EXPRESSION_PRESETS = "Neutral|Smile|Laugh|Surprise|Sad|Angry|Kiss|Wink";
@@ -85,6 +86,9 @@ export class CharacterFace {
     pointed = false;
     pointX = 0.0;
     pointY = 0.0;
+    // The idle routine whose accents the face has, and the time in it.
+    routine: int = Routine.None;
+    routineSeconds = 0.0;
     // The vertices the expressions move.
     firstVertex: int;
     vertexCount: int;
@@ -211,6 +215,16 @@ export class CharacterFace {
             // The last of the way at once, for the blending to rest.
             this.eased[i] = Math.abs(left) < 0.001 ? this.targets[i] : this.eased[i] + left * step;
             this.weights[i] = this.weights[i] + this.eased[i];
+        }
+        const strength = accentStrength(this.routine, this.routineSeconds);
+        if (strength > 0.0) {
+            for (const part of accent(this.routine, this.routineSeconds).split(",")) {
+                const pair = part.split("=");
+                const index = this.find(pair[0]);
+                if (index >= 0) {
+                    this.weights[index] = this.weights[index] + (parseFloat(pair[1]) - this.weights[index]) * strength;
+                }
+            }
         }
         if (!atOnce) {
             this.motion.step(seconds, this.pointed, this.pointX, this.pointY);

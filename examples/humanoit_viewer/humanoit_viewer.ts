@@ -9,6 +9,7 @@ import {
 import { GltfCharacter } from "./gltf_character";
 import { CharacterRig } from "./character_rig";
 import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
+import { ROUTINES, Routine, findRoutine } from "./idle_routines";
 import { EYE_COLORS, EYE_COLOR_COUNT, EYE_SIZE, EyeLook, EyePainter, IRIS_PATTERNS } from "./eye_colors";
 import { HAIR_COLORS, HAIR_COLOR_COUNT, HAIR_LOOK_FLOATS, Dye, HairLook } from "./hair_colors";
 import { DRAWN_SHELLS, DrawnHead, DrawnPart } from "./drawn_head";
@@ -33,7 +34,8 @@ import { levelCount, writeLevels } from "./texel_levels";
 // The exports hold Epic Games' character data, under Epic's terms, so none comes with this repository; without
 // --scene it shows glTF-Sample-Assets' BrainStem, as any other rigged glTF model can be.
 //
-// The character is skinned in the vertex shader (character_rig.ts poses the skeleton, idle_motion.ts has it stand at ease without a clip) and drawn with 4x MSAA
+// The character is skinned in the vertex shader (character_rig.ts poses the skeleton, idle_motion.ts has it stand at
+// ease without a clip, by itself or in Humanoit's routines, idle_routines.ts) and drawn with 4x MSAA
 // under a studio's lights, the key light casting a shadow. What the editor adds to the materials live isn't in
 // the files, so the viewer has its own: skin whose diffuse light, drawn to a target of its own, scatters under
 // the surface (Separable SSS), Humanoit's eyes under a wet cornea (humanoit_viewer_eyes.hlsli), brows and lashes over
@@ -432,6 +434,8 @@ namespace HumanoitViewer {
         shadows = true;
         turntable = false;
         idle = true;
+        // One of ROUTINES, which the idle motion goes on in.
+        routine: int = Routine.None;
         animation: int = 0;
         playing = true;
         speed = 1.0;
@@ -2202,6 +2206,7 @@ namespace HumanoitViewer {
             if (settings.settle > 0.0) {
                 // From how it stands, for the hair not to be thrown there.
                 this.rig.setPose(PoseId.None, true);
+                this.rig.setRoutine(settings.routine, true);
                 this.rig.update(settings.animation, settings.time, idles);
                 this.swingHair(0.0);
                 this.rig.setPose(settings.bodyPose, false);
@@ -2213,6 +2218,7 @@ namespace HumanoitViewer {
                 }
             }
             this.rig.setPose(settings.bodyPose, false);
+            this.rig.setRoutine(settings.routine, settings.stillFace);
             while (settings.warmUp > 0.0) {
                 this.rig.advance(TEST_FRAME_SECONDS);
                 this.rig.update(settings.animation, settings.time, settings.idle && settings.animation < 0);
@@ -2233,6 +2239,8 @@ namespace HumanoitViewer {
                 this.moveHair(commandList, this.lockMotion[0], this.lockOffsets, hairSeconds);
             }
             this.followCursor(width / height);
+            this.face.routine = idles ? settings.routine : Routine.None;
+            this.face.routineSeconds = settings.time;
             if (this.face.update(settings.animation, clipSeconds, faceSeconds, settings.stillFace)) {
                 const first = this.face.firstVertex;
                 commandList.writeBufferAt(this.morphBuffer, first * MORPH_SIZE, this.face.morphs(), this.face.vertexCount * MORPH_SIZE);
@@ -2423,6 +2431,9 @@ namespace HumanoitViewer {
                 }
                 if (rig.canIdle()) {
                     s.idle = ImGui.checkbox("Idle motion", s.idle);
+                    if (s.idle) {
+                        s.routine = ImGui.combo("Routine", s.routine, ROUTINES);
+                    }
                 }
             }
             this.buildExpressions();
@@ -2660,6 +2671,8 @@ namespace HumanoitViewer {
         pose = "";
         // -still: a character without clips stays in the file's pose, without the idle motion.
         still = false;
+        // -routine <free|standard|quiet|expressive>: Humanoit's loop of 5 seconds the idle motion goes on in, if any.
+        routine = "free";
         // -ui: the settings window under -test too.
         showUI = false;
         // -expression <preset or name=weight,name=weight...>: holds a facial expression.
@@ -2709,6 +2722,7 @@ namespace HumanoitViewer {
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
             this.pitch = parseFloat(this.optionValue("-pitch", `${NO_ANGLE}`));
             this.expression = this.optionValue("-expression", "");
+            this.routine = this.optionValue("-routine", "free");
             const eyes = this.optionValue("-eyes", "glance");
             if (eyes == "still") {
                 this.eyeMode = EyeMode.Still;
@@ -2814,6 +2828,12 @@ namespace HumanoitViewer {
         }
         settings.eyeMode = args.eyeMode;
         settings.idle = !args.still;
+        settings.routine = findRoutine(args.routine);
+        if (settings.routine < 0) {
+            console.log(`No idle routine is called ${args.routine}: free, standard, quiet, expressive`);
+            app.destroy();
+            return 1;
+        }
         settings.warmUp = args.warmUp;
         settings.fixedStep = args.test;
         settings.resizeAt = args.resizeAt;

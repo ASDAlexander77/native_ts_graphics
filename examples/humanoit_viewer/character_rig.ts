@@ -8,6 +8,7 @@
 import { GltfCharacter } from "./gltf_character";
 import { BodyPose, PoseId } from "./body_pose";
 import { IdleMotion } from "./idle_motion";
+import { Routine } from "./idle_routines";
 import { TRANSFORM_FLOATS } from "./skeleton_math";
 
 const MATRIX_FLOATS = 16;
@@ -65,6 +66,8 @@ export class CharacterRig {
     private keys: f32[];
     private idleMotion: IdleMotion;
     private bodyPose: BodyPose;
+    // One of idle_routines.ts' for the idle motion.
+    private routine: int;
     // The pose it has without a clip, and how it was when that changed, of which there is ever less.
     private poseId: int;
     private before: f32[];
@@ -135,6 +138,7 @@ export class CharacterRig {
         this.idleMotion = new IdleMotion();
         this.bodyPose = new BodyPose();
         this.poseId = PoseId.None;
+        this.routine = Routine.None;
         this.before = zeros(this.pose.length);
         this.arrived = 1.0;
         this.neck = -1;
@@ -172,6 +176,18 @@ export class CharacterRig {
             return;
         }
         this.poseId = id;
+        this.arrived = atOnce ? 1.0 : 0.0;
+        for (let i = 0; i < this.pose.length; i++) {
+            this.before[i] = this.pose[i];
+        }
+    }
+
+    // Has the idle motion go on in a routine (Routine), as setPose.
+    setRoutine(routine: int, atOnce: boolean) {
+        if (routine == this.routine) {
+            return;
+        }
+        this.routine = routine;
         this.arrived = atOnce ? 1.0 : 0.0;
         for (let i = 0; i < this.pose.length; i++) {
             this.before[i] = this.pose[i];
@@ -289,7 +305,7 @@ export class CharacterRig {
             this.bodyPose.apply(this.pose, this.parents, this.poseId);
         }
         if (idle && this.canIdle()) {
-            this.idleMotion.apply(this.pose, this.parents, seconds, posed);
+            this.idleMotion.apply(this.pose, this.parents, seconds, posed, this.routine);
         }
         if (animation < 0 && this.arrived < 1.0) {
             this.blendPose();
