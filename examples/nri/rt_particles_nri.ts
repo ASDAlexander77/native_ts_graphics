@@ -4,14 +4,15 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, perspProjD3DStyleReverse } from "../../core/matrix";
 import { randomFloat } from "../../core/random";
 import { DonutThirdPersonCamera } from "../../core/donut_third_person_camera";
+import { DonutScene, DonutSceneAccelStructs } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
-import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDonutScene, NriDonutSceneAccelStructs, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTopLevelAS, NriUpdatableBlas } from "../../core/nri";
+import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTopLevelAS, NriUpdatableBlas } from "../../core/nri";
 
 namespace RtParticlesNri {
     // rt_particles, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and
     // NVRHI: the same compute shader (rt_particles.hlsl, as Donut compiles it), the scene loaded as Donut's
-    // engine loads it (core/nri/nri_donut_scene.cpp) with the particle mesh added as Donut attaches it, its
+    // engine loads it (core/nri_donut_scene.ts) with the particle mesh added as Donut attaches it, its
     // acceleration structures as Donut builds them, Donut's blit shaders, through the NRI calls
     // core/nri/nri_interop.d.ts binds. This example creates everything it runs, and does the rendering.
 
@@ -56,7 +57,7 @@ namespace RtParticlesNri {
     const BINDLESS_PARTICLE_INDICES = 3;
     const BINDLESS_BUFFER_COUNT = 4;
 
-    // NriDevice.createDonutSceneBuffer's buffers: vertices, indices, InstanceData, GeometryData, MaterialConstants.
+    // DonutScene.createBuffer's buffers: vertices, indices, InstanceData, GeometryData, MaterialConstants.
     const SCENE_BUFFER_COUNT = 5;
     const SCENE_BUFFER_MATERIALS = 4;
 
@@ -443,14 +444,14 @@ namespace RtParticlesNri {
         // -noUI: no settings window (the Donut example adds no ImGui pass then).
         noUI: boolean = false;
 
-        // The scene with the particle mesh: its buffers (NriDevice.createDonutSceneBuffer's) and their views,
+        // The scene with the particle mesh: its buffers (DonutScene.createBuffer's) and their views,
         // its textures (the bindless array's first), its BLASes; the particle mesh's instance and
         // material; the unit AABB's BLAS; the TLAS built every frame.
-        private scene: NriDonutScene | null = null;
+        private scene: DonutScene | null = null;
         private sceneBuffers: NriBuffer[] = [];
         private sceneBufferViews: NriDescriptor[] = [];
         private sceneTextures: DonutSceneTextures = new DonutSceneTextures();
-        private accelStructs: NriDonutSceneAccelStructs | null = null;
+        private accelStructs: DonutSceneAccelStructs | null = null;
         private sceneInstanceCount: int = 0;
         private sceneBlases: NriAccelerationStructure[] = [];
         // Each scene instance's transform, 12 floats.
@@ -631,18 +632,18 @@ namespace RtParticlesNri {
         // buffers (with the particle mesh's InstanceData, GeometryData and MaterialConstants), its
         // textures; the particle mesh's BLAS, the unit AABB's, the TLAS.
         loadScene(device: NriDevice, queuedFrameNum: int) {
-            const scene = NriDonutScene.load(SCENE_PATH);
+            const scene = DonutScene.load(SCENE_PATH);
             this.scene = scene;
             if (!scene) {
                 console.log(`Cannot load the scene ${SCENE_PATH}`);
                 return false;
             }
-            if (Nri.getDonutSceneNodePosition(SCENE_PATH, "/Emitter", Ref(this.emitterPosition[0])) == 0) {
+            if (!scene.getNodePosition("/Emitter", this.emitterPosition)) {
                 console.log("The scene has no emitter node");
             }
 
             // Donut_BuildSceneBLASes: the scene's meshes' (the particle mesh has its own).
-            const accelStructs = device.buildDonutSceneAccelStructs(this.queue, scene);
+            const accelStructs = scene.buildAccelStructs(device, this.queue, 0);
             this.accelStructs = accelStructs;
             if (!accelStructs) {
                 console.log("Cannot build the scene's acceleration structures");
@@ -650,7 +651,7 @@ namespace RtParticlesNri {
             }
             this.sceneInstanceCount = scene.getInstanceCount();
             for (let i = 0; i < this.sceneInstanceCount; i++) {
-                const blas = scene.getInstanceBlas(accelStructs, i);
+                const blas = accelStructs.getInstanceBlas(i);
                 if (!blas) {
                     console.log("Cannot build the scene's acceleration structures");
                     return false;
@@ -659,7 +660,7 @@ namespace RtParticlesNri {
                 for (let k = 0; k < 12; k++) {
                     this.sceneTransforms.push(0.0);
                 }
-                scene.getInstanceTransform(i, Ref(this.sceneTransforms[i * 12]));
+                scene.copyInstanceTransform(i, this.sceneTransforms, i * 12);
             }
 
             this.particleInstance = scene.addDynamicMesh(MAX_VERTICES, MAX_INDICES, BINDLESS_PARTICLE_VERTICES,
@@ -690,7 +691,7 @@ namespace RtParticlesNri {
             // first refreshScene).
             this.applyParticleTexture();
             for (let which = 0; which < SCENE_BUFFER_COUNT; which++) {
-                const buffer = device.createDonutSceneBuffer(this.queue, scene, which);
+                const buffer = scene.createBuffer(device, this.queue, which);
                 if (!buffer) {
                     console.log("Cannot create the scene's buffers");
                     return false;
@@ -1047,7 +1048,7 @@ namespace RtParticlesNri {
                 if (this.appliedParticleTexture != this.particleTexture) {
                     device.waitIdle();
                     this.applyParticleTexture();
-                    const buffer = device.createDonutSceneBuffer(this.queue, scene, SCENE_BUFFER_MATERIALS);
+                    const buffer = scene.createBuffer(device, this.queue, SCENE_BUFFER_MATERIALS);
                     if (!buffer) {
                         return false;
                     }
@@ -1502,10 +1503,6 @@ namespace RtParticlesNri {
                 this.frames.destroy();
                 this.swapChain.destroy();
                 device.destroy();
-            }
-            const scene = this.scene;
-            if (scene) {
-                scene.destroy();
             }
             this.sample.destroy();
         }

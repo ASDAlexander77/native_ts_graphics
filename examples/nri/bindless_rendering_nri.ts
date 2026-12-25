@@ -3,13 +3,14 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { perspProjD3DStyleReverse } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
+import { DonutScene } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDonutScene, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 
 namespace BindlessRenderingNri {
     // bindless_rendering, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: the same shaders (bindless_rendering.hlsl's), the scene loaded as Donut's
-    // engine loads it (core/nri/nri_donut_scene.cpp: its buffers, its textures with the mip chains
+    // engine loads it (core/nri_donut_scene.ts: its buffers, its textures with the mip chains
     // Donut's texture cache blits), through the NRI calls core/nri/nri_interop.d.ts binds. This
     // example creates everything it runs, and does the rendering.
 
@@ -103,7 +104,7 @@ namespace BindlessRenderingNri {
 
         // The scene: its buffers (vertices, indices, instances, geometries, materials), their views,
         // its textures and their views; the draws.
-        private scene: NriDonutScene | null = null;
+        private scene: DonutScene | null = null;
         private sceneBuffers: NriBuffer[] = [];
         private sceneBufferViews: NriDescriptor[] = [];
         // (Their mip chains made in the first frame.)
@@ -216,14 +217,14 @@ namespace BindlessRenderingNri {
         // The scene, as Donut's engine loads it: its buffers, its textures (their mip chains below the
         // first level blitted in the first frame).
         loadScene(device: NriDevice, vulkan: boolean) {
-            const scene = NriDonutScene.load(this.scenePath);
+            const scene = DonutScene.load(this.scenePath);
             this.scene = scene;
             if (!scene) {
                 console.log(`Cannot load the scene ${this.scenePath}`);
                 return false;
             }
             for (let which = 0; which < 5; which++) {
-                const buffer = device.createDonutSceneBuffer(this.queue, scene, which);
+                const buffer = scene.createBuffer(device, this.queue, which);
                 if (!buffer) {
                     console.log("Cannot create the scene's buffers");
                     return false;
@@ -577,10 +578,6 @@ namespace BindlessRenderingNri {
                 this.frames.destroy();
                 this.swapChain.destroy();
                 device.destroy();
-            }
-            const scene = this.scene;
-            if (scene) {
-                scene.destroy();
             }
             this.sample.destroy();
         }

@@ -41,9 +41,6 @@ RENAMES = {
 EXTRA_NOUNS = {
     'AsyncComputeLoop': ['AsyncCompute'],
     'CalibratedTimestamps': ['Calibrated'],
-    'DonutAnimatedScene': ['Donut'],
-    'DonutAnimatedSceneAccelStructs': ['DonutAnimatedScene'],
-    'DonutSceneAccelStructs': ['DonutScene'],
     'ImguiFont': ['Imgui'],
 }
 
@@ -52,9 +49,8 @@ EXTRA_NOUNS = {
 # result, so a getter called each frame (mesh.getIndexBuffer() in a draw loop) makes no object
 # after the first call. Under -mm=own a cached getter's result is a borrow of its owner's field, so it
 # can be passed on (cmd.setIndexBuffer(mesh.getIndexBuffer(), ...)) but not kept in another object:
-# a getter whose result callers keep (device.getGraphicsQueue(), stored once at start-up) is not cached.
-# Nor is one whose result callers use across calls that may change its owner (accelStructs.getTopLevelAS(),
-# scene.getScene() at load): each call makes a wrapper of the caller's own (destroying nothing).
+# a getter whose result callers keep (device.getGraphicsQueue(), stored once at start-up) is not cached:
+# each call makes a wrapper of the caller's own (destroying nothing).
 CACHED = {
     'Nri_GetGltfMeshIndexBuffer',
     'Nri_GetGltfMeshVertexBuffer',

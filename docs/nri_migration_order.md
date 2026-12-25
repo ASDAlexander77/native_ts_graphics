@@ -74,17 +74,17 @@ NRI's headers. Examples using something NRI lacks are excluded.
 | rasterization_order_attachment_access_nri | `NriFeature.RasterizerOrderedViews` (D3D's ROVs, Vulkan's fragment shader interlock) |
 | texture_mipmap_generation_nri | mip chains drawn level by level (`Nri_LoadDdsTextureWithMipChain`, `Nri_CreateColorAttachmentMipView`, `Nri_CreateTextureMipView`, `Nri_CmdTextureMipBarrier`), samplers with an LOD range |
 | deferred_shading_nri (#200) | Donut's framework shaders with constants filled by Donut's math (core/nri/nri_donut_constants.cpp; see tier 4) |
-| bindless_rendering_nri (#201) | Donut scenes (core/nri/nri_donut_scene.cpp), mip chains blitted as Donut's TextureCache makes them |
+| bindless_rendering_nri (#201) | Donut scenes (core/nri_donut_scene.ts), mip chains blitted as Donut's TextureCache makes them |
 | threaded_rendering_nri (#202) | full Donut materials, draw passes replayed on C++ worker threads |
 | environment_map_nri (#203) | planar shadow maps, sun and sky constants, tone mapping, BC7 DDS, typed buffer views |
 | rt_triangle_nri (#204) | ray tracing (see tier 5) |
 | dxr_refit_nri (#205) | general BLAS, ray tracing pipeline, shader table and TLAS interop (see tier 5) |
-| rt_shadows_nri (#206) | a Donut scene's acceleration structures (`Nri_BuildDonutSceneAccelStructs`), null hit records |
+| rt_shadows_nri (#206) | a Donut scene's acceleration structures (`DonutScene.buildAccelStructs`), null hit records |
 | raytracing_simple_lighting_nri | nothing new: structured and raw (stride-4 structured) buffers that closest hit shaders read |
 | ray_tracing_reflection_nri | nothing new: instances without face culling (`TopLevelInstanceBits::TRIANGLE_CULL_DISABLE`) |
 | ray_queries_nri | inline ray tracing (`NriFeature.RayQuery`): a TLAS in a pixel shader's descriptor set |
 | mobile_nerf_rayquery_nri | nothing new beyond `NriFeature.RayQuery` |
-| rt_reflections_nri | its own shader (shaders/rt_reflections_nri.hlsl) in place of local root signatures; scene acceleration structures with a hit group stride (`Nri_BuildDonutSceneAccelStructsWithHitGroupStride`), `Nri_GetDonutSceneGeometryCount`, the scene's buffers for typed views, RGBA8_SNORM typed views, pools with acceleration structures and typed buffers |
+| rt_reflections_nri | its own shader (shaders/rt_reflections_nri.hlsl) in place of local root signatures; scene acceleration structures with a hit group stride (`DonutScene.buildAccelStructs`), `DonutScene.getGeometryCount`, the scene's buffers for typed views, RGBA8_SNORM typed views, pools with acceleration structures and typed buffers |
 | procedural_geometry_nri | AABB geometries (`Nri_BlasDescAddAabbs`) and intersection shaders in hit groups |
 | wave_intrinsics_nri | the device's wave lane counts (`Nri_GetWaveLaneCountMin`, `Nri_GetWaveLaneCountMax`) |
 | conservative_rasterization_nri | conservative rasterization (`NriFeature.ConservativeRasterization`, `Nri_PipelineDescSetConservativeRaster`, `Nri_GetConservativeRasterTier`, `Nri_GetVulkanConservativeRasterizationProperties`) with Vulkan's extra overestimation (`Nri_PipelineDescSetConservativeRasterExtraOverestimation`; NRI patched for it) |
@@ -98,7 +98,7 @@ NRI's headers. Examples using something NRI lacks are excluded.
 | raytracing_ao_nri | BLAS triangles from interleaved vertices (`Nri_BlasDescAddTrianglesFromPointer`), storage texture arrays; its shaders' storage textures get Vulkan formats (`VK_IMAGE_FORMAT`) |
 | ray_tracing_extended_nri | updatable BLASes over the example's buffers (`Nri_CreateUpdatableTriangleBlas`, `Nri_CmdUpdateUpdatableBlas`; NRI's validation layer patched to pass `HAS_BUFFER` through), host buffers that builds read (`NriBufferUsage.AccelerationStructureInput`) |
 | ray_tracing_position_fetch_nri | `NriFeature.RayTracingPositionFetch`, `NriAccelerationStructureFlags.AllowDataAccess`, per-geometry BLAS transforms (`Nri_BlasDescSetTransform`) |
-| rt_particles_nri | a dynamic mesh in a Donut scene (`Nri_AddDonutSceneDynamicMesh`), BLASes rebuilt every frame from host buffers (`Nri_CreateDynamicTriangleBlas`), a scene's per-instance BLASes and transforms for the example's own TLAS, TLAS barriers for ray queries in compute and pixel shaders, more ImGui widgets |
+| rt_particles_nri | a dynamic mesh in a Donut scene (`DonutScene.addDynamicMesh`), BLASes rebuilt every frame from host buffers (`Nri_CreateDynamicTriangleBlas`), a scene's per-instance BLASes and transforms for the example's own TLAS, TLAS barriers for ray queries in compute and pixel shaders, more ImGui widgets |
 | rt_bindless_nri | animated Donut scenes (`Nri_LoadDonutAnimatedScene`: scene files, glTF skins and animations sampled as Donut's engine does, Donut's skinning shader, a BLAS per skinned instance rebuilt as it moves: `Nri_CreateBufferBlas`), non-opaque BLAS geometries, ray tracing pipelines from permutation blobs |
 | variable_shading_nri | Donut's temporal anti-aliasing constants (`Nri_FillDonutTaaMotionVectorConstants`, `Nri_FillDonutTaaResolveConstants`), depth and stencil clears, the stencil view format (`NriFormat.X24_G8_UINT`) |
 | multithreading_nri | draw passes without a color attachment or clears, with a vertex buffer (`Nri_DrawPassSetVertexBuffer`, `Nri_DrawPassSetClearEnabled`) |
@@ -186,7 +186,7 @@ layers: NRI's D3D11 makes 0 cubes of REMAINING). Still to come: threaded_renderi
 environment_map and bindless_rendering, which load whole Donut scenes.
 
 Second: bindless_rendering_nri, pixel-exact on D3D12 and Vulkan (D3D11 refused, as by the Donut
-example). core/nri/nri_donut_scene.cpp loads a glTF scene as Donut's engine does (GltfImporter's
+example). core/nri_donut_scene.ts loads a glTF scene as Donut's engine does (GltfImporter's
 TRS nodes composed in doubles, SceneGraph's float transforms, Scene's InstanceData and GeometryData,
 Material::FillConstantBuffer's MaterialConstants), for what scene shaders read: positions, texture
 coordinates, indices, base color textures. The textures get the mip chain Donut's TextureCache
@@ -216,7 +216,7 @@ Fourth: environment_map_nri, on D3D11, D3D12 and Vulkan, its frames each Donut r
 pixels that differ between Donut's own runs (its draw order follows the materials' addresses).
 Donut's shadow depth pass renders a PlanarShadowMap fitted to the scene's bounds as Donut's
 SetupWholeSceneDirectionalLightView fits it (with this repository's depth-range patch;
-`Nri_SetupDonutPlanarShadowMap`, `Nri_GetDonutSceneBounds`), once; the forward pass shades Sponza
+`Nri_SetupDonutPlanarShadowMap`, `DonutScene.bounds`), once; the forward pass shades Sponza
 with the shadowed sun (`Nri_FillDonutForwardSunLightConstants`: a planar shadow map isn't lit out of
 its bounds); Donut's EnvironmentMapPass draws the lat-long BC7 environment map behind it (the DDS
 loader reads BC7 now); Donut's ToneMappingPass (histogram and exposure compute shaders on typed
@@ -271,7 +271,7 @@ two pixels, since its draw order follows the materials' addresses. Sponza is dra
 Donut's GBufferFillPass shaders (environment_map_nri's scene loading and draw list,
 deferred_shading_nri's G-buffer, with reverse depth and the fill pass's pipeline keys: alpha-tested
 pipelines cull nothing, double-sided materials cull nothing, a mirrored view has counterclockwise
-front faces). `Nri_BuildDonutSceneAccelStructs` builds the scene's acceleration structures as
+front faces). `DonutScene.buildAccelStructs` builds the scene's acceleration structures as
 Donut_BuildSceneAccelStructs does: a BLAS per mesh of its geometries' opaque triangles, and a TLAS of
 the mesh instances (Donut's transforms, mask 1), built once with `Nri_BuildTopLevelASOnQueue`. The
 example's hit group has no shaders: `Nri_CreateShaderTableFromGroups` takes -1 for a null hit record,
@@ -285,7 +285,7 @@ geometry's buffers and textures through a local binding set (a D3D12 local root 
 why the Donut example is D3D12 only), and NRI's shader tables hold shader identifiers alone.
 shaders/rt_reflections_nri.hlsl is rt_reflections.hlsl with the closest-hit shader finding those
 resources itself: the TLAS's instance IDs are their meshes' first global geometry index
-(`Nri_BuildDonutSceneAccelStructsWithHitGroupStride`, which also sets Donut's hit group offsets), so
+(`DonutScene.buildAccelStructs`, which also sets Donut's hit group offsets), so
 InstanceID() + GeometryIndex() picks the geometry's GeometryData, whose offsets index typed views of
 the whole index and vertex buffers (the formats of the Donut example's per-geometry views; the
 texture coordinates as pairs of R32 floats, since their stream follows the positions and isn't always
@@ -296,7 +296,7 @@ there's no Donut frame to compare with: it differs from the D3D12 frame along te
 as much as Donut's rt_shadows differs between the two APIs, scaled by this example's brighter
 ambient. The Donut example's forward pass of the transparent meshes is left out: Sponza has none.
 Typed views need buffers without a structure stride: NRI's Vulkan buffers with one get no texel
-buffer usage (`Nri_CreateDonutSceneBuffer` 7 and 8), which only Vulkan's validation (`-debug`, as
+buffer usage (`DonutScene.createBuffer` 7 and 8), which only Vulkan's validation (`-debug`, as
 CTest runs) reports, while the views read wrong values.
 
 Fourth batch, four examples, each pixel for pixel the Donut example's on D3D12 and Vulkan:

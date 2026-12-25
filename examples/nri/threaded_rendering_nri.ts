@@ -1,13 +1,14 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
+import { DonutScene } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
-import { Nri, NriBuffer, NriCommandAllocator, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDonutScene, NriDrawList, NriDrawPass, NriFence, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandAllocator, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDrawList, NriDrawPass, NriFence, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 
 namespace ThreadedRenderingNri {
     // threaded_rendering, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: Donut's forward shading pass's shaders and blit shaders (shaders/framework, as
-    // Donut compiles them), the scene loaded as Donut's engine loads it (core/nri/nri_donut_scene.cpp,
+    // Donut compiles them), the scene loaded as Donut's engine loads it (core/nri_donut_scene.ts,
     // core/nri_donut_textures.ts), the constants filled as Donut fills them
     // (core/nri/nri_donut_constants.cpp), through the NRI calls core/nri/nri_interop.d.ts binds. This
     // example creates everything it runs, and does the rendering.
@@ -138,7 +139,7 @@ namespace ThreadedRenderingNri {
 
         // The scene: its buffers (vertices, instances, the index buffer, the materials' constants),
         // views, textures; its draws.
-        private scene: NriDonutScene | null = null;
+        private scene: DonutScene | null = null;
         private vertexBuffer: NriBuffer | null = null;
         private vertexBufferView: NriDescriptor | null = null;
         private instanceBuffer: NriBuffer | null = null;
@@ -286,18 +287,18 @@ namespace ThreadedRenderingNri {
         // in the first frame), the materials' constants; the draws InstancedOpaqueDrawStrategy makes
         // of it (opaque and alpha-tested materials), sorted by material as it sorts them.
         loadScene(device: NriDevice, folder: string) {
-            const scene = NriDonutScene.load(this.scenePath);
+            const scene = DonutScene.load(this.scenePath);
             this.scene = scene;
             if (!scene) {
                 console.log(`Cannot load the scene ${this.scenePath}`);
                 return false;
             }
-            const vertexBuffer = device.createDonutSceneBuffer(this.queue, scene, 0);
-            const instanceBuffer = device.createDonutSceneBuffer(this.queue, scene, 2);
+            const vertexBuffer = scene.createBuffer(device, this.queue, 0);
+            const instanceBuffer = scene.createBuffer(device, this.queue, 2);
             this.vertexBuffer = vertexBuffer;
             this.instanceBuffer = instanceBuffer;
-            this.indexBuffer = device.createDonutSceneBuffer(this.queue, scene, 5);
-            this.materialBuffer = device.createDonutSceneMaterialBuffer(scene);
+            this.indexBuffer = scene.createBuffer(device, this.queue, 5);
+            this.materialBuffer = scene.createMaterialBuffer(device);
             if (!vertexBuffer || !instanceBuffer || !this.indexBuffer || !this.materialBuffer) {
                 console.log("Cannot create the scene's buffers");
                 return false;
@@ -331,7 +332,7 @@ namespace ThreadedRenderingNri {
                             pushConstants.push(0.0);
                             Nri.storeInt32(Ref(pushConstants[k]), words[k]);
                         }
-                        this.drawItems.push(new DrawItem(instance, material, scene.getMaterialDoubleSided(material) != 0,
+                        this.drawItems.push(new DrawItem(instance, material, scene.isMaterialDoubleSided(material),
                             scene.getGeometryIndexCount(instance, geometry),
                             scene.getGeometryFirstIndex(instance, geometry), pushConstants));
                     }
@@ -917,10 +918,6 @@ namespace ThreadedRenderingNri {
                 this.frameFence.destroy();
                 this.swapChain.destroy();
                 device.destroy();
-            }
-            const scene = this.scene;
-            if (scene) {
-                scene.destroy();
             }
             this.sample.destroy();
         }

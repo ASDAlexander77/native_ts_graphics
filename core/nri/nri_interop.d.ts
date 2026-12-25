@@ -45,8 +45,8 @@
 @cpp declare class NriTextureLevelsHandle { private readonly __nriTextureLevels: index; }
 // Timestamps of several time domains sampled together (Nri_CreateCalibratedTimestamps).
 @cpp declare class NriCalibratedTimestampsHandle { private readonly __nriCalibratedTimestamps: index; }
-// A glTF scene as Donut's engine loads it, on the CPU (Nri_LoadDonutScene).
-@cpp declare class NriDonutSceneHandle { private readonly __nriDonutScene: index; }
+// An open glTF file (Nri_OpenGltfFile).
+@cpp declare class NriGltfFileHandle { private readonly __nriGltfFile: index; }
 // A pass's draws (Nri_CreateDrawList), and a pass recording them (Nri_CreateDrawPass).
 @cpp declare class NriDrawListHandle { private readonly __nriDrawList: index; }
 @cpp declare class NriDrawPassHandle { private readonly __nriDrawPass: index; }
@@ -64,17 +64,12 @@
 @cpp declare class NriRayTracingPipelineDescHandle { private readonly __nriRayTracingPipelineDesc: index; }
 // A top level acceleration structure with its instance list, built in frames (Nri_CreateTopLevelAS).
 @cpp declare class NriTopLevelASHandle { private readonly __nriTopLevelAS: index; }
-// A Donut scene's BLASes and TLAS (Nri_BuildDonutSceneAccelStructs).
-@cpp declare class NriDonutSceneAccelStructsHandle { private readonly __nriDonutSceneAccelStructs: index; }
 // An ImGui font (Nri_ImguiCreateFont), the atlas's: valid as long as ImGui.
 @cpp declare class NriImguiFontHandle { private readonly __nriImguiFont: index; }
 // An updatable bottom level acceleration structure (Nri_CreateUpdatableTriangleBlas).
 @cpp declare class NriUpdatableBlasHandle { private readonly __nriUpdatableBlas: index; }
 // A BLAS of geometries whose vertices a buffer the GPU writes holds (Nri_CreateBufferBlas).
 @cpp declare class NriBufferBlasHandle { private readonly __nriBufferBlas: index; }
-// An animated Donut scene (Nri_LoadDonutAnimatedScene) and its acceleration structures.
-@cpp declare class NriDonutAnimatedSceneHandle { private readonly __nriDonutAnimatedScene: index; }
-@cpp declare class NriDonutAnimatedSceneAccelStructsHandle { private readonly __nriDonutAnimatedSceneAccelStructs: index; }
 
 // nri::GraphicsAPI
 enum NriGraphicsAPI {
@@ -414,6 +409,7 @@ enum NriStage {
 enum NriAccelerationStructureFlags {
     None = 0,
     AllowUpdate = 1,
+    AllowCompaction = 2,
     // hit shaders may read the structure's vertex positions (NriFeature.RayTracingPositionFetch)
     AllowDataAccess = 4,
     PreferFastTrace = 32,
@@ -1387,6 +1383,8 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // count bytes of the file from offset, one per int at dst (Ref of an int array element; 0 past its
 // end): for parsers in TypeScript.
 @nodrops declare function Nri_CopyFileBytes(file: NriFileHandle, offset: int, count: int, dst: Ref<int>): void;
+// Its bytes as text.
+@nodrops declare function Nri_GetFileText(file: NriFileHandle): string;
 // Nri_CreateUploadedBuffer from byteSize bytes of the file at offset; null if they're past its end.
 @nodrops declare function Nri_CreateUploadedBufferFromFile(device: NriDeviceHandle, queue: NriQueueHandle, file: NriFileHandle, offset: int,
     byteSize: int, usage: NriBufferUsage): NriBufferHandle | null;
@@ -1512,67 +1510,6 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
     lights: Ref<f32>, lightCount: int, topR: number, topG: number, topB: number, bottomR: number, bottomG: number, bottomB: number,
     dst: Ref<f32>): void;
 
-// A glTF scene as Donut's engine loads it (core/nri/nri_donut_scene.cpp): the buffers Donut's scene
-// shaders read, the instances' transforms composed with Donut's math. Null (after printing why) on
-// failure. Path relative to the executable's folder.
-@nodrops declare function Nri_LoadDonutScene(path: string): NriDonutSceneHandle | null;
-@nodrops declare function Nri_DestroyDonutScene(scene: NriDonutSceneHandle): void;
-// One of the scene's buffers, which: 0 the vertices (each stream after the other:
-// Nri_GetDonutSceneStreamOffset), 1 the indices (each geometry's from its first vertex; both
-// ByteAddressBuffer: 4-byte structures; bindless buffers 0 and 1), 2 the InstanceData, 3 the
-// GeometryData, 4 the MaterialConstants (StructuredBuffer), uploaded on the queue; 5 the indices as an
-// index buffer (32-bit); 6 the InstanceData as a ByteAddressBuffer (D3D11's shaders read them so);
-// 7 the vertices and 8 the indices without a structure stride, for typed views (Nri_CreateTypedBufferView:
-// Vulkan's texel buffers); null on failure.
-@nodrops declare function Nri_CreateDonutSceneBuffer(device: NriDeviceHandle, queue: NriQueueHandle, scene: NriDonutSceneHandle,
-    which: int): NriBufferHandle | null;
-// The materials' MaterialConstants in a host constant buffer, material m's at m * 256 (a constant
-// buffer view each); null on failure.
-@nodrops declare function Nri_CreateDonutSceneMaterialBuffer(device: NriDeviceHandle, scene: NriDonutSceneHandle): NriBufferHandle | null;
-// The materials: their count, each's texture in a slot (0 base or diffuse, 1 metal-rough or
-// specular, 2 normal, 3 emissive, 4 occlusion, 5 transmission, 6 opacity: the passes' t0 to t6; -1
-// for none), its domain (0 opaque, 1 alpha-tested, 2 alpha-blended, 3 to 5 transmissive) and whether
-// it's double-sided (drawn without culling).
-@nodrops declare function Nri_GetDonutSceneMaterialCount(scene: NriDonutSceneHandle): int;
-@nodrops declare function Nri_GetDonutSceneMaterialTexture(scene: NriDonutSceneHandle, material: int, slot: int): int;
-@nodrops declare function Nri_GetDonutSceneMaterialDomain(scene: NriDonutSceneHandle, material: int): int;
-@nodrops declare function Nri_GetDonutSceneMaterialDoubleSided(scene: NriDonutSceneHandle, material: int): int;
-// The textures the materials number (their files relative to the executable's folder; 1 if sRGB).
-@nodrops declare function Nri_GetDonutSceneTextureCount(scene: NriDonutSceneHandle): int;
-@nodrops declare function Nri_GetDonutSceneTexturePath(scene: NriDonutSceneHandle, texture: int): string;
-@nodrops declare function Nri_GetDonutSceneTextureSrgb(scene: NriDonutSceneHandle, texture: int): int;
-// The scene's bounds (its scene graph root's global bounding box): 6 floats into dst, min x, y, z, max
-// x, y, z.
-@nodrops declare function Nri_GetDonutSceneBounds(scene: NriDonutSceneHandle, dst: Ref<f32>): void;
-// The byte offset of a vertex stream in the vertex buffer: 0 positions (float3), 1 texture
-// coordinates (float2), 2 normals, 3 tangents (snorm8 each).
-@nodrops declare function Nri_GetDonutSceneStreamOffset(scene: NriDonutSceneHandle, stream: int): int;
-// The mesh instances (each's InstanceData index its number), their geometries, each geometry's
-// index count: a draw each.
-// The meshes' geometries (the GeometryData buffer's entries), in global geometry order.
-@nodrops declare function Nri_GetDonutSceneGeometryCount(scene: NriDonutSceneHandle): int;
-@nodrops declare function Nri_GetDonutSceneInstanceCount(scene: NriDonutSceneHandle): int;
-@nodrops declare function Nri_GetDonutSceneInstanceGeometryCount(scene: NriDonutSceneHandle, instance: int): int;
-@nodrops declare function Nri_GetDonutSceneGeometryIndexCount(scene: NriDonutSceneHandle, instance: int, geometry: int): int;
-// A geometry's first index in the index buffer, its first vertex in the streams (its indices count
-// from it) and its material.
-@nodrops declare function Nri_GetDonutSceneGeometryFirstIndex(scene: NriDonutSceneHandle, instance: int, geometry: int): int;
-@nodrops declare function Nri_GetDonutSceneGeometryFirstVertex(scene: NriDonutSceneHandle, instance: int, geometry: int): int;
-@nodrops declare function Nri_GetDonutSceneGeometryMaterial(scene: NriDonutSceneHandle, instance: int, geometry: int): int;
-// A dynamic mesh (Donut_CreateDynamicMesh + Donut_AttachDynamicMesh) added to the scene: one geometry of
-// maxVertices float3 positions followed by maxVertices float2 texture coordinates in bindless buffer
-// vertexBufferIndex and maxIndices 32-bit indices in bindless buffer indexBufferIndex, its material
-// alpha-blended (Donut's default otherwise), an instance (identity transform) after the scene's. Create
-// the scene's buffers 2 to 4 after it. The instance's index.
-@nodrops declare function Nri_AddDonutSceneDynamicMesh(scene: NriDonutSceneHandle, maxVertices: int, maxIndices: int,
-    vertexBufferIndex: int, indexBufferIndex: int): int;
-// A material's base or diffuse texture (its bindless texture index; -1: none), as
-// Donut_SetDynamicMeshTexture sets the dynamic mesh's. Create the scene's buffer 4 after it.
-@nodrops declare function Nri_SetDonutSceneMaterialBaseTexture(scene: NriDonutSceneHandle, material: int, textureIndex: int): void;
-// The world-space position of a glTF file's node (path relative to the executable's folder; nodePath like
-// "/Emitter"), as Donut's Scene.getNodePosition: 3 floats into dst (Ref of an f32 array element). 0 if there's
-// no such node.
-@nodrops declare function Nri_GetDonutSceneNodePosition(path: string, nodePath: string, dst: Ref<f32>): int;
 // The PlanarViewConstants (ForwardShadingViewConstants) of one face (0 to 5) of a Donut CubemapView
 // around the camera (its world-to-view matrix, 16 floats) with its reverse infinite projection from
 // zNear, a resolution x resolution face, into dst.
@@ -1584,7 +1521,7 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
     bottomB: number, dst: Ref<f32>): void;
 // A Donut PlanarShadowMap (one orthographic view; a D24S8 texture array of one resolution x
 // resolution slice, depth cleared to 1) fitted to the directional light of
-// Nri_FillDonutDirectionalLightConstants' arguments and world-space bounds (Nri_GetDonutSceneBounds'),
+// Nri_FillDonutDirectionalLightConstants' arguments and world-space bounds (DonutScene.bounds),
 // as Donut_SetupPlanarShadowMapForScene fits it, shadows fading out over fadeRangeWorld at its edges:
 // the DepthPassConstants into depthDst, the ShadowConstants into shadowDst. 1 if its view is mirrored
 // (the depth pass's front faces counterclockwise).
@@ -1959,72 +1896,20 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Copies the whole of src into dst (same size and format; src in NriTextureState.CopySource, dst in
 // CopyDestination).
 @nodrops declare function Nri_CmdCopyTexture(commandBuffer: NriCommandBufferHandle, dst: NriTextureHandle, src: NriTextureHandle): void;
+// A glTF file (.gltf or .glb) with its buffers, read by cgltf (core/nri/nri_gltf.cpp), path relative to the executable's
+// folder; null (after printing why) if it can't be read. Closed with Nri_CloseGltfFile.
+@nodrops declare function Nri_OpenGltfFile(path: string): NriGltfFileHandle | null;
+@nodrops declare function Nri_CloseGltfFile(file: NriGltfFileHandle): void;
+// Its JSON (core/json_tree.ts' JsonTree makes a tree of it).
+@nodrops declare function Nri_GetGltfFileJson(file: NriGltfFileHandle): string;
+// An image's file as its uri names it, decoded; "" for one in a buffer.
+@nodrops declare function Nri_GetGltfFileImageUri(file: NriGltfFileHandle, image: int): string;
+// Up to count of an accessor's numbers, its elements' components one after the other, into dst: as floats (a normalized
+// integer's from 0 or -1 to 1; Ref of an f32 array element), or as indices (Ref of an int array element). How many it read.
+@nodrops declare function Nri_ReadGltfFileFloats(file: NriGltfFileHandle, accessor: int, dst: Ref<f32>, count: int): int;
+@nodrops declare function Nri_ReadGltfFileIndices(file: NriGltfFileHandle, accessor: int, dst: Ref<int>, count: int): int;
 // Copies layer srcLayer of src into layer dstLayer of dst (mip 0, the whole layer; the same size and format;
 // src in NriTextureState.CopySource, dst in CopyDestination).
 @nodrops declare function Nri_CmdCopyTextureLayer(commandBuffer: NriCommandBufferHandle, dst: NriTextureHandle, dstLayer: int, src: NriTextureHandle, srcLayer: int): void;
 // Builds the TLAS from its instances on the queue, and waits (a scene that doesn't move); 0 on failure.
 @nodrops declare function Nri_BuildTopLevelASOnQueue(queue: NriQueueHandle, tlas: NriTopLevelASHandle): int;
-// The scene's acceleration structures as Donut_BuildSceneAccelStructs builds them: a BLAS per mesh
-// (its geometries' opaque triangles), a TLAS of the mesh instances (their transforms, mask 1, instance
-// ID and hit group offset 0, no flags), built on the queue (which this waits for); null on failure.
-@nodrops declare function Nri_BuildDonutSceneAccelStructs(device: NriDeviceHandle, queue: NriQueueHandle,
-    scene: NriDonutSceneHandle): NriDonutSceneAccelStructsHandle | null;
-// As Nri_BuildDonutSceneAccelStructs, for shader tables with hitGroupStride entries per geometry (in
-// global geometry order, as Donut_BuildSceneAccelStructsWithHitGroupStride): an instance's hit group
-// offset and instance ID are its mesh's first geometry index, the offset times hitGroupStride; in
-// shaders InstanceID() + GeometryIndex() is the hit geometry's (its GeometryData's index).
-@nodrops declare function Nri_BuildDonutSceneAccelStructsWithHitGroupStride(device: NriDeviceHandle, queue: NriQueueHandle,
-    scene: NriDonutSceneHandle, hitGroupStride: int): NriDonutSceneAccelStructsHandle | null;
-@nodrops declare function Nri_GetDonutSceneTopLevelAS(accelStructs: NriDonutSceneAccelStructsHandle): NriTopLevelASHandle;
-// The BLAS Nri_BuildDonutSceneAccelStructs built for an instance's mesh, for TLASes the example builds
-// itself (Nri_TopLevelASAddInstance); null if it built none for it.
-@nodrops declare function Nri_GetDonutSceneInstanceBlas(scene: NriDonutSceneHandle, accelStructs: NriDonutSceneAccelStructsHandle,
-    instance: int): NriAccelerationStructureHandle | null;
-// An instance's transform, as the TLAS takes it (12 floats into dst, Ref of an f32 array element).
-@nodrops declare function Nri_GetDonutSceneInstanceTransform(scene: NriDonutSceneHandle, instance: int, dst: Ref<f32>): void;
-@nodrops declare function Nri_DestroyDonutSceneAccelStructs(accelStructs: NriDonutSceneAccelStructsHandle): void;
-// An animated Donut scene: a scene file (Donut's .scene.json: models instanced by a node graph) or a glTF
-// file (path relative to the executable's folder) with its skins and animations, as Donut's engine loads
-// it; null on failure. Its static data is a Donut scene (Nri_GetDonutAnimatedSceneScene: valid as long as
-// it) for Nri_CreateDonutSceneBuffer (0 the vertices, joint indices and weights: bindless buffer 0; 1
-// the indices: bindless buffer 1; 3 the GeometryData; 4 the MaterialConstants) and its textures; the
-// skinned instances' vertices are a buffer of their own (bindless buffer 2,
-// Nri_GetDonutSkinnedVertexBufferSize bytes: Nri_CreateAccelerationStructureInputStorageBuffer).
-@nodrops declare function Nri_LoadDonutAnimatedScene(path: string): NriDonutAnimatedSceneHandle | null;
-@nodrops declare function Nri_DestroyDonutAnimatedScene(scene: NriDonutAnimatedSceneHandle): void;
-@nodrops declare function Nri_GetDonutAnimatedSceneScene(scene: NriDonutAnimatedSceneHandle): NriDonutSceneHandle;
-// The animations (the scene graph's order), each's duration in seconds; an animation's nodes posed at
-// time seconds into it (SceneGraphAnimation::Apply(float(time))).
-@nodrops declare function Nri_GetDonutAnimationCount(scene: NriDonutAnimatedSceneHandle): int;
-@nodrops declare function Nri_GetDonutAnimationDuration(scene: NriDonutAnimatedSceneHandle, index: int): number;
-@nodrops declare function Nri_ApplyDonutAnimation(scene: NriDonutAnimatedSceneHandle, index: int, time: number): void;
-// After animations: the nodes' transforms, the instances' InstanceData, the joint matrices (Scene::Refresh).
-@nodrops declare function Nri_RefreshDonutAnimatedScene(scene: NriDonutAnimatedSceneHandle): void;
-// The instances' InstanceData (bindless.h's): size and stride in bytes; written into a host buffer at offset.
-@nodrops declare function Nri_GetDonutAnimatedSceneInstanceDataSize(scene: NriDonutAnimatedSceneHandle): int;
-@nodrops declare function Nri_GetDonutAnimatedSceneInstanceDataStride(scene: NriDonutAnimatedSceneHandle): int;
-@nodrops declare function Nri_WriteDonutAnimatedSceneInstances(scene: NriDonutAnimatedSceneHandle, buffer: NriBufferHandle, offset: int): void;
-// The skinned instances, each's joint count and joint matrices (float4x4 each: Donut's skinning shader's
-// t1) written into a host buffer at offset, its SkinningConstants (15 uints into dst, Ref of an f32
-// array element; SkinningFlag_FirstFrame the first time only): dispatch numVertices (the first) / 256
-// groups, rounded up.
-@nodrops declare function Nri_GetDonutSkinnedInstanceCount(scene: NriDonutAnimatedSceneHandle): int;
-@nodrops declare function Nri_GetDonutSkinnedJointCount(scene: NriDonutAnimatedSceneHandle, skinned: int): int;
-// The skinned instance's vertex count (SkinningConstants::numVertices).
-@nodrops declare function Nri_GetDonutSkinnedVertexCount(scene: NriDonutAnimatedSceneHandle, skinned: int): int;
-@nodrops declare function Nri_WriteDonutSkinnedJoints(scene: NriDonutAnimatedSceneHandle, skinned: int, buffer: NriBufferHandle, offset: int): void;
-@nodrops declare function Nri_GetDonutSkinningConstants(scene: NriDonutAnimatedSceneHandle, skinned: int, dst: Ref<f32>): void;
-@nodrops declare function Nri_GetDonutSkinnedVertexBufferSize(scene: NriDonutAnimatedSceneHandle): int;
-// As Donut_CreateAnimatedSceneAccelStructs: the static meshes' BLASes built on the queue (which this
-// waits for), the skinned instances' and the TLAS (its instances in one of bufferNum buffers a frame)
-// created; null on failure. Nri_CmdBuildDonutAnimatedSceneAccelStructs, as Donut_UpdateSceneAccelStructs:
-// with rebuildSkinned the skinned BLASes built from skinnedVertexBuffer (in
-// NriBufferState.AccelerationStructureInput), then the TLAS from the current transforms (instance IDs the
-// instance indices), its instances in buffer bufferIndex.
-@nodrops declare function Nri_CreateDonutAnimatedSceneAccelStructs(device: NriDeviceHandle, queue: NriQueueHandle,
-    scene: NriDonutAnimatedSceneHandle, bufferNum: int): NriDonutAnimatedSceneAccelStructsHandle | null;
-@nodrops declare function Nri_GetDonutAnimatedSceneTopLevelAS(accelStructs: NriDonutAnimatedSceneAccelStructsHandle): NriTopLevelASHandle;
-@nodrops declare function Nri_CmdBuildDonutAnimatedSceneAccelStructs(commandBuffer: NriCommandBufferHandle,
-    accelStructs: NriDonutAnimatedSceneAccelStructsHandle, scene: NriDonutAnimatedSceneHandle, skinnedVertexBuffer: NriBufferHandle,
-    bufferIndex: int, rebuildSkinned: int): void;
-@nodrops declare function Nri_DestroyDonutAnimatedSceneAccelStructs(accelStructs: NriDonutAnimatedSceneAccelStructsHandle): void;

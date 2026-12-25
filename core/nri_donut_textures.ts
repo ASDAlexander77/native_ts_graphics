@@ -1,4 +1,4 @@
-// The textures of a Donut scene (NriDonutScene.load) as Donut's TextureCache makes them: each image
+// The textures of a Donut scene (nri_donut_scene.ts) as Donut's TextureCache makes them: each image
 // with the mip chain below its first level blitted level by level with Donut's blit shaders (rect_vs,
 // blit_ps) through sRGB or linear views, as the texture is: for the NRI ports of Donut examples that
 // draw Donut scenes, so their frames match the Donut example's.
@@ -8,7 +8,8 @@
 // donut_shaders (shaders/framework).
 
 /// <reference path="nri/nri_interop.d.ts" />
-import { NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDonutScene, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriTexture } from "./nri";
+import { NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriTexture } from "./nri";
+import { DonutScene } from "./nri_donut_scene";
 
 // Donut's blit (CommonRenderPasses::BlitTexture) of a level into the next: struct BlitConstants
 // { float2 sourceOrigin, sourceSize, targetOrigin, targetSize; float sharpenFactor; }.
@@ -38,14 +39,14 @@ export class DonutSceneTextures {
 
     // Loads the scene's textures (and their mip chains' pipelines: shaders/framework/<folder>); false
     // (after printing why) on failure.
-    load(device: NriDevice, queue: NriQueue, scene: NriDonutScene, folder: string): boolean {
+    load(device: NriDevice, queue: NriQueue, scene: DonutScene, folder: string): boolean {
         for (const value of BLIT_CONSTANTS) {
             this.blitConstants.push(value);
         }
-        const count = scene.getTextureCount();
+        const count = scene.textures.length;
         for (let i = 0; i < count; i++) {
-            const path = scene.getTexturePath(i);
-            const srgb = scene.getTextureSrgb(i) != 0;
+            const path = scene.textures[i];
+            const srgb = scene.textureSrgb[i];
             const texture = device.loadImageTextureWithMipChain(queue, path, srgb ? 1 : 0);
             if (!texture) {
                 console.log(`Cannot load the texture ${path}`);

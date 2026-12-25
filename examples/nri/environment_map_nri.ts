@@ -3,14 +3,15 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { perspProjD3DStyleReverse } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
+import { DonutScene } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDonutScene, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 
 namespace EnvironmentMapNri {
     // environment_map, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: Donut's passes' shaders (shadow depth, forward shading, environment map, tone
     // mapping, blit: shaders/framework, as Donut compiles them), the scene loaded as Donut's engine
-    // loads it (core/nri/nri_donut_scene.cpp, core/nri_donut_textures.ts), the constants filled as
+    // loads it (core/nri_donut_scene.ts, core/nri_donut_textures.ts), the constants filled as
     // Donut fills them (core/nri/nri_donut_constants.cpp), through the NRI calls
     // core/nri/nri_interop.d.ts binds. This example creates everything it runs, and does the
     // rendering.
@@ -161,7 +162,7 @@ namespace EnvironmentMapNri {
         private enableShadows: boolean = true;
 
         // The scene and its draws.
-        private scene: NriDonutScene | null = null;
+        private scene: DonutScene | null = null;
         private vertexBuffer: NriBuffer | null = null;
         private vertexBufferView: NriDescriptor | null = null;
         private instanceBuffer: NriBuffer | null = null;
@@ -333,19 +334,19 @@ namespace EnvironmentMapNri {
         // InstancedOpaqueDrawStrategy makes of it (opaque and alpha-tested materials), by material.
         // The environment map.
         loadScene(device: NriDevice, folder: string, d3d11: boolean) {
-            const scene = NriDonutScene.load(this.scenePath);
+            const scene = DonutScene.load(this.scenePath);
             this.scene = scene;
             if (!scene) {
                 console.log(`Cannot load the scene ${this.scenePath}`);
                 return false;
             }
-            const vertexBuffer = device.createDonutSceneBuffer(this.queue, scene, 0);
+            const vertexBuffer = scene.createBuffer(device, this.queue, 0);
             // (D3D11's shaders read the instances as a ByteAddressBuffer.)
-            const instanceBuffer = device.createDonutSceneBuffer(this.queue, scene, d3d11 ? 6 : 2);
+            const instanceBuffer = scene.createBuffer(device, this.queue, d3d11 ? 6 : 2);
             this.vertexBuffer = vertexBuffer;
             this.instanceBuffer = instanceBuffer;
-            this.indexBuffer = device.createDonutSceneBuffer(this.queue, scene, 5);
-            this.materialBuffer = device.createDonutSceneMaterialBuffer(scene);
+            this.indexBuffer = scene.createBuffer(device, this.queue, 5);
+            this.materialBuffer = scene.createMaterialBuffer(device);
             if (!vertexBuffer || !instanceBuffer || !this.indexBuffer || !this.materialBuffer) {
                 console.log("Cannot create the scene's buffers");
                 return false;
@@ -369,7 +370,7 @@ namespace EnvironmentMapNri {
                 // shader.
                 const alphaTested = domain == DOMAIN_ALPHA_TESTED && (scene.getMaterialTexture(drawnMaterial, 0) >= 0
                     || scene.getMaterialTexture(drawnMaterial, 6) >= 0);
-                const doubleSided = scene.getMaterialDoubleSided(drawnMaterial) != 0;
+                const doubleSided = scene.isMaterialDoubleSided(drawnMaterial);
                 for (let instance = 0; instance < instanceCount; instance++) {
                     const geometryCount = scene.getInstanceGeometryCount(instance);
                     for (let geometry = 0; geometry < geometryCount; geometry++) {
@@ -781,11 +782,9 @@ namespace EnvironmentMapNri {
 
             // The static constants: the shadow map's fit (its DepthPassConstants, ShadowConstants), the
             // forward light constants with the shadow map and without.
-            const bounds = zeros(6);
-            scene.getBounds(Ref(bounds[0]));
             const depthConstants = zeros(Nri.getDonutConstantsSize(6) / 4);
             const shadowConstants = zeros(Nri.getDonutConstantsSize(5) / 4);
-            this.shadowMirrored = Nri.setupDonutPlanarShadowMap(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2], Ref(bounds[0]),
+            this.shadowMirrored = Nri.setupDonutPlanarShadowMap(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2], Ref(scene.bounds[0]),
                 SHADOW_MAP_RESOLUTION, SHADOW_FADE_RANGE, Ref(depthConstants[0]), Ref(shadowConstants[0])) != 0;
             const lightConstantsSize = Nri.getDonutConstantsSize(4);
             const lightConstants = [zeros(lightConstantsSize / 4), zeros(lightConstantsSize / 4)];
@@ -1331,10 +1330,6 @@ namespace EnvironmentMapNri {
                 }
                 this.frames.destroy();
                 device.destroy();
-            }
-            const scene = this.scene;
-            if (scene) {
-                scene.destroy();
             }
             this.sample.destroy();
         }

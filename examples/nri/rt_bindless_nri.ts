@@ -3,15 +3,17 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { perspProjD3DStyleReverse } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
+import { DonutAnimatedScene, DonutAnimatedSceneAccelStructs } from "../../core/nri_donut_animated_scene";
+import { floatsAt } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDonutAnimatedScene, NriDonutAnimatedSceneAccelStructs, NriPipeline, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture } from "../../core/nri";
 
 namespace RtBindlessNri {
     // rt_bindless, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and
     // NVRHI: the same shaders (rt_bindless.hlsl's library, or with -rayQuery its compute shader), Donut's
     // skinning and blit shaders (as Donut compiles them), the scene loaded and animated as Donut's engine
-    // does it (core/nri/nri_donut_scene.cpp's NriDonutAnimatedScene.load: the scene file's models and
+    // does it (core/nri_donut_animated_scene.ts's DonutAnimatedScene.load: the scene file's models and
     // node graph, skins and animations; core/nri_donut_textures.ts), its acceleration structures as
     // Donut builds them every frame, the constants filled as Donut fills them
     // (core/nri/nri_donut_constants.cpp), through the NRI calls core/nri/nri_interop.d.ts binds. This
@@ -152,7 +154,7 @@ namespace RtBindlessNri {
         // The animated scene and its static data (a Donut scene), its buffers and their views: the
         // bindless buffers (vertices, indices, the skinned vertices, also written by the skinning
         // shader), the GeometryData and MaterialConstants; its textures; its acceleration structures.
-        private scene: NriDonutAnimatedScene | null = null;
+        private scene: DonutAnimatedScene | null = null;
         private vertexBuffer: NriBuffer | null = null;
         private indexBuffer: NriBuffer | null = null;
         private skinnedVertexBuffer: NriBuffer | null = null;
@@ -163,7 +165,7 @@ namespace RtBindlessNri {
         private geometryView: NriDescriptor | null = null;
         private materialView: NriDescriptor | null = null;
         private textures: DonutSceneTextures = new DonutSceneTextures();
-        private accelStructs: NriDonutAnimatedSceneAccelStructs | null = null;
+        private accelStructs: DonutAnimatedSceneAccelStructs | null = null;
         private topLevelASView: NriDescriptor | null = null;
         private skinnedCount: int = 0;
         // The skinned vertices: in AccelerationStructureInput once skinned (the first skinning finds
@@ -212,7 +214,6 @@ namespace RtBindlessNri {
         private lightingConstants: f32[] = [];
         private lightOffset: int = 4;
         private lightingViewOffset: int = 0;
-        private skinningConstants: f32[] = zeros(SKINNING_CONSTANTS_WORDS);
 
         // The animations: running (Space pauses them), the time they run at, Space's last state.
         private enableAnimations: boolean = true;
@@ -308,18 +309,17 @@ namespace RtBindlessNri {
         // The scene, as Donut's engine loads it, its buffers, its textures; its acceleration structures,
         // as Donut_CreateAnimatedSceneAccelStructs creates them; the shaded color.
         loadScene(device: NriDevice, folder: string) {
-            const scene = NriDonutAnimatedScene.load(this.scenePath);
+            const scene = DonutAnimatedScene.load(this.scenePath);
             this.scene = scene;
             if (!scene) {
                 console.log(`Cannot load the scene ${this.scenePath}`);
                 return false;
             }
-            const sceneData = scene.getScene();
             this.skinnedCount = scene.getSkinnedInstanceCount();
-            const vertexBuffer = device.createDonutSceneBuffer(this.queue, sceneData, 0);
-            const indexBuffer = device.createDonutSceneBuffer(this.queue, sceneData, 1);
-            const geometryBuffer = device.createDonutSceneBuffer(this.queue, sceneData, 3);
-            const materialBuffer = device.createDonutSceneBuffer(this.queue, sceneData, 4);
+            const vertexBuffer = scene.scene.createBuffer(device, this.queue, 0);
+            const indexBuffer = scene.scene.createBuffer(device, this.queue, 1);
+            const geometryBuffer = scene.scene.createBuffer(device, this.queue, 3);
+            const materialBuffer = scene.scene.createBuffer(device, this.queue, 4);
             // (At least a structure: a scene without skinned instances still binds it.)
             const skinnedVertexBuffer = device.createAccelerationStructureInputStorageBuffer(this.queue,
                 Math.max(scene.getSkinnedVertexBufferSize(), 16), 4);
@@ -351,20 +351,20 @@ namespace RtBindlessNri {
             }
 
             const queuedFrameNum = this.sample.getQueuedFrameNum();
-            const accelStructs = device.createDonutAnimatedSceneAccelStructs(this.queue, scene, queuedFrameNum);
+            const accelStructs = scene.createAccelStructs(device, this.queue, queuedFrameNum);
             this.accelStructs = accelStructs;
             if (!accelStructs) {
                 console.log("Cannot build the scene's acceleration structures");
                 return false;
             }
-            this.topLevelASView = accelStructs.getTopLevelAS().getTopLevelAccelerationStructure().createDescriptor();
+            this.topLevelASView = accelStructs.createView();
 
             if (!this.createColorBuffer(device) || !this.topLevelASView) {
                 console.log("Cannot create the color buffer");
                 return false;
             }
 
-            return this.textures.load(device, this.queue, sceneData, folder);
+            return this.textures.load(device, this.queue, scene.scene, folder);
         }
 
         // The shaded color at the window's size (in Storage, as made) and its storage and texture views.
@@ -755,9 +755,9 @@ namespace RtBindlessNri {
             commandBuffer.setComputePipelineLayout(layout);
             commandBuffer.setPipeline(pipeline);
             for (let k = 0; k < this.skinnedCount; k++) {
-                scene.getSkinningConstants(k, Ref(this.skinningConstants[0]));
+                const constants = scene.getSkinningConstants(k);
                 commandBuffer.setComputeDescriptorSet(0, queuedFrame.skinningSets[k]);
-                commandBuffer.setComputeRootConstants(0, Ref(this.skinningConstants[0]), SKINNING_CONSTANTS_WORDS * 4);
+                commandBuffer.setComputeRootConstants(0, floatsAt(constants, 0), SKINNING_CONSTANTS_WORDS * 4);
                 const vertexCount = scene.getSkinnedVertexCount(k);
                 commandBuffer.dispatch(Math.floor((vertexCount + SKINNING_GROUP_SIZE - 1) / SKINNING_GROUP_SIZE), 1, 1);
             }
@@ -847,8 +847,7 @@ namespace RtBindlessNri {
             if (skin) {
                 this.recordSkinning(commandBuffer, queuedFrame);
             }
-            commandBuffer.buildDonutAnimatedSceneAccelStructs(accelStructs, scene, skinnedVertexBuffer, queuedFrameIndex,
-                skin && this.skinnedCount > 0 ? 1 : 0);
+            scene.buildAccelStructs(commandBuffer, accelStructs, skinnedVertexBuffer, queuedFrameIndex, skin && this.skinnedCount > 0);
             this.recordTrace(commandBuffer, queuedFrame);
 
             commandBuffer.textureBarrier(this.swapChain.texture(index), NriTextureState.Undefined, NriTextureState.ColorAttachment);
@@ -942,10 +941,6 @@ namespace RtBindlessNri {
                 this.frames.destroy();
                 this.swapChain.destroy();
                 device.destroy();
-            }
-            const scene = this.scene;
-            if (scene) {
-                scene.destroy();
             }
             this.sample.destroy();
         }

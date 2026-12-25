@@ -116,14 +116,6 @@ export class Nri {
         return Nri_GetDonutConstantsSize(which);
     }
 
-    // The world-space position of a glTF file's node (path relative to the executable's folder; nodePath like
-    // "/Emitter"), as Donut's Scene.getNodePosition: 3 floats into dst (Ref of an f32 array element). 0 if there's
-    // no such node.
-    // (Nri_GetDonutSceneNodePosition)
-    static getDonutSceneNodePosition(path: string, nodePath: string, dst: Ref<f32>): int {
-        return Nri_GetDonutSceneNodePosition(path, nodePath, dst);
-    }
-
     // (Nri_GetFormatName)
     static getFormatName(format: NriFormat): string {
         return Nri_GetFormatName(format);
@@ -178,7 +170,7 @@ export class Nri {
 
     // A Donut PlanarShadowMap (one orthographic view; a D24S8 texture array of one resolution x
     // resolution slice, depth cleared to 1) fitted to the directional light of
-    // Nri_FillDonutDirectionalLightConstants' arguments and world-space bounds (Nri_GetDonutSceneBounds'),
+    // Nri_FillDonutDirectionalLightConstants' arguments and world-space bounds (DonutScene.bounds),
     // as Donut_SetupPlanarShadowMapForScene fits it, shadows fading out over fadeRangeWorld at its edges:
     // the DepthPassConstants into depthDst, the ShadowConstants into shadowDst. 1 if its view is mirrored
     // (the depth pass's front faces counterclockwise).
@@ -981,11 +973,6 @@ export class NriCommandBuffer {
         Nri_CmdBuildBufferBlas(this.handle, blas.handle, vertexBuffer.handle);
     }
 
-    // (Nri_CmdBuildDonutAnimatedSceneAccelStructs)
-    buildDonutAnimatedSceneAccelStructs(accelStructs: NriDonutAnimatedSceneAccelStructs, scene: NriDonutAnimatedScene, skinnedVertexBuffer: NriBuffer, bufferIndex: int, rebuildSkinned: int) {
-        Nri_CmdBuildDonutAnimatedSceneAccelStructs(this.handle, accelStructs.handle, scene.handle, skinnedVertexBuffer.handle, bufferIndex, rebuildSkinned);
-    }
-
     // Records its build from scratch from vertexNum vertices at vertexOffset in vertexBuffer and indexNum
     // indices at indexOffset in indexBuffer (0: empty), between barriers (after the ray queries and top level
     // builds that read it before, before those that read it next).
@@ -1393,25 +1380,6 @@ export class NriDevice {
         return result ? new NriAccelerationStructure(result) : null;
     }
 
-    // The scene's acceleration structures as Donut_BuildSceneAccelStructs builds them: a BLAS per mesh
-    // (its geometries' opaque triangles), a TLAS of the mesh instances (their transforms, mask 1, instance
-    // ID and hit group offset 0, no flags), built on the queue (which this waits for); null on failure.
-    // (Nri_BuildDonutSceneAccelStructs)
-    buildDonutSceneAccelStructs(queue: NriQueue, scene: NriDonutScene): NriDonutSceneAccelStructs | null {
-        const result = Nri_BuildDonutSceneAccelStructs(this.handle, queue.handle, scene.handle);
-        return result ? new NriDonutSceneAccelStructs(result) : null;
-    }
-
-    // As Nri_BuildDonutSceneAccelStructs, for shader tables with hitGroupStride entries per geometry (in
-    // global geometry order, as Donut_BuildSceneAccelStructsWithHitGroupStride): an instance's hit group
-    // offset and instance ID are its mesh's first geometry index, the offset times hitGroupStride; in
-    // shaders InstanceID() + GeometryIndex() is the hit geometry's (its GeometryData's index).
-    // (Nri_BuildDonutSceneAccelStructsWithHitGroupStride)
-    buildDonutSceneAccelStructsWithHitGroupStride(queue: NriQueue, scene: NriDonutScene, hitGroupStride: int): NriDonutSceneAccelStructs | null {
-        const result = Nri_BuildDonutSceneAccelStructsWithHitGroupStride(this.handle, queue.handle, scene.handle, hitGroupStride);
-        return result ? new NriDonutSceneAccelStructs(result) : null;
-    }
-
     // The top level acceleration structure of one instance of blas, as Donut's examples make it (identity
     // transform, instance ID 0, mask 1, counter-clockwise front faces), built on the queue (which this
     // waits for); null on failure.
@@ -1552,39 +1520,6 @@ export class NriDevice {
     createDescriptorPoolWithTypedBuffers(setMaxNum: int, samplerMaxNum: int, constantBufferMaxNum: int, textureMaxNum: int, storageTextureMaxNum: int, structuredBufferMaxNum: int, storageStructuredBufferMaxNum: int, bufferMaxNum: int, storageBufferMaxNum: int): NriDescriptorPool | null {
         const result = Nri_CreateDescriptorPoolWithTypedBuffers(this.handle, setMaxNum, samplerMaxNum, constantBufferMaxNum, textureMaxNum, storageTextureMaxNum, structuredBufferMaxNum, storageStructuredBufferMaxNum, bufferMaxNum, storageBufferMaxNum);
         return result ? new NriDescriptorPool(result) : null;
-    }
-
-    // As Donut_CreateAnimatedSceneAccelStructs: the static meshes' BLASes built on the queue (which this
-    // waits for), the skinned instances' and the TLAS (its instances in one of bufferNum buffers a frame)
-    // created; null on failure. Nri_CmdBuildDonutAnimatedSceneAccelStructs, as Donut_UpdateSceneAccelStructs:
-    // with rebuildSkinned the skinned BLASes built from skinnedVertexBuffer (in
-    // NriBufferState.AccelerationStructureInput), then the TLAS from the current transforms (instance IDs the
-    // instance indices), its instances in buffer bufferIndex.
-    // (Nri_CreateDonutAnimatedSceneAccelStructs)
-    createDonutAnimatedSceneAccelStructs(queue: NriQueue, scene: NriDonutAnimatedScene, bufferNum: int): NriDonutAnimatedSceneAccelStructs | null {
-        const result = Nri_CreateDonutAnimatedSceneAccelStructs(this.handle, queue.handle, scene.handle, bufferNum);
-        return result ? new NriDonutAnimatedSceneAccelStructs(result) : null;
-    }
-
-    // One of the scene's buffers, which: 0 the vertices (each stream after the other:
-    // Nri_GetDonutSceneStreamOffset), 1 the indices (each geometry's from its first vertex; both
-    // ByteAddressBuffer: 4-byte structures; bindless buffers 0 and 1), 2 the InstanceData, 3 the
-    // GeometryData, 4 the MaterialConstants (StructuredBuffer), uploaded on the queue; 5 the indices as an
-    // index buffer (32-bit); 6 the InstanceData as a ByteAddressBuffer (D3D11's shaders read them so);
-    // 7 the vertices and 8 the indices without a structure stride, for typed views (Nri_CreateTypedBufferView:
-    // Vulkan's texel buffers); null on failure.
-    // (Nri_CreateDonutSceneBuffer)
-    createDonutSceneBuffer(queue: NriQueue, scene: NriDonutScene, which: int): NriBuffer | null {
-        const result = Nri_CreateDonutSceneBuffer(this.handle, queue.handle, scene.handle, which);
-        return result ? new NriBuffer(result) : null;
-    }
-
-    // The materials' MaterialConstants in a host constant buffer, material m's at m * 256 (a constant
-    // buffer view each); null on failure.
-    // (Nri_CreateDonutSceneMaterialBuffer)
-    createDonutSceneMaterialBuffer(scene: NriDonutScene): NriBuffer | null {
-        const result = Nri_CreateDonutSceneMaterialBuffer(this.handle, scene.handle);
-        return result ? new NriBuffer(result) : null;
     }
 
     // A bottom level acceleration structure of one triangle geometry rebuilt every frame from buffers the
@@ -2276,290 +2211,6 @@ export class NriDevice {
     }
 }
 
-// A NriDonutAnimatedSceneHandle.
-@final
-export class NriDonutAnimatedScene {
-    constructor(public readonly handle: NriDonutAnimatedSceneHandle) {
-    }
-
-    // (Nri_ApplyDonutAnimation)
-    applyAnimation(index: int, time: number) {
-        Nri_ApplyDonutAnimation(this.handle, index, time);
-    }
-
-    // (Nri_DestroyDonutAnimatedScene)
-    destroy() {
-        Nri_DestroyDonutAnimatedScene(this.handle);
-    }
-
-    // The animations (the scene graph's order), each's duration in seconds; an animation's nodes posed at
-    // time seconds into it (SceneGraphAnimation::Apply(float(time))).
-    // (Nri_GetDonutAnimationCount)
-    getAnimationCount(): int {
-        return Nri_GetDonutAnimationCount(this.handle);
-    }
-
-    // (Nri_GetDonutAnimationDuration)
-    getAnimationDuration(index: int): number {
-        return Nri_GetDonutAnimationDuration(this.handle, index);
-    }
-
-    // The instances' InstanceData (bindless.h's): size and stride in bytes; written into a host buffer at offset.
-    // (Nri_GetDonutAnimatedSceneInstanceDataSize)
-    getInstanceDataSize(): int {
-        return Nri_GetDonutAnimatedSceneInstanceDataSize(this.handle);
-    }
-
-    // (Nri_GetDonutAnimatedSceneInstanceDataStride)
-    getInstanceDataStride(): int {
-        return Nri_GetDonutAnimatedSceneInstanceDataStride(this.handle);
-    }
-
-    // (Nri_GetDonutAnimatedSceneScene)
-    getScene(): NriDonutScene {
-        return new NriDonutScene(Nri_GetDonutAnimatedSceneScene(this.handle));
-    }
-
-    // The skinned instances, each's joint count and joint matrices (float4x4 each: Donut's skinning shader's
-    // t1) written into a host buffer at offset, its SkinningConstants (15 uints into dst, Ref of an f32
-    // array element; SkinningFlag_FirstFrame the first time only): dispatch numVertices (the first) / 256
-    // groups, rounded up.
-    // (Nri_GetDonutSkinnedInstanceCount)
-    getSkinnedInstanceCount(): int {
-        return Nri_GetDonutSkinnedInstanceCount(this.handle);
-    }
-
-    // (Nri_GetDonutSkinnedJointCount)
-    getSkinnedJointCount(skinned: int): int {
-        return Nri_GetDonutSkinnedJointCount(this.handle, skinned);
-    }
-
-    // (Nri_GetDonutSkinnedVertexBufferSize)
-    getSkinnedVertexBufferSize(): int {
-        return Nri_GetDonutSkinnedVertexBufferSize(this.handle);
-    }
-
-    // The skinned instance's vertex count (SkinningConstants::numVertices).
-    // (Nri_GetDonutSkinnedVertexCount)
-    getSkinnedVertexCount(skinned: int): int {
-        return Nri_GetDonutSkinnedVertexCount(this.handle, skinned);
-    }
-
-    // (Nri_GetDonutSkinningConstants)
-    getSkinningConstants(skinned: int, dst: Ref<f32>) {
-        Nri_GetDonutSkinningConstants(this.handle, skinned, dst);
-    }
-
-    // An animated Donut scene: a scene file (Donut's .scene.json: models instanced by a node graph) or a glTF
-    // file (path relative to the executable's folder) with its skins and animations, as Donut's engine loads
-    // it; null on failure. Its static data is a Donut scene (Nri_GetDonutAnimatedSceneScene: valid as long as
-    // it) for Nri_CreateDonutSceneBuffer (0 the vertices, joint indices and weights: bindless buffer 0; 1
-    // the indices: bindless buffer 1; 3 the GeometryData; 4 the MaterialConstants) and its textures; the
-    // skinned instances' vertices are a buffer of their own (bindless buffer 2,
-    // Nri_GetDonutSkinnedVertexBufferSize bytes: Nri_CreateAccelerationStructureInputStorageBuffer).
-    // (Nri_LoadDonutAnimatedScene)
-    static load(path: string): NriDonutAnimatedScene | null {
-        const result = Nri_LoadDonutAnimatedScene(path);
-        return result ? new NriDonutAnimatedScene(result) : null;
-    }
-
-    // After animations: the nodes' transforms, the instances' InstanceData, the joint matrices (Scene::Refresh).
-    // (Nri_RefreshDonutAnimatedScene)
-    refresh() {
-        Nri_RefreshDonutAnimatedScene(this.handle);
-    }
-
-    // (Nri_WriteDonutAnimatedSceneInstances)
-    writeInstances(buffer: NriBuffer, offset: int) {
-        Nri_WriteDonutAnimatedSceneInstances(this.handle, buffer.handle, offset);
-    }
-
-    // (Nri_WriteDonutSkinnedJoints)
-    writeSkinnedJoints(skinned: int, buffer: NriBuffer, offset: int) {
-        Nri_WriteDonutSkinnedJoints(this.handle, skinned, buffer.handle, offset);
-    }
-}
-
-// A NriDonutAnimatedSceneAccelStructsHandle.
-@final
-export class NriDonutAnimatedSceneAccelStructs {
-    constructor(public readonly handle: NriDonutAnimatedSceneAccelStructsHandle) {
-    }
-
-    // (Nri_DestroyDonutAnimatedSceneAccelStructs)
-    destroy() {
-        Nri_DestroyDonutAnimatedSceneAccelStructs(this.handle);
-    }
-
-    // (Nri_GetDonutAnimatedSceneTopLevelAS)
-    getTopLevelAS(): NriTopLevelAS {
-        return new NriTopLevelAS(Nri_GetDonutAnimatedSceneTopLevelAS(this.handle));
-    }
-}
-
-// A NriDonutSceneHandle.
-@final
-export class NriDonutScene {
-    constructor(public readonly handle: NriDonutSceneHandle) {
-    }
-
-    // A dynamic mesh (Donut_CreateDynamicMesh + Donut_AttachDynamicMesh) added to the scene: one geometry of
-    // maxVertices float3 positions followed by maxVertices float2 texture coordinates in bindless buffer
-    // vertexBufferIndex and maxIndices 32-bit indices in bindless buffer indexBufferIndex, its material
-    // alpha-blended (Donut's default otherwise), an instance (identity transform) after the scene's. Create
-    // the scene's buffers 2 to 4 after it. The instance's index.
-    // (Nri_AddDonutSceneDynamicMesh)
-    addDynamicMesh(maxVertices: int, maxIndices: int, vertexBufferIndex: int, indexBufferIndex: int): int {
-        return Nri_AddDonutSceneDynamicMesh(this.handle, maxVertices, maxIndices, vertexBufferIndex, indexBufferIndex);
-    }
-
-    // (Nri_DestroyDonutScene)
-    destroy() {
-        Nri_DestroyDonutScene(this.handle);
-    }
-
-    // The scene's bounds (its scene graph root's global bounding box): 6 floats into dst, min x, y, z, max
-    // x, y, z.
-    // (Nri_GetDonutSceneBounds)
-    getBounds(dst: Ref<f32>) {
-        Nri_GetDonutSceneBounds(this.handle, dst);
-    }
-
-    // The mesh instances (each's InstanceData index its number), their geometries, each geometry's
-    // index count: a draw each.
-    // The meshes' geometries (the GeometryData buffer's entries), in global geometry order.
-    // (Nri_GetDonutSceneGeometryCount)
-    getGeometryCount(): int {
-        return Nri_GetDonutSceneGeometryCount(this.handle);
-    }
-
-    // A geometry's first index in the index buffer, its first vertex in the streams (its indices count
-    // from it) and its material.
-    // (Nri_GetDonutSceneGeometryFirstIndex)
-    getGeometryFirstIndex(instance: int, geometry: int): int {
-        return Nri_GetDonutSceneGeometryFirstIndex(this.handle, instance, geometry);
-    }
-
-    // (Nri_GetDonutSceneGeometryFirstVertex)
-    getGeometryFirstVertex(instance: int, geometry: int): int {
-        return Nri_GetDonutSceneGeometryFirstVertex(this.handle, instance, geometry);
-    }
-
-    // (Nri_GetDonutSceneGeometryIndexCount)
-    getGeometryIndexCount(instance: int, geometry: int): int {
-        return Nri_GetDonutSceneGeometryIndexCount(this.handle, instance, geometry);
-    }
-
-    // (Nri_GetDonutSceneGeometryMaterial)
-    getGeometryMaterial(instance: int, geometry: int): int {
-        return Nri_GetDonutSceneGeometryMaterial(this.handle, instance, geometry);
-    }
-
-    // The BLAS Nri_BuildDonutSceneAccelStructs built for an instance's mesh, for TLASes the example builds
-    // itself (Nri_TopLevelASAddInstance); null if it built none for it.
-    // (Nri_GetDonutSceneInstanceBlas)
-    getInstanceBlas(accelStructs: NriDonutSceneAccelStructs, instance: int): NriAccelerationStructure | null {
-        const result = Nri_GetDonutSceneInstanceBlas(this.handle, accelStructs.handle, instance);
-        return result ? new NriAccelerationStructure(result) : null;
-    }
-
-    // (Nri_GetDonutSceneInstanceCount)
-    getInstanceCount(): int {
-        return Nri_GetDonutSceneInstanceCount(this.handle);
-    }
-
-    // (Nri_GetDonutSceneInstanceGeometryCount)
-    getInstanceGeometryCount(instance: int): int {
-        return Nri_GetDonutSceneInstanceGeometryCount(this.handle, instance);
-    }
-
-    // An instance's transform, as the TLAS takes it (12 floats into dst, Ref of an f32 array element).
-    // (Nri_GetDonutSceneInstanceTransform)
-    getInstanceTransform(instance: int, dst: Ref<f32>) {
-        Nri_GetDonutSceneInstanceTransform(this.handle, instance, dst);
-    }
-
-    // The materials: their count, each's texture in a slot (0 base or diffuse, 1 metal-rough or
-    // specular, 2 normal, 3 emissive, 4 occlusion, 5 transmission, 6 opacity: the passes' t0 to t6; -1
-    // for none), its domain (0 opaque, 1 alpha-tested, 2 alpha-blended, 3 to 5 transmissive) and whether
-    // it's double-sided (drawn without culling).
-    // (Nri_GetDonutSceneMaterialCount)
-    getMaterialCount(): int {
-        return Nri_GetDonutSceneMaterialCount(this.handle);
-    }
-
-    // (Nri_GetDonutSceneMaterialDomain)
-    getMaterialDomain(material: int): int {
-        return Nri_GetDonutSceneMaterialDomain(this.handle, material);
-    }
-
-    // (Nri_GetDonutSceneMaterialDoubleSided)
-    getMaterialDoubleSided(material: int): int {
-        return Nri_GetDonutSceneMaterialDoubleSided(this.handle, material);
-    }
-
-    // (Nri_GetDonutSceneMaterialTexture)
-    getMaterialTexture(material: int, slot: int): int {
-        return Nri_GetDonutSceneMaterialTexture(this.handle, material, slot);
-    }
-
-    // The byte offset of a vertex stream in the vertex buffer: 0 positions (float3), 1 texture
-    // coordinates (float2), 2 normals, 3 tangents (snorm8 each).
-    // (Nri_GetDonutSceneStreamOffset)
-    getStreamOffset(stream: int): int {
-        return Nri_GetDonutSceneStreamOffset(this.handle, stream);
-    }
-
-    // The textures the materials number (their files relative to the executable's folder; 1 if sRGB).
-    // (Nri_GetDonutSceneTextureCount)
-    getTextureCount(): int {
-        return Nri_GetDonutSceneTextureCount(this.handle);
-    }
-
-    // (Nri_GetDonutSceneTexturePath)
-    getTexturePath(texture: int): string {
-        return Nri_GetDonutSceneTexturePath(this.handle, texture);
-    }
-
-    // (Nri_GetDonutSceneTextureSrgb)
-    getTextureSrgb(texture: int): int {
-        return Nri_GetDonutSceneTextureSrgb(this.handle, texture);
-    }
-
-    // A glTF scene as Donut's engine loads it (core/nri/nri_donut_scene.cpp): the buffers Donut's scene
-    // shaders read, the instances' transforms composed with Donut's math. Null (after printing why) on
-    // failure. Path relative to the executable's folder.
-    // (Nri_LoadDonutScene)
-    static load(path: string): NriDonutScene | null {
-        const result = Nri_LoadDonutScene(path);
-        return result ? new NriDonutScene(result) : null;
-    }
-
-    // A material's base or diffuse texture (its bindless texture index; -1: none), as
-    // Donut_SetDynamicMeshTexture sets the dynamic mesh's. Create the scene's buffer 4 after it.
-    // (Nri_SetDonutSceneMaterialBaseTexture)
-    setMaterialBaseTexture(material: int, textureIndex: int) {
-        Nri_SetDonutSceneMaterialBaseTexture(this.handle, material, textureIndex);
-    }
-}
-
-// A NriDonutSceneAccelStructsHandle.
-@final
-export class NriDonutSceneAccelStructs {
-    constructor(public readonly handle: NriDonutSceneAccelStructsHandle) {
-    }
-
-    // (Nri_DestroyDonutSceneAccelStructs)
-    destroy() {
-        Nri_DestroyDonutSceneAccelStructs(this.handle);
-    }
-
-    // (Nri_GetDonutSceneTopLevelAS)
-    getTopLevelAS(): NriTopLevelAS {
-        return new NriTopLevelAS(Nri_GetDonutSceneTopLevelAS(this.handle));
-    }
-}
-
 // A NriDrawListHandle.
 @final
 export class NriDrawList {
@@ -2733,12 +2384,62 @@ export class NriFile {
         return Nri_GetFileSize(this.handle);
     }
 
+    // Its bytes as text.
+    // (Nri_GetFileText)
+    getText(): string {
+        return Nri_GetFileText(this.handle);
+    }
+
     // Files: read whole from path (relative to the executable's directory, as the shaders), their
     // regions uploaded.
     // (Nri_LoadFile)
     static load(path: string): NriFile | null {
         const result = Nri_LoadFile(path);
         return result ? new NriFile(result) : null;
+    }
+}
+
+// A NriGltfFileHandle.
+@final
+export class NriGltfFile {
+    constructor(public readonly handle: NriGltfFileHandle) {
+    }
+
+    // (Nri_CloseGltfFile)
+    close() {
+        Nri_CloseGltfFile(this.handle);
+    }
+
+    // An image's file as its uri names it, decoded; "" for one in a buffer.
+    // (Nri_GetGltfFileImageUri)
+    getImageUri(image: int): string {
+        return Nri_GetGltfFileImageUri(this.handle, image);
+    }
+
+    // Its JSON (core/json_tree.ts' JsonTree makes a tree of it).
+    // (Nri_GetGltfFileJson)
+    getJson(): string {
+        return Nri_GetGltfFileJson(this.handle);
+    }
+
+    // A glTF file (.gltf or .glb) with its buffers, read by cgltf (core/nri/nri_gltf.cpp), path relative to the executable's
+    // folder; null (after printing why) if it can't be read. Closed with Nri_CloseGltfFile.
+    // (Nri_OpenGltfFile)
+    static open(path: string): NriGltfFile | null {
+        const result = Nri_OpenGltfFile(path);
+        return result ? new NriGltfFile(result) : null;
+    }
+
+    // Up to count of an accessor's numbers, its elements' components one after the other, into dst: as floats (a normalized
+    // integer's from 0 or -1 to 1; Ref of an f32 array element), or as indices (Ref of an int array element). How many it read.
+    // (Nri_ReadGltfFileFloats)
+    readFloats(accessor: int, dst: Ref<f32>, count: int): int {
+        return Nri_ReadGltfFileFloats(this.handle, accessor, dst, count);
+    }
+
+    // (Nri_ReadGltfFileIndices)
+    readIndices(accessor: int, dst: Ref<int>, count: int): int {
+        return Nri_ReadGltfFileIndices(this.handle, accessor, dst, count);
     }
 }
 
