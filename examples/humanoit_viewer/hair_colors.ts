@@ -32,12 +32,13 @@ function clamp01(x: number) {
     return x < 0.0 ? 0.0 : x > 1.0 ? 1.0 : x;
 }
 
-function toLinear(x: number) {
+// sRGB, 0 to 1.
+export function toLinear(x: number) {
     return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
 }
 
 // A color as six hexadecimal digits, -1 if it isn't one.
-function parseHex(text: string): int {
+export function parseHex(text: string): int {
     if (text.length != 6) {
         return -1;
     }
