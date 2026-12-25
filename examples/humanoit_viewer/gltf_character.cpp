@@ -772,6 +772,38 @@ struct GltfCharacter
     // palette.
     static constexpr int TORSO_WIDTH = 96;
     static constexpr int TORSO_HEIGHT = 80;
+    // The least of plane's (x, y, z, offset) values over a foot's sole and what it wears: the vertices near the floor, to the
+    // character's left (0) or right (1).
+    double SoleHeight(const float* palette, int side, const float* plane) const
+    {
+        const float sign = side == 0 ? 1.f : -1.f;
+        float least = INFINITY;
+        for (const CharacterDraw& draw : draws)
+        {
+            if (draw.skin < 0)
+                continue;
+            size_t firstJoint = 0;
+            for (int s = 0; s < draw.skin; ++s)
+                firstJoint += skins[size_t(s)].joints.size();
+            for (int i = 0; i < draw.indexCount; ++i)
+            {
+                const CharacterVertex& v = vertices[size_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i)]];
+                float p[3] = {};
+                for (int j = 0; j < 4; ++j)
+                {
+                    if (v.weights[j] == 0.f)
+                        continue;
+                    const float* m = palette + (firstJoint + v.joints[j]) * 16;
+                    for (int d = 0; d < 3; ++d)
+                        p[d] += v.weights[j] * (m[d] * v.position[0] + m[4 + d] * v.position[1] + m[8 + d] * v.position[2] + m[12 + d]);
+                }
+                if (p[1] < 0.143f && sign * p[0] > 0.f)
+                    least = std::min(least, plane[0] * p[0] + plane[1] * p[1] + plane[2] * p[2] + plane[3]);
+            }
+        }
+        return std::isfinite(least) ? least : 0.0;
+    }
+
     void TorsoRadii(const float* palette, float* dst) const
     {
         constexpr float PI = 3.14159265f;
@@ -2583,6 +2615,11 @@ extern "C"
     DONUT_API void Donut_CopyGltfCharacterTorso(GltfCharacter* c, const float* palette, float* dst)
     {
         c->TorsoRadii(palette, dst);
+    }
+
+    DONUT_API double Donut_GetGltfCharacterSoleHeight(GltfCharacter* c, const float* palette, int side, const float* plane)
+    {
+        return c->SoleHeight(palette, side, plane);
     }
 
     DONUT_API bool Donut_FindGltfCharacterEye(GltfCharacter* c, int eyeDraw, int skinDraw)

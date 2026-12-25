@@ -6165,7 +6165,7 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/idle_routines.ts examples/humanoit_viewer/light_moods.ts
     examples/humanoit_viewer/makeup.ts examples/humanoit_viewer/eye_colors.ts
     examples/humanoit_viewer/hair_colors.ts
-    examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts
+    examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts examples/humanoit_viewer/studio_seat.ts
     examples/humanoit_viewer/skin_looks.ts examples/humanoit_viewer/skin_relief.ts
     examples/humanoit_viewer/skin_response.ts examples/humanoit_viewer/texel_levels.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
@@ -6293,6 +6293,11 @@ add_tslang_example_test(humanoit_viewer SUFFIX pose_stride ARGS --scene ${HUMANO
     -litMin 4.5 -litMax 5.1)
 add_tslang_example_test(humanoit_viewer SUFFIX pose_reach ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -pose reach
     -litMin 3.6 -litMax 4.2)
+# Sitting, on a sofa, which is most of what's bright: from the front, and from the side, where an arm of it hides the hips.
+add_tslang_example_test(humanoit_viewer SUFFIX pose_sitting ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -pose sitting
+    -litMin 21.5 -litMax 23.2)
+add_tslang_example_test(humanoit_viewer SUFFIX pose_sitting_side ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose sitting
+    -litMin 7.7 -litMax 8.4)
 # The garments' materials, on panels of them (tools/generate_cloth_panels.py): the light cloth darkens in its folds and under
 # another layer, and the metal reflects a soft box.
 set(HUMANOIT_CLOTH_PANELS ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/cloth_panels.gltf)

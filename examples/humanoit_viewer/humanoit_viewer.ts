@@ -23,6 +23,7 @@ import { STATIONS, STRIDE } from "./hair_clusters";
 import { CARD_GAIN, HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, SCALP_WIDTH, growsFromScalp } from "./hair_locks";
 import { HairMotion, TORSO_FLOATS } from "./hair_motion";
 import { POSE_NAMES, PoseId } from "./body_pose";
+import { SEAT_ROUGHNESS, StudioSeat } from "./studio_seat";
 import { FINE_STRANDS, HairStrands } from "./hair_strands";
 import {
     BLUSH_STYLES, BlushStyle, EYE_STYLES, EyeMakeup, FOUNDATION_SIZE, LIP_STYLES, LipStyle, MAKEUP_SIZE, Makeup, MakeupMasks,
@@ -648,6 +649,16 @@ namespace HumanoitViewer {
         private msStrands: TextureHandle;
         private strandColor: TextureHandle;
 
+        // What a seated character sits on (none or one).
+        private seat: StudioSeat[] = [];
+        private seatVertices: BufferHandle;
+        private seatMorphs: BufferHandle;
+        private seatIndices: BufferHandle;
+        private seatPalette: BufferHandle;
+        private seatIndexCount: int = 0;
+        private seatShadowSet: BindingSet;
+        private seatSet: BindingSet;
+
         private vertexBuffer: BufferHandle;
         private morphBuffer: BufferHandle;
         private indexBuffer: BufferHandle;
@@ -732,6 +743,8 @@ namespace HumanoitViewer {
             this.drawnSet = new BindingSet(null);
             this.hairSet = new BindingSet(null);
             this.strandSet = new BindingSet(null);
+            this.seatShadowSet = new BindingSet(null);
+            this.seatSet = new BindingSet(null);
             for (let i = 0; i < EYE_FLOATS; i++) {
                 this.eyeValues.push(0.0);
             }
@@ -1440,38 +1453,88 @@ namespace HumanoitViewer {
                 }
                 const base = state[2] >= 0 ? textures[state[2]] : white;
                 const repeat = state[2] >= 0 ? repeats[state[2]] != 0 : true;
-                for (let pass = 0; pass < (colored ? 4 : 2); pass++) {
-                    const desc = BindingSetDesc.create();
-                    desc.bindEntireConstantBuffer(0, this.frameBuffer);
-                    desc.bindEntireConstantBuffer(1, buffer);
-                    desc.bindPushConstants(2, 16);
-                    desc.bindStructuredBufferSRV(0, this.paletteBuffer);
-                    desc.bindTextureSRV(1, pass < 2 ? base : this.eyeTextures[pass - 2]);
-                    desc.bindSampler(0, repeat ? wrapSampler : clampSampler);
-                    if (pass == 0) {
-                        this.shadowSets.push(this.app.createBindingSetForLayout(desc, shadowLayout));
-                    } else {
-                        desc.bindTextureSRV(2, state[3] >= 0 ? textures[state[3]] : white);
-                        desc.bindTextureSRV(3, state[4] >= 0 ? textures[state[4]] : white);
-                        desc.bindTextureSRV(4, state[5] >= 0 ? textures[state[5]] : flat);
-                        desc.bindTextureSRV(5, this.shadowMap);
-                        desc.bindTextureSRV(6, this.strandVolume);
-                        desc.bindTextureSRV(7, this.makeupTexture);
-                        desc.bindTextureSRV(8, this.foundationTexture);
-                        desc.bindTextureSRV(9, this.poresTexture);
-                        desc.bindTextureSRV(10, this.grainTexture);
-                        desc.bindTextureSRV(11, this.lipsTexture);
-                        desc.bindSampler(1, this.linearClamp);
-                        desc.bindSampler(2, wrapSampler);
-                        const set = this.app.createBindingSetForLayout(desc, this.characterLayout);
-                        if (pass == 1) {
-                            this.characterSets.push(set);
-                        } else {
-                            this.eyeSets.push(set);
-                        }
-                    }
+                const maps = [base, state[3] >= 0 ? textures[state[3]] : white, state[4] >= 0 ? textures[state[4]] : white,
+                    state[5] >= 0 ? textures[state[5]] : flat];
+                const sampler = repeat ? wrapSampler : clampSampler;
+                this.shadowSets.push(this.createSurfaceSet(shadowLayout, false, buffer, this.paletteBuffer, maps, sampler, wrapSampler));
+                this.characterSets.push(this.createSurfaceSet(this.characterLayout, true, buffer, this.paletteBuffer, maps, sampler,
+                    wrapSampler));
+                for (let side = 0; side < (colored ? 2 : 0); side++) {
+                    maps[0] = this.eyeTextures[side];
+                    this.eyeSets.push(this.createSurfaceSet(this.characterLayout, true, buffer, this.paletteBuffer, maps, sampler,
+                        wrapSampler));
                 }
             }
+            if (this.rig.canPose()) {
+                this.createSeat(commandList, [white, white, white, flat], wrapSampler, shadowLayout);
+            }
+        }
+
+        // The bindings of a surface with a material's constants and maps (base color, metallic-roughness, normal, anisotropy), and
+        // a palette's matrices: for the shadow pass, or to be lit.
+        private createSurfaceSet(layout: BindingLayoutHandle, lit: boolean, material: BufferHandle, palette: BufferHandle,
+            maps: TextureHandle[], sampler: SamplerHandle, wrapSampler: SamplerHandle): BindingSet {
+            const desc = BindingSetDesc.create();
+            desc.bindEntireConstantBuffer(0, this.frameBuffer);
+            desc.bindEntireConstantBuffer(1, material);
+            desc.bindPushConstants(2, 16);
+            desc.bindStructuredBufferSRV(0, palette);
+            desc.bindTextureSRV(1, maps[0]);
+            desc.bindSampler(0, sampler);
+            if (lit) {
+                desc.bindTextureSRV(2, maps[1]);
+                desc.bindTextureSRV(3, maps[2]);
+                desc.bindTextureSRV(4, maps[3]);
+                desc.bindTextureSRV(5, this.shadowMap);
+                desc.bindTextureSRV(6, this.strandVolume);
+                desc.bindTextureSRV(7, this.makeupTexture);
+                desc.bindTextureSRV(8, this.foundationTexture);
+                desc.bindTextureSRV(9, this.poresTexture);
+                desc.bindTextureSRV(10, this.grainTexture);
+                desc.bindTextureSRV(11, this.lipsTexture);
+                desc.bindSampler(1, this.linearClamp);
+                desc.bindSampler(2, wrapSampler);
+            }
+            return this.app.createBindingSetForLayout(desc, layout);
+        }
+
+        // The sofa, which the character's own shaders draw.
+        private createSeat(commandList: CommandList, maps: TextureHandle[], sampler: SamplerHandle, shadowLayout: BindingLayoutHandle) {
+            const seat = new StudioSeat();
+            this.seatVertices = this.app.createStaticVertexBuffer(commandList, Ref(seat.vertices[0]), seat.vertexCount * VERTEX_SIZE,
+                "Seat Vertices");
+            this.seatIndices = this.app.createStaticIndexBuffer(commandList, Ref(seat.indices[0]), seat.indices.length * 4, "Seat Indices");
+            const still: f32[] = [];
+            for (let i = 0; i < seat.vertexCount * MORPH_SIZE / 4; i++) {
+                still.push(0.0);
+            }
+            this.seatMorphs = this.app.createStaticVertexBuffer(commandList, Ref(still[0]), seat.vertexCount * MORPH_SIZE, "Seat Morphs");
+            this.seatPalette = this.app.createStructuredBuffer(16, 4, "Seat Matrix");
+
+            const constants: f32[] = [];
+            for (let i = 0; i < MATERIAL_FLOATS; i++) {
+                constants.push(i < 4 ? 1.0 : 0.0);
+            }
+            constants[5] = SEAT_ROUGHNESS;
+            const material = this.app.createConstantBuffer(MATERIAL_FLOATS * 4, "Seat Material");
+            commandList.writeBuffer(material, Ref(constants[0]), MATERIAL_FLOATS * 4);
+            const ints: int[] = [MaterialClass.Standard, 0, AlphaMode.Opaque, ClothKind.Plain];
+            commandList.writeBufferAt(material, 40, Ref(ints[0]), 16);
+            this.seatShadowSet = this.createSurfaceSet(shadowLayout, false, material, this.seatPalette, maps, sampler, sampler);
+            this.seatSet = this.createSurfaceSet(this.characterLayout, true, material, this.seatPalette, maps, sampler, sampler);
+            this.seatIndexCount = seat.indices.length;
+            this.seat.push(seat);
+        }
+
+        private drawSeat(frame: Frame, framebuffer: FramebufferHandle, shadow: boolean) {
+            const look = this.settings.viewMode == ViewMode.Anime ? 1 : 0;
+            frame.beginDrawToFramebuffer(shadow ? this.shadowPipelines[0] : this.characterPipelines[look * 6], framebuffer);
+            frame.drawAddBindingSet(shadow ? this.seatShadowSet : this.seatSet);
+            frame.drawSetIndexBuffer(this.seatIndices);
+            frame.drawAddVertexBuffer(this.seatVertices, 0, 0);
+            frame.drawAddVertexBuffer(this.seatMorphs, 1, 0);
+            const push: int[] = [0, 0, 1, 0];
+            frame.drawIndexedRangeWithPushConstants(this.seatIndexCount, 0, 0, Ref(push[0]), 16);
         }
 
         // The draws, and the character's extent.
@@ -1597,7 +1660,8 @@ namespace HumanoitViewer {
             const height = this.boundsMax[1] - this.boundsMin[1];
             // Raised hands are above that, by what's beyond the fingers' last joints.
             const hands = this.rig.hasPose() ? this.rig.top() + 0.05 * height - this.boundsMax[1] : 0.0;
-            const raised = hands > 0.0 ? hands : 0.0;
+            // Seated, the head is lower.
+            const raised = this.rig.isSeated() ? hands + 0.05 * height : hands > 0.0 ? hands : 0.0;
             const tangent = Math.tan(0.5 * FIELD_OF_VIEW * Math.PI / 180.0);
             const camera = this.camera;
             if (shot == CameraShot.Face) {
@@ -2257,6 +2321,11 @@ namespace HumanoitViewer {
             this.rig.advance(settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds);
             this.rig.update(settings.animation, settings.time, settings.idle && settings.animation < 0);
             commandList.writeBuffer(this.paletteBuffer, Ref(this.rig.palette[0]), this.rig.matrixCount * MATRIX_SIZE);
+            const seated = this.rig.isSeated() && this.seat.length > 0;
+            if (seated) {
+                const place = this.seat[0].place(this.rig.hipHeight(), this.rig.hipAhead(), this.rig.floor());
+                commandList.writeBuffer(this.seatPalette, Ref(place[0]), MATRIX_SIZE);
+            }
             const clipSeconds = settings.animation >= 0 ? this.rig.clipTime(settings.animation, settings.time) : 0.0;
             const faceSeconds = settings.stillFace ? 0.0 : settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
             const hairSeconds = settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
@@ -2281,6 +2350,9 @@ namespace HumanoitViewer {
             commandList.clearDepth(this.shadowMap, 1.0);
             if (settings.shadows) {
                 this.drawCharacter(frame, DrawPass.Opaque, this.shadowFramebuffer, true);
+                if (seated) {
+                    this.drawSeat(frame, this.shadowFramebuffer, true);
+                }
             }
             commandList.endMarker();
 
@@ -2293,6 +2365,9 @@ namespace HumanoitViewer {
             frame.drawAddBindingSet(this.characterSets[0]);
             frame.drawVerticesWithPushConstants(3, Ref(push[0]), 16);
             this.drawCharacter(frame, DrawPass.Opaque, this.characterFramebuffer, false);
+            if (seated) {
+                this.drawSeat(frame, this.characterFramebuffer, false);
+            }
             if (this.drawsHead()) {
                 this.drawDrawnHead(frame);
             }
@@ -2722,7 +2797,7 @@ namespace HumanoitViewer {
         breeze = -1.0;
         // -warmUp <seconds>: the first frame shows the character after it has moved this long.
         warmUp = 0.0;
-        // -pose <T|Relaxed|Stride|Squat|Contrapposto|Reach>: how a character without clips stands.
+        // -pose <T|Relaxed|Stride|Squat|Contrapposto|Reach|Sitting>: how a character without clips stands, or sits.
         pose = "";
         // -still: a character without clips stays in the file's pose, without the idle motion.
         still = false;

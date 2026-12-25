@@ -68,6 +68,8 @@ export class CharacterRig {
     private bodyPose: BodyPose;
     // One of idle_routines.ts' for the idle motion.
     private routine: int;
+    // Whether the last update had the character sit.
+    private seated: boolean;
     // The pose it has without a clip, and how it was when that changed, of which there is ever less.
     private poseId: int;
     private before: f32[];
@@ -138,6 +140,7 @@ export class CharacterRig {
         this.idleMotion = new IdleMotion();
         this.bodyPose = new BodyPose();
         this.poseId = PoseId.None;
+        this.seated = false;
         this.routine = Routine.None;
         this.before = zeros(this.pose.length);
         this.arrived = 1.0;
@@ -158,6 +161,13 @@ export class CharacterRig {
         this.chest = this.idleMotion.chest();
         this.sampled = [0.0, 0.0, 0.0, 0.0];
         this.update(-1, 0.0, false);
+        for (let side = 0; side < (this.canPose() ? 2 : 0); side++) {
+            const up: f32[] = [0.0, 1.0, 0.0, 0.0];
+            const floor = character.getSoleHeight(Ref(this.palette[0]), side, Ref(up[0]));
+            this.bodyPose.floor = floor < this.bodyPose.floor ? floor : this.bodyPose.floor;
+            const plane = this.bodyPose.seatedPlane(this.rest, this.parents, side);
+            this.bodyPose.setSeatedSole(side, character.getSoleHeight(Ref(this.palette[0]), side, Ref(plane[0])));
+        }
     }
 
     // Whether the skeleton has the bones the idle motion moves.
@@ -196,6 +206,23 @@ export class CharacterRig {
 
     hasPose(): boolean {
         return this.poseId != PoseId.None;
+    }
+
+    // Whether there's to be a seat, where the hips on it are (how high, and how far ahead), and where the floor is.
+    isSeated(): boolean {
+        return this.seated;
+    }
+
+    hipHeight(): number {
+        return this.bodyPose.hipHeight;
+    }
+
+    hipAhead(): number {
+        return this.bodyPose.hipAhead;
+    }
+
+    floor(): number {
+        return this.bodyPose.floor;
     }
 
     // How high the skeleton's highest joint is, in the world.
@@ -301,11 +328,12 @@ export class CharacterRig {
             }
         }
         const posed = animation < 0 && this.poseId != PoseId.None && this.canPose();
+        this.seated = posed && this.poseId == PoseId.Sitting;
         if (posed) {
             this.bodyPose.apply(this.pose, this.parents, this.poseId);
         }
         if (idle && this.canIdle()) {
-            this.idleMotion.apply(this.pose, this.parents, seconds, posed, this.routine);
+            this.idleMotion.apply(this.pose, this.parents, seconds, posed, this.seated, this.routine);
         }
         if (animation < 0 && this.arrived < 1.0) {
             this.blendPose();
