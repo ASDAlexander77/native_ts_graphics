@@ -37,6 +37,7 @@
 
 #include "../../core/donut_api.h"
 #include "fbx_motion.h"
+#include "skirt_cloth.h"
 
 namespace
 {
@@ -394,6 +395,8 @@ struct GltfCharacter
     // Of hair that is strands in the file: half their width at the root (0: cards), how many of them there are for one
     // SampleHair found, and their joint in the draw's skin.
     std::array<float, 3> hairRibbons = { 0.f, 1.f, 0.f };
+    // The clothes' skirts, if FindSkirts has found any.
+    SkirtCloth skirt;
     // What FindEye finds, for CopyEye.
     struct EyePoint
     {
@@ -773,6 +776,201 @@ struct GltfCharacter
     // palette.
     static constexpr int TORSO_WIDTH = 96;
     static constexpr int TORSO_HEIGHT = 80;
+    // Finds the skirts among the clothes and has their vertices go with the hips, for the skirt to have them where they are to
+    // be; false if there are none.
+    bool FindSkirts()
+    {
+        std::vector<ClothJoint> joints;
+        std::vector<size_t> firstJoint;
+        for (const CharacterSkin& skin : skins)
+        {
+            firstJoint.push_back(joints.size());
+            for (size_t j = 0; j < skin.joints.size(); ++j)
+            {
+                // A joint is where the inverse of its bind matrix takes the origin.
+                const float* m = &skin.inverseBind[j * 16];
+                const float scale = 1.f / (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+                ClothJoint joint{ nodeNames[size_t(skin.joints[j])], {} };
+                for (size_t d = 0; d < 3; ++d)
+                    joint.place[d] = -(m[d * 4] * m[12] + m[d * 4 + 1] * m[13] + m[d * 4 + 2] * m[14]) * scale;
+                joints.push_back(std::move(joint));
+            }
+        }
+        std::vector<ClothPart> parts;
+        std::vector<int> jointOffset(vertices.size(), 0);
+        for (const CharacterDraw& draw : draws)
+        {
+            if (draw.skin < 0)
+                continue;
+            ClothPart part;
+            const int offset = int(firstJoint[size_t(draw.skin)]);
+            std::unordered_map<uint32_t, uint32_t> places;
+            for (int i = 0; i < draw.indexCount; ++i)
+            {
+                const uint32_t file = uint32_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i)];
+                const auto [at, added] = places.try_emplace(file, uint32_t(part.vertices.size()));
+                if (added)
+                {
+                    const CharacterVertex& v = vertices[file];
+                    ClothPart::Vertex vertex{};
+                    std::copy_n(v.position, 3, vertex.position.data());
+                    std::copy_n(v.normal, 3, vertex.normal.data());
+                    std::copy_n(v.weights, 4, vertex.weights);
+                    for (int j = 0; j < 4; ++j)
+                        vertex.joints[j] = offset + v.joints[j];
+                    vertex.fileVertex = file;
+                    jointOffset[file] = offset;
+                    part.vertices.push_back(vertex);
+                }
+                part.indices.push_back(at->second);
+            }
+            parts.push_back(std::move(part));
+        }
+        SkirtCloth found;
+        if (!found.Build(parts, joints))
+            return false;
+        for (const uint32_t file : found.FileVertices())
+            if (int(file) >= firstMorphed && int(file) < endMorphed)
+                return false; // An expression moves it.
+        // The hips of the vertex's own skin.
+        const std::string& hips = joints[size_t(found.HipJoint())].name;
+        for (const uint32_t file : found.FileVertices())
+        {
+            size_t joint = size_t(jointOffset[file]);
+            while (joint < joints.size() && joints[joint].name != hips)
+                ++joint;
+            CharacterVertex& v = vertices[file];
+            std::fill_n(v.joints, 4, uint16_t(joint - size_t(jointOffset[file])));
+            std::fill_n(v.weights, 4, 0.f);
+            v.weights[0] = 1.f;
+        }
+        skirt = std::move(found);
+        AddShorts(joints, firstJoint);
+        return true;
+    }
+
+    // Shorts for under a skirt that moves, as the files have nothing there: the skin from the waist to the top of the thighs, a
+    // little further out, in a plain dark cloth.
+    void AddShorts(const std::vector<ClothJoint>& joints, const std::vector<size_t>& firstJoint)
+    {
+        constexpr float THICKNESS = 0.0022f;
+        const float hip = skirt.HipHeight();
+        const float edges[2] = { hip - 0.125f, hip + 0.07f };
+        for (size_t d = 0; d < draws.size(); ++d)
+        {
+            const CharacterDraw body = draws[d];
+            if (body.skin < 0 || materials[size_t(body.material)].name != "Character surface")
+                continue;
+            CharacterDraw shorts = body;
+            shorts.material = int(materials.size());
+            shorts.firstIndex = int(indices.size());
+            shorts.baseVertex = int(vertices.size());
+            shorts.indexCount = 0;
+            const size_t first = firstJoint[size_t(body.skin)];
+            const auto isTrunk = [&](const CharacterVertex& v)
+            {
+                float share = 0;
+                for (int j = 0; j < 4; ++j)
+                    if (v.weights[j] > 0 && SkirtCloth::IsTrunkOrLeg(joints[first + v.joints[j]].name))
+                        share += v.weights[j];
+                return share > 0.9f;
+            };
+            // A place on an edge is between two of the file's; joints and weights are the nearer one's, which are close.
+            const auto between = [](const CharacterVertex& a, const CharacterVertex& b, float t)
+            {
+                CharacterVertex v = t < 0.5f ? a : b;
+                for (int k = 0; k < 3; ++k)
+                {
+                    v.position[k] = a.position[k] + (b.position[k] - a.position[k]) * t;
+                    v.normal[k] = a.normal[k] + (b.normal[k] - a.normal[k]) * t;
+                }
+                for (int k = 0; k < 2; ++k)
+                    v.texCoord[k] = a.texCoord[k] + (b.texCoord[k] - a.texCoord[k]) * t;
+                return v;
+            };
+            std::map<std::array<float, 3>, float> offsets;
+            for (int i = 0; i + 2 < body.indexCount; i += 3)
+            {
+                std::vector<CharacterVertex> corners;
+                for (int k = 0; k < 3; ++k)
+                    corners.push_back(vertices[size_t(body.baseVertex) + indices[size_t(body.firstIndex + i + k)]]);
+                if (!std::all_of(corners.begin(), corners.end(), isTrunk))
+                    continue;
+                for (int edge = 0; edge < 2; ++edge)
+                {
+                    const auto inside = [&](const CharacterVertex& v) { return (v.position[1] - edges[edge]) * (edge == 0 ? 1.f : -1.f); };
+                    std::vector<CharacterVertex> cut;
+                    for (size_t k = 0; k < corners.size(); ++k)
+                    {
+                        const CharacterVertex& a = corners[k];
+                        const CharacterVertex& b = corners[(k + 1) % corners.size()];
+                        if (inside(a) >= 0)
+                            cut.push_back(a);
+                        if ((inside(a) >= 0) != (inside(b) >= 0))
+                            cut.push_back(between(a, b, inside(a) / (inside(a) - inside(b))));
+                    }
+                    corners = std::move(cut);
+                }
+                for (size_t k = 0; k < corners.size(); ++k)
+                {
+                    CharacterVertex v = corners[k];
+                    const float length = std::sqrt(v.normal[0] * v.normal[0] + v.normal[1] * v.normal[1] + v.normal[2] * v.normal[2]);
+                    const std::array<float, 3> normal = { v.normal[0] / length, v.normal[1] / length, v.normal[2] / length };
+                    const std::array<float, 3> place = { v.position[0], v.position[1], v.position[2] };
+                    // Thinner where the skirt is tight.
+                    const auto [offset, added] = offsets.try_emplace(place, 0.f);
+                    if (added)
+                        offset->second = std::clamp(0.4f * skirt.Room(place, normal), 0.0002f, THICKNESS);
+                    for (size_t c = 0; c < 3; ++c)
+                        v.position[c] += normal[c] * offset->second;
+                    std::fill_n(v.color, 4, 1.f);
+                    std::fill_n(v.shade, 4, 0.f);
+                    v.shade[0] = 1.f;
+                    v.shade[1] = 1.f;
+                    v.thickness = SOLID;
+                    if (k > 2)
+                    {
+                        // A fan.
+                        const uint32_t next = uint32_t(vertices.size()) - uint32_t(shorts.baseVertex);
+                        const uint32_t start = indices[indices.size() - (k - 2) * 3];
+                        indices.insert(indices.end(), { start, next - 1, next });
+                    }
+                    else
+                        indices.push_back(uint32_t(vertices.size()) - uint32_t(shorts.baseVertex));
+                    vertices.push_back(v);
+                }
+            }
+            shorts.indexCount = int(indices.size()) - shorts.firstIndex;
+            if (shorts.indexCount == 0)
+                continue;
+            CharacterMaterial cloth;
+            cloth.name = "Shorts";
+            for (int c = 0; c < 3; ++c)
+                cloth.factors[c] = 0.012f;
+            cloth.factors[4] = 0.f;
+            cloth.factors[5] = 0.85f;
+            materials.push_back(cloth);
+            draws.push_back(shorts);
+            morphs.resize(vertices.size() * 6, 0.f);
+            return;
+        }
+    }
+
+    // The runs of the file's vertices that are a skirt's: the first and how many, by their order.
+    std::vector<std::array<int, 2>> SkirtRanges() const
+    {
+        std::vector<uint32_t> sorted = skirt.FileVertices();
+        std::sort(sorted.begin(), sorted.end());
+        std::vector<std::array<int, 2>> ranges;
+        for (const uint32_t v : sorted)
+        {
+            if (ranges.empty() || int(v) > ranges.back()[0] + ranges.back()[1] + 4096)
+                ranges.push_back({ int(v), 0 });
+            ranges.back()[1] = int(v) + 1 - ranges.back()[0];
+        }
+        return ranges;
+    }
+
     // Adds the movements of FBX files (fbx_motion.h) to the clips: how many.
     int AddMotions(const char* path)
     {
@@ -2483,6 +2681,84 @@ extern "C"
     }
 
     // Frees what only the upload to the GPU needs: the vertices, indices and texels.
+    DONUT_API bool Donut_FindGltfCharacterSkirts(GltfCharacter* c)
+    {
+        return c->FindSkirts();
+    }
+
+    // How many of a GltfSkirtPart there are.
+    DONUT_API int Donut_GetGltfCharacterSkirtCount(GltfCharacter* c, int part)
+    {
+        const SkirtCloth& s = c->skirt;
+        const size_t counts[] = { s.Points().size(), s.Links().size(), s.Seams().size(), s.Layers().size(), s.Triangles().size(),
+            s.Bones().size(), s.Points().size(), s.FileVertices().empty() ? 0 : c->SkirtRanges().size() };
+        return int(counts[part]);
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterSkirt(GltfCharacter* c, int part, int index, float* floats, int* ints)
+    {
+        const SkirtCloth& s = c->skirt;
+        const size_t i = size_t(index);
+        switch (part)
+        {
+        case 0:
+            floats[0] = s.Points()[i].freedom;
+            floats[1] = s.Points()[i].reach;
+            ints[0] = s.Points()[i].anchor;
+            break;
+        case 1:
+            floats[0] = s.Links()[i].length;
+            floats[1] = s.Links()[i].stiffness;
+            ints[0] = s.Links()[i].a;
+            ints[1] = s.Links()[i].b;
+            break;
+        case 2:
+            floats[0] = s.Seams()[i].place.height;
+            ints[0] = s.Seams()[i].point;
+            std::copy(s.Seams()[i].place.weights.begin(), s.Seams()[i].place.weights.end(), floats + 1);
+            std::copy(s.Seams()[i].place.points.begin(), s.Seams()[i].place.points.end(), ints + 1);
+            break;
+        case 3:
+            floats[0] = s.Layers()[i].side;
+            ints[0] = s.Layers()[i].point;
+            ints[1] = s.Layers()[i].other;
+            break;
+        case 4:
+            std::copy(s.Triangles()[i].begin(), s.Triangles()[i].end(), ints);
+            break;
+        case 5:
+        {
+            const SkirtCloth::Bone& bone = s.Bones()[i];
+            float* dst = floats;
+            for (const auto* v : { &bone.origin, &bone.axis, &bone.side, &bone.front })
+                dst = std::copy(v->begin(), v->end(), dst);
+            *dst++ = bone.low;
+            *dst++ = bone.high;
+            std::copy(bone.radii.begin(), bone.radii.end(), dst);
+            ints[0] = bone.joint;
+            break;
+        }
+        case 6:
+            std::copy_n(&s.Gaps()[i * s.Bones().size()], s.Bones().size(), floats);
+            break;
+        default:
+        {
+            const auto range = c->SkirtRanges()[i];
+            std::copy(range.begin(), range.end(), ints);
+        }
+        }
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterSkirtTargets(GltfCharacter* c, const float* palette, float* dst)
+    {
+        c->skirt.Targets(palette, dst);
+    }
+
+    DONUT_API void Donut_DeformGltfCharacterSkirt(GltfCharacter* c, const float* palette, const float* points, double amount)
+    {
+        c->skirt.Deform(palette, points, float(amount), c->morphs.data());
+    }
+
     DONUT_API void Donut_ReleaseGltfCharacterUploads(GltfCharacter* c)
     {
         std::vector<CharacterVertex>().swap(c->vertices);

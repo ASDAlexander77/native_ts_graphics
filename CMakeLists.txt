@@ -976,6 +976,7 @@ set(JIT_MODULE_SOURCES
     examples/sakura_forest_ser/obj_model.cpp
     examples/humanoit_viewer/gltf_character.cpp
     examples/humanoit_viewer/fbx_motion.cpp
+    examples/humanoit_viewer/skirt_cloth.cpp
     core/sdkmesh.cpp
     core/meshlet_model.cpp
     core/directx_collision.cpp
@@ -6174,8 +6175,9 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
     examples/humanoit_viewer/hair_clusters.ts examples/humanoit_viewer/hair_locks.ts
     examples/humanoit_viewer/hair_strands.ts examples/humanoit_viewer/hair_motion.ts
+    examples/humanoit_viewer/skirt_motion.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
-    examples/humanoit_viewer/fbx_motion.cpp
+    examples/humanoit_viewer/fbx_motion.cpp examples/humanoit_viewer/skirt_cloth.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 if (HUMANOIT_RTXCR)
     add_dependencies(humanoit_viewer humanoit_viewer_rtxcr_shaders)
@@ -6309,6 +6311,15 @@ add_tslang_example_test(humanoit_viewer SUFFIX motion_kneel ARGS --scene ${HUMAN
     -motions ${HUMANOIT_MOTIONS}/motions.zip -clip kneel -time 1.999 -litMin 1.95 -litMax 2.08)
 add_tslang_example_test(humanoit_viewer SUFFIX motion_plays ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0
     -motions ${HUMANOIT_MOTIONS}/raise.fbx -litMin 3.5 -litMax 4.6)
+# A skirt that moves (tools/generate_idle_body.py): it hangs as the file has it on a figure that stands, swings behind one that
+# is moved, up to the 85 mm it may, and goes with the bones alone if that's asked for.
+set(HUMANOIT_SKIRT_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/skirt_body.gltf)
+add_tslang_example_test(humanoit_viewer SUFFIX skirt_hangs ARGS --scene ${HUMANOIT_SKIRT_BODY} -yaw 0 -pitch 0 -still
+    -breeze 0 -litMin 4.2 -litMax 4.7 -swingMin 0 -swingMax 4)
+add_tslang_example_test(humanoit_viewer SUFFIX skirt_swings ARGS --scene ${HUMANOIT_SKIRT_BODY} -yaw 0 -pitch 0
+    -motions ${HUMANOIT_MOTIONS}/raise.fbx -litMin 2.8 -litMax 3.4 -swingMin 40 -swingMax 86)
+add_tslang_example_test(humanoit_viewer SUFFIX skirt_skinned ARGS --scene ${HUMANOIT_SKIRT_BODY} -yaw 0 -pitch 0
+    -motions ${HUMANOIT_MOTIONS}/raise.fbx -skinnedSkirt -litMin 3.3 -litMax 3.65 -swingMin 0 -swingMax 0)
 # The garments' materials, on panels of them (tools/generate_cloth_panels.py): the light cloth darkens in its folds and under
 # another layer, and the metal reflects a soft box.
 set(HUMANOIT_CLOTH_PANELS ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/cloth_panels.gltf)

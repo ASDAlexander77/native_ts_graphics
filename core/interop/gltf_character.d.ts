@@ -107,6 +107,36 @@ declare function Donut_HasRtxcrHair(): int;
 @nodrops declare function Donut_GetGltfCharacterSkinJointCount(gltfCharacter: GltfCharacterHandle, skin: int): int;
 // A skin's joints (nodes) and their inverse bind matrices, 16 floats each by columns.
 @nodrops declare function Donut_CopyGltfCharacterSkin(gltfCharacter: GltfCharacterHandle, skin: int, joints: Ref<int>, inverseBind: Ref<f32>): void;
+// What Donut_CopyGltfCharacterSkirt copies one of.
+enum GltfSkirtPart {
+    // Floats: how free it is of the bones (0 to 1) and how far it is at most from the point it hangs from; int: that (-1: none).
+    Points = 0,
+    // Its length and stiffness; and its two points.
+    Links = 1,
+    // How far off the net along its normal, and the weights of 8 points; and the point that's sewn, and those 8.
+    Seams = 2,
+    // On which side of another layer's point, and how far away, a point is; and the two.
+    Layers = 3,
+    // Three points.
+    Triangles = 4,
+    // The origin, the axis, the side and the front of a part of the body, where it begins and ends along the axis, and by 16 heights
+    // and 24 longitudes how far out it goes; and its matrix in the palette.
+    Bones = 5,
+    // Of a point: how far it is outside each of the bones in the file.
+    Gaps = 6,
+    // The first of the file's vertices that are a skirt's, and how many follow.
+    Ranges = 7
+}
+
+// Finds the skirts of the clothes, before the vertices are uploaded: from then on those are where
+// Donut_DeformGltfCharacterSkirt has them. False if there are none.
+@nodrops declare function Donut_FindGltfCharacterSkirts(gltfCharacter: GltfCharacterHandle): boolean;
+@nodrops declare function Donut_GetGltfCharacterSkirtCount(gltfCharacter: GltfCharacterHandle, part: GltfSkirtPart): int;
+@nodrops declare function Donut_CopyGltfCharacterSkirt(gltfCharacter: GltfCharacterHandle, part: GltfSkirtPart, index: int, floats: Ref<f32>, ints: Ref<int>): void;
+// Where the pose of the rig's palette has the skirts' points: 3 floats each.
+@nodrops declare function Donut_CopyGltfCharacterSkirtTargets(gltfCharacter: GltfCharacterHandle, palette: Ref<f32>, dst: Ref<f32>): void;
+// Has the vertices' morphs take them to where the points are, or for an amount of 0 to where their bones have them.
+@nodrops declare function Donut_DeformGltfCharacterSkirt(gltfCharacter: GltfCharacterHandle, palette: Ref<f32>, points: Ref<f32>, amount: number): void;
 // Adds skeleton movements to the character's animations, fitted to its skeleton, by the files' names: of a binary .fbx file with
 // Mixamo's skeleton, or of all in a folder or a .zip archive. How many; why others can't be used is logged.
 @nodrops declare function Donut_AddGltfCharacterMotions(gltfCharacter: GltfCharacterHandle, path: string): int;
