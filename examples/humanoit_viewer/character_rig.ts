@@ -78,10 +78,17 @@ export class CharacterRig {
     neck: int;
     head: int;
     chest: int;
+    // The first of the clips that were added to the character's own, which take it from place to place.
+    private firstMotion: int;
+    private hips: int;
+    private hipsRest: number[];
     // The value of the channel being sampled.
     private sampled: number[];
 
-    constructor(character: GltfCharacter) {
+    constructor(character: GltfCharacter, firstMotion: int) {
+        this.firstMotion = firstMotion;
+        this.hips = -1;
+        this.hipsRest = [0.0, 0.0, 0.0];
         this.nodeCount = character.getCount(GltfCharacterCount.Nodes);
         this.parents = intZeros(this.nodeCount);
         this.order = intZeros(this.nodeCount);
@@ -150,6 +157,9 @@ export class CharacterRig {
             const name = character.getNodeName(n);
             this.idleMotion.addNode(n, name);
             this.bodyPose.addNode(n, name);
+            if (name == "pelvis" || name == "mixamorigHips" || name == "mixamorig:Hips") {
+                this.hips = n;
+            }
             if (name == "neck_01" || name == "mixamorigNeck") {
                 this.neck = n;
             } else if (name == "head" || name == "mixamorigHead") {
@@ -168,6 +178,24 @@ export class CharacterRig {
             const plane = this.bodyPose.seatedPlane(this.rest, this.parents, side);
             this.bodyPose.setSeatedSole(side, character.getSoleHeight(Ref(this.palette[0]), side, Ref(plane[0])));
         }
+        if (this.hips >= 0) {
+            const m = (this.nodesFirstMatrix + this.hips) * MATRIX_FLOATS;
+            this.hipsRest = [this.palette[m + 12], this.palette[m + 13], this.palette[m + 14]];
+        }
+    }
+
+    // Whether a clip is one that was added to the character's own.
+    isMotion(animation: int): boolean {
+        return animation >= this.firstMotion;
+    }
+
+    // How far the hips are from where they stand, as the last update posed them.
+    travel(): number[] {
+        if (this.hips < 0) {
+            return [0.0, 0.0, 0.0];
+        }
+        const m = (this.nodesFirstMatrix + this.hips) * MATRIX_FLOATS;
+        return [this.palette[m + 12] - this.hipsRest[0], this.palette[m + 13] - this.hipsRest[1], this.palette[m + 14] - this.hipsRest[2]];
     }
 
     // Whether the skeleton has the bones the idle motion moves.

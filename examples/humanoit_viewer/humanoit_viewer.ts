@@ -144,6 +144,9 @@ namespace HumanoitViewer {
 
     // The poses of each clip the character's extent is taken from.
     const CLIP_BOUNDS_SAMPLES = 32;
+    // How fast the camera goes after a character that a movement takes away, and how far that must be for it to be there at once.
+    const FOLLOW_SECONDS = 0.35;
+    const FOLLOW_JUMP = 1.0;
 
     // How far an eye turns by the whole of its shapes, in degrees (as measured in an export), and the furthest it
     // follows the cursor, as weights.
@@ -444,6 +447,8 @@ namespace HumanoitViewer {
         breeze = 0.25;
         shadows = true;
         turntable = false;
+        // The camera goes where a movement takes the character.
+        followed = true;
         idle = true;
         // One of ROUTINES, which the idle motion goes on in.
         routine: int = Routine.None;
@@ -472,6 +477,8 @@ namespace HumanoitViewer {
     @final
     class OrbitCamera {
         target: number[] = [0.0, 1.0, 0.0];
+        // How far the character has gone from where the target is on it.
+        offset: number[] = [0.0, 0.0, 0.0];
         yaw = 0.0;
         pitch = 0.0;
         distance = 5.0;
@@ -494,7 +501,7 @@ namespace HumanoitViewer {
             this.right = [cy, 0.0, -sy];
             this.up = cross(this.right, this.forward);
             for (let i = 0; i < 3; i++) {
-                this.position[i] = this.target[i] - this.forward[i] * this.distance;
+                this.position[i] = this.target[i] + this.offset[i] - this.forward[i] * this.distance;
             }
         }
 
@@ -526,6 +533,14 @@ namespace HumanoitViewer {
                     this.target[i] += (this.up[i] * dy - this.right[i] * dx) * scale;
                 }
             }
+        }
+
+        // Goes after a character that is this far from its place, along the floor.
+        follow(travel: number[], seconds: number) {
+            const x = travel[0] - this.offset[0];
+            const z = travel[2] - this.offset[2];
+            const share = Math.sqrt(x * x + z * z) > FOLLOW_JUMP ? 1.0 : 1.0 - Math.exp(-seconds / FOLLOW_SECONDS);
+            this.offset = [this.offset[0] + share * x, 0.0, this.offset[2] + share * z];
         }
 
         zoom(notches: number) {
@@ -753,6 +768,9 @@ namespace HumanoitViewer {
             }
         }
 
+        // Before init: an FBX file, or a folder or an archive of them, with movements for the character; or none.
+        motionPath = "";
+
         init(scenePath: string) {
             const shader = "humanoit_viewer.hlsl";
             const postShader = "humanoit_viewer_post.hlsl";
@@ -799,9 +817,14 @@ namespace HumanoitViewer {
                 console.log(`Cannot load the character ${scenePath}`);
                 return false;
             }
-            this.rig = new CharacterRig(character);
+            const ownClips = character.getCount(GltfCharacterCount.Animations);
+            if (this.motionPath != "" && character.addMotions(this.motionPath) == 0) {
+                console.log(`No movements for the character in ${this.motionPath}`);
+                return false;
+            }
+            this.rig = new CharacterRig(character, ownClips);
             this.face = new CharacterFace(character);
-            if (this.rig.animationNames.length == 0) {
+            if (ownClips == 0) {
                 this.settings.animation = -1;
             }
 
@@ -1551,7 +1574,7 @@ namespace HumanoitViewer {
             }
 
             // Wherever its clips take it, at a few times of each.
-            for (let clip = 0; clip < this.rig.animationNames.length; clip++) {
+            for (let clip = 0; clip < this.rig.animationNames.length && !this.rig.isMotion(clip); clip++) {
                 for (let i = 0; i < CLIP_BOUNDS_SAMPLES; i++) {
                     this.rig.update(clip, this.rig.animationDurations[clip] * i / CLIP_BOUNDS_SAMPLES, false);
                     this.growBounds(character);
@@ -1640,6 +1663,24 @@ namespace HumanoitViewer {
             }
         }
 
+        // Whether a movement is on that isn't the character's own.
+        private isMoving(): boolean {
+            return this.settings.animation >= 0 && this.rig.isMotion(this.settings.animation);
+        }
+
+        // Starts a clip by its name, or the first that was added if that's empty; false if there's none.
+        startClip(name: string): boolean {
+            for (let i = 0; i < this.rig.animationNames.length; i++) {
+                if (name == "" ? this.rig.isMotion(i) : this.rig.animationNames[i].toLowerCase() == name.toLowerCase()) {
+                    this.settings.animation = i;
+                    this.rig.update(i, this.settings.time, false);
+                    this.frameShot(CameraShot.Body);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // Takes one of Humanoit's poses at once; false if there's none of that name, or the skeleton isn't one for them.
         takePose(name: string): boolean {
             for (let i = 0; i < POSE_NAMES.length; i++) {
@@ -1682,7 +1723,8 @@ namespace HumanoitViewer {
             } else {
                 camera.target = [0.5 * (this.boundsMin[0] + this.boundsMax[0]), 0.5 * (this.boundsMin[1] + this.boundsMax[1] + raised),
                     0.5 * (this.boundsMin[2] + this.boundsMax[2])];
-                camera.distance = 0.6 * (height + raised) / tangent;
+                // A movement throws the arms and legs out further.
+                camera.distance = (this.isMoving() ? 0.7 : 0.6) * (height + raised) / tangent;
                 camera.yaw = 0.35;
                 camera.pitch = 0.08;
             }
@@ -1925,6 +1967,15 @@ namespace HumanoitViewer {
                 // The arms may be out to the sides, or a leg behind.
                 radius *= 1.25;
             }
+            // The light on the floor goes with the camera.
+            const floorCenter: number[] = [center[0], center[1], center[2]];
+            if (this.isMoving()) {
+                radius *= 1.4;
+                const travel = this.rig.travel();
+                for (let i = 0; i < 3; i++) {
+                    center[i] += travel[i];
+                }
+            }
             // The anime look has lights of its own.
             const mood: int = anime ? Mood.Nocturne : settings.mood;
             let key: number[] = [0.0, 1.0, 0.0];
@@ -1967,7 +2018,7 @@ namespace HumanoitViewer {
             for (let i = 0; i < 3; i++) {
                 c[FRAME_CAMERA_POSITION + i] = camera.position[i];
                 c[FRAME_CAMERA_FORWARD + i] = camera.forward[i];
-                c[FRAME_FOCUS + i] = center[i];
+                c[FRAME_FOCUS + i] = floorCenter[i] + camera.offset[i];
             }
             c[FRAME_CAMERA_FORWARD + 3] = 2.0 * radius / SHADOW_MAP_SIZE;
             c[FRAME_CLOTH_DETAIL] = settings.clothDetail ? 1.0 : 0.0;
@@ -2321,6 +2372,9 @@ namespace HumanoitViewer {
             this.rig.advance(settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds);
             this.rig.update(settings.animation, settings.time, settings.idle && settings.animation < 0);
             commandList.writeBuffer(this.paletteBuffer, Ref(this.rig.palette[0]), this.rig.matrixCount * MATRIX_SIZE);
+            const frameSeconds = settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
+            this.camera.follow(settings.followed && this.isMoving() ? this.rig.travel() : [0.0, 0.0, 0.0],
+                settings.stillFace ? 1000.0 : frameSeconds);
             const seated = this.rig.isSeated() && this.seat.length > 0;
             if (seated) {
                 const place = this.seat[0].place(this.rig.hipHeight(), this.rig.hipAhead(), this.rig.floor());
@@ -2338,7 +2392,7 @@ namespace HumanoitViewer {
             this.followCursor(width / height);
             this.face.routine = idles ? settings.routine : Routine.None;
             this.face.routineSeconds = settings.time;
-            if (this.face.update(settings.animation, clipSeconds, faceSeconds, settings.stillFace)) {
+            if (this.face.update(this.isMoving() ? -1 : settings.animation, clipSeconds, faceSeconds, settings.stillFace)) {
                 const first = this.face.firstVertex;
                 commandList.writeBufferAt(this.morphBuffer, first * MORPH_SIZE, this.face.morphs(), this.face.vertexCount * MORPH_SIZE);
             }
@@ -2542,6 +2596,9 @@ namespace HumanoitViewer {
             }
             if (s.animation >= 0) {
                 const duration = rig.animationDurations[s.animation];
+                if (rig.isMotion(s.animation)) {
+                    s.followed = ImGui.checkbox("Camera follows", s.followed);
+                }
                 s.playing = ImGui.checkbox("Play (Space)", s.playing);
                 s.speed = ImGui.sliderFloat("Speed", s.speed, 0.0, 2.0);
                 const time = s.time - Math.floor(s.time / duration) * duration;
@@ -2799,6 +2856,10 @@ namespace HumanoitViewer {
         warmUp = 0.0;
         // -pose <T|Relaxed|Stride|Squat|Contrapposto|Reach|Sitting>: how a character without clips stands, or sits.
         pose = "";
+        // -motions <file.fbx|folder|archive.zip>: movements for the character, as Mixamo's; and -clip <name>: the one of them, or
+        // of the character's own clips, to start with.
+        motions = "";
+        clip = "";
         // -still: a character without clips stays in the file's pose, without the idle motion.
         still = false;
         // -routine <free|standard|quiet|expressive>: Humanoit's loop of 5 seconds the idle motion goes on in, if any.
@@ -2829,6 +2890,8 @@ namespace HumanoitViewer {
             this.showUI = this.hasFlag("-ui");
             this.still = this.hasFlag("-still");
             this.pose = this.optionValue("-pose", "");
+            this.motions = this.optionValue("-motions", "");
+            this.clip = this.optionValue("-clip", "");
             this.warmUp = parseFloat(this.optionValue("-warmUp", "0.0"));
             this.breeze = parseFloat(this.optionValue("-breeze", "-1.0"));
             this.ownHead = this.hasFlag("-ownHead");
@@ -2999,12 +3062,18 @@ namespace HumanoitViewer {
             settings.breeze = args.breeze;
         }
         const viewer = new Viewer(app, settings);
+        viewer.motionPath = args.motions;
         if (!viewer.init(args.scenePath != "" ? args.scenePath : DEFAULT_SCENE)) {
             app.destroy();
             return 1;
         }
         if (args.expression != "" && !viewer.face.set(args.expression)) {
             console.log(`The character has no expression ${args.expression}`);
+            app.destroy();
+            return 1;
+        }
+        if ((args.motions != "" || args.clip != "") && !viewer.startClip(args.clip)) {
+            console.log(`The character has no clip ${args.clip}`);
             app.destroy();
             return 1;
         }

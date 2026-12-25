@@ -975,6 +975,7 @@ endif()
 set(JIT_MODULE_SOURCES
     examples/sakura_forest_ser/obj_model.cpp
     examples/humanoit_viewer/gltf_character.cpp
+    examples/humanoit_viewer/fbx_motion.cpp
     core/sdkmesh.cpp
     core/meshlet_model.cpp
     core/directx_collision.cpp
@@ -6174,6 +6175,7 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/hair_clusters.ts examples/humanoit_viewer/hair_locks.ts
     examples/humanoit_viewer/hair_strands.ts examples/humanoit_viewer/hair_motion.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
+    examples/humanoit_viewer/fbx_motion.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 if (HUMANOIT_RTXCR)
     add_dependencies(humanoit_viewer humanoit_viewer_rtxcr_shaders)
@@ -6298,6 +6300,15 @@ add_tslang_example_test(humanoit_viewer SUFFIX pose_sitting ARGS --scene ${HUMAN
     -litMin 21.5 -litMax 23.2)
 add_tslang_example_test(humanoit_viewer SUFFIX pose_sitting_side ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose sitting
     -litMin 7.7 -litMax 8.4)
+# Movements from FBX files (tools/generate_motion_fbx.py), of a file and out of an archive, seen from the side: the arms go up,
+# and the shins back, 3 m away from where the figure stood, for the camera to follow (1.7% as it stands).
+set(HUMANOIT_MOTIONS ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data)
+add_tslang_example_test(humanoit_viewer SUFFIX motion_raise ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0
+    -motions ${HUMANOIT_MOTIONS}/raise.fbx -time 1.999 -litMin 2.12 -litMax 2.25)
+add_tslang_example_test(humanoit_viewer SUFFIX motion_kneel ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0
+    -motions ${HUMANOIT_MOTIONS}/motions.zip -clip kneel -time 1.999 -litMin 1.95 -litMax 2.08)
+add_tslang_example_test(humanoit_viewer SUFFIX motion_plays ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0
+    -motions ${HUMANOIT_MOTIONS}/raise.fbx -litMin 3.5 -litMax 4.6)
 # The garments' materials, on panels of them (tools/generate_cloth_panels.py): the light cloth darkens in its folds and under
 # another layer, and the metal reflects a soft box.
 set(HUMANOIT_CLOTH_PANELS ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/cloth_panels.gltf)
