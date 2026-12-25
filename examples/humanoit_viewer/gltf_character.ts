@@ -64,6 +64,11 @@ export class GltfCharacter {
         Donut_SetGltfCharacterVertexJoint(this.handle, vertex, joint);
     }
 
+    // Before the uploads: adds indices for more of a draw's triangles. Where the first is.
+    addIndices(indices: Ref<int>, count: int): int {
+        return Donut_AddGltfCharacterIndices(this.handle, indices, count);
+    }
+
     // Before the uploads: has count vertices from first on have the shade of copyVertices, 4 floats each.
     setVertexShades(first: int, count: int, shades: Ref<f32>): void {
         Donut_SetGltfCharacterVertexShades(this.handle, first, count, shades);
@@ -139,45 +144,6 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterDrawBounds(this.handle, draw, palette, firstJoint, dst);
     }
 
-    // Appends a draw's triangles without the head's to the indices: those from a cut around the neck up. The cut (4
-    // floats): its height, how much lower it is in front, and the z that drop starts and ends at. 3 ints into dst: the
-    // first index, how many, and the vertices around the opening; into tone (3 floats) the linear base color there. False
-    // if the cut doesn't leave a single opening.
-    cutNeck(draw: int, cut: Ref<f32>, dst: Ref<int>, tone: Ref<f32>): boolean {
-        return Donut_CutGltfCharacterNeck(this.handle, draw, cut, dst, tone);
-    }
-
-    // The opening's vertices in order, to the character's left in front, 14 floats each: position, normal, joints and
-    // weights (4 each).
-    copyNeckRing(dst: Ref<f32>): void {
-        Donut_CopyGltfCharacterNeckRing(this.handle, dst);
-    }
-
-    // Takes a draw of hair cards, or of strands, apart into strands, limit at most: how many, 0 if it isn't such hair.
-    // Curved ones go through the cards' rows without their corners.
-    sampleHair(draw: int, limit: int, curved: boolean): int {
-        return Donut_SampleGltfCharacterHair(this.handle, draw, limit, curved);
-    }
-
-    // The strands, where the file has them: 24 points and 24 linear colors each, from the root to the tip, 3 floats
-    // apiece, and the card each is from.
-    copyHair(points: Ref<f32>, colors: Ref<f32>, cards: Ref<int>): void {
-        Donut_CopyGltfCharacterHair(this.handle, points, colors, cards);
-    }
-
-    // Of the last such draw, 3 floats: if it was strands (Humanoit's "Hair strands"), half their width at the root in the file's
-    // units, how many of them there are for one of those found, and their joint in the draw's skin; the first is 0 for cards.
-    copyRibbons(dst: Ref<f32>): void {
-        Donut_CopyGltfCharacterRibbons(this.handle, dst);
-    }
-
-    // How far a draw's surface is out from the middle of the scalp in Humanoit's space (0, 1.61, 0.01): 160 longitudes,
-    // from behind to the character's right, front and left, by 96 latitudes from below, a float each. The surface is as
-    // skinned by palette's matrices from firstJoint on, and hairMatrix is the one there that takes the space to theirs.
-    copyScalp(draw: int, palette: Ref<f32>, firstJoint: int, hairMatrix: int, dst: Ref<f32>): void {
-        Donut_CopyGltfCharacterScalp(this.handle, draw, palette, firstJoint, hairMatrix, dst);
-    }
-
     // Whether the build has the shader that lights the hair with RTXCR's formula (HUMANOIT_RTXCR_DIR in CMakeLists.txt).
     static hasRtxcrHair(): boolean {
         return Donut_HasRtxcrHair() != 0;
@@ -221,9 +187,9 @@ export class GltfCharacter {
         return Donut_GetGltfCharacterTextureLevel(this.handle, texture, level);
     }
 
-    // A texel of the first level, before the uploads are released: red, and green and blue a byte and two higher.
-    getTexel(texture: int, x: int, y: int): int {
-        return Donut_GetGltfCharacterTexel(this.handle, texture, x, y);
+    // A texel of a level, before the uploads are released: red, and green and blue a byte and two higher.
+    getTexel(texture: int, level: int, x: int, y: int): int {
+        return Donut_GetGltfCharacterTexel(this.handle, texture, level, x, y);
     }
 
     getNodeName(node: int): string {

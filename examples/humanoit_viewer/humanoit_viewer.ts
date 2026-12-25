@@ -25,6 +25,9 @@ import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
 import { STATIONS, STRIDE } from "./hair_clusters";
 import { CARD_GAIN, HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, SCALP_WIDTH, growsFromScalp } from "./hair_locks";
 import { SkirtMotion } from "./skirt_motion";
+import { CharacterMesh, baseColorOf } from "./character_mesh";
+import { HairSample } from "./hair_sample";
+import { scalpRadii } from "./scalp";
 import { EYE_FLOATS, FaceMeshes, LID_PLACES } from "./eyelids";
 import { placeMakeup } from "./face_chart";
 import { addShorts } from "./under_skirt";
@@ -1266,7 +1269,6 @@ namespace HumanoitViewer {
             commandList.writeVolumeTexture(this.strandVolume, Ref(empty[0]), 4, 4);
 
             const draw: int[] = [0, 0, 0, 0, 0, 0];
-            const scalp = floatZeros(SCALP_WIDTH * SCALP_HEIGHT);
             let body: int = -1;
             let bodyMatrix: int = 0;
             for (let d = 0; d < character.getCount(GltfCharacterCount.Draws); d++) {
@@ -1282,41 +1284,38 @@ namespace HumanoitViewer {
                 if (character.getMaterialName(draw[2]) != (draw[1] < 0 ? "Fitted cards" : "Hair strands")) {
                     continue;
                 }
-                const strands = character.sampleHair(d, HAIR_STRANDS, false);
+                const mesh = new CharacterMesh(character, d);
+                mesh.readVertices(character);
+                const sample = new HairSample(mesh, baseColorOf(character, draw[2]), draw[1] >= 0, HAIR_STRANDS, false);
+                const strands: int = sample.cards.length;
                 if (strands == 0) {
                     continue;
                 }
-                const points = floatZeros(strands * STRIDE);
-                const colors = floatZeros(strands * STRIDE);
-                const cards: int[] = [];
-                for (let i = 0; i < strands; i++) {
-                    cards.push(0);
-                }
-                character.copyHair(Ref(points[0]), Ref(colors[0]), Ref(cards[0]));
-                if (!growsFromScalp(points, strands)) {
+                if (!growsFromScalp(sample.points, strands)) {
                     console.log("The hair isn't where Humanoit's is: it stays as it is");
                     return;
                 }
-                const ribbons: f32[] = [0.0, 0.0, 0.0];
-                character.copyRibbons(Ref(ribbons[0]));
-                const own = ribbons[0] > 0.0;
+                const own = sample.ribbonRadius > 0.0;
                 if (own) {
                     // The locks take the cards' brighter colors.
-                    for (let i = 0; i < colors.length; i++) {
-                        colors[i] = colors[i] * CARD_GAIN;
+                    for (let i = 0; i < sample.colors.length; i++) {
+                        sample.colors[i] = sample.colors[i] * CARD_GAIN;
                     }
                 }
-                this.hairMatrix = own ? this.rig.skinFirstMatrix[draw[1]] + <int>ribbons[2] : this.rig.nodesFirstMatrix + draw[0];
+                this.hairMatrix = own ? this.rig.skinFirstMatrix[draw[1]] + sample.ribbonJoint : this.rig.nodesFirstMatrix + draw[0];
+                let scalp = floatZeros(SCALP_WIDTH * SCALP_HEIGHT);
                 if (body >= 0) {
-                    character.copyScalp(body, Ref(this.rig.palette[0]), bodyMatrix, this.hairMatrix, Ref(scalp[0]));
+                    const skin = new CharacterMesh(character, body);
+                    skin.readVertices(character);
+                    scalp = scalpRadii(skin, this.rig.palette, bodyMatrix, this.hairMatrix);
                 }
                 const torso = floatZeros(TORSO_FLOATS);
                 character.copyTorso(Ref(this.rig.palette[0]), Ref(torso[0]));
-                this.createStrands(commandList, character, d, scalp, torso);
+                this.createStrands(commandList, new HairSample(mesh, baseColorOf(character, draw[2]), own, FINE_STRANDS, true), scalp, torso);
                 if (body < 0) {
                     return;
                 }
-                const hair = new HairLocks(points, colors, cards, scalp);
+                const hair = new HairLocks(sample.points, sample.colors, sample.cards, scalp);
                 console.log(`Solid hair: ${hair.lockCount} locks of ${strands} strands`);
                 this.hairVertices = this.app.createStaticVertexBuffer(commandList, Ref(hair.vertices[0]), hair.vertices.length * 4,
                     "Solid Hair");
@@ -1333,25 +1332,16 @@ namespace HumanoitViewer {
             }
         }
 
-        // The fine strands of a draw of hair.
-        private createStrands(commandList: CommandList, character: GltfCharacter, draw: int, scalp: f32[], torso: f32[]) {
-            const count = character.sampleHair(draw, FINE_STRANDS, true);
-            const points = floatZeros(count * STRIDE);
-            const colors = floatZeros(count * STRIDE);
-            const cards: int[] = [];
-            for (let i = 0; i < count; i++) {
-                cards.push(0);
-            }
-            character.copyHair(Ref(points[0]), Ref(colors[0]), Ref(cards[0]));
-            const ribbons: f32[] = [0.0, 0.0, 0.0];
-            character.copyRibbons(Ref(ribbons[0]));
-            const own = ribbons[0] > 0.0;
+        // The fine strands of the hair.
+        private createStrands(commandList: CommandList, sample: HairSample, scalp: f32[], torso: f32[]) {
+            const own = sample.ribbonRadius > 0.0;
             if (own) {
                 // Fewer strands than the file's are wider by as much.
                 this.strandContrast = 0.0;
-                this.strandRadius = ribbons[0] * STRAND_SPREAD * ribbons[1];
+                this.strandRadius = sample.ribbonRadius * STRAND_SPREAD * sample.ribbonShare;
             }
-            const strands = new HairStrands(points, colors, cards, scalp, own ? 1.0 : 1.0 / CARD_GAIN, own ? ribbons[1] : 0.0);
+            const strands = new HairStrands(sample.points, sample.colors, sample.cards, scalp, own ? 1.0 : 1.0 / CARD_GAIN,
+                own ? sample.ribbonShare : 0.0);
             const size = strands.volumeSize;
             this.strandVolume = this.app.createVolumeTexture(size[0], size[1], size[2], Format.RGBA8_UNORM, false, "Hair Density");
             commandList.writeVolumeTexture(this.strandVolume, Ref(strands.volume[0]), size[0] * 4, size[0] * size[1] * 4);
@@ -1381,7 +1371,7 @@ namespace HumanoitViewer {
             set.bindStructuredBufferSRV(6, this.cardOffsets);
             set.bindSampler(0, this.linearClamp);
             this.strandSet = this.app.createBindingSetForLayout(set, this.strandLayout);
-            console.log(`Fine hair: ${count} strands ${own ? "of the editor's in" : "of"} ${strands.middles.length / STRIDE} ${own ? "locks" : "cards"}`);
+            console.log(`Fine hair: ${sample.cards.length} strands ${own ? "of the editor's in" : "of"} ${strands.middles.length / STRIDE} ${own ? "locks" : "cards"}`);
             this.strands.push(strands);
         }
 

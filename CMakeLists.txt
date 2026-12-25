@@ -6178,6 +6178,9 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/skirt_motion.ts
     examples/humanoit_viewer/character_mesh.ts
     examples/humanoit_viewer/eyelids.ts
+    examples/humanoit_viewer/hair_sample.ts
+    examples/humanoit_viewer/scalp.ts
+    examples/humanoit_viewer/neck_cut.ts
     examples/humanoit_viewer/face_chart.ts
     examples/humanoit_viewer/skirt_cloth.ts
     examples/humanoit_viewer/under_skirt.ts
@@ -6251,8 +6254,9 @@ foreach (look IN ITEMS "fine_red 25.5 27.5" "fine_roots 22.1 24.1 -rootColor 101
         -hairColor c01010 ${look} -litMin 30 -litMax 60 -paintMin ${least} -paintMax ${most})
 endforeach()
 # Red locks among the export's hair or colored hair, by how much of the frame is red: all of them, and half.
+# The solid locks of this regular hair hang on the last digits of its strands, and which are colored on them: 6.9 or 7.6.
 foreach (look IN ITEMS "accent_all 25.8 27.8 -accentShare 1" "accent_half 10.9 12.9 -accentShare 0.5"
-    "accent_solid 6.9 8.2 -accentShare 0.5 -hairColor 7 -view anime")
+    "accent_solid 6.4 8.2 -accentShare 0.5 -hairColor 7 -view anime")
     string(REPLACE " " ";" look "${look}")
     list(POP_FRONT look name least most)
     add_tslang_example_test(humanoit_viewer SUFFIX ${name} ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5

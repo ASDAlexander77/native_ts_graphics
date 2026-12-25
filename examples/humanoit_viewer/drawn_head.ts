@@ -37,10 +37,9 @@ import { CharacterFace } from "./character_face";
 import { EarSurface, HeadSurface, VERTEX_FLOATS, clamp, floatZeros } from "./drawn_surface";
 import { DrawnEye, DrawnMouth } from "./drawn_features";
 import { DrawnNeck } from "./drawn_neck";
+import { NeckCut, RING_FLOATS } from "./neck_cut";
+import { CharacterMesh } from "./character_mesh";
 import { OUTLINE_SAMPLES, ShellOutline } from "./drawn_outline";
-
-// Floats of a vertex of the body's opening, as GltfCharacter.copyNeckRing gives them.
-const RING_FLOATS = 14;
 
 // Where the head is by the joint it turns about, in its own height: the crown is this far above the joint.
 const CROWN = 0.738;
@@ -141,14 +140,20 @@ export class DrawnHead {
         this.toLocal = inverse(rest);
 
         const way = head[13] - neck[13];
-        const cut: f32[] = [neck[13] + CUT_HEIGHT * way, CUT_DROP * way, neck[14] + CUT_FROM * way, neck[14] + CUT_TO * way];
-        const found: int[] = [0, 0, 0];
-        if (rig.head >= 0 && rig.neck >= 0 && height > 0.05
-            && character.cutNeck(body, Ref(cut[0]), Ref(found[0]), Ref(this.skinTone[0]))) {
-            this.ready = true;
-            this.bodyFirstIndex = found[0];
-            this.bodyIndexCount = found[1];
-            this.ring = this.copyRing(character, found[2]);
+        const cut = new NeckCut();
+        if (rig.head >= 0 && rig.neck >= 0 && height > 0.05) {
+            const mesh = new CharacterMesh(character, body);
+            mesh.readVertices(character);
+            this.ready = cut.make(character, mesh, neck[13] + CUT_HEIGHT * way, CUT_DROP * way, neck[14] + CUT_FROM * way,
+                neck[14] + CUT_TO * way);
+        }
+        if (this.ready) {
+            for (let k = 0; k < 3; k++) {
+                this.skinTone[k] = cut.tone[k];
+            }
+            this.bodyIndexCount = cut.indices.length;
+            this.bodyFirstIndex = character.addIndices(Ref(cut.indices[0]), this.bodyIndexCount);
+            this.ring = this.turnRing(cut.ring);
         } else {
             // A neck no one sees, for there to be one.
             this.ring = floatZeros(3 * RING_FLOATS);
@@ -199,9 +204,8 @@ export class DrawnHead {
     }
 
     // The body's opening from its vertex furthest ahead on.
-    private copyRing(character: GltfCharacter, count: int): f32[] {
-        const ring = floatZeros(count * RING_FLOATS);
-        character.copyNeckRing(Ref(ring[0]));
+    private turnRing(ring: f32[]): f32[] {
+        const count: int = ring.length / RING_FLOATS;
         let middle = 0.0;
         for (let i = 0; i < count; i++) {
             middle += ring[i * RING_FLOATS + 2] / count;

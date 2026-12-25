@@ -91,7 +91,7 @@ export class HairStrands {
     // The spans from far to near: strand * STATIONS + station.
     order: u32[] = [];
 
-    // The skin's distance from the scalp's middle (GltfCharacter.copyScalp).
+    // The skin's distance from the scalp's middle (scalpRadii).
     private skin: f32[] = [];
     private keys: int[] = [];
     private starts: int[] = [];
@@ -99,7 +99,7 @@ export class HairStrands {
     // How many of the hairstyle's strands one of these stands for, in the light.
     private share: number;
 
-    // Of strands as GltfCharacter.sampleHair finds them, those of a card one after the other; or the export's own (share is
+    // Of strands as HairSample finds them, those of a card one after the other; or the export's own (share is
     // how many of those there are for each, 0 for cards).
     constructor(points: f32[], colors: f32[], cards: int[], scalp: f32[], gain: number, share: number) {
         for (let i = 0; i < scalp.length; i++) {

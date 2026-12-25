@@ -21,7 +21,7 @@ const EDITOR_STRANDS = 12000.0;
 const SCALP_Y = 1.61;
 const SCALP_Z = 0.01;
 
-// The skin's distance from there, by longitude and latitude (GltfCharacter.copyScalp).
+// The skin's distance from there, by longitude and latitude (scalpRadii).
 export const SCALP_WIDTH: int = 160;
 export const SCALP_HEIGHT: int = 96;
 // The cards' vertices are this much brighter than the dye, to make up for their texture.
@@ -114,7 +114,7 @@ export class HairLocks {
     private twists: f32[] = [];
     private scalp: f32[];
 
-    // The strands as GltfCharacter.copyHair gives them, and the scalp as its copyScalp does.
+    // The strands as HairSample has them, and the scalp as scalpRadii does.
     constructor(points: f32[], colors: f32[], cards: int[], scalp: f32[]) {
         this.scalp = floatZeros(scalp.length);
         for (let i = 0; i < scalp.length; i++) {

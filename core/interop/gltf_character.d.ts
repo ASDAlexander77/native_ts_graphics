@@ -36,6 +36,8 @@ enum GltfCharacterCount {
 @nodrops declare function Donut_CopyGltfCharacterIndices(gltfCharacter: GltfCharacterHandle, first: int, count: int, dst: Ref<int>): void;
 // Before the uploads: has a vertex go with one joint of its draw's skin.
 @nodrops declare function Donut_SetGltfCharacterVertexJoint(gltfCharacter: GltfCharacterHandle, vertex: int, joint: int): void;
+// Before the uploads: adds indices for more of a draw's triangles. Where the first is.
+@nodrops declare function Donut_AddGltfCharacterIndices(gltfCharacter: GltfCharacterHandle, indices: Ref<int>, count: int): int;
 // Before the uploads: has count vertices from first on have the shade of Donut_CopyGltfCharacterVertices, 4 floats each.
 @nodrops declare function Donut_SetGltfCharacterVertexShades(gltfCharacter: GltfCharacterHandle, first: int, count: int, shades: Ref<f32>): void;
 // Before the uploads: adds a material, its values as Donut_CopyGltfCharacterMaterial has them, or a draw with another one's node
@@ -66,26 +68,6 @@ enum GltfCharacterCount {
 // The box around a draw's vertices as skinned by the matrices of palette (16 floats each, by columns) from
 // firstJoint on: 6 floats into dst, least then greatest corner.
 @nodrops declare function Donut_CopyGltfCharacterDrawBounds(gltfCharacter: GltfCharacterHandle, draw: int, palette: Ref<f32>, firstJoint: int, dst: Ref<f32>): void;
-// Appends a draw's triangles without the head's to the indices: those from a cut around the neck up. The cut (4
-// floats): its height, how much lower it is in front, and the z that drop starts and ends at. 3 ints into dst: the
-// first index, how many, and the vertices around the opening; into tone (3 floats) the linear base color there. False
-// if the cut doesn't leave a single opening.
-@nodrops declare function Donut_CutGltfCharacterNeck(gltfCharacter: GltfCharacterHandle, draw: int, cut: Ref<f32>, dst: Ref<int>, tone: Ref<f32>): boolean;
-// The opening's vertices in order, to the character's left in front, 14 floats each: position, normal, joints and
-// weights (4 each).
-@nodrops declare function Donut_CopyGltfCharacterNeckRing(gltfCharacter: GltfCharacterHandle, dst: Ref<f32>): void;
-// Takes a draw of hair cards, or of strands, apart into strands, limit at most: how many, 0 if it isn't such hair.
-@nodrops declare function Donut_SampleGltfCharacterHair(gltfCharacter: GltfCharacterHandle, draw: int, limit: int, curved: boolean): int;
-// The strands, where the file has them: 24 points and 24 linear colors each, from the root to the tip, 3 floats
-// apiece, and the card each is from.
-@nodrops declare function Donut_CopyGltfCharacterHair(gltfCharacter: GltfCharacterHandle, points: Ref<f32>, colors: Ref<f32>, cards: Ref<int>): void;
-// Of the last such draw, 3 floats: if it was strands (Humanoit's "Hair strands"), half their width at the root in the file's
-// units, how many of them there are for one of those found, and their joint in the draw's skin; the first is 0 for cards.
-@nodrops declare function Donut_CopyGltfCharacterRibbons(gltfCharacter: GltfCharacterHandle, dst: Ref<f32>): void;
-// How far a draw's surface is out from the middle of the scalp in Humanoit's space (0, 1.61, 0.01): 160 longitudes,
-// from behind to the character's right, front and left, by 96 latitudes from below, a float each. The surface is as
-// skinned by palette's matrices from firstJoint on, and hairMatrix is the one there that takes the space to theirs.
-@nodrops declare function Donut_CopyGltfCharacterScalp(gltfCharacter: GltfCharacterHandle, draw: int, palette: Ref<f32>, firstJoint: int, hairMatrix: int, dst: Ref<f32>): void;
 // Non-zero if the build has the shader that lights the hair with RTXCR's formula (HUMANOIT_RTXCR_DIR).
 declare function Donut_HasRtxcrHair(): int;
 // How far the body and its clothes, without head and arms, are out from an upright axis: 96 longitudes, from behind to
@@ -108,8 +90,8 @@ declare function Donut_HasRtxcrHair(): int;
 // rows unpadded.
 @nodrops declare function Donut_CopyGltfCharacterTexture(gltfCharacter: GltfCharacterHandle, texture: int, dst: Ref<int>): void;
 @nodrops declare function Donut_GetGltfCharacterTextureLevel(gltfCharacter: GltfCharacterHandle, texture: int, level: int): Opaque;
-// A texel of the first level, before the uploads are released: red, and green and blue a byte and two higher.
-@nodrops declare function Donut_GetGltfCharacterTexel(gltfCharacter: GltfCharacterHandle, texture: int, x: int, y: int): int;
+// A texel of a level, before the uploads are released: red, and green and blue a byte and two higher.
+@nodrops declare function Donut_GetGltfCharacterTexel(gltfCharacter: GltfCharacterHandle, texture: int, level: int, x: int, y: int): int;
 @nodrops declare function Donut_GetGltfCharacterNodeName(gltfCharacter: GltfCharacterHandle, node: int): string;
 // Per node: its parent (-1 for none); the nodes with parents before children; 10 floats each of
 // translation, rotation (x, y, z, w) and scale.
