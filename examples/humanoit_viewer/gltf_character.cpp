@@ -903,7 +903,122 @@ struct GltfCharacter
         return found;
     }
 
-    // Shorts for under a skirt that moves, as the files have nothing there: the skin from the waist to the top of the thighs, a
+    // Whether the file has trousers, leggings, shorts or a swimsuit of its own where a draw is, from where the legs meet up to a height:
+    // whether nearly all of it has a garment a little further out that isn't the skirt and that nothing shows through.
+    bool IsCovered(const CharacterDraw& draw, float top) const
+    {
+        constexpr float BEHIND = 0.004f;
+        // Loose ones too.
+        constexpr float AHEAD = 0.1f;
+        constexpr int SAMPLES = 1000;
+        using Vector = std::array<float, 3>;
+        const auto minus = [](const Vector& a, const Vector& b) { return Vector{ a[0] - b[0], a[1] - b[1], a[2] - b[2] }; };
+        const auto dot = [](const Vector& a, const Vector& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+        const auto cross = [](const Vector& a, const Vector& b)
+        {
+            return Vector{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        };
+        struct Place
+        {
+            Vector position;
+            Vector normal;
+        };
+        std::vector<Place> places;
+        float fork = 1e9f;
+        Vector low = { 1e9f, 1e9f, 1e9f };
+        Vector high = { -1e9f, -1e9f, -1e9f };
+        for (int i = 0; i + 2 < draw.indexCount; i += 3)
+        {
+            Place place{};
+            for (int k = 0; k < 3; ++k)
+            {
+                const CharacterVertex& v = vertices[size_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i + k)]];
+                for (size_t c = 0; c < 3; ++c)
+                {
+                    place.position[c] += v.position[c] / 3.f;
+                    place.normal[c] += v.normal[c];
+                }
+            }
+            const float length = std::sqrt(dot(place.normal, place.normal));
+            if (place.position[1] > top || length < 1e-6f)
+                continue;
+            for (size_t c = 0; c < 3; ++c)
+            {
+                place.normal[c] /= length;
+                low[c] = std::min(low[c], place.position[c] - AHEAD);
+                high[c] = std::max(high[c], place.position[c] + AHEAD);
+            }
+            places.push_back(place);
+            if (std::abs(place.position[0]) < 0.015f && place.normal[1] < -0.7f)
+                fork = std::min(fork, place.position[1]);
+        }
+        // How long the legs of the file's own are doesn't matter.
+        if (fork < 1e9f)
+            places.erase(std::remove_if(places.begin(), places.end(),
+                [&](const Place& place) { return place.position[1] < fork - 0.01f; }), places.end());
+        if (places.empty())
+            return false;
+
+        std::vector<uint32_t> skirts = skirt.FileVertices();
+        std::sort(skirts.begin(), skirts.end());
+        std::vector<std::array<Vector, 3>> triangles;
+        for (const CharacterDraw& garment : draws)
+        {
+            const CharacterMaterial& material = materials[size_t(garment.material)];
+            if (garment.skin < 0 || material.alphaMode != 0 || material.name == "Character surface")
+                continue;
+            for (int i = 0; i + 2 < garment.indexCount; i += 3)
+            {
+                std::array<Vector, 3> triangle;
+                bool ofSkirt = false;
+                for (size_t k = 0; k < 3; ++k)
+                {
+                    const uint32_t file = uint32_t(garment.baseVertex) + indices[size_t(garment.firstIndex + i) + k];
+                    ofSkirt = ofSkirt || std::binary_search(skirts.begin(), skirts.end(), file);
+                    std::copy_n(vertices[file].position, 3, triangle[k].data());
+                }
+                bool isClose = !ofSkirt;
+                for (size_t c = 0; c < 3 && isClose; ++c)
+                    isClose = std::max({ triangle[0][c], triangle[1][c], triangle[2][c] }) >= low[c]
+                        && std::min({ triangle[0][c], triangle[1][c], triangle[2][c] }) <= high[c];
+                if (isClose)
+                    triangles.push_back(triangle);
+            }
+        }
+
+        const size_t step = std::max<size_t>(1, places.size() / SAMPLES);
+        int count = 0;
+        int covered = 0;
+        for (size_t p = 0; p < places.size(); p += step)
+        {
+            ++count;
+            const Place& place = places[p];
+            for (const std::array<Vector, 3>& triangle : triangles)
+            {
+                const Vector a = minus(triangle[1], triangle[0]);
+                const Vector b = minus(triangle[2], triangle[0]);
+                const Vector h = cross(place.normal, b);
+                const float det = dot(a, h);
+                if (std::abs(det) < 1e-12f)
+                    continue;
+                const Vector from = minus(place.position, triangle[0]);
+                const float u = dot(from, h) / det;
+                const Vector q = cross(from, a);
+                const float v = dot(place.normal, q) / det;
+                const float distance = dot(b, q) / det;
+                if (u >= 0 && v >= 0 && u + v <= 1 && distance > -BEHIND && distance < AHEAD)
+                {
+                    ++covered;
+                    break;
+                }
+            }
+        }
+        return float(covered) >= 0.97f * float(count);
+    }
+
+    bool shortsAdded = false;
+
+    // Shorts for under a skirt that moves, if the file has nothing there: the skin from the waist to the top of the thighs, a
     // little further out, in the skirt's cloth, with dark hems.
     void AddShorts(const std::vector<ClothJoint>& joints, const std::vector<size_t>& firstJoint)
     {
@@ -1009,6 +1124,13 @@ struct GltfCharacter
                 }
             }
             shorts.indexCount = int(indices.size()) - shorts.firstIndex;
+            // A low waistband is no reason for more.
+            if (shorts.indexCount > 0 && IsCovered(shorts, hip + 0.03f))
+            {
+                indices.resize(size_t(shorts.firstIndex));
+                vertices.resize(size_t(shorts.baseVertex));
+                return;
+            }
             if (shorts.indexCount == 0)
                 continue;
             CharacterMaterial cloth;
@@ -1024,6 +1146,7 @@ struct GltfCharacter
             cloth.alphaMode = 0;
             materials.push_back(cloth);
             draws.push_back(shorts);
+            shortsAdded = true;
             morphs.resize(vertices.size() * 6, 0.f);
             return;
         }
@@ -2764,7 +2887,7 @@ extern "C"
     {
         const SkirtCloth& s = c->skirt;
         const size_t counts[] = { s.Points().size(), s.Links().size(), s.Seams().size(), s.Layers().size(), s.Triangles().size(),
-            s.Bones().size(), s.Points().size(), s.FileVertices().empty() ? 0 : c->SkirtRanges().size() };
+            s.Bones().size(), s.Points().size(), s.FileVertices().empty() ? 0 : c->SkirtRanges().size(), c->shortsAdded ? size_t(1) : 0 };
         return int(counts[part]);
     }
 
