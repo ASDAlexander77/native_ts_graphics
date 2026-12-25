@@ -8,7 +8,9 @@
 
 import { BufferHandle, CommandList } from "../../core/donut";
 import { GltfCharacter } from "./gltf_character";
-import { CharacterMesh, FLOATS, NORMAL, PlaceTable, WEIGHTS, bodyPart, sortedOrder } from "./character_mesh";
+import {
+    CharacterMesh, FLOATS, NORMAL, PlaceTable, WEIGHTS, bodyPart, rootOf, rounded, sortedOrder, weldedPlace
+} from "./character_mesh";
 import { cross } from "./skeleton_math";
 import { floatZeros } from "./drawn_surface";
 
@@ -116,10 +118,6 @@ class NetPlace {
 function smooth(t: number): number {
     const s = t < 0.0 ? 0.0 : t > 1.0 ? 1.0 : t;
     return s * s * (3.0 - 2.0 * s);
-}
-
-function rounded(value: number): number {
-    return value < 0.0 ? -Math.floor(0.5 - value) : Math.floor(value + 0.5);
 }
 
 function dot(a: number[], b: number[]): number {
@@ -359,8 +357,7 @@ class Tailor {
                 }
                 const at = this.used[u] * FLOATS;
                 const known = welded.count;
-                const spot = welded.add(rounded(mesh.floats[at] * 100000.0), rounded(mesh.floats[at + 1] * 100000.0),
-                    rounded(mesh.floats[at + 2] * 100000.0));
+                const spot = weldedPlace(welded, mesh.floats, this.used[u]);
                 this.spotOf.push(firstSpot + spot);
                 if (spot < known) {
                     continue;
@@ -385,7 +382,7 @@ class Tailor {
                 for (let k = 0; k < 3; k++) {
                     const a = this.spotAt(p, t + k);
                     const b = this.spotAt(p, t + (k + 1) % 3);
-                    root[this.top(root, a - firstSpot)] = this.top(root, b - firstSpot);
+                    root[rootOf(root, a - firstSpot)] = rootOf(root, b - firstSpot);
                     edges.push(a);
                     edges.push(b);
                 }
@@ -396,7 +393,7 @@ class Tailor {
             }
             for (let i = firstSpot; i < this.spotCount; i++) {
                 const y: number = this.places[i * 3 + 1];
-                const top = this.top(root, i - firstSpot);
+                const top = rootOf(root, i - firstSpot);
                 if (sheetAt[top] < 0) {
                     sheetAt[top] = this.sheetCount;
                     this.sheetCount++;
@@ -435,15 +432,6 @@ class Tailor {
     // The spot of a mesh's index, -1 if the mesh is nowhere near.
     private spotAt(mesh: int, index: int): int {
         return this.spotOf[this.firstUsed[mesh] + this.corners[this.firstCorner[mesh] + index]];
-    }
-
-    private top(root: int[], from: int): int {
-        let i = from;
-        while (root[i] != i) {
-            root[i] = root[root[i]];
-            i = root[i];
-        }
-        return i;
     }
 
     private findSkirts(thigh: number[], ankle: number): boolean {

@@ -155,6 +155,37 @@ export class PlaceTable {
     }
 }
 
+export function rounded(value: number): number {
+    return value < 0.0 ? -Math.floor(0.5 - value) : Math.floor(value + 0.5);
+}
+
+// The number of a vertex' place in a table, which those a hundredth of a millimetre apart share.
+export function weldedPlace(table: PlaceTable, floats: f32[], vertex: int): int {
+    const at = vertex * FLOATS;
+    return table.add(rounded(floats[at] * 100000.0), rounded(floats[at + 1] * 100000.0), rounded(floats[at + 2] * 100000.0));
+}
+
+// What stands for all that i is joined to: roots has for each another one it's joined to, or itself.
+export function rootOf(roots: int[], i: int): int {
+    let at = i;
+    while (roots[at] != at) {
+        roots[at] = roots[roots[at]];
+        at = roots[at];
+    }
+    return at;
+}
+
+// A material's base color without its texture, linear.
+export function baseColorOf(character: GltfCharacter, material: int): number[] {
+    const factors: f32[] = [];
+    for (let i = 0; i < 38; i++) {
+        factors.push(0.0);
+    }
+    const state: int[] = [0, 0, 0, 0, 0, 0];
+    character.copyMaterial(material, Ref(factors[0]), Ref(state[0]));
+    return [factors[0], factors[1], factors[2]];
+}
+
 // Where the keys are from the least to the greatest, the same ones in the order they come.
 export function sortedOrder(keys: number[]): int[] {
     const count: int = keys.length;

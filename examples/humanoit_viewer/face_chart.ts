@@ -162,7 +162,7 @@ class SkinPoints {
         const v: number = m[13] * floats[uv] + m[14] * floats[uv + 1] + m[15];
         const x: int = <int>clamp(Math.floor((u - Math.floor(u)) * this.width), 0.0, this.width - 1.0);
         const y: int = <int>clamp(Math.floor((v - Math.floor(v)) * this.height), 0.0, this.height - 1.0);
-        const texel = character.getTexel(this.texture, x, y);
+        const texel = character.getTexel(this.texture, 0, x, y);
         color[0] *= linear(texel & 255);
         color[1] *= linear((texel >> 8) & 255);
         color[2] *= linear((texel >> 16) & 255);

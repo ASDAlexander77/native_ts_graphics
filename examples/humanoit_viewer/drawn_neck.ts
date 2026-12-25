@@ -1,4 +1,4 @@
-// The join between the drawn head and the body: from the opening the body's cut left (GltfCharacter.cutNeck) over a
+// The join between the drawn head and the body: from the opening the body's cut left (NeckCut) over a
 // ring around the middle of the neck to a socket cut into the floor of the skull. Its shape is worked out again for
 // every pose, in units of the head's height. Ported from Humanoit (github.com/azakhary/humanoit,
 // src/portrait/anime-neck.js), Copyright (c) 2026 Avetis Zakharyan and Humanoit contributors, under the MIT License:
