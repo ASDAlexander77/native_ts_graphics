@@ -83,6 +83,10 @@ cbuffer c_Frame : register(b0)
     float4 g_HairRoot;
     float4 g_BrowDye;
     float4 g_EyeLife;        // how much wider the pupils are, in shares of the iris; y: 1 if the irises have another color
+    // The realistic look's light rig (light_moods.ts): its backdrop's colors, as the image has them, w: where; the middle of the
+    // backdrop in the image, how dark the floor is, and how wide the key light's source is, in metres 1 m away (0: a point).
+    float4 g_BackdropStops[4];
+    float4 g_Studio;
 };
 
 // The other color of the hair arc metres from the scalp: every lock (id) has grown out a little differently, and with seed, 0

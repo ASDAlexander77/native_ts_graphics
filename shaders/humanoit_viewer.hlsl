@@ -332,7 +332,8 @@ PSOutput Shade(PSInput input, bool front)
     float3 f0 = lerp(materialClass == CLASS_SKIN ? 0.028 : 0.04, painted, metallic);
     const float3 albedo = color * (1 - metallic);
     // Humanoit's shadows keep some of the light.
-    const float key = lerp(1, KeyLight(input.world, geometric, materialClass == CLASS_EYE ? 5 : 2.5, input.clip.xy), 0.76);
+    const float key = lerp(1, (g_Studio.w > 0 && materialClass != CLASS_EYE
+        ? SoftKeyLight(input.world, geometric, input.clip.xy) : KeyLight(input.world, geometric, materialClass == CLASS_EYE ? 5 : 2.5, input.clip.xy)), 0.76);
     const float3 reached = lerp(float3(0.05, 0.025, 0.02), 1, hollow * hollow * (3 - 2 * hollow));
 
     // The oil on the skin and the film on the lips, where they're bare; the light goes in through a smoother surface than
@@ -525,12 +526,13 @@ PSOutput backdrop_ps(BackdropPSInput input)
         color = lerp(g_BackdropCenter.rgb, g_BackdropEdge.rgb, smoothstep(0, 1.25, length(input.ndc * float2(0.75, 0.9))));
     else
     {
-        // Humanoit's Nocturne: an ellipse to the farthest corner, its colors mixed as the image has them.
-        static const float3 STOPS[4] = { float3(56, 66, 82) / 255, float3(38, 45, 57) / 255, float3(23, 27, 36) / 255, float3(19, 21, 30) / 255 };
+        // Humanoit's: an ellipse to the farthest corner, its colors mixed as the image has them.
         const float2 uv = float2(input.ndc.x, -input.ndc.y) * 0.5 + 0.5;
-        const float t = length((uv - float2(0.48, 0.41)) / float2(0.52, 0.59)) * 0.70710678;
-        const float3 mixed = t < 0.38 ? lerp(STOPS[0], STOPS[1], t / 0.38) : t < 0.76 ? lerp(STOPS[1], STOPS[2], (t - 0.38) / 0.38)
-            : lerp(STOPS[2], STOPS[3], saturate((t - 0.76) / 0.24));
+        const float t = length((uv - g_Studio.xy) / max(g_Studio.xy, 1 - g_Studio.xy)) * 0.70710678;
+        const int from = t < g_BackdropStops[1].w ? 0 : t < g_BackdropStops[2].w ? 1 : 2;
+        const float4 a = g_BackdropStops[from];
+        const float4 b = g_BackdropStops[from + 1];
+        const float3 mixed = lerp(a.rgb, b.rgb, saturate((t - a.w) / (b.w - a.w)));
         color = Decode(mixed) / max(g_CameraPosition.w, 1e-3);
     }
     const float t = (g_BackdropCenter.w - g_CameraPosition.y) / min(direction.y, -1e-4);
@@ -546,11 +548,12 @@ PSOutput backdrop_ps(BackdropPSInput input)
                 const float2 tight = Contact(ground, 0.03, float2(48, 7.5), 32);
                 shadow = clamp(0.84 * tight.x + 0.34 * tight.y + 0.59 * Contact(ground, 0.25, 3.65, 64).x, 0, 0.97);
             }
-            const float3 lit = float3(0.71, 0.76, 0.84);
-            const float a = 0.76 * exp(-1.6 * r * r);
+            const float deep = g_ViewMode == VIEW_ANIME ? 1 : g_Studio.z;
+            const float3 lit = lerp(float3(0.92, 0.94, 0.98), float3(0.71, 0.76, 0.84), deep);
+            const float a = (0.4 + 0.36 * deep) * exp(-lerp(1.95, 1.6, deep) * r * r);
             const float ring = 0.22 * (1 - smoothstep(0, 0.6 * fwidth(r) + 0.0005, abs(r - 0.676)));
             const float opacity = 1 - (1 - a) * (1 - ring) * (1 - shadow);
-            float3 floorColor = lerp(float3(0.024, 0.028, 0.045), lit, exp(-1.65 * r * r));
+            float3 floorColor = lerp(lerp(float3(0.62, 0.64, 0.71), float3(0.024, 0.028, 0.045), deep), lit, exp(-1.65 * r * r));
             floorColor = lerp(floorColor, lit, ring / (ring + a + 1e-5));
             floorColor = lerp(floorColor, float3(0.035, 0.035, 0.064), shadow / max(1e-4, opacity));
             const float exposure = max(g_CameraPosition.w, 1e-3);
