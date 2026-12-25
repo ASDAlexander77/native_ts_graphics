@@ -96,9 +96,11 @@ declare function Donut_HasRtxcrHair(): int;
 @nodrops declare function Donut_GetGltfCharacterSkinJointCount(gltfCharacter: GltfCharacterHandle, skin: int): int;
 // A skin's joints (nodes) and their inverse bind matrices, 16 floats each by columns.
 @nodrops declare function Donut_CopyGltfCharacterSkin(gltfCharacter: GltfCharacterHandle, skin: int, joints: Ref<int>, inverseBind: Ref<f32>): void;
-// Adds skeleton movements to the character's animations, fitted to its skeleton, by the files' names: of a binary .fbx file with
-// Mixamo's skeleton, or of all in a folder or a .zip archive. How many; why others can't be used is logged.
-@nodrops declare function Donut_AddGltfCharacterMotions(gltfCharacter: GltfCharacterHandle, path: string): int;
+// A file's path, UTF-8: as given if it's there or absolute, or else relative to the executable's directory. Valid until the next
+// call.
+@nodrops declare function Donut_FindGltfCharacterFile(path: string): string;
+// Unpacks what zlib has packed, with its header or without, to size bytes; false if it isn't as many.
+@nodrops declare function Donut_Inflate(packed: Ref<u8>, packedSize: int, hasHeader: boolean, dst: Ref<u8>, size: int): boolean;
 @nodrops declare function Donut_GetGltfCharacterAnimationName(gltfCharacter: GltfCharacterHandle, animation: int): string;
 @nodrops declare function Donut_GetGltfCharacterAnimationDuration(gltfCharacter: GltfCharacterHandle, animation: int): number;
 @nodrops declare function Donut_GetGltfCharacterAnimationChannelCount(gltfCharacter: GltfCharacterHandle, animation: int): int;

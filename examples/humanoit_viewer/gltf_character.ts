@@ -205,10 +205,14 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterSkin(this.handle, skin, joints, inverseBind);
     }
 
-    // Adds skeleton movements to the character's animations, fitted to its skeleton, by the files' names: of a binary .fbx file
-    // with Mixamo's skeleton, or of all in a folder or a .zip archive. How many; why others can't be used is logged.
-    addMotions(path: string): int {
-        return Donut_AddGltfCharacterMotions(this.handle, path);
+    // A file's path: as given if it's there or absolute, or else relative to the executable's directory.
+    static findFile(path: string): string {
+        return Donut_FindGltfCharacterFile(path);
+    }
+
+    // Unpacks what zlib has packed, with its header or without, to size bytes; false if it isn't as many.
+    static inflate(packed: Ref<u8>, packedSize: int, hasHeader: boolean, dst: Ref<u8>, size: int): boolean {
+        return Donut_Inflate(packed, packedSize, hasHeader, dst, size);
     }
 
     getAnimationName(animation: int): string {

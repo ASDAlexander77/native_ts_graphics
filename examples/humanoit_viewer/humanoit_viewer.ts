@@ -848,11 +848,11 @@ namespace HumanoitViewer {
             }
             this.createSkirt(character);
             const ownClips = character.getCount(GltfCharacterCount.Animations);
-            if (this.motionPath != "" && character.addMotions(this.motionPath) == 0) {
+            this.rig = new CharacterRig(character);
+            if (this.motionPath != "" && this.rig.addMotions(character, this.motionPath) == 0) {
                 console.log(`No movements for the character in ${this.motionPath}`);
                 return false;
             }
-            this.rig = new CharacterRig(character, ownClips);
             this.face = new CharacterFace(character);
             if (ownClips == 0) {
                 this.settings.animation = -1;
