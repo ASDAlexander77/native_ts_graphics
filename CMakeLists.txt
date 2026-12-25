@@ -6137,9 +6137,10 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_strands.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer
 )
-# The fine strands lit by the far-field hair BCSDF of a checkout of NVIDIA's RTXCR (-rtxcrHair): only its headers are
-# used, in place, so a checkout named here doesn't bring in what RTXCR_DIR does (NVAPI, NRD). RTXCR_DIR's by default.
-set(HUMANOIT_RTXCR_DIR "" CACHE PATH "RTXCR checkout for humanoit_viewer's -rtxcrHair (RTXCR_DIR if empty)")
+# The fine strands lit by the far-field hair BCSDF of a checkout of NVIDIA's RTXCR (-rtxcrHair), and light scattered under
+# the skin by its diffusion profile (-rtxcrSkin): only its headers are used, in place, so a checkout named here doesn't
+# bring in what RTXCR_DIR does (NVAPI, NRD). RTXCR_DIR's by default.
+set(HUMANOIT_RTXCR_DIR "" CACHE PATH "RTXCR checkout for humanoit_viewer's -rtxcrHair and -rtxcrSkin (RTXCR_DIR if empty)")
 set(HUMANOIT_RTXCR "${HUMANOIT_RTXCR_DIR}")
 if (NOT HUMANOIT_RTXCR)
     set(HUMANOIT_RTXCR "${RTXCR_DIR}")
@@ -6147,10 +6148,11 @@ endif()
 if (HUMANOIT_RTXCR)
     donut_compile_shaders(
         TARGET humanoit_viewer_rtxcr_shaders
-        PROJECT_NAME "Humanoit Viewer RTXCR Hair"
+        PROJECT_NAME "Humanoit Viewer RTXCR"
         CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_rtxcr.cfg
         SOURCES
             ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_rtxcr.hlsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_rtxcr_skin.hlsl
             ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_strands.hlsl
             ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
         INCLUDES ${HUMANOIT_RTXCR}/libraries/rtxcr/material/shaders/include
@@ -6321,6 +6323,11 @@ add_tslang_example_test(humanoit_viewer SUFFIX skin_folds ARGS --scene ${HUMANOI
 # An idle routine's smile, which folds the skin (1.44% without it).
 add_tslang_example_test(humanoit_viewer SUFFIX routine_smiles ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
     -routine expressive -time 3.4 -skinDetail 0 -foldDetail 2 -reliefMin 1.57 -reliefMax 1.72)
+if (HUMANOIT_RTXCR)
+    # RTXCR's profile, far enough for the skin's pores to go in the light under it (21.7% with the viewer's own scattering).
+    add_tslang_example_test(humanoit_viewer SUFFIX rtxcr_skin ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
+        -time 0.5 -skinDetail 2 -scattering 3 -rtxcrSkin -reliefMin 4 -reliefMax 7)
+endif()
 add_tslang_example_test(humanoit_viewer SUFFIX no_skin_folds ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
     -expression ${HUMANOIT_FOLDS} -skinDetail 0 -foldDetail 0 -reliefMin 1.2 -reliefMax 1.6)
 if (HUMANOIT_CHARACTER)

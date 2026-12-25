@@ -45,8 +45,8 @@ import { levelCount, writeLevels } from "./texel_levels";
 // by them (character_eyes.ts). The anime look (-view anime) has Humanoit's drawn head in place of the character's own
 // (drawn_head.ts), which isn't in the files either, and the hair cards as solid locks (hair_locks.ts); the realistic one
 // takes them apart into fine strands (hair_strands.ts), blended over the image as its colors, and lit as Humanoit does or,
-// in builds with a checkout of NVIDIA's RTXCR, by its hair BCSDF (humanoit_viewer_rtxcr.hlsl). Both swing
-// (hair_motion.ts). Makeup (-makeup) is painted as Humanoit does (makeup.ts, humanoit_viewer_makeup.hlsli), on the
+// in builds with a checkout of NVIDIA's RTXCR, by its hair BCSDF (humanoit_viewer_rtxcr.hlsl; its skin's
+// diffusion profile, humanoit_viewer_rtxcr_skin.hlsl, is another option). Both swing (hair_motion.ts). Makeup (-makeup) is painted as Humanoit does (makeup.ts, humanoit_viewer_makeup.hlsli), on the
 // character's own face. Closer than the exports' maps are fine, the skin has its pores and the lips their folds
 // (skin_relief.ts, humanoit_viewer_skin.hlsli), and expressions fold and flush the skin (skin_response.ts,
 // humanoit_viewer_folds.hlsli). Its tone, freckles, oil and wear can be other than the export's (-skin, -skinTone;
@@ -412,6 +412,8 @@ namespace HumanoitViewer {
         fineHair = true;
         // The strands lit by RTXCR's formula, not Humanoit's.
         rtxcrHair = false;
+        // Light scattered under the skin by RTXCR's diffusion profile, not Separable SSS.
+        rtxcrSkin = false;
         // The garments' yarns, leather and metal, and the shade of their folds.
         clothDetail = true;
         // How strong the skin's pores and grain and the lips' folds are.
@@ -630,6 +632,8 @@ namespace HumanoitViewer {
         // The same lit by RTXCR's formula, in builds that have it.
         private rtxcrStrandVS: ShaderHandle;
         private rtxcrStrandPipeline: GraphicsPipelineHandle;
+        private rtxcrScatterPS: ShaderHandle;
+        private rtxcrScatterPipeline: GraphicsPipelineHandle;
         private fiberPS: ShaderHandle;
         private fiberPipeline: GraphicsPipelineHandle;
         private strandFramebuffer: FramebufferHandle;
@@ -763,7 +767,8 @@ namespace HumanoitViewer {
             }
             if (GltfCharacter.hasRtxcrHair()) {
                 this.rtxcrStrandVS = this.app.createShader("humanoit_viewer_rtxcr.hlsl", "strand_vs", ShaderType.Vertex);
-                if (!this.rtxcrStrandVS) {
+                this.rtxcrScatterPS = this.app.createShader("humanoit_viewer_rtxcr_skin.hlsl", "scatter_ps", ShaderType.Pixel);
+                if (!this.rtxcrStrandVS || !this.rtxcrScatterPS) {
                     return false;
                 }
             }
@@ -1773,6 +1778,10 @@ namespace HumanoitViewer {
 
             this.scatterPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.scatterPS),
                 this.scatterFramebuffers[0]));
+            if (GltfCharacter.hasRtxcrHair()) {
+                this.rtxcrScatterPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.rtxcrScatterPS),
+                    this.scatterFramebuffers[1]));
+            }
             this.compositePipeline = this.own(this.app.createGraphicsPipelineFromDescForFrame(this.postPipeline(this.compositePS), frame));
         }
 
@@ -2298,12 +2307,21 @@ namespace HumanoitViewer {
             commandList.beginMarker("Scattering");
             const reach = SCATTER_METRES * settings.scattering * 0.5;
             const post: f32[] = [0.0, 0.0, settings.exposure, 0.0];
-            for (let axis = 0; axis < 2; axis++) {
-                post[0] = axis == 0 ? reach * projection[0] : 0.0;
-                post[1] = axis == 1 ? reach * projection[5] : 0.0;
-                frame.beginDrawToFramebuffer(this.scatterPipeline, this.scatterFramebuffers[axis]);
-                frame.drawAddBindingSet(this.scatterSets[axis]);
-                frame.drawVerticesWithPushConstants(3, Ref(post[0]), 16);
+            if (settings.rtxcrSkin) {
+                // RTXCR's profile is in metres, and one pass does.
+                const skin: f32[] = [settings.scattering * 0.5 * projection[0], settings.scattering * 0.5 * projection[5],
+                    settings.scattering, 0.0];
+                frame.beginDrawToFramebuffer(this.rtxcrScatterPipeline, this.scatterFramebuffers[1]);
+                frame.drawAddBindingSet(this.scatterSets[0]);
+                frame.drawVerticesWithPushConstants(3, Ref(skin[0]), 16);
+            } else {
+                for (let axis = 0; axis < 2; axis++) {
+                    post[0] = axis == 0 ? reach * projection[0] : 0.0;
+                    post[1] = axis == 1 ? reach * projection[5] : 0.0;
+                    frame.beginDrawToFramebuffer(this.scatterPipeline, this.scatterFramebuffers[axis]);
+                    frame.drawAddBindingSet(this.scatterSets[axis]);
+                    frame.drawVerticesWithPushConstants(3, Ref(post[0]), 16);
+                }
             }
             commandList.endMarker();
 
@@ -2381,6 +2399,9 @@ namespace HumanoitViewer {
                     }
                 }
                 s.scattering = ImGui.sliderFloat("Skin scattering", s.scattering, 0.0, 3.0);
+                if (GltfCharacter.hasRtxcrHair()) {
+                    s.rtxcrSkin = ImGui.checkbox("RTXCR skin scattering", s.rtxcrSkin);
+                }
             }
             if (this.viewer.hasGarments()) {
                 s.clothDetail = ImGui.checkbox("Cloth detail", s.clothDetail);
@@ -2629,6 +2650,8 @@ namespace HumanoitViewer {
         lightAngle = NO_ANGLE;
         // -rtxcrHair: the fine strands lit by RTXCR's formula, in builds with HUMANOIT_RTXCR_DIR.
         rtxcrHair = false;
+        // -rtxcrSkin: light scattered under the skin by RTXCR's profile, in the same builds.
+        rtxcrSkin = false;
         // -closeUp <height,size>: a part of the character: its middle's height and its size, in the character's heights.
         closeUp = "";
         // -plainCloth: the garments as their maps are, without yarns, leather, metal and the shade of their folds.
@@ -2704,6 +2727,7 @@ namespace HumanoitViewer {
             this.ownHead = this.hasFlag("-ownHead");
             this.hairCards = this.hasFlag("-hairCards");
             this.rtxcrHair = this.hasFlag("-rtxcrHair");
+            this.rtxcrSkin = this.hasFlag("-rtxcrSkin");
             this.closeUp = this.optionValue("-closeUp", "");
             this.plainCloth = this.hasFlag("-plainCloth");
             this.skinDetail = parseFloat(this.optionValue("-skinDetail", "1.0"));
@@ -2773,12 +2797,13 @@ namespace HumanoitViewer {
         settings.solidHair = !args.hairCards;
         settings.fineHair = !args.hairCards;
         settings.rtxcrHair = args.rtxcrHair;
+        settings.rtxcrSkin = args.rtxcrSkin;
         settings.clothDetail = !args.plainCloth;
         settings.skinDetail = args.skinDetail;
         settings.skinGlow = args.skinGlow;
         settings.foldDetail = args.foldDetail;
-        if (args.rtxcrHair && !GltfCharacter.hasRtxcrHair()) {
-            console.log("This build has no RTXCR hair: configure it with HUMANOIT_RTXCR_DIR (CMakeLists.txt)");
+        if ((args.rtxcrHair || args.rtxcrSkin) && !GltfCharacter.hasRtxcrHair()) {
+            console.log("This build has no RTXCR: configure it with HUMANOIT_RTXCR_DIR (CMakeLists.txt)");
             app.destroy();
             return 1;
         }
