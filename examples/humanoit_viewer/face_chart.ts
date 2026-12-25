@@ -267,7 +267,7 @@ class FaceChart {
             for (let i = 0; i < this.skins[s].used.length; i++) {
                 this.chart(character, s, this.skins[s].used[i], mesh.floats, shades);
             }
-            character.setVertexShades(mesh.baseVertex, mesh.vertexCount, Ref(shades[0]));
+            character.setVertexValues(mesh.baseVertex, mesh.vertexCount, SHADE, 4, Ref(shades[0]));
         }
         for (let k = 0; k < 3 && this.summed > 0.0; k++) {
             tone[k] = this.sum[k] / this.summed;

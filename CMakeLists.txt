@@ -6178,6 +6178,8 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/skirt_motion.ts
     examples/humanoit_viewer/character_mesh.ts
     examples/humanoit_viewer/eyelids.ts
+    examples/humanoit_viewer/skin_measures.ts
+    examples/humanoit_viewer/body_measures.ts
     examples/humanoit_viewer/hair_sample.ts
     examples/humanoit_viewer/scalp.ts
     examples/humanoit_viewer/neck_cut.ts

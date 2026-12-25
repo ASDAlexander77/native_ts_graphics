@@ -10,11 +10,14 @@ import { GltfCharacter } from "./gltf_character";
 // GltfCharacter.copyVertices' floats.
 export const FLOATS = 25;
 export const NORMAL = 3;
+export const TANGENT = 6;
 export const TEX_COORD = 10;
 export const COLOR = 12;
 export const WEIGHTS = 16;
 export const SHADE = 20;
 export const THICKNESS = 24;
+// As thick as the skin's body gets there, in millimetres: what no light comes through.
+export const SOLID = 32.0;
 
 // A draw's triangles: 3 vertices each.
 @final
@@ -58,6 +61,32 @@ export class CharacterMesh {
             this.joints.push(0);
         }
         character.copyVertices(this.baseVertex, this.vertexCount, Ref(this.floats[0]), Ref(this.joints[0]));
+    }
+
+    // Where the vertices are, 3 numbers each, posed by palette's matrices from firstMatrix on.
+    posed(palette: f32[], firstMatrix: int): number[] {
+        const f = this.floats;
+        const places: number[] = [];
+        for (let i = 0; i < this.vertexCount; i++) {
+            const v = i * FLOATS;
+            let x = 0.0;
+            let y = 0.0;
+            let z = 0.0;
+            for (let j = 0; j < 4; j++) {
+                const weight: number = f[v + WEIGHTS + j];
+                if (weight == 0.0) {
+                    continue;
+                }
+                const m = (firstMatrix + this.joints[i * 4 + j]) * 16;
+                x += weight * (palette[m] * f[v] + palette[m + 4] * f[v + 1] + palette[m + 8] * f[v + 2] + palette[m + 12]);
+                y += weight * (palette[m + 1] * f[v] + palette[m + 5] * f[v + 1] + palette[m + 9] * f[v + 2] + palette[m + 13]);
+                z += weight * (palette[m + 2] * f[v] + palette[m + 6] * f[v + 1] + palette[m + 10] * f[v + 2] + palette[m + 14]);
+            }
+            places.push(x);
+            places.push(y);
+            places.push(z);
+        }
+        return places;
     }
 
     // How large a texture is on it: the length of its coordinates a metre, by the triangles' areas.

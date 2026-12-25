@@ -6,6 +6,7 @@
 /// <reference path="../../core/donut_interop.d.ts" />
 
 import { GltfCharacter } from "./gltf_character";
+import { SolePoints } from "./body_measures";
 import { BodyPose, PoseId } from "./body_pose";
 import { IdleMotion } from "./idle_motion";
 import { Routine } from "./idle_routines";
@@ -171,12 +172,8 @@ export class CharacterRig {
         this.chest = this.idleMotion.chest();
         this.sampled = [0.0, 0.0, 0.0, 0.0];
         this.update(-1, 0.0, false);
-        for (let side = 0; side < (this.canPose() ? 2 : 0); side++) {
-            const up: f32[] = [0.0, 1.0, 0.0, 0.0];
-            const floor = character.getSoleHeight(Ref(this.palette[0]), side, Ref(up[0]));
-            this.bodyPose.floor = floor < this.bodyPose.floor ? floor : this.bodyPose.floor;
-            const plane = this.bodyPose.seatedPlane(this.rest, this.parents, side);
-            this.bodyPose.setSeatedSole(side, character.getSoleHeight(Ref(this.palette[0]), side, Ref(plane[0])));
+        if (this.canPose()) {
+            this.standOn(new SolePoints(character, this.palette, this.skinFirstMatrix));
         }
         if (this.hips >= 0) {
             const m = (this.nodesFirstMatrix + this.hips) * MATRIX_FLOATS;
@@ -341,6 +338,16 @@ export class CharacterRig {
     clipTime(animation: int, seconds: number) {
         const duration = this.animationDurations[animation];
         return duration > 0.0 ? seconds - Math.floor(seconds / duration) * duration : 0.0;
+    }
+
+    // Where the floor is under the soles, and how they are on it on a seat.
+    private standOn(soles: SolePoints) {
+        for (let side = 0; side < 2; side++) {
+            const up: f32[] = [0.0, 1.0, 0.0, 0.0];
+            const floor = soles.height(side, up);
+            this.bodyPose.floor = floor < this.bodyPose.floor ? floor : this.bodyPose.floor;
+            this.bodyPose.setSeatedSole(side, soles.height(side, this.bodyPose.seatedPlane(this.rest, this.parents, side)));
+        }
     }
 
     // The pose of a clip (-1: the file's) at a time in seconds (which loops), with the idle motion if idle.

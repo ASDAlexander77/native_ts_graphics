@@ -31,7 +31,9 @@ import { scalpRadii } from "./scalp";
 import { EYE_FLOATS, FaceMeshes, LID_PLACES } from "./eyelids";
 import { placeMakeup } from "./face_chart";
 import { addShorts } from "./under_skirt";
-import { HairMotion, TORSO_FLOATS } from "./hair_motion";
+import { torsoRadii } from "./body_measures";
+import { HairMotion } from "./hair_motion";
+import { measureCharacter } from "./skin_measures";
 import { POSE_NAMES, PoseId } from "./body_pose";
 import { SEAT_ROUGHNESS, StudioSeat } from "./studio_seat";
 import { FINE_STRANDS, HairStrands } from "./hair_strands";
@@ -837,7 +839,10 @@ namespace HumanoitViewer {
             }
 
             const character = GltfCharacter.load(scenePath);
-            if (character.isNull()) {
+            if (!character.isNull()) {
+                measureCharacter(character);
+            }
+            if (character.isNull() || !character.finishTextures()) {
                 console.log(`Cannot load the character ${scenePath}`);
                 return false;
             }
@@ -1309,8 +1314,7 @@ namespace HumanoitViewer {
                     skin.readVertices(character);
                     scalp = scalpRadii(skin, this.rig.palette, bodyMatrix, this.hairMatrix);
                 }
-                const torso = floatZeros(TORSO_FLOATS);
-                character.copyTorso(Ref(this.rig.palette[0]), Ref(torso[0]));
+                const torso = torsoRadii(character, this.rig.palette, this.rig.skinFirstMatrix);
                 this.createStrands(commandList, new HairSample(mesh, baseColorOf(character, draw[2]), own, FINE_STRANDS, true), scalp, torso);
                 if (body < 0) {
                     return;

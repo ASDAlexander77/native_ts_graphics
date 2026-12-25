@@ -38,8 +38,12 @@ enum GltfCharacterCount {
 @nodrops declare function Donut_SetGltfCharacterVertexJoint(gltfCharacter: GltfCharacterHandle, vertex: int, joint: int): void;
 // Before the uploads: adds indices for more of a draw's triangles. Where the first is.
 @nodrops declare function Donut_AddGltfCharacterIndices(gltfCharacter: GltfCharacterHandle, indices: Ref<int>, count: int): int;
-// Before the uploads: has count vertices from first on have the shade of Donut_CopyGltfCharacterVertices, 4 floats each.
-@nodrops declare function Donut_SetGltfCharacterVertexShades(gltfCharacter: GltfCharacterHandle, first: int, count: int, shades: Ref<f32>): void;
+// Waits for the textures of Donut_LoadGltfCharacter's character, which are decoded on other threads: once, before anything asks
+// for them. False (after logging why) if one of them can't be.
+declare function Donut_FinishGltfCharacterTextures(gltfCharacter: GltfCharacterHandle): boolean;
+// Before the uploads: sets size of the 25 floats of Donut_CopyGltfCharacterVertices, from part on and all of one attribute, of
+// count vertices from first on.
+@nodrops declare function Donut_SetGltfCharacterVertexValues(gltfCharacter: GltfCharacterHandle, first: int, count: int, part: int, size: int, values: Ref<f32>): void;
 // Before the uploads: adds a material, its values as Donut_CopyGltfCharacterMaterial has them, or a draw with another one's node
 // and skin, its vertices as Donut_CopyGltfCharacterVertices has them and its indices from 0. Which it is.
 @nodrops declare function Donut_AddGltfCharacterMaterial(gltfCharacter: GltfCharacterHandle, name: string, factors: Ref<f32>, state: Ref<int>): int;
@@ -70,13 +74,6 @@ enum GltfCharacterCount {
 @nodrops declare function Donut_CopyGltfCharacterDrawBounds(gltfCharacter: GltfCharacterHandle, draw: int, palette: Ref<f32>, firstJoint: int, dst: Ref<f32>): void;
 // Non-zero if the build has the shader that lights the hair with RTXCR's formula (HUMANOIT_RTXCR_DIR).
 declare function Donut_HasRtxcrHair(): int;
-// How far the body and its clothes, without head and arms, are out from an upright axis: 96 longitudes, from behind to
-// the character's right, front and left, by 80 heights from 0.8 to 1.56, a float each (0: nothing there); then the
-// axis' x and z. The skins' matrices follow each other in palette.
-@nodrops declare function Donut_CopyGltfCharacterTorso(gltfCharacter: GltfCharacterHandle, palette: Ref<f32>, dst: Ref<f32>): void;
-// The least of a plane's values (x, y, z and an offset, 4 floats) over the soles of the left (0) or right (1) foot and what it
-// wears, skinned by palette, where the skins' matrices follow each other; 0 if there are none.
-@nodrops declare function Donut_GetGltfCharacterSoleHeight(gltfCharacter: GltfCharacterHandle, palette: Ref<f32>, side: int, plane: Ref<f32>): number;
 // Materials, one more than the file's: the last is for primitives without one. 38 floats into factors
 // (base color, metallic, roughness, normal scale, alpha cutoff, anisotropy strength and rotation; then of the
 // base color, metallic-roughness, normal and anisotropy maps' texture coordinates, 6 each: u' = [0] u + [1] v

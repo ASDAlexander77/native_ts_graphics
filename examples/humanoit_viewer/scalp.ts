@@ -4,7 +4,7 @@
 //
 // Imported with `import { scalpRadii } from "./scalp";` and listed in humanoit_viewer's sources.
 
-import { CharacterMesh, FLOATS, WEIGHTS } from "./character_mesh";
+import { CharacterMesh } from "./character_mesh";
 import { floatZeros } from "./drawn_surface";
 import { SCALP_HEIGHT, SCALP_WIDTH } from "./hair_locks";
 
@@ -29,7 +29,7 @@ function hypot(a: number, b: number): number {
 export function scalpRadii(mesh: CharacterMesh, palette: f32[], firstJoint: int, hairMatrix: int): f32[] {
     const w = SCALP_WIDTH;
     const h = SCALP_HEIGHT;
-    const f = mesh.floats;
+    const posed = mesh.posed(palette, firstJoint);
     const hair = hairMatrix * 16;
     const h0: number = palette[hair];
     const h1: number = palette[hair + 1];
@@ -39,20 +39,9 @@ export function scalpRadii(mesh: CharacterMesh, palette: f32[], firstJoint: int,
     const seen: number[] = [];
     const out: number[] = [0.0, 0.0, 0.0];
     for (let i = 0; i < mesh.vertexCount; i++) {
-        const v = i * FLOATS;
-        let wx = 0.0 - palette[hair + 12];
-        let wy = 0.0 - palette[hair + 13];
-        let wz = 0.0 - palette[hair + 14];
-        for (let j = 0; j < 4; j++) {
-            const weight: number = f[v + WEIGHTS + j];
-            if (weight == 0.0) {
-                continue;
-            }
-            const m = (firstJoint + mesh.joints[i * 4 + j]) * 16;
-            wx += weight * (palette[m] * f[v] + palette[m + 4] * f[v + 1] + palette[m + 8] * f[v + 2] + palette[m + 12]);
-            wy += weight * (palette[m + 1] * f[v] + palette[m + 5] * f[v + 1] + palette[m + 9] * f[v + 2] + palette[m + 13]);
-            wz += weight * (palette[m + 2] * f[v] + palette[m + 6] * f[v + 1] + palette[m + 10] * f[v + 2] + palette[m + 14]);
-        }
+        const wx = posed[i * 3] - palette[hair + 12];
+        const wy = posed[i * 3 + 1] - palette[hair + 13];
+        const wz = posed[i * 3 + 2] - palette[hair + 14];
         for (let d = 0; d < 3; d++) {
             const m = hair + 4 * d;
             out[d] = (palette[m] * wx + palette[m + 1] * wy + palette[m + 2] * wz) * scale;

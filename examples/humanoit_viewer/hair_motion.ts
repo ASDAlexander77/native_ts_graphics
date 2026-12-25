@@ -7,18 +7,11 @@
 //
 // Imported with `import { HairMotion } from "./hair_motion";` and listed in humanoit_viewer's sources.
 
+import { TORSO_FLOATS, TORSO_HEIGHT, TORSO_HIGH, TORSO_LOW, TORSO_WIDTH } from "./body_measures";
 import { CharacterRig } from "./character_rig";
 import { STATIONS, STRIDE } from "./hair_clusters";
 import { floatZeros, smooth } from "./drawn_surface";
 import { SCALP_HEIGHT, SCALP_WIDTH } from "./hair_locks";
-
-// The body around the hair's ends as GltfCharacter.copyTorso gives it: by longitude and height.
-export const TORSO_WIDTH: int = 96;
-export const TORSO_HEIGHT: int = 80;
-export const TORSO_LOW = 0.8;
-export const TORSO_HIGH = 1.56;
-// and then the x and z of its axis.
-export const TORSO_FLOATS: int = TORSO_WIDTH * TORSO_HEIGHT + 2;
 
 // The scalp's middle in Humanoit's space, in metres.
 const SCALP_Y = 1.61;
