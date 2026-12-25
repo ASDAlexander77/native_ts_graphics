@@ -394,21 +394,6 @@ struct GltfCharacter
     // Of hair that is strands in the file: half their width at the root (0: cards), how many of them there are for one
     // SampleHair found, and their joint in the draw's skin.
     std::array<float, 3> hairRibbons = { 0.f, 1.f, 0.f };
-    // What FindEye finds, for CopyEye.
-    struct EyePoint
-    {
-        uint32_t vertices[3];
-        float weights[3];
-        float positions[3][3];
-    };
-    static constexpr int LID_STATIONS = 33;
-    struct CharacterEye
-    {
-        EyePoint poles[4]; // the ends of the ball along x and y
-        EyePoint lids[2][LID_STATIONS]; // the upper and the lower one's, from the nose to the temple
-        float millimetre = 0.f; // Humanoit's, of which its eye's texture has 26.18 across
-    };
-    std::array<CharacterEye, 2> eyes; // the left and the right one
     // Around the opening CutNeck leaves, 14 floats a vertex: position, normal, joints, weights.
     std::vector<float> neckRing;
     // The base color there, linear.
@@ -1297,667 +1282,6 @@ private:
     }
 
 public:
-    EyePoint PointOf(uint32_t a, uint32_t b, uint32_t c, float s, float t) const
-    {
-        EyePoint point = { { a, b, c }, { 1.f - s - t, s, t }, {} };
-        for (int k = 0; k < 3; ++k)
-            std::copy_n(vertices[point.vertices[k]].position, 3, point.positions[k]);
-        return point;
-    }
-
-    // Where the expressions have a point, in the model's own pose.
-    std::array<float, 3> Place(const EyePoint& point) const
-    {
-        std::array<float, 3> p{};
-        for (int k = 0; k < 3; ++k)
-            for (int d = 0; d < 3; ++d)
-                p[size_t(d)] += point.weights[k] * (point.positions[k][d] + morphs[size_t(point.vertices[k]) * 6 + size_t(d)]);
-        return p;
-    }
-
-    // Finds the lids around an eye: where, seen from the front, the skin starts to cover it.
-    bool FindEye(const CharacterDraw& eye, const CharacterDraw& skin)
-    {
-        constexpr int CELLS = 512;
-        float low[3] = { INFINITY, INFINITY, INFINITY };
-        float high[3] = { -INFINITY, -INFINITY, -INFINITY };
-        uint32_t ends[4] = {};
-        const auto vertexAt = [&](const CharacterDraw& draw, int i) { return uint32_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i)]; };
-        for (int i = 0; i < eye.indexCount; ++i)
-        {
-            const uint32_t at = vertexAt(eye, i);
-            const float* p = vertices[at].position;
-            for (int d = 0; d < 3; ++d)
-            {
-                if (p[d] < low[d])
-                {
-                    low[d] = p[d];
-                    if (d < 2)
-                        ends[d * 2] = at;
-                }
-                if (p[d] > high[d])
-                {
-                    high[d] = p[d];
-                    if (d < 2)
-                        ends[d * 2 + 1] = at;
-                }
-            }
-        }
-        const float middle = 0.5f * (low[0] + high[0]);
-        const float cell = std::max(high[0] - low[0], high[1] - low[1]) / float(CELLS - 1);
-        if (!(cell > 0.f) || low[0] * high[0] <= 0.f)
-            return false;
-        // The texture's scale, by the front of the ball.
-        float products = 0.f, squares = 0.f, sumX = 0.f, sumU = 0.f;
-        int count = 0;
-        for (int pass = 0; pass < 2; ++pass)
-            for (int i = 0; i < eye.indexCount; ++i)
-            {
-                const CharacterVertex& v = vertices[vertexAt(eye, i)];
-                if (v.position[2] < 0.25f * low[2] + 0.75f * high[2])
-                    continue;
-                if (pass == 0)
-                {
-                    sumX += v.position[0];
-                    sumU += v.texCoord[0];
-                    ++count;
-                }
-                else
-                {
-                    const float du = v.texCoord[0] - sumU / float(count);
-                    products += du * (v.position[0] - sumX / float(count));
-                    squares += du * du;
-                }
-            }
-        if (!(products > 0.f) || !(squares > 0.f))
-            return false;
-
-        const size_t cells = size_t(CELLS) * CELLS;
-        std::vector<float> ball(cells, -INFINITY), lid(cells, -INFINITY);
-        std::vector<int> covering(cells, -1);
-        // Calls cover(cell, depth, s, t) for the cells whose middle a triangle is in front of.
-        const auto rasterize = [&](const CharacterDraw& draw, int i, const auto& cover)
-        {
-            float p[3][3];
-            for (int k = 0; k < 3; ++k)
-            {
-                const float* position = vertices[vertexAt(draw, i + k)].position;
-                p[k][0] = (position[0] - low[0]) / cell;
-                p[k][1] = (position[1] - low[1]) / cell;
-                p[k][2] = position[2];
-            }
-            const float dx = p[1][0] - p[0][0], ex = p[2][0] - p[0][0];
-            const float dy = p[1][1] - p[0][1], ey = p[2][1] - p[0][1];
-            const float det = dx * ey - ex * dy;
-            if (std::abs(det) < 1e-9f)
-                return;
-            const int left = std::max(0, int(std::ceil(std::min({ p[0][0], p[1][0], p[2][0] }))));
-            const int right = std::min(CELLS - 1, int(std::floor(std::max({ p[0][0], p[1][0], p[2][0] }))));
-            const int bottom = std::max(0, int(std::ceil(std::min({ p[0][1], p[1][1], p[2][1] }))));
-            const int top = std::min(CELLS - 1, int(std::floor(std::max({ p[0][1], p[1][1], p[2][1] }))));
-            for (int y = bottom; y <= top; ++y)
-                for (int x = left; x <= right; ++x)
-                {
-                    const float s = ((float(x) - p[0][0]) * ey - (float(y) - p[0][1]) * ex) / det;
-                    const float t = (dx * (float(y) - p[0][1]) - dy * (float(x) - p[0][0])) / det;
-                    if (s >= 0.f && t >= 0.f && s + t <= 1.f)
-                        cover(size_t(y) * CELLS + size_t(x), p[0][2] + s * (p[1][2] - p[0][2]) + t * (p[2][2] - p[0][2]));
-                }
-        };
-        for (int i = 0; i + 2 < eye.indexCount; i += 3)
-            rasterize(eye, i, [&](size_t at, float z) { ball[at] = std::max(ball[at], z); });
-        for (int i = 0; i + 2 < skin.indexCount; i += 3)
-            rasterize(skin, i, [&](size_t at, float z)
-            {
-                if (z > lid[at])
-                {
-                    lid[at] = z;
-                    covering[at] = i;
-                }
-            });
-
-        // The opening, column by column from the middle: the longest run of the ball that touches the last column's.
-        const auto run = [&](int x, int near0, int near1, int& from, int& to)
-        {
-            from = 0;
-            to = -1;
-            for (int y = 0; y < CELLS;)
-            {
-                const auto isOpen = [&](int row) { const size_t at = size_t(row) * CELLS + size_t(x); return ball[at] > lid[at]; };
-                if (!isOpen(y))
-                {
-                    ++y;
-                    continue;
-                }
-                int end = y;
-                while (end + 1 < CELLS && isOpen(end + 1))
-                    ++end;
-                if (end >= near0 && y <= near1 && end - y > to - from)
-                {
-                    from = y;
-                    to = end;
-                }
-                y = end + 1;
-            }
-            return to >= from;
-        };
-        std::vector<int> from(size_t(CELLS), 0), to(size_t(CELLS), -1);
-        const int start = int((middle - low[0]) / cell);
-        if (!run(start, 0, CELLS - 1, from[size_t(start)], to[size_t(start)]))
-            return false;
-        int first = start, last = start;
-        while (first > 0 && run(first - 1, from[size_t(first)], to[size_t(first)], from[size_t(first - 1)], to[size_t(first - 1)]))
-            --first;
-        while (last + 1 < CELLS && run(last + 1, from[size_t(last)], to[size_t(last)], from[size_t(last + 1)], to[size_t(last + 1)]))
-            ++last;
-        // An eye without lids has its own outline.
-        if (first == 0 || last == CELLS - 1 || last - first < LID_STATIONS)
-            return false;
-
-        CharacterEye found;
-        found.millimetre = products / squares / 26.18f;
-        for (int k = 0; k < 4; ++k)
-            found.poles[k] = PointOf(ends[k], ends[k], ends[k], 0.f, 0.f);
-        const bool isRight = middle < 0.f;
-        for (int i = 0; i < LID_STATIONS; ++i)
-        {
-            const float along = float(i) / float(LID_STATIONS - 1);
-            const int x = int(std::lround(float(first) + float(last - first) * (isRight ? 1.f - along : along)));
-            for (int side = 0; side < 2; ++side)
-            {
-                const int y = side == 0 ? to[size_t(x)] + 1 : from[size_t(x)] - 1;
-                if (y < 0 || y >= CELLS || covering[size_t(y) * CELLS + size_t(x)] < 0)
-                    return false;
-                const int triangle = covering[size_t(y) * CELLS + size_t(x)];
-                const uint32_t a = vertexAt(skin, triangle), b = vertexAt(skin, triangle + 1), c = vertexAt(skin, triangle + 2);
-                const float* pa = vertices[a].position;
-                const float* pb = vertices[b].position;
-                const float* pc = vertices[c].position;
-                const float px = low[0] + float(x) * cell - pa[0];
-                const float py = low[1] + float(y) * cell - pa[1];
-                const float dx = pb[0] - pa[0], dy = pb[1] - pa[1], ex = pc[0] - pa[0], ey = pc[1] - pa[1];
-                const float det = dx * ey - ex * dy;
-                found.lids[side][i] = PointOf(a, b, c, (px * ey - py * ex) / det, (dx * py - dy * px) / det);
-            }
-        }
-        eyes[isRight ? 1 : 0] = found;
-        return true;
-    }
-
-    // The ball's axes, by its ends.
-    static std::array<float, 9> EyeFrame(const std::array<std::array<float, 3>, 4>& p)
-    {
-        std::array<float, 9> f{};
-        const auto unit = [&](size_t at)
-        {
-            const float scale = 1.f / std::max(1e-12f, std::sqrt(f[at] * f[at] + f[at + 1] * f[at + 1] + f[at + 2] * f[at + 2]));
-            for (size_t d = 0; d < 3; ++d)
-                f[at + d] *= scale;
-        };
-        const auto cross = [&](size_t to, size_t a, size_t b)
-        {
-            for (size_t d = 0; d < 3; ++d)
-                f[to + d] = f[a + (d + 1) % 3] * f[b + (d + 2) % 3] - f[a + (d + 2) % 3] * f[b + (d + 1) % 3];
-        };
-        for (size_t d = 0; d < 3; ++d)
-        {
-            f[d] = p[1][d] - p[0][d];
-            f[3 + d] = p[3][d] - p[2][d];
-        }
-        unit(0);
-        cross(6, 0, 3);
-        unit(6);
-        cross(3, 6, 0);
-        return f;
-    }
-
-    void CopyEye(int index, float* dst) const
-    {
-        const CharacterEye& eye = eyes[size_t(index)];
-        std::fill(dst, dst + 78, 0.f);
-        if (eye.millimetre == 0.f)
-            return;
-        std::array<std::array<float, 3>, 4> rest, now;
-        for (size_t k = 0; k < 4; ++k)
-        {
-            std::copy_n(eye.poles[k].positions[0], 3, rest[k].begin());
-            now[k] = Place(eye.poles[k]);
-        }
-        // Where the ball's turn has taken the model's axes.
-        const std::array<float, 9> before = EyeFrame(rest);
-        const std::array<float, 9> after = EyeFrame(now);
-        for (size_t axis = 0; axis < 3; ++axis)
-            for (size_t d = 0; d < 3; ++d)
-                dst[axis * 3 + d] = before[axis] * after[d] + before[3 + axis] * after[3 + d] + before[6 + axis] * after[6 + d];
-
-        std::array<std::array<std::array<float, 2>, LID_STATIONS>, 2> line;
-        for (size_t side = 0; side < 2; ++side)
-            for (size_t i = 0; i < size_t(LID_STATIONS); ++i)
-            {
-                const std::array<float, 3> p = Place(eye.lids[side][i]);
-                line[side][i] = { std::abs(p[0]), p[1] };
-            }
-        const float start = line[0][0][0];
-        const float width = std::max(eye.millimetre, line[0][size_t(LID_STATIONS) - 1][0] - start);
-        dst[9] = start;
-        dst[10] = width;
-        dst[11] = eye.millimetre;
-        // The raster's steps are smoothed out.
-        for (auto& side : line)
-        {
-            const auto sharp = side;
-            for (size_t i = 1; i + 1 < size_t(LID_STATIONS); ++i)
-                side[i][1] = 0.25f * sharp[i - 1][1] + 0.5f * sharp[i][1] + 0.25f * sharp[i + 1][1];
-        }
-        for (size_t side = 0; side < 2; ++side)
-            for (size_t i = 0; i < size_t(LID_STATIONS); ++i)
-            {
-                const float x = start + width * float(i) / float(LID_STATIONS - 1);
-                size_t k = 1;
-                while (k + 1 < size_t(LID_STATIONS) && line[side][k][0] < x)
-                    ++k;
-                const float t = std::clamp((x - line[side][k - 1][0]) / std::max(1e-6f, line[side][k][0] - line[side][k - 1][0]), 0.f, 1.f);
-                dst[12 + i * 2 + side] = line[side][k - 1][1] * (1.f - t) + line[side][k][1] * t;
-            }
-    }
-
-    // Where the skin's points are on the chart of a face that makeup.ts paints: into their shade, in the chart's widths,
-    // and into tone the mean linear color of the forehead. The files don't have the coordinates of Humanoit's own chart,
-    // so this finds them by what a face has on it: the corners of the eyes, the line their lids close on (by the
-    // expressions that close them), the line between the lips (across which "jawOpen" tears), and the lips' redness. The
-    // rest is unrolled from the head as from a cylinder. False if there are no such eyes.
-    bool PlaceMakeup(float* tone)
-    {
-        constexpr float CHART = 2048.f;
-        constexpr float EYE_INNER = 1160.f, EYE_WIDTH = 190.f, EYE_ROW = 780.f, MOUTH_ROW = 1200.f, MOUTH_HALF = 174.f;
-        const auto smooth = [](float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.f, 1.f); return t * t * (3.f - 2.f * t); };
-        const auto mix = [](float a, float b, float t) { return a + (b - a) * t; };
-        const auto isNamed = [&](const CharacterDraw& draw, const char* name) { return draw.material >= 0 && materials[size_t(draw.material)].name == name; };
-
-        std::vector<uint32_t> skin;
-        std::vector<int> materialOf(vertices.size(), -1);
-        for (const CharacterDraw& draw : draws)
-        {
-            if (!isNamed(draw, "Character surface"))
-                continue;
-            for (const CharacterDraw& eye : draws)
-                if (isNamed(eye, "Cornea and iris"))
-                    FindEye(eye, draw);
-            for (int i = 0; i < draw.indexCount; ++i)
-            {
-                const uint32_t at = uint32_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i)];
-                if (materialOf[at] < 0)
-                    skin.push_back(at);
-                materialOf[at] = draw.material;
-            }
-        }
-        if (eyes[0].millimetre == 0.f || eyes[1].millimetre == 0.f)
-            return false;
-
-        // The points with the eyes closed, for the lids to be spread out, and how far an open jaw lowers them.
-        std::vector<std::array<float, 3>> closed(vertices.size());
-        std::vector<float> drop(vertices.size(), 0.f);
-        for (size_t i = 0; i < vertices.size(); ++i)
-            std::copy_n(vertices[i].position, 3, closed[i].begin());
-        for (const CharacterExpression& expression : expressions)
-        {
-            const bool blink = expression.name == "eyeBlinkLeft" || expression.name == "eyeBlinkRight";
-            const bool jaw = expression.name == "jawOpen";
-            if (blink || jaw)
-                for (const MorphDelta& delta : expression.deltas)
-                {
-                    if (jaw)
-                        drop[delta.vertex] = -delta.delta[1];
-                    else
-                        for (size_t d = 0; d < 3; ++d)
-                            closed[delta.vertex][d] += delta.delta[d];
-                }
-        }
-
-        struct Eye
-        {
-            float inner = 0.f, width = 1.f;     // |x| of the corners
-            float innerTurn = 0.f, outerTurn = 0.f; // around the head's axis
-            std::array<float, LID_STATIONS> seam{};  // the height the lids meet at
-            std::array<std::array<float, LID_STATIONS>, 2> edges{}, depths{}; // the open lids' heights and z
-        };
-        std::array<Eye, 2> lids;
-        float eyeRow = 0.f, front = 0.f;
-        for (size_t side = 0; side < 2; ++side)
-        {
-            const auto place = [&](const EyePoint& point, bool shut)
-            {
-                std::array<float, 3> p{};
-                for (size_t k = 0; k < 3; ++k)
-                    for (size_t d = 0; d < 3; ++d)
-                        p[d] += point.weights[k] * (shut ? closed[point.vertices[k]][d] : point.positions[k][d]);
-                return p;
-            };
-            Eye& eye = lids[side];
-            const auto& line = eyes[side].lids;
-            const std::array<float, 3> from = place(line[0][0], false), to = place(line[0][size_t(LID_STATIONS) - 1], false);
-            eye.inner = std::abs(from[0]);
-            eye.width = std::max(0.001f, std::abs(to[0]) - eye.inner);
-            front += 0.5f * from[2];
-            for (size_t l = 0; l < 2; ++l)
-                for (size_t i = 0; i < size_t(LID_STATIONS); ++i)
-                {
-                    const std::array<float, 3> p = place(line[l][i], false);
-                    eye.edges[l][i] = p[1];
-                    eye.depths[l][i] = p[2];
-                }
-            for (size_t i = 0; i < size_t(LID_STATIONS); ++i)
-                eye.seam[i] = 0.5f * (place(line[0][i], true)[1] + place(line[1][i], true)[1]);
-            for (int pass = 0; pass < 4; ++pass)
-            {
-                const auto sharp = eye.seam;
-                for (size_t i = 1; i + 1 < size_t(LID_STATIONS); ++i)
-                    eye.seam[i] = 0.25f * sharp[i - 1] + 0.5f * sharp[i] + 0.25f * sharp[i + 1];
-            }
-            eyeRow += 0.5f * eye.seam[size_t(LID_STATIONS) / 2];
-        }
-        // The head's axis, and turns around it.
-        const float axis = front - 0.075f * (lids[0].inner + lids[0].width) / 0.045f;
-        const auto turn = [&](float x, float z) { return std::atan2(std::abs(x), z - axis); };
-        float radius = 0.f;
-        for (size_t side = 0; side < 2; ++side)
-        {
-            const EyePoint& from = eyes[side].lids[0][0];
-            const EyePoint& to = eyes[side].lids[0][size_t(LID_STATIONS) - 1];
-            float z[2] = {};
-            for (size_t k = 0; k < 3; ++k)
-            {
-                z[0] += from.weights[k] * from.positions[k][2];
-                z[1] += to.weights[k] * to.positions[k][2];
-            }
-            const float outer = lids[side].inner + lids[side].width;
-            lids[side].innerTurn = turn(lids[side].inner, z[0]);
-            lids[side].outerTurn = turn(outer, z[1]);
-            radius += 0.5f * std::hypot(outer, z[1] - axis);
-        }
-
-        // The mouth: pairs of points at one place, of which the jaw takes only one along.
-        const float eyeWidth = 0.5f * (lids[0].width + lids[1].width);
-        const float unit = eyeWidth / 0.029f; // as large as a face of the size this was made with
-        constexpr int COLUMNS = 41;
-        const float reach = 0.036f * unit;
-        std::vector<uint32_t> mouthSkin;
-        for (const uint32_t at : skin)
-        {
-            const float* p = vertices[at].position;
-            if (std::abs(p[0]) < reach && p[1] < eyeRow - 0.03f * unit && p[1] > eyeRow - 0.11f * unit && p[2] > front - 0.03f * unit)
-                mouthSkin.push_back(at);
-        }
-        std::sort(mouthSkin.begin(), mouthSkin.end(), [&](uint32_t a, uint32_t b) { return vertices[a].position[0] < vertices[b].position[0]; });
-        float farthest = 0.f;
-        for (const uint32_t at : mouthSkin)
-            farthest = std::max(farthest, drop[at]);
-        std::vector<std::array<float, 3>> seams;
-        const float touch = 0.0012f * unit;
-        for (size_t i = 0; i < mouthSkin.size() && farthest > 0.f; ++i)
-            for (size_t k = i + 1; k < mouthSkin.size(); ++k)
-            {
-                const float* a = vertices[mouthSkin[i]].position;
-                const float* b = vertices[mouthSkin[k]].position;
-                if (b[0] - a[0] > touch)
-                    break;
-                if (std::abs(drop[mouthSkin[i]] - drop[mouthSkin[k]]) > 0.1f * farthest
-                    && std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < touch)
-                    seams.push_back({ 0.5f * (a[0] + b[0]), 0.5f * (a[1] + b[1]), 0.5f * (a[2] + b[2]) });
-            }
-        float mouthLeft = 0.f, mouthRight = 0.f;
-        for (const auto& p : seams)
-        {
-            mouthLeft = std::max(mouthLeft, p[0]);
-            mouthRight = std::min(mouthRight, p[0]);
-        }
-        const bool hasMouth = mouthLeft - mouthRight > 0.025f * unit;
-        if (!hasMouth)
-        {
-            mouthLeft = 0.026f * unit;
-            mouthRight = -mouthLeft;
-        }
-        const float mouthMiddle = 0.5f * (mouthLeft + mouthRight);
-        const float mouthHalf = 0.5f * (mouthLeft - mouthRight);
-        // By columns across it: the height of the line between the lips, and how far above and below it they end.
-        const auto columnX = [&](int c) { return mouthMiddle + mouthHalf * (2.f * float(c) / float(COLUMNS - 1) - 1.f); };
-        std::array<float, COLUMNS> seam{}, upper{}, lower{};
-        const auto soften = [&](std::array<float, COLUMNS>& values, int passes)
-        {
-            for (int pass = 0; pass < passes; ++pass)
-            {
-                const auto sharp = values;
-                for (size_t c = 0; c < size_t(COLUMNS); ++c)
-                    values[c] = 0.25f * sharp[c == 0 ? 0 : c - 1] + 0.5f * sharp[c] + 0.25f * sharp[std::min(c + 1, size_t(COLUMNS) - 1)];
-            }
-        };
-        float mouthDepth = front;
-        for (int c = 0; c < COLUMNS; ++c)
-        {
-            float nearest = -INFINITY;
-            float distance = INFINITY;
-            const float width = 1.5f * mouthHalf / float(COLUMNS - 1);
-            for (const auto& p : seams)
-            {
-                const float away = std::max(0.f, std::abs(p[0] - columnX(c)) - width);
-                if (away < distance || (away == distance && p[2] > nearest))
-                {
-                    distance = away;
-                    nearest = p[2];
-                    seam[size_t(c)] = p[1];
-                }
-            }
-            if (!hasMouth)
-                seam[size_t(c)] = eyeRow - 0.062f * unit;
-            if (c == 0 && hasMouth)
-                mouthDepth = nearest;
-        }
-        soften(seam, 3);
-
-        const auto linear = [](uint8_t value)
-        {
-            const float c = float(value) / 255.f;
-            return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
-        };
-        const auto colorOf = [&](uint32_t at)
-        {
-            const CharacterMaterial& material = materials[size_t(materialOf[at])];
-            std::array<float, 3> color = { material.factors[0], material.factors[1], material.factors[2] };
-            if (material.textures[0] < 0 || textures[size_t(material.textures[0])].levels.empty())
-                return color;
-            const CharacterTexture& texture = textures[size_t(material.textures[0])];
-            const float* m = material.transforms[0];
-            const float* uv = vertices[at].texCoord;
-            const float u = m[0] * uv[0] + m[1] * uv[1] + m[2], v = m[3] * uv[0] + m[4] * uv[1] + m[5];
-            const int x = std::clamp(int((u - std::floor(u)) * float(texture.width)), 0, texture.width - 1);
-            const int y = std::clamp(int((v - std::floor(v)) * float(texture.height)), 0, texture.height - 1);
-            const uint8_t* texel = &texture.levels[0][(size_t(y) * size_t(texture.width) + size_t(x)) * 4];
-            for (size_t k = 0; k < 3; ++k)
-                color[k] *= linear(texel[k]);
-            return color;
-        };
-
-        // Humanoit's lips, on the chart: how far they reach above and below the line at a place across them, 0 to 1.
-        const auto outline = [](float u, bool above)
-        {
-            const auto bell = [](float x) { return std::exp(-x * x); };
-            return above ? 85.f * std::pow(std::max(0.f, 1.f - u * u), 0.66f) + 2.f * bell((u - 0.6f) / 0.28f) - 10.f * bell(u / 0.155f)
-                         : 77.f * std::pow(std::max(0.f, 1.f - std::pow(u, 2.55f)), 0.59f);
-        };
-        // This face's: where they stop being redder than the skin around them.
-        std::vector<std::array<float, 3>> reds; // x, height, redness
-        for (const uint32_t at : mouthSkin)
-            if (vertices[at].normal[2] > 0.15f && vertices[at].position[2] > mouthDepth - 0.012f * unit)
-            {
-                const std::array<float, 3> color = colorOf(at);
-                reds.push_back({ vertices[at].position[0], vertices[at].position[1], color[0] / std::max(1e-3f, color[1]) });
-            }
-        for (int above = 0; above < 2; ++above)
-        {
-            std::array<float, COLUMNS>& heights = above ? upper : lower;
-            std::vector<float> scales;
-            std::array<bool, COLUMNS> known{};
-            for (int c = 0; c < COLUMNS; ++c)
-            {
-                const float u = std::abs(2.f * float(c) / float(COLUMNS - 1) - 1.f);
-                float most = 0.f, around = 0.f;
-                int count = 0;
-                const auto visit = [&](const auto& see)
-                {
-                    for (const auto& red : reds)
-                        if (std::abs(red[0] - columnX(c)) < 0.0016f * unit)
-                        {
-                            const float height = (red[1] - seam[size_t(c)]) * (above ? 1.f : -1.f);
-                            if (height > 0.f && height < 0.02f * unit)
-                                see(height, red[2]);
-                        }
-                };
-                visit([&](float height, float redness)
-                {
-                    if (height < 0.012f * unit)
-                        most = std::max(most, redness);
-                    else
-                    {
-                        around += redness;
-                        ++count;
-                    }
-                });
-                if (count == 0 || u > 0.85f || !hasMouth)
-                    continue;
-                around /= float(count);
-                if (most < 1.25f * around)
-                    continue;
-                float height = 0.f;
-                visit([&](float at, float redness)
-                {
-                    if (at < 0.014f * unit && redness > around + 0.2f * (most - around))
-                        height = std::max(height, at);
-                });
-                heights[size_t(c)] = height;
-                known[size_t(c)] = height > 0.f;
-                if (height > 0.f)
-                    scales.push_back(height / outline(u, above != 0));
-            }
-            float scale = (above ? 0.0075f : 0.0115f) * unit / 77.f;
-            if (!scales.empty())
-            {
-                std::nth_element(scales.begin(), scales.begin() + std::ptrdiff_t(scales.size() / 2), scales.end());
-                scale = scales[scales.size() / 2];
-            }
-            // What stands out from the shape is a mistake; towards the corners there is only the shape.
-            for (int c = 0; c < COLUMNS; ++c)
-            {
-                const float u = std::abs(2.f * float(c) / float(COLUMNS - 1) - 1.f);
-                const float usual = scale * outline(u, above != 0);
-                heights[size_t(c)] = known[size_t(c)] ? std::clamp(heights[size_t(c)], 0.8f * usual, 1.25f * usual) : usual;
-            }
-            soften(heights, 2);
-        }
-
-        const float mouthRow = seam[size_t(COLUMNS) / 2];
-        const float scale = (MOUTH_ROW - EYE_ROW) / std::max(0.01f, eyeRow - mouthRow);
-        const float mouthTurn = turn(mouthHalf, mouthDepth);
-        const auto along = [](const auto& values, float t)
-        {
-            const float at = std::clamp(t, 0.f, 1.f) * float(values.size() - 1);
-            const size_t i = std::min(size_t(at), values.size() - 2);
-            return values[i] + (values[i + 1] - values[i]) * (at - float(i));
-        };
-        double sum[3] = {};
-        int summed = 0;
-        for (const uint32_t at : skin)
-        {
-            const std::array<float, 3>& p = closed[at];
-            const float side = p[0] < 0.f ? -1.f : 1.f;
-            const Eye& eye = lids[p[0] < 0.f ? 1 : 0];
-            const float a = turn(p[0], p[2]);
-            const float inner = EYE_INNER - 0.5f * CHART;
-            const float byEyes = a < eye.innerTurn ? inner * a / eye.innerTurn
-                : a < eye.outerTurn ? inner + EYE_WIDTH * (a - eye.innerTurn) / (eye.outerTurn - eye.innerTurn)
-                : inner + EYE_WIDTH + (a - eye.outerTurn) * radius * scale;
-            const float byMouth = a < mouthTurn ? MOUTH_HALF * a / mouthTurn : MOUTH_HALF + (a - mouthTurn) * radius * scale;
-            float x = side * mix(byMouth, byEyes, smooth(mouthRow, eyeRow, p[1]));
-            // The nostrils are lower on the chart than halfway down.
-            const float down = (eyeRow - p[1]) / std::max(0.01f, eyeRow - mouthRow);
-            const float within = std::clamp(down, 0.f, 1.f);
-            float y = EYE_ROW + (MOUTH_ROW - EYE_ROW) * (down + 0.31f * within * (1.f - within));
-
-            // Around an eye, by its corners and the line the lids close on.
-            const float t = (std::abs(p[0]) - eye.inner) / eye.width;
-            const float beside = std::max(0.f, std::abs(t - 0.5f) - 0.5f) * eye.width;
-            const float above = p[1] - along(eye.seam, t);
-            const float byEye = p[2] > axis ? 1.f - smooth(0.55f, 1.f, std::hypot(beside / 0.022f, above / 0.028f) / unit) : 0.f;
-            if (byEye > 0.f)
-            {
-                const float across = std::clamp(t, -0.3f, 1.6f);
-                const float ends = std::clamp((30.f - EYE_WIDTH * across) / 42.f, 0.f, 1.f);
-                const float tail = std::clamp((EYE_WIDTH * across - 160.f) / 100.f, 0.f, 1.f);
-                const float arch = std::clamp(4.f * across * (1.f - across), 0.f, 1.f);
-                // makeup.ts' lash line, and the lower lid's edge.
-                const float lash = 769.f - 2.f * arch + 29.f * ends * ends + 5.f * tail;
-                const float edge = std::max(lash, 791.f + 7.f * std::clamp((10.f - EYE_WIDTH * across) / 52.f + 1.f, 0.f, 1.f) - 6.f * tail);
-                const float margin = 0.0004f * unit;
-                // The upper lashes grow a little above where the lids meet.
-                const float raised = above - 0.0008f * unit * smooth(0.f, 0.0016f * unit, above);
-                const float row = mix(edge, lash, smooth(-margin, margin, above)) - raised * EYE_WIDTH / eye.width;
-                x = mix(x, side * (inner + EYE_WIDTH * t), byEye);
-                y = mix(y, row, byEye);
-            }
-
-            const float foldRow = y;
-            // Around the mouth, by the line between the lips and where they end.
-            const float m = (p[0] - mouthMiddle) / mouthHalf;
-            const float over = p[1] - along(seam, 0.5f + 0.5f * m);
-            const float byLips = p[2] > axis
-                ? 1.f - smooth(0.6f, 1.f, std::hypot(std::max(0.f, std::abs(m) - 1.f) * mouthHalf / 0.018f, over / 0.024f) / unit) : 0.f;
-            if (byLips > 0.f)
-            {
-                const float height = std::max(1e-5f, along(over > 0.f ? upper : lower, 0.5f + 0.5f * m));
-                const float chart = outline(std::min(1.f, std::abs(m)), over > 0.f);
-                const float share = std::abs(over) / height;
-                // They roll in towards the line, where more of them is behind the same height.
-                float rows = share < 1.f ? chart * std::pow(share, 0.75f) : chart + (std::abs(over) - height) * scale;
-                // Nothing on their inside.
-                rows *= smooth(-0.3f, 0.1f, vertices[at].normal[2]);
-                x = mix(x, MOUTH_HALF * m, byLips);
-                y = mix(y, MOUTH_ROW - (over > 0.f ? rows : -rows), byLips);
-            }
-
-            CharacterVertex& v = vertices[at];
-            v.shade[0] = 0.5f + x / CHART;
-            v.shade[1] = y / CHART;
-            v.shade[3] = foldRow / CHART;
-            // The lids' edges face each other, and what's behind them is as wet.
-            v.shade[2] = 0.f;
-            if (t > -0.15f && t < 1.08f && v.position[2] > axis)
-            {
-                const float upperEdge = along(eye.edges[0], t), lowerEdge = along(eye.edges[1], t);
-                const bool isUpper = v.position[1] > 0.5f * (upperEdge + lowerEdge);
-                const float away = isUpper ? v.position[1] - upperEdge : lowerEdge - v.position[1];
-                const float facing = (isUpper ? -1.f : 1.f) * v.normal[1];
-                const float behind = along(eye.depths[isUpper ? 0 : 1], t) - v.position[2];
-                const float close = 1.f - smooth(0.0012f * unit, 0.002f * unit, away);
-                const float edge = std::max(smooth(0.5f, 0.85f, facing), smooth(0.0002f * unit, 0.0009f * unit, behind));
-                const float duct = (1.f - smooth(0.1f, 0.2f, t)) * smooth(-0.1f, -0.04f, t)
-                    * (1.f - smooth(0.0007f * unit, 0.0014f * unit, std::abs(above)));
-                v.shade[2] = std::max(close * edge, duct);
-            }
-            if (std::abs(x) < 300.f && y > 350.f && y < 600.f)
-            {
-                const std::array<float, 3> color = colorOf(at);
-                for (size_t k = 0; k < 3; ++k)
-                    sum[k] += color[k];
-                ++summed;
-            }
-        }
-        for (int k = 0; k < 3 && summed > 0; ++k)
-            tone[k] = float(sum[k] / summed);
-        donut::log::info("Makeup: a face %.1f mm from the eyes to the mouth, %.1f mm wide%s, lips %.1f and %.1f mm high",
-            1000.f * (eyeRow - mouthRow), 2000.f * mouthHalf, hasMouth ? "" : " (none found)",
-            1000.f * upper[size_t(COLUMNS) / 2], 1000.f * lower[size_t(COLUMNS) / 2]);
-        return true;
-    }
-
     // Gives the brows' and lashes' hairs, a ribbon of two vertices across each, half their width as tangents.
     void MeasureFibers()
     {
@@ -2512,6 +1836,12 @@ extern "C"
         v.weights[0] = 1.f;
     }
 
+    DONUT_API void Donut_SetGltfCharacterVertexShades(GltfCharacter* c, int first, int count, const float* shades)
+    {
+        for (int i = 0; i < count; ++i)
+            std::copy_n(shades + i * 4, 4, c->vertices[size_t(first) + size_t(i)].shade);
+    }
+
     DONUT_API int Donut_AddGltfCharacterMaterial(GltfCharacter* c, const char* name, const float* factors, const int* state)
     {
         CharacterMaterial m;
@@ -2606,6 +1936,20 @@ extern "C"
     }
 
     // Blends the expressions by their weights; false if they are the last blend's.
+    DONUT_API int Donut_GetGltfCharacterExpressionDeltaCount(GltfCharacter* c, int expression)
+    {
+        return int(c->expressions[size_t(expression)].deltas.size());
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterExpressionDeltas(GltfCharacter* c, int expression, int* vertices, float* deltas)
+    {
+        for (const MorphDelta& delta : c->expressions[size_t(expression)].deltas)
+        {
+            *vertices++ = int(delta.vertex);
+            deltas = std::copy_n(delta.delta, 6, deltas);
+        }
+    }
+
     DONUT_API bool Donut_BlendGltfCharacterExpressions(GltfCharacter* c, const float* weights)
     {
         if (std::equal(c->blendedWeights.begin(), c->blendedWeights.end(), weights))
@@ -2637,6 +1981,11 @@ extern "C"
     DONUT_API const void* Donut_GetGltfCharacterMorphs(GltfCharacter* c, int firstVertex)
     {
         return c->morphs.data() + size_t(firstVertex) * 6;
+    }
+
+    DONUT_API void Donut_CopyGltfCharacterMorph(GltfCharacter* c, int vertex, float* dst)
+    {
+        std::copy_n(&c->morphs[size_t(vertex) * 6], 6, dst);
     }
 
     DONUT_API void Donut_CopyGltfCharacterDraw(GltfCharacter* c, int draw, int* dst)
@@ -2728,21 +2077,6 @@ extern "C"
         return c->SoleHeight(palette, side, plane);
     }
 
-    DONUT_API bool Donut_FindGltfCharacterEye(GltfCharacter* c, int eyeDraw, int skinDraw)
-    {
-        return c->FindEye(c->draws[size_t(eyeDraw)], c->draws[size_t(skinDraw)]);
-    }
-
-    DONUT_API bool Donut_PlaceGltfCharacterMakeup(GltfCharacter* c, float* tone)
-    {
-        return c->PlaceMakeup(tone);
-    }
-
-    DONUT_API void Donut_CopyGltfCharacterEye(GltfCharacter* c, int eye, float* dst)
-    {
-        c->CopyEye(eye, dst);
-    }
-
     DONUT_API const char* Donut_GetGltfCharacterMaterialName(GltfCharacter* c, int material)
     {
         return c->materials[size_t(material)].name.c_str();
@@ -2769,6 +2103,13 @@ extern "C"
     DONUT_API const void* Donut_GetGltfCharacterTextureLevel(GltfCharacter* c, int texture, int level)
     {
         return c->textures[size_t(texture)].levels[size_t(level)].data();
+    }
+
+    DONUT_API int Donut_GetGltfCharacterTexel(GltfCharacter* c, int texture, int x, int y)
+    {
+        const CharacterTexture& t = c->textures[size_t(texture)];
+        const uint8_t* texel = &t.levels[0][(size_t(y) * size_t(t.width) + size_t(x)) * 4];
+        return texel[0] | texel[1] << 8 | texel[2] << 16;
     }
 
     DONUT_API const char* Donut_GetGltfCharacterNodeName(GltfCharacter* c, int node)

@@ -2,7 +2,7 @@ import { CommandList } from "../../core/donut";
 import { writeLevels } from "./texel_levels";
 
 // The makeup of humanoit_viewer: where eye makeup, blush, lipstick, foundation and concealer are on a chart of the face,
-// 0 to 2048 across and down, with the bridge of the nose at 1024. gltf_character.cpp's PlaceMakeup finds each of the
+// 0 to 2048 across and down, with the bridge of the nose at 1024. face_chart.ts finds each of the
 // skin's points on it, humanoit_viewer_makeup.hlsli colors them. After Humanoit (github.com/azakhary/humanoit,
 // src/portrait/makeup.js, paint-eyes.js, paint-lips.js and paint-skin.js), whose masks these are to the bit:
 //

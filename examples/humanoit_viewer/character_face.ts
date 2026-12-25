@@ -7,6 +7,7 @@
 
 import { GltfCharacter } from "./gltf_character";
 import { EyeMotion } from "./character_eyes";
+import { Eyelids } from "./eyelids";
 import { Routine, accent, accentStrength } from "./idle_routines";
 
 // A combo box's items; recipe gives each one's weights.
@@ -92,6 +93,7 @@ export class CharacterFace {
     // The vertices the expressions move.
     firstVertex: int;
     vertexCount: int;
+    lids: Eyelids = new Eyelids();
 
     private character: GltfCharacter;
     private rest: number[];
@@ -287,9 +289,9 @@ export class CharacterFace {
         }
     }
 
-    // The left (0) or right (1) eye as it's turned and its lids are (GltfCharacter.copyEye).
-    copyEye(eye: int, dst: Ref<f32>) {
-        this.character.copyEye(eye, dst);
+    // The left (0) or right (1) eye as it's turned and its lids are (Eyelids.copy).
+    copyEye(eye: int, dst: f32[]) {
+        this.lids.copy(this.character, eye, dst);
     }
 
     // What the expressions add to the vertices from firstVertex on, 24 bytes each.

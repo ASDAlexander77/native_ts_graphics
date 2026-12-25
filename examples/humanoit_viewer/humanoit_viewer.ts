@@ -25,6 +25,8 @@ import { VERTEX_FLOATS, floatZeros } from "./drawn_surface";
 import { STATIONS, STRIDE } from "./hair_clusters";
 import { CARD_GAIN, HAIR_STRANDS, HAIR_VERTEX_FLOATS, HairLocks, SCALP_HEIGHT, SCALP_WIDTH, growsFromScalp } from "./hair_locks";
 import { SkirtMotion } from "./skirt_motion";
+import { EYE_FLOATS, FaceMeshes, LID_PLACES } from "./eyelids";
+import { placeMakeup } from "./face_chart";
 import { addShorts } from "./under_skirt";
 import { HairMotion, TORSO_FLOATS } from "./hair_motion";
 import { POSE_NAMES, PoseId } from "./body_pose";
@@ -228,9 +230,6 @@ namespace HumanoitViewer {
     const STRAND_SPREAD = 0.0000021 / 0.00000048;
     const STRAND_FINISH = [0.45, 0.32, 0.375, 0.65];
     const STRAND_CONTRAST = 1.0;
-    // GltfCharacter.copyEye's.
-    const EYE_FLOATS = 78;
-    const EYE_LID_PLACES = 33;
     // The indices of a span between two of a strand's points, drawn in three pieces.
     const SPAN_INDICES = 18;
     const BACKDROP_CENTER = [66, 76, 94];
@@ -903,7 +902,6 @@ namespace HumanoitViewer {
 
             this.addDraws(character);
             console.log(`${scenePath}: ${character.getCount(GltfCharacterCount.Vertices)} vertices, ${this.drawIndexCount.length} draws, ${this.rig.nodesFirstMatrix} joints, ${this.rig.animationNames.length} clips, ${this.face.names.length} expressions`);
-            this.findEyes(character);
             character.releaseUploads();
             this.frameShot(CameraShot.Body);
 
@@ -1072,10 +1070,15 @@ namespace HumanoitViewer {
                 && this.settings.viewMode != ViewMode.Normals;
         }
 
-        // Finds the face the makeup goes on, before its vertices are uploaded.
+        // Finds the lids around the eyes and the face the makeup goes on, before its vertices are uploaded.
         private createMakeup(character: GltfCharacter) {
             const tone: f32[] = [0.0, 0.0, 0.0];
-            this.takesMakeup = character.placeMakeup(Ref(tone[0]));
+            const meshes = new FaceMeshes(character);
+            const lidded = this.face.lids.find(meshes);
+            if (lidded > 0) {
+                console.log(`Eyes: ${lidded} with lids`);
+            }
+            this.takesMakeup = placeMakeup(character, meshes, this.face.lids, tone);
             if (this.takesMakeup && tone[0] > 0.0) {
                 this.skinTone = tone;
                 this.settings.skin.matchSkin(tone[0], tone[1], tone[2]);
@@ -1083,8 +1086,8 @@ namespace HumanoitViewer {
             }
             if (this.takesMakeup) {
                 const eye = this.eyeValues;
-                character.copyEye(0, Ref(eye[0]));
-                this.eyeRow = 0.5 * (eye[12] + eye[12 + EYE_LID_PLACES - 1]);
+                this.face.copyEye(0, eye);
+                this.eyeRow = 0.5 * (eye[12] + eye[12 + LID_PLACES - 1]);
                 this.eyeMillimetre = eye[11];
             }
             this.makeupTexture = this.takesMakeup
@@ -2185,25 +2188,6 @@ namespace HumanoitViewer {
             commandList.writeBuffer(this.frameBuffer, Ref(c[0]), FRAME_FLOATS * 4);
         }
 
-        // Finds the lids around the eyes in the skin.
-        private findEyes(character: GltfCharacter) {
-            let found = 0;
-            for (let d = 0; d < this.drawIndexCount.length; d++) {
-                if (this.materialClass[this.drawMaterial[d]] != MaterialClass.Eye) {
-                    continue;
-                }
-                for (let skin = 0; skin < this.drawIndexCount.length; skin++) {
-                    if (this.materialClass[this.drawMaterial[skin]] == MaterialClass.Skin && character.findEye(d, skin)) {
-                        found++;
-                        break;
-                    }
-                }
-            }
-            if (found > 0) {
-                console.log(`Eyes: ${found} with lids`);
-            }
-        }
-
         // How the eyes are turned and where their lids are, into the constants.
         private updateEyes() {
             const c = this.frameConstants;
@@ -2211,7 +2195,7 @@ namespace HumanoitViewer {
             c[FRAME_EYE_LIFE] = this.face.pupil();
             c[FRAME_EYE_LIFE + 1] = this.settings.eyes.color > 0 && this.eyeTextures.length > 0 ? 1.0 : 0.0;
             for (let side = 0; side < 2; side++) {
-                this.face.copyEye(side, Ref(eye[0]));
+                this.face.copyEye(side, eye);
                 for (let axis = 0; axis < 3; axis++) {
                     for (let i = 0; i < 3; i++) {
                         c[FRAME_EYE_AXES + (side * 3 + axis) * 4 + i] = eye[axis * 3 + i];
