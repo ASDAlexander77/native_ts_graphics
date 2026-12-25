@@ -8,6 +8,7 @@ import { DonutScene, DonutSceneAccelStructs } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
 import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTopLevelAS, NriUpdatableBlas } from "../../core/nri";
+import { PLANAR_VIEW_SIZE, fillPlanarViewConstants } from "../../core/nri_donut_constants";
 
 namespace RtParticlesNri {
     // rt_particles, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and
@@ -846,7 +847,7 @@ namespace RtParticlesNri {
             const anisotropicWrap = device.createSampler(NriFilter.Linear, NriAddressMode.Repeat, 16);
             this.anisotropicWrap = anisotropicWrap;
 
-            this.viewFloats = Nri.getDonutConstantsSize(0) / 4;
+            this.viewFloats = PLANAR_VIEW_SIZE / 4;
             this.constantsSize = (this.viewFloats + GLOBAL_TAIL_FLOATS) * 4;
             this.constants = zeros(this.viewFloats + GLOBAL_TAIL_FLOATS);
             this.constantStride = align(this.constantsSize);
@@ -1254,8 +1255,7 @@ namespace RtParticlesNri {
                 this.projMatrix[i] = projection[i];
             }
             const tail = this.viewFloats;
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.constants[0]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height, this.constants, 0);
             this.constants[tail + GLOBAL_PRIMARY_RAY_CONE_ANGLE] = verticalFovRadians / this.height;
             Nri.storeInt32(Ref(this.constants[tail + GLOBAL_REORIENT_PRIMARY]), this.reorientParticlesInPrimaryRays ? 1 : 0);
             Nri.storeInt32(Ref(this.constants[tail + GLOBAL_REORIENT_SECONDARY]), this.reorientParticlesInSecondaryRays ? 1 : 0);

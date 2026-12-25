@@ -92,18 +92,23 @@ export class NodePose {
 
     // Of a glTF node's matrix (16 floats).
     setMatrix(m: f32[]) {
+        this.setTransform([m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10], m[12], m[13], m[14]]);
+    }
+
+    // Of a transform (12 numbers).
+    setTransform(m: number[]) {
         // Its columns' lengths, as Donut's decomposeAffine takes them; a mirrored one's x negated.
         const columns: number[] = [];
         for (let c = 0; c < 3; c++) {
-            const x = <number>m[c];
-            const y = <number>m[4 + c];
-            const z = <number>m[8 + c];
+            const x = m[c];
+            const y = m[3 + c];
+            const z = m[6 + c];
             const length = Math.sqrt(x * x + y * y + z * z);
             this.scale[c] = length;
             columns.push(length > 0.0 ? x / length : x);
             columns.push(length > 0.0 ? y / length : y);
             columns.push(length > 0.0 ? z / length : z);
-            this.translation[c] = m[12 + c];
+            this.translation[c] = m[9 + c];
         }
         const nx = columns[1] * columns[5] - columns[2] * columns[4];
         const ny = columns[2] * columns[3] - columns[0] * columns[5];

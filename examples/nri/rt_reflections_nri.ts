@@ -7,6 +7,8 @@ import { DonutScene, DonutSceneAccelStructs } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture } from "../../core/nri";
+import { LIGHT_SIZE, PLANAR_VIEW_SIZE, fillDirectionalLightConstants,
+    fillPlanarViewConstants } from "../../core/nri_donut_constants";
 
 namespace RtReflectionsNri {
     // rt_reflections, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
@@ -15,7 +17,7 @@ namespace RtReflectionsNri {
     // scene's buffers and texture array itself), Donut's G-buffer fill and blit shaders (as Donut
     // compiles them), the scene loaded as Donut's engine loads it (core/nri_donut_scene.ts,
     // core/nri_donut_textures.ts) with its acceleration structures as Donut builds them, the constants
-    // filled as Donut fills them (core/nri/nri_donut_constants.cpp), through the NRI calls
+    // filled as Donut fills them (core/nri_donut_constants.ts), through the NRI calls
     // core/nri/nri_interop.d.ts binds. This example creates everything it runs, and does the rendering.
 
     // Test mode: the frames rendered.
@@ -651,9 +653,9 @@ namespace RtReflectionsNri {
             const linearWrap = device.createSampler(NriFilter.Linear, NriAddressMode.Repeat, 1);
             this.linearWrap = linearWrap;
 
-            this.viewSize = Nri.getDonutConstantsSize(0);
+            this.viewSize = PLANAR_VIEW_SIZE;
             this.viewConstants = zeros(this.viewSize / 4);
-            const lightSize = Nri.getDonutConstantsSize(2);
+            const lightSize = LIGHT_SIZE;
             this.lightingViewOffset = this.lightOffset + lightSize / 4;
             this.lightingConstants = zeros(this.lightingViewOffset + this.viewSize / 4);
             this.viewStride = align(this.viewSize * 2);
@@ -666,8 +668,7 @@ namespace RtReflectionsNri {
             for (let i = 0; i < 4; i++) {
                 this.lightingConstants[i] = AMBIENT;
             }
-            Nri.fillDonutDirectionalLightConstants(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2], SUN_ANGULAR_SIZE, SUN_IRRADIANCE,
-                Ref(this.lightingConstants[this.lightOffset]));
+            fillDirectionalLightConstants(SUN_DIRECTION, SUN_ANGULAR_SIZE, SUN_IRRADIANCE, this.lightingConstants, this.lightOffset);
 
             const materialCount = scene.getMaterialCount();
             const textureCount = this.textures.views.length;
@@ -775,12 +776,11 @@ namespace RtReflectionsNri {
             this.mirrored = determinant < 0.0;
 
             const offset = queuedFrameIndex * (this.viewStride + this.lightingStride);
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.viewConstants[0]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height, this.viewConstants, 0);
             constantBuffer.write(offset, Ref(this.viewConstants[0]), this.viewSize);
             constantBuffer.write(offset + this.viewSize, Ref(this.viewConstants[0]), this.viewSize);
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.lightingConstants[this.lightingViewOffset]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height,
+                this.lightingConstants, this.lightingViewOffset);
             constantBuffer.write(offset + this.viewStride, Ref(this.lightingConstants[0]), this.lightingConstants.length * 4);
         }
 

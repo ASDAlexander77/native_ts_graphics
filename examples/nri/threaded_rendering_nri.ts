@@ -4,13 +4,15 @@ import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
 import { DonutScene } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { Nri, NriBuffer, NriCommandAllocator, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDrawList, NriDrawPass, NriFence, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { FORWARD_LIGHT_SIZE, PLANAR_VIEW_SIZE, fillCubemapFaceViewConstants,
+    fillForwardLightConstants } from "../../core/nri_donut_constants";
 
 namespace ThreadedRenderingNri {
     // threaded_rendering, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: Donut's forward shading pass's shaders and blit shaders (shaders/framework, as
     // Donut compiles them), the scene loaded as Donut's engine loads it (core/nri_donut_scene.ts,
     // core/nri_donut_textures.ts), the constants filled as Donut fills them
-    // (core/nri/nri_donut_constants.cpp), through the NRI calls core/nri/nri_interop.d.ts binds. This
+    // (core/nri_donut_constants.ts), through the NRI calls core/nri/nri_interop.d.ts binds. This
     // example creates everything it runs, and does the rendering.
 
     // Test mode: the frames rendered.
@@ -471,11 +473,11 @@ namespace ThreadedRenderingNri {
             this.samplers.push(device.createSampler(NriFilter.Linear, NriAddressMode.Repeat, 1));
             this.samplers.push(device.createSampler(NriFilter.Linear, NriAddressMode.ClampToEdge, 1));
 
-            this.viewConstantsSize = Nri.getDonutConstantsSize(0);
+            this.viewConstantsSize = PLANAR_VIEW_SIZE;
             for (let i = 0; i < this.viewConstantsSize / 4; i++) {
                 this.viewConstants.push(0.0);
             }
-            const lightConstantsSize = Nri.getDonutConstantsSize(4);
+            const lightConstantsSize = FORWARD_LIGHT_SIZE;
             this.viewStride = Math.floor((this.viewConstantsSize + CONSTANTS_ALIGNMENT - 1) / CONSTANTS_ALIGNMENT) * CONSTANTS_ALIGNMENT;
             this.lightStride = Math.floor((lightConstantsSize + CONSTANTS_ALIGNMENT - 1) / CONSTANTS_ALIGNMENT) * CONSTANTS_ALIGNMENT;
             const constantBuffer = device.createHostBuffer(this.lightStride + queuedFrameNum * NUM_FACES * this.viewStride,
@@ -501,8 +503,8 @@ namespace ThreadedRenderingNri {
             for (let i = 0; i < lightConstantsSize / 4; i++) {
                 lightConstants.push(0.0);
             }
-            Nri.fillDonutForwardLightConstants(AMBIENT_TOP, AMBIENT_TOP, AMBIENT_TOP, AMBIENT_BOTTOM, AMBIENT_BOTTOM, AMBIENT_BOTTOM,
-                Ref(lightConstants[0]));
+            fillForwardLightConstants([AMBIENT_TOP, AMBIENT_TOP, AMBIENT_TOP], [AMBIENT_BOTTOM, AMBIENT_BOTTOM, AMBIENT_BOTTOM],
+                lightConstants);
             constantBuffer.write(0, Ref(lightConstants[0]), lightConstantsSize);
             this.lightConstantsView = constantBuffer.createConstantView(0, this.lightStride);
 
@@ -667,7 +669,7 @@ namespace ThreadedRenderingNri {
                 + m[2] * (m[4] * m[9] - m[5] * m[8]);
             this.mirrored = determinant < 0.0;
             for (let face = 0; face < NUM_FACES; face++) {
-                Nri.fillDonutCubemapFaceViewConstants(Ref(this.viewMatrix[0]), Z_NEAR, CUBEMAP_RESOLUTION, face, Ref(this.viewConstants[0]));
+                fillCubemapFaceViewConstants(this.viewMatrix, Z_NEAR, CUBEMAP_RESOLUTION, face, this.viewConstants);
                 constantBuffer.write(this.viewOffset(queuedFrameIndex, face), Ref(this.viewConstants[0]), this.viewConstantsSize);
             }
         }

@@ -212,10 +212,7 @@ if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_compile_options(NRI_Shared PUBLIC -Wno-error)
 endif()
 
-# Donut's math sources (vectorToSnorm8, orthoProjD3DStyle...) with the header-only rest.
-set(DONUT_MATH_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../external/Donut/src/core/math")
-add_library(nri_interop SHARED nri_interop.cpp vulkan_report.cpp nri_donut_constants.cpp nri_gltf.cpp "${DONUT_MATH_DIR}/matrix.cpp"
-    "${DONUT_MATH_DIR}/vector.cpp")
+add_library(nri_interop SHARED nri_interop.cpp vulkan_report.cpp nri_gltf.cpp)
 # Basis Universal's KTX 2 transcoder (core/transcoded_texture.ts's Donut_*Transcode* functions,
 # core/basis_transcoder.cpp), exported as donut_interop_shared exports it, for the ports of the
 # Vulkan-Samples texture compression examples: the main project's checkout (BASIS_UNIVERSAL_SOURCE_DIR),
@@ -297,9 +294,6 @@ if (NOT ANDROID)
     add_dependencies(nri_interop openxr_stub)
 endif()
 
-# Donut's header-only math and its shaders' constant structs (nri_donut_constants.cpp), for
-# the ports of the Donut examples that draw with Donut's passes.
-target_include_directories(nri_interop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../external/Donut/include")
 if (ANDROID)
     # struct android_app (the NDK's android_native_app_glue.h, which core/android_app_glue.c
     # implements): Nri_GetGravity reads the app's current activity from it.

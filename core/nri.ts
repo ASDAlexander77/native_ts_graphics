@@ -16,104 +16,10 @@
 // The functions of no NRI object.
 @final
 export class Nri {
-    // The PlanarViewConstants (ForwardShadingViewConstants) of one face (0 to 5) of a Donut CubemapView
-    // around the camera (its world-to-view matrix, 16 floats) with its reverse infinite projection from
-    // zNear, a resolution x resolution face, into dst.
-    // (Nri_FillDonutCubemapFaceViewConstants)
-    static fillDonutCubemapFaceViewConstants(worldToView: Ref<f32>, zNear: number, resolution: int, face: int, dst: Ref<f32>) {
-        Nri_FillDonutCubemapFaceViewConstants(worldToView, zNear, resolution, face, dst);
-    }
-
-    // The DeferredLightingConstants DeferredLightingPass::Render writes for the view
-    // (Nri_FillDonutPlanarViewConstants' arguments), lightCount lights (LightConstants each, from lights),
-    // no shadows, light probes or ambient occlusion, a top and bottom ambient color, into dst.
-    // (Nri_FillDonutDeferredLightingConstants)
-    static fillDonutDeferredLightingConstants(viewMatrix: Ref<f32>, projMatrix: Ref<f32>, width: int, height: int, lights: Ref<f32>, lightCount: int, topR: number, topG: number, topB: number, bottomR: number, bottomG: number, bottomB: number, dst: Ref<f32>) {
-        Nri_FillDonutDeferredLightingConstants(viewMatrix, projMatrix, width, height, lights, lightCount, topR, topG, topB, bottomR, bottomG, bottomB, dst);
-    }
-
-    // The LightConstants of a white Donut DirectionalLight under an untransformed node, shining along
-    // (dirX, dirY, dirZ), angularSize in degrees, without shadows, into dst.
-    // (Nri_FillDonutDirectionalLightConstants)
-    static fillDonutDirectionalLightConstants(dirX: number, dirY: number, dirZ: number, angularSize: number, irradiance: number, dst: Ref<f32>) {
-        Nri_FillDonutDirectionalLightConstants(dirX, dirY, dirZ, angularSize, irradiance, dst);
-    }
-
-    // The ForwardShadingLightConstants ForwardShadingPass::PrepareLights writes with no lights, light
-    // probes or shadow map, a top and bottom ambient color, into dst.
-    // (Nri_FillDonutForwardLightConstants)
-    static fillDonutForwardLightConstants(topR: number, topG: number, topB: number, bottomR: number, bottomG: number, bottomB: number, dst: Ref<f32>) {
-        Nri_FillDonutForwardLightConstants(topR, topG, topB, bottomR, bottomG, bottomB, dst);
-    }
-
-    // The ForwardShadingLightConstants PrepareLights writes for that directional light, its shadow map of
-    // shadowMapResolution (its ShadowConstants: Nri_SetupDonutPlanarShadowMap's) or none (0), a top and
-    // bottom ambient color, into dst.
-    // (Nri_FillDonutForwardSunLightConstants)
-    static fillDonutForwardSunLightConstants(dirX: number, dirY: number, dirZ: number, angularSize: number, irradiance: number, shadow: Ref<f32>, shadowMapResolution: int, topR: number, topG: number, topB: number, bottomR: number, bottomG: number, bottomB: number, dst: Ref<f32>) {
-        Nri_FillDonutForwardSunLightConstants(dirX, dirY, dirZ, angularSize, irradiance, shadow, shadowMapResolution, topR, topG, topB, bottomR, bottomG, bottomB, dst);
-    }
-
-    // A planar view's PlanarViewConstants into dst, as Donut's PlanarView fills them for a viewport of
-    // width x height pixels.
-    // (Nri_FillDonutPlanarViewConstants)
-    static fillDonutPlanarViewConstants(viewMatrix: Ref<f32>, projMatrix: Ref<f32>, width: int, height: int, dst: Ref<f32>) {
-        Nri_FillDonutPlanarViewConstants(viewMatrix, projMatrix, width, height, dst);
-    }
-
-    // The SkyConstants EnvironmentMapPass::Render writes for a planar view (Nri_FillDonutPlanarViewConstants'
-    // arguments), into dst.
-    // (Nri_FillDonutSkyConstants)
-    static fillDonutSkyConstants(viewMatrix: Ref<f32>, projMatrix: Ref<f32>, width: int, height: int, dst: Ref<f32>) {
-        Nri_FillDonutSkyConstants(viewMatrix, projMatrix, width, height, dst);
-    }
-
-    // The TemporalAntiAliasingConstants TemporalAntiAliasingPass::RenderMotionVectors writes for a planar
-    // view and the previous frame's (Nri_FillDonutPlanarViewConstants' matrices each, width x height
-    // viewports) and a stencil mask: the reprojection into the previous view.
-    // (Nri_FillDonutTaaMotionVectorConstants)
-    static fillDonutTaaMotionVectorConstants(viewMatrix: Ref<f32>, projMatrix: Ref<f32>, prevViewMatrix: Ref<f32>, prevProjMatrix: Ref<f32>, width: int, height: int, stencilMask: int, dst: Ref<f32>) {
-        Nri_FillDonutTaaMotionVectorConstants(viewMatrix, projMatrix, prevViewMatrix, prevProjMatrix, width, height, stencilMask, dst);
-    }
-
-    // The TemporalAntiAliasingConstants TemporalAntiAliasingPass::TemporalResolve writes with the default
-    // parameters for a width x height view and resolved color, no pixel offset; feedbackIsValid 0 on the
-    // first frame (the new frame's weight 1).
-    // (Nri_FillDonutTaaResolveConstants)
-    static fillDonutTaaResolveConstants(width: int, height: int, feedbackIsValid: int, dst: Ref<f32>) {
-        Nri_FillDonutTaaResolveConstants(width, height, feedbackIsValid, dst);
-    }
-
-    // The MaterialConstants of a Donut material with a base or diffuse texture and default parameters
-    // (specularGloss 1: the specular-glossiness model) into dst.
-    // (Nri_FillDonutTexturedMaterialConstants)
-    static fillDonutTexturedMaterialConstants(specularGloss: int, dst: Ref<f32>) {
-        Nri_FillDonutTexturedMaterialConstants(specularGloss, dst);
-    }
-
-    // The ToneMappingConstants ToneMappingPass writes with its default parameters and no color LUT, for
-    // a stage: 0 the histogram of a width x height view, 1 the exposure (adapting over frameTime seconds:
-    // 0 keeps it), 2 the tone mapping; into dst.
-    // (Nri_FillDonutToneMappingConstants)
-    static fillDonutToneMappingConstants(stage: int, width: int, height: int, frameTime: number, dst: Ref<f32>) {
-        Nri_FillDonutToneMappingConstants(stage, width, height, frameTime, dst);
-    }
-
     // The command line's argument index (main's argc and argv), "" past its end.
     // (Nri_GetArg)
     static getArg(argc: int, argv: Ref<string>, index: int): string {
         return Nri_GetArg(argc, argv, index);
-    }
-
-    // Donut's renderer constants (core/nri/nri_donut_constants.cpp), for the ports of the Donut examples
-    // that draw with Donut's passes and shaders: the structs of donut/shaders/*_cb.h, filled as Donut's
-    // engine fills them. Matrices: 16 floats, row-major, row-vector convention (donut::math's).
-    // The size in bytes of 0 PlanarViewConstants, 1 MaterialConstants, 2 LightConstants,
-    // 3 DeferredLightingConstants, 4 ForwardShadingLightConstants, 5 ShadowConstants, 6 DepthPassConstants,
-    // 7 SkyConstants, 8 ToneMappingConstants, 9 TemporalAntiAliasingConstants (multiples of 16); 0 for others.
-    // (Nri_GetDonutConstantsSize)
-    static getDonutConstantsSize(which: int): int {
-        return Nri_GetDonutConstantsSize(which);
     }
 
     // (Nri_GetFormatName)
@@ -166,17 +72,6 @@ export class Nri {
     // (Nri_SaveIntsToFile)
     static saveIntsToFile(ints: Ref<int>, count: int, path: string): int {
         return Nri_SaveIntsToFile(ints, count, path);
-    }
-
-    // A Donut PlanarShadowMap (one orthographic view; a D24S8 texture array of one resolution x
-    // resolution slice, depth cleared to 1) fitted to the directional light of
-    // Nri_FillDonutDirectionalLightConstants' arguments and world-space bounds (DonutScene.bounds),
-    // as Donut_SetupPlanarShadowMapForScene fits it, shadows fading out over fadeRangeWorld at its edges:
-    // the DepthPassConstants into depthDst, the ShadowConstants into shadowDst. 1 if its view is mirrored
-    // (the depth pass's front faces counterclockwise).
-    // (Nri_SetupDonutPlanarShadowMap)
-    static setupDonutPlanarShadowMap(dirX: number, dirY: number, dirZ: number, bounds: Ref<f32>, resolution: int, fadeRangeWorld: number, depthDst: Ref<f32>, shadowDst: Ref<f32>): int {
-        return Nri_SetupDonutPlanarShadowMap(dirX, dirY, dirZ, bounds, resolution, fadeRangeWorld, depthDst, shadowDst);
     }
 
     // Sleeps this thread for ms milliseconds (a loop with nothing to do: an OpenXR session not running yet).

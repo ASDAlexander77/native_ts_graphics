@@ -6,6 +6,7 @@ import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
 import { DonutScene } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { PLANAR_VIEW_SIZE, fillPlanarViewConstants } from "../../core/nri_donut_constants";
 
 namespace BindlessRenderingNri {
     // bindless_rendering, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
@@ -203,7 +204,7 @@ namespace BindlessRenderingNri {
             }
 
             this.camera.lookAt(0.0, 1.8, 0.0, 1.0, 1.8, 0.0);
-            this.viewConstantsSize = Nri.getDonutConstantsSize(0);
+            this.viewConstantsSize = PLANAR_VIEW_SIZE;
 
             if (this.test) {
                 const alignment = device.getUploadBufferTextureRowAlignment();
@@ -304,7 +305,7 @@ namespace BindlessRenderingNri {
             const blitCount = this.textures.blitSetCount();
             const textureCount = this.textures.textures.length;
 
-            this.viewStride = Math.floor((Nri.getDonutConstantsSize(0) + CONSTANTS_ALIGNMENT - 1) / CONSTANTS_ALIGNMENT) * CONSTANTS_ALIGNMENT;
+            this.viewStride = Math.floor((PLANAR_VIEW_SIZE + CONSTANTS_ALIGNMENT - 1) / CONSTANTS_ALIGNMENT) * CONSTANTS_ALIGNMENT;
             const constantBuffer = device.createHostBuffer(queuedFrameNum * this.viewStride, NriBufferUsage.ConstantBuffer);
             this.constantBuffer = constantBuffer;
             const setNum = queuedFrameNum + 2 + blitCount;
@@ -389,8 +390,7 @@ namespace BindlessRenderingNri {
                     this.viewConstants.push(0.0);
                 }
             }
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.viewConstants[0]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height, this.viewConstants, 0);
             constantBuffer.write(queuedFrameIndex * this.viewStride, Ref(this.viewConstants[0]), this.viewConstantsSize);
         }
 

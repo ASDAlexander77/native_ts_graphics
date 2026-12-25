@@ -4,12 +4,13 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, perspProjD3DStyleReverse } from "../../core/matrix";
 import { DonutThirdPersonCamera } from "../../core/donut_third_person_camera";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample } from "../../core/nri";
+import { PLANAR_VIEW_SIZE, fillPlanarViewConstants } from "../../core/nri_donut_constants";
 
 namespace GravityLightBendingNri {
     // gravity_light_bending, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: the same shaders (gravity_light_bending.hlsl's), Donut's ThirdPersonCamera and
     // PlanarViewConstants as Donut computes them (core/donut_third_person_camera.ts,
-    // Nri.fillDonutPlanarViewConstants), through the NRI calls core/nri/nri_interop.d.ts binds. This
+    // core/nri_donut_constants.ts), through the NRI calls core/nri/nri_interop.d.ts binds. This
     // example creates everything it runs, and does the rendering.
 
     const WINDOW_TITLE = "NRI Example: Gravity Light Bending";
@@ -390,7 +391,7 @@ namespace GravityLightBendingNri {
             this.pointBuffer = pointBuffer;
             this.rayBuffer = rayBuffer;
             // The constant buffer: a queued frame's SceneConstants, then its PlanarViewConstants.
-            this.viewSize = Nri.getDonutConstantsSize(0);
+            this.viewSize = PLANAR_VIEW_SIZE;
             this.viewConstants = zeros(this.viewSize / 4);
             this.sceneStride = align(SCENE_FLOATS * 4);
             this.frameStride = this.sceneStride + align(this.viewSize);
@@ -568,8 +569,7 @@ namespace GravityLightBendingNri {
                 this.projMatrix[i] = projection[i];
             }
             const offset = queuedFrameIndex * this.frameStride;
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.viewConstants[0]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height, this.viewConstants, 0);
             constantBuffer.write(offset + this.sceneStride, Ref(this.viewConstants[0]), this.viewSize);
 
             this.fillSceneConstants();

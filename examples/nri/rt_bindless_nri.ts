@@ -8,6 +8,8 @@ import { floatsAt } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture } from "../../core/nri";
+import { LIGHT_SIZE, PLANAR_VIEW_SIZE, fillDirectionalLightConstants,
+    fillPlanarViewConstants } from "../../core/nri_donut_constants";
 
 namespace RtBindlessNri {
     // rt_bindless, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and
@@ -16,7 +18,7 @@ namespace RtBindlessNri {
     // does it (core/nri_donut_animated_scene.ts's DonutAnimatedScene.load: the scene file's models and
     // node graph, skins and animations; core/nri_donut_textures.ts), its acceleration structures as
     // Donut builds them every frame, the constants filled as Donut fills them
-    // (core/nri/nri_donut_constants.cpp), through the NRI calls core/nri/nri_interop.d.ts binds. This
+    // (core/nri_donut_constants.ts), through the NRI calls core/nri/nri_interop.d.ts binds. This
     // example creates everything it runs, and does the rendering.
 
     // Test mode: the frames rendered.
@@ -555,15 +557,14 @@ namespace RtBindlessNri {
             this.anisotropicWrap = anisotropicWrap;
 
             // The lighting constants: the sun's LightConstants and the ambient color don't change.
-            const viewSize = Nri.getDonutConstantsSize(0);
-            const lightSize = Nri.getDonutConstantsSize(2);
+            const viewSize = PLANAR_VIEW_SIZE;
+            const lightSize = LIGHT_SIZE;
             this.lightingViewOffset = this.lightOffset + lightSize / 4;
             this.lightingConstants = zeros(this.lightingViewOffset + viewSize / 4);
             for (let i = 0; i < 4; i++) {
                 this.lightingConstants[i] = AMBIENT;
             }
-            Nri.fillDonutDirectionalLightConstants(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2], SUN_ANGULAR_SIZE, SUN_IRRADIANCE,
-                Ref(this.lightingConstants[this.lightOffset]));
+            fillDirectionalLightConstants(SUN_DIRECTION, SUN_ANGULAR_SIZE, SUN_IRRADIANCE, this.lightingConstants, this.lightOffset);
             this.constantsStride = align(this.lightingConstants.length * 4, CONSTANTS_ALIGNMENT);
             const constantBuffer = device.createHostBuffer(queuedFrameNum * this.constantsStride, NriBufferUsage.ConstantBuffer);
             this.constantBuffer = constantBuffer;
@@ -733,8 +734,8 @@ namespace RtBindlessNri {
                 this.viewMatrix[i] = worldToView[i];
                 this.projMatrix[i] = projection[i];
             }
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.lightingConstants[this.lightingViewOffset]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height,
+                this.lightingConstants, this.lightingViewOffset);
             constantBuffer.write(queuedFrameIndex * this.constantsStride, Ref(this.lightingConstants[0]),
                 this.lightingConstants.length * 4);
         }

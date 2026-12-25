@@ -3,12 +3,14 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { perspProjD3DStyle, radiansF32, translation } from "../../core/matrix";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DEFERRED_LIGHTING_SIZE, LIGHT_SIZE, MATERIAL_SIZE, PLANAR_VIEW_SIZE, fillDeferredLightingConstants,
+    fillDirectionalLightConstants, fillPlanarViewConstants, fillTexturedMaterialConstants } from "../../core/nri_donut_constants";
 
 namespace DeferredShadingNri {
     // deferred_shading, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: Donut's own passes' shaders (its G-buffer fill, deferred lighting and blit
     // shaders, as Donut compiles them), with their constants filled as Donut's engine fills them
-    // (core/nri/nri_donut_constants.cpp), through the NRI calls core/nri/nri_interop.d.ts binds. This
+    // (core/nri_donut_constants.ts), through the NRI calls core/nri/nri_interop.d.ts binds. This
     // example creates everything it runs, and does the rendering.
 
     // Test mode: the frames rendered.
@@ -425,11 +427,10 @@ namespace DeferredShadingNri {
             }
 
             // The sun's LightConstants, as Donut_AddDirectionalLight's light fills them.
-            for (let i = 0; i < Nri.getDonutConstantsSize(2) / 4; i++) {
+            for (let i = 0; i < LIGHT_SIZE / 4; i++) {
                 this.lightConstants.push(0.0);
             }
-            Nri.fillDonutDirectionalLightConstants(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2], SUN_ANGULAR_SIZE, SUN_IRRADIANCE,
-                Ref(this.lightConstants[0]));
+            fillDirectionalLightConstants(SUN_DIRECTION, SUN_ANGULAR_SIZE, SUN_IRRADIANCE, this.lightConstants, 0);
 
             if (this.test) {
                 const alignment = device.getUploadBufferTextureRowAlignment();
@@ -582,12 +583,12 @@ namespace DeferredShadingNri {
             }
             this.textureView = texture.createView(NriFormat.RGBA8_SRGB);
 
-            const materialSize = alignConstants(Nri.getDonutConstantsSize(1));
+            const materialSize = alignConstants(MATERIAL_SIZE);
             const material: f32[] = [];
             for (let i = 0; i < materialSize / 4; i++) {
                 material.push(0.0);
             }
-            Nri.fillDonutTexturedMaterialConstants(1, Ref(material[0]));
+            fillTexturedMaterialConstants(true, material);
             const materialBuffer = device.createHostBuffer(materialSize, NriBufferUsage.ConstantBuffer);
             this.materialBuffer = materialBuffer;
             if (!materialBuffer) {
@@ -710,11 +711,11 @@ namespace DeferredShadingNri {
             this.samplers.push(device.createSampler(NriFilter.Linear, NriAddressMode.Repeat, 1));
             this.samplers.push(device.createSampler(NriFilter.Linear, NriAddressMode.ClampToEdge, 1));
 
-            this.viewConstantsSize = Nri.getDonutConstantsSize(0);
+            this.viewConstantsSize = PLANAR_VIEW_SIZE;
             for (let i = 0; i < this.viewConstantsSize / 4; i++) {
                 this.viewConstants.push(0.0);
             }
-            const lightingConstantsSize = Nri.getDonutConstantsSize(3);
+            const lightingConstantsSize = DEFERRED_LIGHTING_SIZE;
             for (let i = 0; i < lightingConstantsSize / 4; i++) {
                 this.lightingConstants.push(0.0);
             }
@@ -854,14 +855,13 @@ namespace DeferredShadingNri {
                 return;
             }
             const offset = queuedFrameIndex * (this.viewStride + this.lightingStride);
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.viewConstants[0]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height, this.viewConstants, 0);
             constantBuffer.write(offset, Ref(this.viewConstants[0]), this.viewConstantsSize);
             constantBuffer.write(offset + this.viewConstantsSize, Ref(this.viewConstants[0]), this.viewConstantsSize);
 
-            Nri.fillDonutDeferredLightingConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.lightConstants[0]), 1, AMBIENT_TOP, AMBIENT_TOP, AMBIENT_TOP,
-                AMBIENT_TOP * 0.3, AMBIENT_TOP * 0.4, AMBIENT_TOP * 0.3, Ref(this.lightingConstants[0]));
+            fillDeferredLightingConstants(this.viewMatrix, this.projMatrix, this.width, this.height, this.lightConstants,
+                [AMBIENT_TOP, AMBIENT_TOP, AMBIENT_TOP], [AMBIENT_TOP * 0.3, AMBIENT_TOP * 0.4, AMBIENT_TOP * 0.3],
+                this.lightingConstants);
             constantBuffer.write(offset + this.viewStride, Ref(this.lightingConstants[0]), this.lightingConstants.length * 4);
         }
 
