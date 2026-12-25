@@ -849,13 +849,72 @@ struct GltfCharacter
         return true;
     }
 
+    // How large a texture is on a draw: the length of its coordinates a metre, by the triangles' areas.
+    float TextureScale(const CharacterDraw& draw) const
+    {
+        double across = 0;
+        double area = 0;
+        for (int i = 0; i + 2 < draw.indexCount; i += 3)
+        {
+            const CharacterVertex* v[3];
+            for (int k = 0; k < 3; ++k)
+                v[k] = &vertices[size_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i + k)]];
+            float a[3], b[3], u[2], w[2];
+            for (int k = 0; k < 3; ++k)
+            {
+                a[k] = v[1]->position[k] - v[0]->position[k];
+                b[k] = v[2]->position[k] - v[0]->position[k];
+            }
+            for (int k = 0; k < 2; ++k)
+            {
+                u[k] = v[1]->texCoord[k] - v[0]->texCoord[k];
+                w[k] = v[2]->texCoord[k] - v[0]->texCoord[k];
+            }
+            const float x = a[1] * b[2] - a[2] * b[1];
+            const float y = a[2] * b[0] - a[0] * b[2];
+            const float z = a[0] * b[1] - a[1] * b[0];
+            area += std::sqrt(x * x + y * y + z * z);
+            across += std::abs(u[0] * w[1] - u[1] * w[0]);
+        }
+        return area > 0 ? float(std::sqrt(across / area)) : 0.f;
+    }
+
+    // The draw with most of the skirts' vertices that nothing shows through, -1 if there's none.
+    int SkirtDraw() const
+    {
+        std::vector<uint32_t> files = skirt.FileVertices();
+        std::sort(files.begin(), files.end());
+        int most = 0;
+        int found = -1;
+        for (size_t d = 0; d < draws.size(); ++d)
+        {
+            const CharacterMaterial& material = materials[size_t(draws[d].material)];
+            if (material.alphaMode == 2 || material.factors[3] < 1.f)
+                continue;
+            int count = 0;
+            for (int i = 0; i < draws[d].indexCount; ++i)
+                count += std::binary_search(files.begin(), files.end(), uint32_t(draws[d].baseVertex) + indices[size_t(draws[d].firstIndex + i)]);
+            if (count > most)
+            {
+                most = count;
+                found = int(d);
+            }
+        }
+        return found;
+    }
+
     // Shorts for under a skirt that moves, as the files have nothing there: the skin from the waist to the top of the thighs, a
-    // little further out, in a plain dark cloth.
+    // little further out, in the skirt's cloth, with dark hems.
     void AddShorts(const std::vector<ClothJoint>& joints, const std::vector<size_t>& firstJoint)
     {
         constexpr float THICKNESS = 0.0022f;
         const float hip = skirt.HipHeight();
-        const float edges[2] = { hip - 0.125f, hip + 0.07f };
+        constexpr float HEM = 0.007f;
+        const float low = hip - 0.1f;
+        const float high = hip + 0.07f;
+        // From where to where the hem of the legs and the rest go.
+        const float bands[2][2] = { { low, low + HEM }, { low + HEM, high } };
+        const int pattern = SkirtDraw();
         for (size_t d = 0; d < draws.size(); ++d)
         {
             const CharacterDraw body = draws[d];
@@ -866,6 +925,9 @@ struct GltfCharacter
             shorts.firstIndex = int(indices.size());
             shorts.baseVertex = int(vertices.size());
             shorts.indexCount = 0;
+            // The pattern is as large as on the skirt.
+            const float skinScale = TextureScale(body);
+            const float patternScale = pattern >= 0 && skinScale > 0 ? TextureScale(draws[size_t(pattern)]) / skinScale : 1.f;
             const size_t first = firstJoint[size_t(body.skin)];
             const auto isTrunk = [&](const CharacterVertex& v)
             {
@@ -889,11 +951,14 @@ struct GltfCharacter
                 return v;
             };
             std::map<std::array<float, 3>, float> offsets;
-            for (int i = 0; i + 2 < body.indexCount; i += 3)
+            for (int i = 0; i + 2 < body.indexCount * 2; i += 3)
             {
+                // Once for the hem, once for the rest.
+                const int band = i / body.indexCount;
+                const float* edges = bands[band];
                 std::vector<CharacterVertex> corners;
                 for (int k = 0; k < 3; ++k)
-                    corners.push_back(vertices[size_t(body.baseVertex) + indices[size_t(body.firstIndex + i + k)]]);
+                    corners.push_back(vertices[size_t(body.baseVertex) + indices[size_t(body.firstIndex + i % body.indexCount + k)]]);
                 if (!std::all_of(corners.begin(), corners.end(), isTrunk))
                     continue;
                 for (int edge = 0; edge < 2; ++edge)
@@ -924,9 +989,12 @@ struct GltfCharacter
                     for (size_t c = 0; c < 3; ++c)
                         v.position[c] += normal[c] * offset->second;
                     std::fill_n(v.color, 4, 1.f);
+                    if (band == 0 && pattern >= 0)
+                        std::fill_n(v.color, 3, 0.06f);
+                    for (int c = 0; c < 2; ++c)
+                        v.texCoord[c] *= patternScale;
                     std::fill_n(v.shade, 4, 0.f);
-                    v.shade[0] = 1.f;
-                    v.shade[1] = 1.f;
+                    v.shade[1] = 0.3f;
                     v.thickness = SOLID;
                     if (k > 2)
                     {
@@ -944,11 +1012,16 @@ struct GltfCharacter
             if (shorts.indexCount == 0)
                 continue;
             CharacterMaterial cloth;
+            if (pattern >= 0)
+                cloth = materials[size_t(draws[size_t(pattern)].material)];
+            else
+            {
+                std::fill_n(cloth.factors, 3, 0.012f);
+                cloth.factors[4] = 0.f;
+                cloth.factors[5] = 0.85f;
+            }
             cloth.name = "Shorts";
-            for (int c = 0; c < 3; ++c)
-                cloth.factors[c] = 0.012f;
-            cloth.factors[4] = 0.f;
-            cloth.factors[5] = 0.85f;
+            cloth.alphaMode = 0;
             materials.push_back(cloth);
             draws.push_back(shorts);
             morphs.resize(vertices.size() * 6, 0.f);
