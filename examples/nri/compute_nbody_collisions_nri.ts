@@ -4,12 +4,13 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, perspProjD3DStyleReverse } from "../../core/matrix";
 import { DonutThirdPersonCamera } from "../../core/donut_third_person_camera";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { PLANAR_VIEW_SIZE, fillPlanarViewConstants } from "../../core/nri_donut_constants";
 
 namespace ComputeNBodyCollisionsNri {
     // compute_nbody_collisions, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead
     // of Donut and NVRHI: the same shaders (compute_nbody_collisions.hlsl's and
     // compute_nbody_collisions_post.hlsl's), Donut's ThirdPersonCamera and PlanarViewConstants as Donut
-    // computes them (core/donut_third_person_camera.ts, Nri.fillDonutPlanarViewConstants), through the
+    // computes them (core/donut_third_person_camera.ts, core/nri_donut_constants.ts), through the
     // NRI calls core/nri/nri_interop.d.ts binds. This example creates everything it runs, and does the
     // rendering.
 
@@ -575,7 +576,7 @@ namespace ComputeNBodyCollisionsNri {
 
             // The constant buffer: a queued frame's PlanarViewConstants, trail constants and gizmo
             // constants.
-            this.viewSize = Nri.getDonutConstantsSize(0);
+            this.viewSize = PLANAR_VIEW_SIZE;
             this.viewConstants = zeros(this.viewSize / 4);
             this.viewStride = align(this.viewSize);
             this.trailStride = align(TRAIL_CONSTANTS_SIZE);
@@ -973,8 +974,7 @@ namespace ComputeNBodyCollisionsNri {
                 this.viewMatrix[i] = worldToView[i];
                 this.projMatrix[i] = projection[i];
             }
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.viewConstants[0]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height, this.viewConstants, 0);
             constantBuffer.write(offset, Ref(this.viewConstants[0]), this.viewSize);
 
             // The trails' constants and the balls' switches, read by both.

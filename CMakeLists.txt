@@ -2288,7 +2288,7 @@ endif()
 add_tslang_example(deferred_shading core/matrix.ts MEDIA nvidia-logo.png)
 add_tslang_example_test(deferred_shading)
 # deferred_shading with NRI and NRIFramework: Donut's G-buffer fill, deferred lighting and blit
-# shaders (shaders/framework), their constants filled by core/nri/nri_donut_constants.cpp.
+# shaders (shaders/framework), their constants filled by core/nri_donut_constants.ts.
 add_tslang_nri_example(deferred_shading_nri core/matrix.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(deferred_shading_nri)
 if (TARGET donut_shaders AND TARGET deferred_shading_nri)

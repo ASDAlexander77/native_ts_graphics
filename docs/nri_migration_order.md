@@ -73,7 +73,7 @@ NRI's headers. Examples using something NRI lacks are excluded.
 | render_octomap_nri | nothing new; the octomap reader shared with the Donut example (core/octomap_common.ts) |
 | rasterization_order_attachment_access_nri | `NriFeature.RasterizerOrderedViews` (D3D's ROVs, Vulkan's fragment shader interlock) |
 | texture_mipmap_generation_nri | mip chains drawn level by level (`Nri_LoadDdsTextureWithMipChain`, `Nri_CreateColorAttachmentMipView`, `Nri_CreateTextureMipView`, `Nri_CmdTextureMipBarrier`), samplers with an LOD range |
-| deferred_shading_nri (#200) | Donut's framework shaders with constants filled by Donut's math (core/nri/nri_donut_constants.cpp; see tier 4) |
+| deferred_shading_nri (#200) | Donut's framework shaders with constants filled as Donut fills them (core/nri_donut_constants.ts; see tier 4) |
 | bindless_rendering_nri (#201) | Donut scenes (core/nri_donut_scene.ts), mip chains blitted as Donut's TextureCache makes them |
 | threaded_rendering_nri (#202) | full Donut materials, draw passes replayed on C++ worker threads |
 | environment_map_nri (#203) | planar shadow maps, sun and sky constants, tone mapping, BC7 DDS, typed buffer views |
@@ -171,9 +171,8 @@ examples (deferred_shading, threaded_rendering, environment_map, bindless_render
 
 The Donut-renderer examples draw with Donut's own passes' shaders (shaders/framework, as Donut
 compiles them), their constant structs (donut/shaders/*_cb.h) filled by
-core/nri/nri_donut_constants.cpp with Donut's header-only math, as Donut's engine fills them, so
-the frames match Donut's pixel for pixel. That file is a translation unit of its own:
-NRIFramework's MathLib, in nri_interop.cpp, has global types named like Donut's (float4x4...).
+core/nri_donut_constants.ts, with the steps of Donut's math in floats, as Donut's engine fills them,
+so the frames match Donut's pixel for pixel.
 First: deferred_shading_nri, pixel-exact on D3D11, D3D12 and Vulkan. Donut's G-buffer fill pass
 puts its push constants (b1) and its instance and vertex buffers (t10, t11) in register space 1,
 and NRI's root register space can't be a descriptor set's too: the buffers are root descriptors
@@ -217,13 +216,12 @@ pixels that differ between Donut's own runs (its draw order follows the material
 Donut's shadow depth pass renders a PlanarShadowMap fitted to the scene's bounds as Donut's
 SetupWholeSceneDirectionalLightView fits it (with this repository's depth-range patch;
 `Nri_SetupDonutPlanarShadowMap`, `DonutScene.bounds`), once; the forward pass shades Sponza
-with the shadowed sun (`Nri_FillDonutForwardSunLightConstants`: a planar shadow map isn't lit out of
+with the shadowed sun (`fillForwardSunLightConstants`: a planar shadow map isn't lit out of
 its bounds); Donut's EnvironmentMapPass draws the lat-long BC7 environment map behind it (the DDS
 loader reads BC7 now); Donut's ToneMappingPass (histogram and exposure compute shaders on typed
 R32_UINT buffers, `Nri_CreateTypedBufferView`, then its pixel shader) tone maps with the fixed
 exposure; the blit shows it. The Donut example's -ktx2 (its Zstandard-supercompressed KTX 2 loader)
-isn't ported. Donut's tonemapping_cb.h has depth_cb.h's include guard: nri_donut_constants.cpp
-undefines it between them. On Vulkan, a typed buffer read (Buffer<T>) is a descriptor type of its
+isn't ported. On Vulkan, a typed buffer read (Buffer<T>) is a descriptor type of its
 own: the exposure shader's t0 needs a layout apart from the histogram shader's texture t0. That
 completes tier 4; tier 5 (ray tracing) is next.
 

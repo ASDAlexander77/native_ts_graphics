@@ -7,6 +7,8 @@ import { DonutScene } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { FORWARD_LIGHT_SIZE, PLANAR_VIEW_SIZE, TAA_SIZE, fillForwardSunLightConstants, fillMotionVectorConstants,
+    fillPlanarViewConstants, fillTemporalResolveConstants } from "../../core/nri_donut_constants";
 
 namespace VariableShadingNri {
     // variable_shading, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
@@ -14,7 +16,7 @@ namespace VariableShadingNri {
     // blit: shaders/framework, as Donut compiles them) and the example's shading rate compute shader,
     // the scene loaded as Donut's engine loads it (core/nri_donut_scene.ts,
     // core/nri_donut_textures.ts), the constants filled as Donut fills them
-    // (core/nri/nri_donut_constants.cpp), through the NRI calls core/nri/nri_interop.d.ts binds.
+    // (core/nri_donut_constants.ts), through the NRI calls core/nri/nri_interop.d.ts binds.
 
     // Test mode: the frames rendered.
     const TEST_FRAMES = 120;
@@ -699,17 +701,14 @@ namespace VariableShadingNri {
             this.shadowSampler = device.createBorderSampler(NriFilter.Linear, 1);
             this.bilinearBorder = device.createBorderSampler(NriFilter.Linear, 0);
 
-            // The static constants: the forward light constants (the sun, no shadow map; its shadow
-            // constants unused).
-            const lightConstantsSize = Nri.getDonutConstantsSize(4);
+            // The static constants: the forward light constants (the sun, no shadow map).
+            const lightConstantsSize = FORWARD_LIGHT_SIZE;
             const lightConstants = zeros(lightConstantsSize / 4);
-            const noShadowConstants = zeros(Nri.getDonutConstantsSize(5) / 4);
-            Nri.fillDonutForwardSunLightConstants(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2], SUN_ANGULAR_SIZE, SUN_IRRADIANCE,
-                Ref(noShadowConstants[0]), 0, AMBIENT_COLOR, AMBIENT_COLOR, AMBIENT_COLOR, AMBIENT_COLOR, AMBIENT_COLOR, AMBIENT_COLOR,
-                Ref(lightConstants[0]));
+            const ambient = [AMBIENT_COLOR, AMBIENT_COLOR, AMBIENT_COLOR];
+            fillForwardSunLightConstants(SUN_DIRECTION, SUN_ANGULAR_SIZE, SUN_IRRADIANCE, [], 0, ambient, ambient, lightConstants);
             this.staticStride = align(lightConstantsSize);
-            this.viewSize = Nri.getDonutConstantsSize(0);
-            this.taaSize = Nri.getDonutConstantsSize(9);
+            this.viewSize = PLANAR_VIEW_SIZE;
+            this.taaSize = TAA_SIZE;
             this.viewConstants = zeros(this.viewSize / 4);
             this.taaConstants = zeros(this.taaSize / 4);
             this.frameStride = align(this.viewSize) + 2 * align(this.taaSize);
@@ -889,15 +888,14 @@ namespace VariableShadingNri {
                 + m[2] * (m[4] * m[9] - m[5] * m[8]);
             this.mirrored = determinant < 0.0;
 
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.viewConstants[0]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height, this.viewConstants, 0);
             constantBuffer.write(this.frameOffset(queuedFrameIndex), Ref(this.viewConstants[0]), this.viewSize);
             if (this.previousViewsValid) {
-                Nri.fillDonutTaaMotionVectorConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), Ref(this.prevViewMatrix[0]),
-                    Ref(this.prevProjMatrix[0]), this.width, this.height, MOTION_VECTOR_STENCIL_MASK, Ref(this.taaConstants[0]));
+                fillMotionVectorConstants(this.viewMatrix, this.projMatrix, this.prevViewMatrix, this.prevProjMatrix,
+                    this.width, this.height, MOTION_VECTOR_STENCIL_MASK, this.taaConstants);
                 constantBuffer.write(this.motionVectorsOffset(queuedFrameIndex), Ref(this.taaConstants[0]), this.taaSize);
             }
-            Nri.fillDonutTaaResolveConstants(this.width, this.height, this.previousViewsValid ? 1 : 0, Ref(this.taaConstants[0]));
+            fillTemporalResolveConstants(this.width, this.height, this.previousViewsValid, this.taaConstants);
             constantBuffer.write(this.resolveOffset(queuedFrameIndex), Ref(this.taaConstants[0]), this.taaSize);
         }
 

@@ -6,13 +6,16 @@ import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
 import { DonutScene } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DEPTH_PASS_SIZE, FORWARD_LIGHT_SIZE, PLANAR_VIEW_SIZE, SHADOW_SIZE, SKY_SIZE, TONE_MAPPING_SIZE, fillExposureConstants,
+    fillForwardSunLightConstants, fillHistogramConstants, fillPlanarViewConstants, fillSkyConstants, fillToneMappingConstants,
+    setupPlanarShadowMap } from "../../core/nri_donut_constants";
 
 namespace EnvironmentMapNri {
     // environment_map, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: Donut's passes' shaders (shadow depth, forward shading, environment map, tone
     // mapping, blit: shaders/framework, as Donut compiles them), the scene loaded as Donut's engine
     // loads it (core/nri_donut_scene.ts, core/nri_donut_textures.ts), the constants filled as
-    // Donut fills them (core/nri/nri_donut_constants.cpp), through the NRI calls
+    // Donut fills them (core/nri_donut_constants.ts), through the NRI calls
     // core/nri/nri_interop.d.ts binds. This example creates everything it runs, and does the
     // rendering.
 
@@ -782,23 +785,23 @@ namespace EnvironmentMapNri {
 
             // The static constants: the shadow map's fit (its DepthPassConstants, ShadowConstants), the
             // forward light constants with the shadow map and without.
-            const depthConstants = zeros(Nri.getDonutConstantsSize(6) / 4);
-            const shadowConstants = zeros(Nri.getDonutConstantsSize(5) / 4);
-            this.shadowMirrored = Nri.setupDonutPlanarShadowMap(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2], Ref(scene.bounds[0]),
-                SHADOW_MAP_RESOLUTION, SHADOW_FADE_RANGE, Ref(depthConstants[0]), Ref(shadowConstants[0])) != 0;
-            const lightConstantsSize = Nri.getDonutConstantsSize(4);
+            const depthConstants = zeros(DEPTH_PASS_SIZE / 4);
+            const shadowConstants = zeros(SHADOW_SIZE / 4);
+            this.shadowMirrored = setupPlanarShadowMap(SUN_DIRECTION, scene.bounds, SHADOW_MAP_RESOLUTION, SHADOW_FADE_RANGE,
+                depthConstants, shadowConstants);
+            const lightConstantsSize = FORWARD_LIGHT_SIZE;
             const lightConstants = [zeros(lightConstantsSize / 4), zeros(lightConstantsSize / 4)];
             for (let k = 0; k < 2; k++) {
-                Nri.fillDonutForwardSunLightConstants(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2], SUN_ANGULAR_SIZE,
-                    SUN_IRRADIANCE, Ref(shadowConstants[0]), k == 0 ? SHADOW_MAP_RESOLUTION : 0, AMBIENT_TOP, AMBIENT_TOP, AMBIENT_TOP,
-                    AMBIENT_BOTTOM, AMBIENT_BOTTOM, AMBIENT_BOTTOM, Ref(lightConstants[k][0]));
+                fillForwardSunLightConstants(SUN_DIRECTION, SUN_ANGULAR_SIZE, SUN_IRRADIANCE, shadowConstants,
+                    k == 0 ? SHADOW_MAP_RESOLUTION : 0, [AMBIENT_TOP, AMBIENT_TOP, AMBIENT_TOP],
+                    [AMBIENT_BOTTOM, AMBIENT_BOTTOM, AMBIENT_BOTTOM], lightConstants[k]);
             }
             const depthStride = align(depthConstants.length * 4);
             const lightStride = align(lightConstantsSize);
             this.staticStride = depthStride + 2 * lightStride;
-            this.viewSize = Nri.getDonutConstantsSize(0);
-            this.skySize = Nri.getDonutConstantsSize(7);
-            this.toneMappingSize = Nri.getDonutConstantsSize(8);
+            this.viewSize = PLANAR_VIEW_SIZE;
+            this.skySize = SKY_SIZE;
+            this.toneMappingSize = TONE_MAPPING_SIZE;
             this.viewConstants = zeros(this.viewSize / 4);
             this.skyConstants = zeros(this.skySize / 4);
             this.toneMappingConstants = zeros(this.toneMappingSize / 4);
@@ -1002,14 +1005,19 @@ namespace EnvironmentMapNri {
                 + m[2] * (m[4] * m[9] - m[5] * m[8]);
             this.mirrored = determinant < 0.0;
 
-            Nri.fillDonutPlanarViewConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height,
-                Ref(this.viewConstants[0]));
+            fillPlanarViewConstants(this.viewMatrix, this.projMatrix, this.width, this.height, this.viewConstants, 0);
             constantBuffer.write(this.frameOffset(queuedFrameIndex), Ref(this.viewConstants[0]), this.viewSize);
-            Nri.fillDonutSkyConstants(Ref(this.viewMatrix[0]), Ref(this.projMatrix[0]), this.width, this.height, Ref(this.skyConstants[0]));
+            fillSkyConstants(this.viewMatrix, this.projMatrix, this.skyConstants);
             constantBuffer.write(this.skyOffset(queuedFrameIndex), Ref(this.skyConstants[0]), this.skySize);
             // (No eye adaptation: a frame time of 0, as Donut_AdvanceToneMappingFrame is never called.)
             for (let stage = 0; stage < 3; stage++) {
-                Nri.fillDonutToneMappingConstants(stage, this.width, this.height, 0.0, Ref(this.toneMappingConstants[0]));
+                if (stage == 0) {
+                    fillHistogramConstants(this.width, this.height, this.toneMappingConstants);
+                } else if (stage == 1) {
+                    fillExposureConstants(0.0, this.toneMappingConstants);
+                } else {
+                    fillToneMappingConstants(this.toneMappingConstants);
+                }
                 constantBuffer.write(this.toneMappingOffset(queuedFrameIndex, stage), Ref(this.toneMappingConstants[0]),
                     this.toneMappingSize);
             }
