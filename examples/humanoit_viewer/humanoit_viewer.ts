@@ -58,7 +58,7 @@ import { levelCount, writeLevels } from "./texel_levels";
 // takes them apart into fine strands (hair_strands.ts), blended over the image as its colors, and lit as Humanoit does or,
 // in builds with a checkout of NVIDIA's RTXCR, by its hair BCSDF (humanoit_viewer_rtxcr.hlsl; its skin's
 // diffusion profile, humanoit_viewer_rtxcr_skin.hlsl, is another option). Both swing (hair_motion.ts), and
-// so do skirts, as cloth over shorts the files lack (skirt_motion.ts, skirt_cloth.cpp). Makeup (-makeup) is painted as Humanoit does (makeup.ts, humanoit_viewer_makeup.hlsli), on the
+// so do skirts, as cloth over shorts the files lack (skirt_motion.ts, skirt_cloth.ts). Makeup (-makeup) is painted as Humanoit does (makeup.ts, humanoit_viewer_makeup.hlsli), on the
 // character's own face. Closer than the exports' maps are fine, the skin has its pores and the lips their folds
 // (skin_relief.ts, humanoit_viewer_skin.hlsli), and expressions fold and flush the skin (skin_response.ts,
 // humanoit_viewer_folds.hlsli). Its tone, freckles, oil and wear can be other than the export's (-skin, -skinTone;
@@ -663,9 +663,8 @@ namespace HumanoitViewer {
         // How the solid locks (none or one) and the strands' cards move, and by how much they have.
         private lockMotion: HairMotion[] = [];
         private cardMotion: HairMotion[] = [];
-        // The skirts, if the clothes have any, and which vertices are theirs: the first and how many of each run.
+        // The skirts, if the clothes have any.
         private skirtMotion: SkirtMotion[] = [];
-        private skirtRanges: int[] = [];
         private lockOffsets: BufferHandle;
         private cardOffsets: BufferHandle;
         private strandVolume: TextureHandle;
@@ -928,20 +927,13 @@ namespace HumanoitViewer {
         }
 
         private createSkirt(character: GltfCharacter) {
-            if (!character.findSkirts()) {
+            const motion = new SkirtMotion();
+            if (!motion.build(character)) {
                 return;
             }
-            const motion = new SkirtMotion(character);
-            console.log(`Skirt: a net of ${motion.count} points and ${character.getSkirtCount(GltfSkirtPart.Links)} links`);
-            this.shortsAdded = addShorts(character) ? 1 : 0;
+            console.log(`Skirt: a net of ${motion.cloth.free.length} points and ${motion.cloth.lengths.length} links`);
+            this.shortsAdded = addShorts(character, motion.cloth) ? 1 : 0;
             console.log(`Under the skirt: ${this.shortsAdded == 1 ? "shorts added" : "nothing added"}`);
-            const none: f32[] = [0.0];
-            const range: int[] = [0, 0];
-            for (let i = 0; i < character.getSkirtCount(GltfSkirtPart.Ranges); i++) {
-                character.copySkirt(GltfSkirtPart.Ranges, i, Ref(none[0]), Ref(range[0]));
-                this.skirtRanges.push(range[0]);
-                this.skirtRanges.push(range[1]);
-            }
             this.skirtMotion.push(motion);
         }
 
@@ -2476,11 +2468,7 @@ namespace HumanoitViewer {
             const hairSeconds = settings.fixedStep ? TEST_FRAME_SECONDS : settings.frameSeconds;
             if (this.hasSkirt()) {
                 this.swingSkirt(hairSeconds, settings.breeze);
-                for (let i = 0; i < this.skirtRanges.length; i += 2) {
-                    const first = this.skirtRanges[i];
-                    commandList.writeBufferAt(this.morphBuffer, first * MORPH_SIZE, this.skirtMotion[0].morphs(first),
-                        this.skirtRanges[i + 1] * MORPH_SIZE);
-                }
+                this.skirtMotion[0].upload(commandList, this.morphBuffer);
             }
             if (this.drawsStrands()) {
                 this.moveHair(commandList, this.cardMotion[0], this.cardOffsets, hairSeconds);

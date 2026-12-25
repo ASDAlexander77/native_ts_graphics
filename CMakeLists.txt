@@ -976,7 +976,6 @@ set(JIT_MODULE_SOURCES
     examples/sakura_forest_ser/obj_model.cpp
     examples/humanoit_viewer/gltf_character.cpp
     examples/humanoit_viewer/fbx_motion.cpp
-    examples/humanoit_viewer/skirt_cloth.cpp
     core/sdkmesh.cpp
     core/meshlet_model.cpp
     core/directx_collision.cpp
@@ -6177,9 +6176,11 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/hair_clusters.ts examples/humanoit_viewer/hair_locks.ts
     examples/humanoit_viewer/hair_strands.ts examples/humanoit_viewer/hair_motion.ts
     examples/humanoit_viewer/skirt_motion.ts
+    examples/humanoit_viewer/character_mesh.ts
+    examples/humanoit_viewer/skirt_cloth.ts
     examples/humanoit_viewer/under_skirt.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_character.cpp
-    examples/humanoit_viewer/fbx_motion.cpp examples/humanoit_viewer/skirt_cloth.cpp
+    examples/humanoit_viewer/fbx_motion.cpp
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 if (HUMANOIT_RTXCR)
     add_dependencies(humanoit_viewer humanoit_viewer_rtxcr_shaders)

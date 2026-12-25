@@ -7,15 +7,11 @@
 /// <reference path="../../core/donut_interop.d.ts" />
 
 import { GltfCharacter } from "./gltf_character";
+import {
+    COLOR, CharacterMesh, FLOATS, NORMAL, PlaceTable, SHADE, TEX_COORD, THICKNESS, WEIGHTS, bodyPart
+} from "./character_mesh";
+import { SkirtCloth } from "./skirt_cloth";
 
-// GltfCharacter.copyVertices' floats.
-const FLOATS = 25;
-const NORMAL = 3;
-const TEX_COORD = 10;
-const COLOR = 12;
-const WEIGHTS = 16;
-const SHADE = 20;
-const THICKNESS = 24;
 // As thick as the skin's body gets, in millimetres.
 const SOLID = 32.0;
 
@@ -43,101 +39,12 @@ const COVERED = 0.97;
 const MOST_ROOM = 0.02;
 const BESIDE = 0.009;
 
-// A draw's triangles: 3 vertices each.
-@final
-class Mesh {
-    skin: int = 0;
-    material: int = 0;
-    baseVertex: int = 0;
-    vertexCount: int = 0;
-    indices: int[] = [];
-    floats: f32[] = [];
-    joints: int[] = [];
-
-    // Without the vertices, which take the longest.
-    constructor(character: GltfCharacter, draw: int) {
-        const values: int[] = [0, 0, 0, 0, 0, 0];
-        character.copyDraw(draw, Ref(values[0]));
-        this.skin = values[1];
-        this.material = values[2];
-        this.baseVertex = values[5];
-        const count = values[4];
-        if (count == 0) {
-            return;
-        }
-        for (let i = 0; i < count; i++) {
-            this.indices.push(0);
-        }
-        character.copyIndices(values[3], count, Ref(this.indices[0]));
-        for (const index of this.indices) {
-            this.vertexCount = index >= this.vertexCount ? index + 1 : this.vertexCount;
-        }
-    }
-
-    readVertices(character: GltfCharacter) {
-        if (this.vertexCount == 0) {
-            return;
-        }
-        for (let i = 0; i < this.vertexCount * FLOATS; i++) {
-            this.floats.push(0.0);
-        }
-        for (let i = 0; i < this.vertexCount * 4; i++) {
-            this.joints.push(0);
-        }
-        character.copyVertices(this.baseVertex, this.vertexCount, Ref(this.floats[0]), Ref(this.joints[0]));
-    }
-
-    // How large a texture is on it: the length of its coordinates a metre, by the triangles' areas.
-    textureScale(): number {
-        const f = this.floats;
-        let across = 0.0;
-        let area = 0.0;
-        for (let i = 0; i + 2 < this.indices.length; i += 3) {
-            const p = this.indices[i] * FLOATS;
-            const q = this.indices[i + 1] * FLOATS;
-            const r = this.indices[i + 2] * FLOATS;
-            const ax: number = f[q] - f[p];
-            const ay: number = f[q + 1] - f[p + 1];
-            const az: number = f[q + 2] - f[p + 2];
-            const bx: number = f[r] - f[p];
-            const by: number = f[r + 1] - f[p + 1];
-            const bz: number = f[r + 2] - f[p + 2];
-            const x = ay * bz - az * by;
-            const y = az * bx - ax * bz;
-            const z = ax * by - ay * bx;
-            area += Math.sqrt(x * x + y * y + z * z);
-            const au: number = f[q + TEX_COORD] - f[p + TEX_COORD];
-            const av: number = f[q + TEX_COORD + 1] - f[p + TEX_COORD + 1];
-            const bu: number = f[r + TEX_COORD] - f[p + TEX_COORD];
-            const bv: number = f[r + TEX_COORD + 1] - f[p + TEX_COORD + 1];
-            across += Math.abs(au * bv - av * bu);
-        }
-        return area > 0.0 ? Math.sqrt(across / area) : 0.0;
-    }
-}
-
 // What's made: vertices as GltfCharacter.copyVertices has them.
 @final
 class Shorts {
     floats: f32[] = [];
     joints: int[] = [];
     indices: int[] = [];
-}
-
-// A joint's name without Mixamo's prefix.
-function boneName(name: string): string {
-    if (name.startsWith("mixamorig:")) {
-        return name.substring(10);
-    }
-    return name.startsWith("mixamorig") ? name.substring(9) : name;
-}
-
-// Whether it's the trunk's or a leg's, in Mixamo's skeleton or Unreal's; the feet aren't.
-function isTrunkOrLeg(joint: string): boolean {
-    const name = boneName(joint);
-    return name == "Hips" || name == "Spine" || name == "Spine1" || name == "Spine2" || name == "LeftUpLeg" || name == "RightUpLeg"
-        || name == "LeftLeg" || name == "RightLeg" || name == "pelvis" || name == "spine_01" || name == "spine_02"
-        || name == "spine_03" || name == "spine_04" || name == "spine_05" || name.startsWith("thigh") || name.startsWith("calf");
 }
 
 @final
@@ -148,32 +55,31 @@ class UnderSkirt {
     private ofSkirt: int[] = [];
     // Where the skirts are, 3 floats each, as high as the shorts.
     private skirt: number[] = [];
-    // The places that have been moved out, 3 floats each, and how far; and a table of them, -1 for none.
-    private places: number[] = [];
+    // The places that have been moved out, and how far.
+    private places: PlaceTable = new PlaceTable();
     private outs: number[] = [];
-    private table: int[] = [];
 
-    constructor(character: GltfCharacter) {
+    constructor(character: GltfCharacter, cloth: SkirtCloth) {
         this.character = character;
+        this.hip = cloth.hip;
+        this.readSkirts(cloth.vertices);
     }
 
     make(): boolean {
         const character = this.character;
-        this.hip = this.hipHeight();
-        this.readSkirts();
         const pattern = this.patternDraw();
         for (let d = 0; d < character.getCount(GltfCharacterCount.Draws); d++) {
             if (!this.isSkin(d)) {
                 continue;
             }
-            const body = new Mesh(character, d);
+            const body = new CharacterMesh(character, d);
             body.readVertices(character);
             const shorts = new Shorts();
             let scale = 1.0;
             if (pattern >= 0) {
                 // The pattern is as large as on the skirt.
                 const skinScale = body.textureScale();
-                const cloth = new Mesh(character, pattern);
+                const cloth = new CharacterMesh(character, pattern);
                 cloth.readVertices(character);
                 scale = skinScale > 0.0 ? cloth.textureScale() / skinScale : 1.0;
             }
@@ -212,43 +118,12 @@ class UnderSkirt {
         }
         this.character.copySkin(skin, Ref(joints[0]), Ref(inverseBind[0]));
         for (const joint of joints) {
-            trunk.push(isTrunkOrLeg(this.character.getNodeName(joint)) ? 1 : 0);
+            trunk.push(bodyPart(this.character.getNodeName(joint)) >= 0 ? 1 : 0);
         }
         return trunk;
     }
 
-    // How high the joints between the hips and the thighs are, on average.
-    private hipHeight(): number {
-        const heights: number[] = [0.0, 0.0];
-        const found: int[] = [0, 0];
-        for (let s = 0; s < this.character.getCount(GltfCharacterCount.Skins); s++) {
-            const count = this.character.getSkinJointCount(s);
-            const joints: int[] = [0];
-            const m: f32[] = [0.0];
-            for (let i = 1; i < count; i++) {
-                joints.push(0);
-            }
-            for (let i = 1; i < count * 16; i++) {
-                m.push(0.0);
-            }
-            this.character.copySkin(s, Ref(joints[0]), Ref(m[0]));
-            for (let j = 0; j < count; j++) {
-                const name = boneName(this.character.getNodeName(joints[j]));
-                const side: int = name == "LeftUpLeg" || name == "thigh_l" ? 0 : name == "RightUpLeg" || name == "thigh_r" ? 1 : -1;
-                if (side < 0 || found[side] == 1) {
-                    continue;
-                }
-                // A joint is where the inverse of its bind matrix takes the origin.
-                const at = j * 16;
-                const size: number = m[at] * m[at] + m[at + 1] * m[at + 1] + m[at + 2] * m[at + 2];
-                heights[side] = -(m[at + 4] * m[at + 12] + m[at + 5] * m[at + 13] + m[at + 6] * m[at + 14]) / size;
-                found[side] = 1;
-            }
-        }
-        return 0.5 * (heights[0] + heights[1]);
-    }
-
-    private readSkirts() {
+    private readSkirts(vertices: int[]) {
         const character = this.character;
         const count = character.getCount(GltfCharacterCount.Vertices);
         for (let i = 0; i < count; i++) {
@@ -259,10 +134,7 @@ class UnderSkirt {
             floats.push(0.0);
         }
         const ints: int[] = [0, 0, 0, 0];
-        const skirtVertices = character.getSkirtCount(GltfSkirtPart.Vertices);
-        for (let i = 0; i < skirtVertices; i++) {
-            character.copySkirt(GltfSkirtPart.Vertices, i, Ref(floats[0]), Ref(ints[0]));
-            const vertex = ints[0];
+        for (const vertex of vertices) {
             this.ofSkirt[vertex] = 1;
             character.copyVertices(vertex, 1, Ref(floats[0]), Ref(ints[0]));
             const height = floats[1] - this.hip;
@@ -290,7 +162,7 @@ class UnderSkirt {
             if (state[ALPHA_MODE] == 2 || factors[3] < 1.0 || this.isSkin(d)) {
                 continue;
             }
-            const mesh = new Mesh(this.character, d);
+            const mesh = new CharacterMesh(this.character, d);
             let count: int = 0;
             for (const index of mesh.indices) {
                 count += this.ofSkirt[mesh.baseVertex + index];
@@ -303,7 +175,7 @@ class UnderSkirt {
         return found;
     }
 
-    private cut(body: Mesh, shorts: Shorts, scale: number, hems: boolean) {
+    private cut(body: CharacterMesh, shorts: Shorts, scale: number, hems: boolean) {
         const trunk = this.trunkOf(body.skin);
         // From where to where the hem of the legs and the rest go.
         const edges: number[] = [this.hip + LOW, this.hip + LOW + HEM, this.hip + HIGH];
@@ -335,7 +207,7 @@ class UnderSkirt {
         }
     }
 
-    private isTrunk(body: Mesh, trunk: int[], vertex: int): boolean {
+    private isTrunk(body: CharacterMesh, trunk: int[], vertex: int): boolean {
         let share = 0.0;
         for (let j = 0; j < 4; j++) {
             if (trunk[body.joints[vertex * 4 + j]] == 1) {
@@ -413,32 +285,13 @@ class UnderSkirt {
 
     // How far out a place goes, the same for all vertices there: less where the skirt is tight.
     private outAt(x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
-        const SIZE: int = 65536;
-        if (this.table.length == 0) {
-            for (let i = 0; i < SIZE; i++) {
-                this.table.push(-1);
-            }
+        const known = this.places.count;
+        const place = this.places.add(x, y, z);
+        if (place == known) {
+            const room = 0.4 * this.room(x, y, z, nx, ny, nz);
+            this.outs.push(room < LEAST_OUT ? LEAST_OUT : room > MOST_OUT ? MOST_OUT : room);
         }
-        const hash = Math.abs(Math.floor(x * 100000.0) * 31.0 + Math.floor(y * 100000.0) * 1009.0 + Math.floor(z * 100000.0) * 9176.0);
-        let slot: int = <int>(hash % 65536.0);
-        while (this.table[slot] >= 0) {
-            const i = this.table[slot];
-            if (this.places[i * 3] == x && this.places[i * 3 + 1] == y && this.places[i * 3 + 2] == z) {
-                return this.outs[i];
-            }
-            slot = slot + 1 < SIZE ? slot + 1 : 0;
-        }
-        const room = 0.4 * this.room(x, y, z, nx, ny, nz);
-        const out = room < LEAST_OUT ? LEAST_OUT : room > MOST_OUT ? MOST_OUT : room;
-        // Past three quarters full the places aren't kept, which only costs time.
-        if (this.outs.length < 49152) {
-            this.table[slot] = this.outs.length;
-            this.places.push(x);
-            this.places.push(y);
-            this.places.push(z);
-            this.outs.push(out);
-        }
-        return out;
+        return this.outs[place];
     }
 
     // How far the skirt is from a place along its normal.
@@ -530,7 +383,7 @@ class UnderSkirt {
             if (draw[1] < 0 || state[ALPHA_MODE] != 0 || this.isSkin(d)) {
                 continue;
             }
-            const mesh = new Mesh(this.character, d);
+            const mesh = new CharacterMesh(this.character, d);
             mesh.readVertices(this.character);
             for (let i = 0; i + 2 < mesh.indices.length; i += 3) {
                 const a = mesh.indices[i];
@@ -628,8 +481,8 @@ class UnderSkirt {
     }
 }
 
-// After GltfCharacter.findSkirts and before the vertices are uploaded. False if the file has its own, or no skin there.
-export function addShorts(character: GltfCharacter): boolean {
-    const under = new UnderSkirt(character);
+// After SkirtCloth.build and before the vertices are uploaded. False if the file has its own, or no skin there.
+export function addShorts(character: GltfCharacter, cloth: SkirtCloth): boolean {
+    const under = new UnderSkirt(character, cloth);
     return under.make();
 }
