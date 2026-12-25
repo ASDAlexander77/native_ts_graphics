@@ -104,8 +104,9 @@ export class IdleMotion {
     }
 
     // Moves a pose: the nodes' transforms and their parents. The arms come down to hang, unless posed: then they, and the
-    // way the knees point, are as the pose has them. In a routine the weight goes where that has it.
-    apply(pose: f32[], parents: int[], seconds: number, posed: boolean, routine: int) {
+    // way the knees point, are as the pose has them. In a routine the weight goes where that has it. Seated, the hips stay
+    // where they are.
+    apply(pose: f32[], parents: int[], seconds: number, posed: boolean, seated: boolean, routine: int) {
         const hips = this.bones[Bone.Hips];
         // Where the feet are, and stay.
         const feet: number[][] = [];
@@ -121,15 +122,17 @@ export class IdleMotion {
 
         // On one leg, then on the other, with time on each.
         const swing = 1.35 * wander(seconds, 11.0, 0.9);
-        const inRoutine = routine != Routine.None;
+        const inRoutine = routine != Routine.None && !seated;
         const onLeft = inRoutine ? stance(routine, seconds) : 0.0;
-        const shift = inRoutine ? onLeft : swing / Math.sqrt(1.0 + swing * swing);
+        const shift = seated ? 0.0 : inRoutine ? onLeft : swing / Math.sqrt(1.0 + swing * swing);
         const breath = Math.sin(2.0 * Math.PI * seconds / BREATH_SECONDS);
         const roll = (inRoutine ? ROUTINE_ROLL : 0.028) * shift;
-        const yaw = 0.022 * wander(seconds, 13.7, 2.1);
+        const yaw = (seated ? 0.0 : 0.022) * wander(seconds, 13.7, 2.1);
         const across = inRoutine ? ROUTINE_SHIFT * (feet[0][0] - feet[1][0]) * shift : SHIFT * leg * shift;
-        this.move(pose, parents, hips, [across, -DROP * leg * (0.6 + 0.4 * shift * shift), 0.004 * leg * wander(seconds, 8.3, 0.4)]);
-        turn(pose, parents, hips, turnBy(0.006 * wander(seconds, 9.1, 1.7), yaw, roll));
+        if (!seated) {
+            this.move(pose, parents, hips, [across, -DROP * leg * (0.6 + 0.4 * shift * shift), 0.004 * leg * wander(seconds, 8.3, 0.4)]);
+            turn(pose, parents, hips, turnBy(0.006 * wander(seconds, 9.1, 1.7), yaw, roll));
+        }
 
         if (inRoutine) {
             this.lowerHips(pose, parents, hips, feet);

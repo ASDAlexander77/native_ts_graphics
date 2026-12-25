@@ -75,6 +75,9 @@ declare function Donut_HasRtxcrHair(): int;
 // the character's right, front and left, by 80 heights from 0.8 to 1.56, a float each (0: nothing there); then the
 // axis' x and z. The skins' matrices follow each other in palette.
 @nodrops declare function Donut_CopyGltfCharacterTorso(gltfCharacter: GltfCharacterHandle, palette: Ref<f32>, dst: Ref<f32>): void;
+// The least of a plane's values (x, y, z and an offset, 4 floats) over the soles of the left (0) or right (1) foot and what it
+// wears, skinned by palette, where the skins' matrices follow each other; 0 if there are none.
+@nodrops declare function Donut_GetGltfCharacterSoleHeight(gltfCharacter: GltfCharacterHandle, palette: Ref<f32>, side: int, plane: Ref<f32>): number;
 // Finds the lids around an eye from the draws of its ball and of the skin, before the uploads are released: false if it
 // can't. Then as the last blend has them, in the model's own pose, 78 floats of the left (0) or right (1) eye: the axes that turn
 // with the ball (9), the inner corner's |x|, how far the outer one is and a millimetre of Humanoit's (0: no eye found),
