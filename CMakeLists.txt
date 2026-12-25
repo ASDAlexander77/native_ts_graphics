@@ -1550,6 +1550,10 @@ function(add_tslang_example name)
     # rule explicitly: the C++ link flags (debug info, CRT) apply and the tslang compile flags
     # stay off the link line.
     add_executable(${name} ${main} ${EXAMPLE_UNPARSED_ARGUMENTS})
+    if (WIN32)
+        # Its arguments and paths are UTF-8.
+        target_sources(${name} PRIVATE core/utf8.manifest)
+    endif()
     set(module_ts ${EXAMPLE_UNPARSED_ARGUMENTS})
     list(FILTER module_ts INCLUDE REGEX "\\.ts$")
     # The example imports the modules listed with it, and compiles their declarations in; so may
@@ -1755,6 +1759,10 @@ function(add_tslang_nri_example name)
         return()
     endif()
     add_executable(${name} ${main} ${EXAMPLE_UNPARSED_ARGUMENTS})
+    if (WIN32)
+        # Its arguments and paths are UTF-8.
+        target_sources(${name} PRIVATE core/utf8.manifest)
+    endif()
     set_target_properties(${name} PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(${name} PRIVATE ${TSLANG_LINK_LIBS} nri_interop)
     if (EXAMPLE_SHADERS)
@@ -6343,6 +6351,12 @@ add_tslang_example_test(humanoit_viewer SUFFIX motion_raise ARGS --scene ${HUMAN
     -motions ${HUMANOIT_MOTIONS}/raise.fbx -time 1.999 -litMin 2.12 -litMax 2.25)
 add_tslang_example_test(humanoit_viewer SUFFIX motion_kneel ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0
     -motions ${HUMANOIT_MOTIONS}/motions.zip -clip kneel -time 1.999 -litMin 1.95 -litMax 2.08)
+# Paths with letters that aren't in the system's own code page (core/utf8.manifest).
+set(HUMANOIT_UTF8_DATA "${CMAKE_BINARY_DIR}/test_data/é ж 日")
+configure_file(${HUMANOIT_POSE_BODY} "${HUMANOIT_UTF8_DATA}/körper.gltf" COPYONLY)
+configure_file(${HUMANOIT_MOTIONS}/raise.fbx "${HUMANOIT_UTF8_DATA}/raise.fbx" COPYONLY)
+add_tslang_example_test(humanoit_viewer SUFFIX utf8_paths ARGS --scene "${HUMANOIT_UTF8_DATA}/körper.gltf" -yaw 90 -pitch 0
+    -motions "${HUMANOIT_UTF8_DATA}" -time 1.999 -litMin 2.12 -litMax 2.25)
 add_tslang_example_test(humanoit_viewer SUFFIX motion_plays ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0
     -motions ${HUMANOIT_MOTIONS}/raise.fbx -litMin 3.5 -litMax 4.6)
 # A skirt that moves (tools/generate_idle_body.py): it hangs as the file has it on a figure that stands, swings behind one that
