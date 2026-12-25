@@ -1,8 +1,7 @@
 // C++ helpers of the denoised_rtao example (DirectX-Graphics-Samples'
 // D3D12RaytracingRealTimeDenoisedAmbientOcclusion): its PBRT scenes, loaded with the sample's own
-// parser (examples/denoised_rtao/pbrt, based on DuosRenderer) into the sample's vertex layout, and its RTAO sample
-// sets, made by the sample's multi-jittered sampler. Both use the C++ standard library's random
-// engine and distributions (MSVC's), as the sample does, so they come out the same.
+// parser (examples/denoised_rtao/pbrt, based on DuosRenderer) into the sample's vertex
+// layout, and images decoded with WIC.
 //
 // Copyright (c) Microsoft. All rights reserved.
 // This code is licensed under the MIT License (MIT).
@@ -12,8 +11,6 @@
 
 #include <cstdio>
 #include <cstring>
-#include <numeric>
-#include <random>
 #include <wincodec.h>
 
 #include "../../core/donut_api.h"
@@ -65,173 +62,6 @@ namespace
     struct PbrtScene
     {
         std::vector<PbrtMesh> meshes;
-    };
-
-    // RTAO/Sampler.h and Sampler.cpp: Samplers::Sampler and Samplers::MultiJittered.
-    class MultiJitteredSampler
-    {
-    public:
-        static const UINT s_seed = 1729;
-
-        // Resets the sampler with newly randomly generated samples
-        void Reset(UINT numSamples, UINT numSampleSets, float cosDensityPower)
-        {
-            m_index = 0;
-            m_numSamples = numSamples;
-            m_numSampleSets = numSampleSets;
-            m_samples.resize(m_numSamples * m_numSampleSets, XMFLOAT2(FLT_MAX, FLT_MAX));
-            m_shuffledIndices.resize(m_numSamples * m_numSampleSets);
-            m_hemisphereSamples.resize(m_numSamples * m_numSampleSets, XMFLOAT3(FLT_MAX, FLT_MAX, FLT_MAX));
-
-            // Reset generator and initialize distributions.
-            {
-                // Initialize to the same seed for determinism.
-                m_generatorURNG.seed(s_seed);
-
-                std::uniform_int_distribution<UINT> jumpDistribution(0, m_numSamples - 1);
-                std::uniform_int_distribution<UINT> jumpSetDistribution(0, m_numSampleSets - 1);
-
-                std::uniform_real_distribution<float> unitSquareDistribution(0.f, 1.f);
-
-                // Specify the next representable value for the end range, since
-                // uniform_real_distribution constructs excluding the end value [being, end).
-                std::uniform_real_distribution<float> unitSquareDistributionInclusive(0.f, nextafter(1.f, FLT_MAX));
-
-                GetRandomJump = std::bind(jumpDistribution, std::ref(m_generatorURNG));
-                GetRandomSetJump = std::bind(jumpSetDistribution, std::ref(m_generatorURNG));
-                GetRandomFloat01 = std::bind(unitSquareDistribution, std::ref(m_generatorURNG));
-                GetRandomFloat01inclusive = std::bind(unitSquareDistributionInclusive, std::ref(m_generatorURNG));
-            }
-
-            // Generate random samples.
-            {
-                GenerateSamples2D();
-                InitializeHemisphereSamples(cosDensityPower);
-
-                for (UINT i = 0; i < m_numSampleSets; i++)
-                {
-                    auto first = begin(m_shuffledIndices) + i * m_numSamples;
-                    auto last = first + m_numSamples;
-
-                    std::iota(first, last, 0u); // Fill with 0, 1, ..., m_numSamples - 1
-                    std::shuffle(first, last, m_generatorURNG);
-                }
-            }
-        }
-
-        XMFLOAT3 GetHemisphereSample3D()
-        {
-            return m_hemisphereSamples[GetSampleIndex()];
-        }
-
-    private:
-        // Get a valid index from <0, m_numSampleSets * m_numSamples>.
-        // The index increases by 1 on each call, but on a first
-        // access of a next sample set, the:
-        // - sample set is randomly picked
-        // - sample set is indexed from a random starting index within a set.
-        // In addition the order of indices is retrieved from shuffledIndices.
-        UINT GetSampleIndex()
-        {
-            // Initialize sample and set jumps.
-            if (m_index % m_numSamples == 0)
-            {
-                // Pick a random index jump within a set.
-                m_jump = GetRandomJump();
-
-                // Pick a random set index jump.
-                m_setJump = GetRandomSetJump() * m_numSamples;
-            }
-            return m_setJump + m_shuffledIndices[(m_index++ + m_jump) % m_numSamples];
-        }
-
-        XMFLOAT2 RandomFloat01_2D()
-        {
-            return XMFLOAT2(GetRandomFloat01(), GetRandomFloat01());
-        }
-
-        UINT GetRandomNumber(UINT min, UINT max)
-        {
-            std::uniform_int_distribution<UINT> distribution(min, max);
-            return distribution(m_generatorURNG);
-        }
-
-        // Initialize samples on a 3D hemisphere from 2D unit square samples
-        // cosDensityPower - cosine density power {0, 1, ...}. 0:uniform, 1:cosine,...
-        void InitializeHemisphereSamples(float cosDensityPower)
-        {
-            for (UINT i = 0; i < m_samples.size(); i++)
-            {
-                // Optimized version using trigonometry equations.
-                float cosTheta = powf((1.f - m_samples[i].y), 1.f / (cosDensityPower + 1));
-                float sinTheta = sqrtf(1.f - cosTheta * cosTheta);
-                m_hemisphereSamples[i].x = sinTheta * cosf(XM_2PI * m_samples[i].x);
-                m_hemisphereSamples[i].y = sinTheta * sinf(XM_2PI * m_samples[i].x);
-                m_hemisphereSamples[i].z = cosTheta;
-            }
-        }
-
-        // Generate multi-jittered sample patterns on a unit square [0,1].
-        // Ref: Section 5.3.4 in Ray Tracing from the Ground Up.
-        void GenerateSamples2D()
-        {
-            for (UINT s = 0; s < m_numSampleSets; s++)
-            {
-                // Generate samples on 2 level grid, with one sample per each (x,y)
-                UINT sampleSetStartID = s * m_numSamples;
-
-                const UINT T = m_numSamples;
-                const UINT N = static_cast<UINT>(sqrt(T));
-
-#define SAMPLE(i) m_samples[sampleSetStartID + i]
-
-                // Generate random samples
-                for (UINT col = 0, i = 0; col < N; col++)
-                    for (UINT row = 0; row < N; row++, i++)
-                    {
-                        XMFLOAT2 stratum(static_cast<float>(row), static_cast<float>(col));
-                        XMFLOAT2 cell(static_cast<float>(col), static_cast<float>(row));
-                        XMFLOAT2 randomValue01 = RandomFloat01_2D();
-
-                        SAMPLE(i).x = (randomValue01.x + cell.x) / T + stratum.x / N;
-                        SAMPLE(i).y = (randomValue01.y + cell.y) / T + stratum.y / N;
-                    }
-
-                // Shuffle sample axes such that there's a sample in each stratum
-                // and n-rooks is maintained.
-
-                // Shuffle x coordinate across rows within a column
-                for (UINT row = 0; row < N - 1; row++)
-                    for (UINT col = 0; col < N; col++)
-                    {
-                        UINT k = GetRandomNumber(row + 1, N - 1);
-                        std::swap(SAMPLE(row * N + col).x, SAMPLE(k * N + col).x);
-                    }
-
-                // Shuffle y coordinate across columns within a row
-                for (UINT row = 0; row < N; row++)
-                    for (UINT col = 0; col < N - 1; col++)
-                    {
-                        UINT k = GetRandomNumber(col + 1, N - 1);
-                        std::swap(SAMPLE(row * N + col).y, SAMPLE(row * N + k).y);
-                    }
-#undef SAMPLE
-            }
-        }
-
-        std::mt19937 m_generatorURNG;
-        UINT m_numSamples = 0;
-        UINT m_numSampleSets = 0;
-        UINT m_index = 0;
-        UINT m_jump = 0;
-        UINT m_setJump = 0;
-        std::vector<XMFLOAT2> m_samples;
-        std::vector<XMFLOAT3> m_hemisphereSamples;
-        std::vector<UINT> m_shuffledIndices;
-        std::function<UINT()> GetRandomJump;
-        std::function<UINT()> GetRandomSetJump;
-        std::function<float()> GetRandomFloat01;
-        std::function<float()> GetRandomFloat01inclusive;
     };
 }
 
@@ -355,15 +185,6 @@ extern "C"
         memcpy(dst, &scene->meshes[mesh].material, sizeof(PrimitiveMaterialBuffer));
     }
 
-    // Non-zero if a mesh's geometry is opaque, as Scene::LoadPBRTScene flags it: unless it's
-    // see-through (opacity below 0.99) or a perfect mirror (which AO rays then skip as occluders).
-    DONUT_API int Donut_IsPbrtMeshOpaque(PbrtScene* scene, int mesh)
-    {
-        const auto& cb = scene->meshes[mesh].material;
-        return cb.opacity.x > 0.99f && cb.opacity.y > 0.99f && cb.opacity.z > 0.99f &&
-            !(cb.type == MaterialType::Mirror && cb.Kr.x > 0.99f && cb.Kr.y > 0.99f && cb.Kr.z > 0.99f);
-    }
-
     // A mesh's diffuse and normal map texture files (full paths, as the scene's file names them),
     // "" for none. Valid as long as the scene.
     DONUT_API const char* Donut_GetPbrtMeshDiffuseTexture(PbrtScene* scene, int mesh)
@@ -414,24 +235,5 @@ extern "C"
         if (decoder) decoder->Release();
         factory->Release();
         return result;
-    }
-
-    // The sample's RTAO sample sets (RTAO::CreateSamplesRNG): numSampleSets sets of samplesPerSet
-    // multi-jittered samples on the cosine-weighted hemisphere (Samplers::MultiJittered, seeded
-    // with 1729), taken one by one with GetHemisphereSample3D as the sample fills its buffer: 4
-    // floats each (x, y, z, 0: AlignedHemisphereSample3D) into dst.
-    DONUT_API void Donut_GenerateRtaoHemisphereSamples(int samplesPerSet, int numSampleSets, float* dst)
-    {
-        MultiJitteredSampler sampler;
-        sampler.Reset(static_cast<UINT>(samplesPerSet), static_cast<UINT>(numSampleSets), 1.f);
-        const int count = samplesPerSet * numSampleSets;
-        for (int i = 0; i < count; i++)
-        {
-            XMFLOAT3 p = sampler.GetHemisphereSample3D();
-            dst[i * 4 + 0] = p.x;
-            dst[i * 4 + 1] = p.y;
-            dst[i * 4 + 2] = p.z;
-            dst[i * 4 + 3] = 0.f;
-        }
     }
 }

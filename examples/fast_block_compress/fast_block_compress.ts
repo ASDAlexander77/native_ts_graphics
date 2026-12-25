@@ -1,6 +1,7 @@
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck } from "../../core/test_check";
+import { compressImage, decodeImage } from "./fbc_image";
 import { FbcTexture } from "./fbc_texture";
 import { comboItems } from "../../core/text_format";
 import {
@@ -146,7 +147,7 @@ namespace FastBlockCompress {
         format: Format;
         width: int;
         levels: int;
-        // Donut_FbcDecodeDds's levels.
+        // decodeImage's levels.
         rgba: FbcTexture;
         source: TextureHandle;
         offlineBC: TextureHandle;
@@ -489,7 +490,7 @@ namespace FastBlockCompress {
 
         // The sample's Update for the CPU method: compressed, timed, then uploaded.
         compressCPU(commandList: CommandList, image: Image) {
-            const result = image.rgba.compressCpu(image.format, Ref(this.cpuStats[0]));
+            const result = compressImage(image.rgba, image.format, this.cpuStats);
             if (result.isNull()) {
                 return;
             }
@@ -623,7 +624,7 @@ namespace FastBlockCompress {
             if (file.isNull()) {
                 return null;
             }
-            const rgba = FbcTexture.decodeDds(file.getData(), file.getSize());
+            const rgba = decodeImage(<Ref<u8>>file.getData(), file.getSize());
             this.app.releaseObject(file.handle);
             if (rgba.isNull()) {
                 return null;

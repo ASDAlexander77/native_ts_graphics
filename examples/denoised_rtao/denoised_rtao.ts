@@ -1,7 +1,8 @@
 import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { unsupported } from "../../core/test_check";
-import { PbrtScene, Images, Rtao } from "./pbrt_scene";
+import { hemisphereSamples } from "./hemisphere_samples";
+import { PbrtScene, Images } from "./pbrt_scene";
 import {
     cross3, matrixInverse, matrixLookAtLH, matrixMultiply, matrixPerspectiveFovLH, matrixRotationY, matrixScaling,
     matrixTranslation, normalize3, radians, transformCoord3, transformNormal3, vadd, vsub,
@@ -42,6 +43,11 @@ namespace DenoisedRtao {
     const VERTEX_STRIDE = 44;
     const VERTEX_FLOATS = 11;
     const MATERIAL_VALUES = 24;
+    // Its Kr, opacity and type (MaterialType::Mirror).
+    const MATERIAL_KR = 6;
+    const MATERIAL_OPACITY = 12;
+    const MATERIAL_TYPE = 22;
+    const MATERIAL_MIRROR = 2;
     const RECORD_VALUES = 8;
     // The geometry records' vertex buffers: the scenes' (0) and the grass LODs' ping-ponged ones
     // (1 + 2 * LOD + vertex buffer index); and the material textures (0 is a placeholder).
@@ -70,6 +76,15 @@ namespace DenoisedRtao {
     // Sets a float array's element to an int's bits (uint fields of constant buffers).
     function storeInt(values: f32[], index: int, value: int) {
         RawMemory.storeInt32(Ref(values[index]), value);
+    }
+
+    // Whether a mesh of a material (PrimitiveMaterialBuffer's values) is opaque, as the sample flags its geometry: unless it's
+    // see-through or a perfect mirror.
+    function isOpaque(material: f32[]): boolean {
+        const most = <f32>0.99;
+        const mirror = Deref(<Ref<int>><Opaque>Ref(material[MATERIAL_TYPE])) == MATERIAL_MIRROR;
+        return material[MATERIAL_OPACITY] > most && material[MATERIAL_OPACITY + 1] > most && material[MATERIAL_OPACITY + 2] > most
+            && !(mirror && material[MATERIAL_KR] > most && material[MATERIAL_KR + 1] > most && material[MATERIAL_KR + 2] > most);
     }
 
     // A matrix (16 floats, XMMATRIX's memory) into a constant buffer's floats.
@@ -1063,7 +1078,7 @@ namespace DenoisedRtao {
                     blas.addGeometry(this.indexBuffer, indexOffset * 4, indexCount, this.sceneVertexBuffer, vertexOffset * VERTEX_STRIDE,
                         vertexCount, VERTEX_STRIDE, null);
                     // Opaque unless see-through or a perfect mirror (AO rays skip those).
-                    if (!scene.isMeshOpaque(m)) {
+                    if (!isOpaque(material)) {
                         blas.setGeometryFlags(m, 0);
                     }
                     vertexOffset += vertexCount;
@@ -1358,11 +1373,7 @@ namespace DenoisedRtao {
             this.rtaoCB = this.app.createConstantBuffer(constantBufferSize(80), "RTAOConstants");
 
             // The sample sets (AlignedHemisphereSample3D).
-            const samples: f32[] = [];
-            for (let i = 0; i < SAMPLES_PER_SET * NUM_SAMPLE_SETS * 4; i++) {
-                samples.push(0.0);
-            }
-            Rtao.generateHemisphereSamples(SAMPLES_PER_SET, NUM_SAMPLE_SETS, Ref(samples[0]));
+            const samples = hemisphereSamples(SAMPLES_PER_SET, NUM_SAMPLE_SETS);
             const commandList = this.app.createCommandList();
             commandList.open();
             const sampleBuffer = this.app.createStaticShaderBuffer(commandList, Ref(samples[0]), samples.length * 4, 16, "HemisphereSamples");

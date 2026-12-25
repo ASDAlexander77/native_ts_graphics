@@ -138,7 +138,6 @@ MODULES = {
     "VideoPlayer": ("video_player", "examples/video_texture/video_player.cpp"),
     "DirectXCollision": ("directx_collision", "core/directx_collision.cpp"),
     "Rotation": ("directx_collision", "core/directx_collision.cpp"),
-    "Rtao": ("pbrt_scene", "examples/denoised_rtao/denoised_rtao.cpp"),
     "Images": ("pbrt_scene", "examples/denoised_rtao/denoised_rtao.cpp"),
 }
 
@@ -174,7 +173,6 @@ STATIC_ONLY = {
     "DirectXCollision": ("Donut_Collision",),
     "Rotation": ("Donut_QuaternionRotation", "Donut_MatrixRotation"),
     "Images": ("Donut_DecodeWicImage",),
-    "Rtao": ("Donut_GenerateRtao",),
     "GltfTools": ("Donut_FreeGltfImage", "Donut_FindGltfPath", "Donut_InflateGltfData", "Donut_HasRtxcrHair"),
 }
 

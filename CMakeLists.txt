@@ -4944,7 +4944,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fast_block_compress_quad.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/fast_block_compress
 )
-add_tslang_example(fast_block_compress core/text_format.ts examples/fast_block_compress/fbc_texture.ts examples/fast_block_compress/fast_block_compress.cpp examples/fast_block_compress/fbc_cpu.cpp MEDIA fast_block_compress)
+add_tslang_example(fast_block_compress core/text_format.ts examples/fast_block_compress/fbc_image.ts examples/fast_block_compress/fbc_texture.ts examples/fast_block_compress/fast_block_compress.cpp examples/fast_block_compress/fbc_cpu.cpp MEDIA fast_block_compress)
 add_tslang_example_test(fast_block_compress)
 if (XBOX_ATG_SAMPLES_DIR)
     set(fbc_media)
@@ -5765,7 +5765,7 @@ if (WIN32)
         SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/denoised_rtao/spirv
         SHADERMAKE_OPTIONS_SPIRV "--vulkanMemoryLayout dx"
     )
-    add_tslang_example(denoised_rtao core/directx_math.ts examples/denoised_rtao/pbrt_scene.ts examples/denoised_rtao/denoised_rtao.cpp examples/denoised_rtao/pbrt/PBRTParser.cpp examples/denoised_rtao/pbrt/PlyParser.cpp
+    add_tslang_example(denoised_rtao core/directx_math.ts examples/denoised_rtao/hemisphere_samples.ts examples/denoised_rtao/pbrt_scene.ts examples/denoised_rtao/denoised_rtao.cpp examples/denoised_rtao/pbrt/PBRTParser.cpp examples/denoised_rtao/pbrt/PlyParser.cpp
         MEDIA denoised_rtao)
     add_dxgs_media_directory(denoised_rtao denoised_rtao
         Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingRealTimeDenoisedAmbientOcclusion/Assets)
