@@ -169,6 +169,54 @@ float KeyLight(float3 world, float3 normal, float radius, float2 pixel)
     return lit / 16;
 }
 
+// The same of a wide source (g_Studio.w): sharp where what's in the way is close, and softer the farther it is. After Humanoit
+// (github.com/azakhary/humanoit, src/studio/softbox.js; more samples here), Copyright (c) 2026 Avetis Zakharyan and Humanoit contributors, under
+// the MIT License: humanoit_viewer.hlsl has its text.
+float SoftKeyLight(float3 world, float3 normal, float2 pixel)
+{
+    if (g_Focus.w == 0)
+        return 1;
+    const float4 clip = mul(float4(world + normal * g_CameraForward.w * 1.5, 1), g_ShadowViewProj);
+    const float2 uv = float2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
+    if (any(uv < 0) || any(uv > 1) || clip.z > 1)
+        return 1;
+    float2 size;
+    t_Shadow.GetDimensions(size.x, size.y);
+    const float across = g_CameraForward.w * size.x; // the shadow map's width in metres, and its depth
+    const float reach = 0.1 * g_Studio.w;            // how wide the shadow's edge is of something 10 cm away
+    // The receiver's own plane, for it not to be in its own light: depth = slope.x * x + slope.y * y in metres, y down the map.
+    const float3 along = mul(float4(normal, 0), g_ShadowViewProj).xyz;
+    const float3 n = normalize(float3(along.x, -along.y, 2 * along.z));
+    const float2 slope = clamp(-n.xy / (abs(n.z) < 1e-3 ? 1e-3 : n.z), -4, 4);
+    // The map has one depth a texel, off by the slope across it.
+    const float off = 0.0004 * across + (abs(slope.x) + abs(slope.y)) * g_CameraForward.w;
+    const float angle = 6.2831853 * frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+    float2 way;
+    sincos(angle, way.y, way.x);
+    const float2x2 turn = float2x2(-0.737369, 0.675490, -0.675490, -0.737369);
+    float2 blockers = 0;
+    for (int i = 0; i < 32; i++)
+    {
+        const float t = i / 31.0;
+        const float2 d = way * (1.8 * reach * t * t);
+        const float gap = (clip.z - t_Shadow.SampleLevel(s_Shadow, uv + d / across, 0).r) * across + dot(slope, d) - off;
+        const float weight = smoothstep(0.0005, 0.0032, gap) * smoothstep(0.3, 1, gap * 10 / max(0.01, 1.8 * t * t));
+        blockers += float2(gap, 1) * weight;
+        way = mul(turn, way);
+    }
+    // At least as wide as the other rigs' shadows' edges.
+    const float spread = max(2.5 * g_CameraForward.w, blockers.y < 0.01 ? 0 : min(2.2, 10 * blockers.x / blockers.y) * reach);
+    float lit = 0;
+    for (int j = 0; j < 64; j++)
+    {
+        const float2 d = way * spread * sqrt((j + 0.5) / 64);
+        const float gap = (clip.z - t_Shadow.SampleLevel(s_Shadow, uv + d / across, 0).r) * across + dot(slope, d) - off;
+        lit += step(gap, 0);
+        way = mul(turn, way);
+    }
+    return lit / 64;
+}
+
 // How much light the fine strands let through to a point of the skin or the clothes: the four lights'. access: all
 // around. After Humanoit (github.com/azakhary/humanoit, src/hair-studio/strand-shadow.js), Copyright (c) 2026 Avetis
 // Zakharyan and Humanoit contributors, under the MIT License: humanoit_viewer.hlsl has its text.

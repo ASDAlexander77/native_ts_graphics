@@ -6162,7 +6162,8 @@ if (HUMANOIT_RTXCR)
     set_source_files_properties(examples/humanoit_viewer/gltf_character.cpp PROPERTIES COMPILE_DEFINITIONS HUMANOIT_WITH_RTXCR)
 endif()
 add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/character_rig.ts
-    examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/idle_routines.ts examples/humanoit_viewer/makeup.ts examples/humanoit_viewer/eye_colors.ts
+    examples/humanoit_viewer/idle_motion.ts examples/humanoit_viewer/idle_routines.ts examples/humanoit_viewer/light_moods.ts
+    examples/humanoit_viewer/makeup.ts examples/humanoit_viewer/eye_colors.ts
     examples/humanoit_viewer/hair_colors.ts
     examples/humanoit_viewer/body_pose.ts examples/humanoit_viewer/skeleton_math.ts
     examples/humanoit_viewer/skin_looks.ts examples/humanoit_viewer/skin_relief.ts
@@ -6276,6 +6277,16 @@ set(HUMANOIT_POSE_BODY ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test
 # An idle routine takes the hips to a side, for the legs to be seen apart (2.93% without it).
 add_tslang_example_test(humanoit_viewer SUFFIX routine_stands ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0
     -routine standard -time 2.5 -litMin 3.05 -litMax 3.2)
+# Humanoit's light rigs: the backdrop has the rig's colors, and the light ones are bright all over but for the figure's dark
+# parts. Without any light nothing is bright.
+foreach (HUMANOIT_MOOD daylight sienna softbox)
+    add_tslang_example_test(humanoit_viewer SUFFIX mood_${HUMANOIT_MOOD} ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0
+        -time 0.5 -mood ${HUMANOIT_MOOD} -litMin 96 -litMax 97.5)
+endforeach()
+add_tslang_example_test(humanoit_viewer SUFFIX mood_carbon ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -time 0.5
+    -mood carbon -litMin 5.3 -litMax 6)
+add_tslang_example_test(humanoit_viewer SUFFIX lamps_off ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 0 -pitch 0 -time 0.5
+    -lamps 0,0,0,0 -litMin 0 -litMax 1)
 add_tslang_example_test(humanoit_viewer SUFFIX pose_squat ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose squat
     -litMin 3.4 -litMax 3.95)
 add_tslang_example_test(humanoit_viewer SUFFIX pose_stride ARGS --scene ${HUMANOIT_POSE_BODY} -yaw 90 -pitch 0 -pose stride

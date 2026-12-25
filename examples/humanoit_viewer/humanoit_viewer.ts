@@ -10,6 +10,10 @@ import { GltfCharacter } from "./gltf_character";
 import { CharacterRig } from "./character_rig";
 import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
 import { ROUTINES, Routine, findRoutine } from "./idle_routines";
+import {
+    BACKDROP_STOPS, LIGHTS, Lamp, MOODS, Mood, backdropCenter, backdropColor, backdropPlace, findMood, floorDepth, lampColor,
+    lampDirection, lampPower
+} from "./light_moods";
 import { EYE_COLORS, EYE_COLOR_COUNT, EYE_SIZE, EyeLook, EyePainter, IRIS_PATTERNS } from "./eye_colors";
 import { HAIR_COLORS, HAIR_COLOR_COUNT, HAIR_LOOK_FLOATS, Dye, HairLook } from "./hair_colors";
 import { DRAWN_SHELLS, DrawnHead, DrawnPart } from "./drawn_head";
@@ -36,7 +40,7 @@ import { levelCount, writeLevels } from "./texel_levels";
 //
 // The character is skinned in the vertex shader (character_rig.ts poses the skeleton, idle_motion.ts has it stand at
 // ease without a clip, by itself or in Humanoit's routines, idle_routines.ts) and drawn with 4x MSAA
-// under a studio's lights, the key light casting a shadow. What the editor adds to the materials live isn't in
+// under a studio's lights, one of Humanoit's five rigs (-mood, light_moods.ts), the key light casting a shadow. What the editor adds to the materials live isn't in
 // the files, so the viewer has its own: skin whose diffuse light, drawn to a target of its own, scatters under
 // the surface (Separable SSS), Humanoit's eyes under a wet cornea (humanoit_viewer_eyes.hlsli), brows and lashes over
 // the finished skin, hair (other exports' cards have a highlight along the strands, from their anisotropy map), and
@@ -76,7 +80,7 @@ namespace HumanoitViewer {
     const MATRIX_SIZE = 64;
 
     // Constant buffers, in floats (shaders/humanoit_viewer.hlsl's c_Frame and c_Material).
-    const FRAME_FLOATS = 504;
+    const FRAME_FLOATS = 524;
     const FRAME_VIEW_PROJ = 0;
     const FRAME_SHADOW_VIEW_PROJ = 16;
     const FRAME_CLIP_TO_WORLD = 32;
@@ -126,6 +130,8 @@ namespace HumanoitViewer {
     const FRAME_LOOK = 464;
     const FRAME_HAIR_DYE = 488;
     const FRAME_EYE_LIFE = 500;
+    const FRAME_BACKDROP_STOPS = 504;
+    const FRAME_STUDIO = 520;
     const MATERIAL_FLOATS = 64;
     const MATERIAL_FACTORS = 10;
     const MATERIAL_MAPS = 4;
@@ -199,17 +205,8 @@ namespace HumanoitViewer {
         Face = 1
     }
 
-    // Humanoit's default lights, Nocturne (src/studio/rig-light.js, MIT): the key light, then the fill, edge and back
-    // lights; directions towards them, sRGB colors, intensities.
-    const LIGHTS = 4;
-    const LIGHT_DIRECTIONS = [
-        [-2.45, 3.2, 3.25], [3.4, 0.9, 2.85], [2.2, 1.4, -3.3], [-2.0, 2.0, -2.9],
-    ];
-    const LIGHT_COLORS = [[255, 244, 234], [208, 222, 253], [182, 233, 255], [255, 236, 231]];
-    const LIGHT_INTENSITIES = [2.38, 0.82, 3.43, 2.2];
-    const SKY_COLOR = [236, 238, 255];
-    const GROUND_COLOR = [255, 236, 233];
-    const HEMISPHERE_INTENSITY = 1.31;
+    // The softbox's width: the tangent of the angle it's seen at.
+    const SOFTBOX_WIDTH = 0.3249197;
     // Humanoit's for an imported hairstyle: half a strand's width in metres (less than Humanoit's, for more strands), gloss, dark roots, light tips, how much
     // the strands shade each other; and the color contrast, theirs and the solid locks': the files don't have it, this is as in
     // the editor's pictures of the character this was made with.
@@ -280,21 +277,25 @@ namespace HumanoitViewer {
 
     // -test: checks the last frame: a lit character in the middle, the backdrop in the top right corner
     // (the settings window is in the left one).
-    function checkFrame(app: App, litMin: number, litMax: number) {
+    function checkFrame(app: App, litMin: number, litMax: number, mood: int) {
         const check = new TestCheck(app);
         if (check.frameRead() != "") {
             return check.frameRead();
         }
         const width = check.width;
         const height = check.height;
-        // The backdrop's colors aren't brighter than this anywhere.
+        // The dark backdrops' colors aren't brighter than this anywhere; the light ones' all are.
         const bright = check.countInRange(110, 255, 0, 255, 0, 255, 0, 0, width, height);
         // More than the limbs left in the frame when the pose is wrong.
         const failure = check.share(bright, width * height, litMin, litMax, "Lit character");
         if (failure != "") {
             return failure;
         }
-        const corner = check.countInRange(0, 80, 0, 90, 0, 110, width - 16, 0, 16, 16);
+        // The backdrop's outer color, or a dark one's anything dark.
+        const edge = backdropColor(mood, BACKDROP_STOPS - 1);
+        const dark = edge[0] < 80;
+        const corner = dark ? check.countInRange(0, 80, 0, 90, 0, 110, width - 16, 0, 16, 16)
+            : check.countInRange(edge[0] - 30, edge[0] + 30, edge[1] - 30, edge[1] + 30, edge[2] - 30, edge[2] + 30, width - 16, 0, 16, 16);
         return check.share(corner, 256, 100.0, 100.0, "Backdrop in the corner");
     }
 
@@ -392,6 +393,13 @@ namespace HumanoitViewer {
         scattering = 1.0;
         exposure = 1.0;
         lightAngle = 0.0;
+        // The realistic look's light rig (light_moods.ts), and how strong its key light, fill light, the two behind the character
+        // and the light from all around are: 1 as it has them.
+        mood: int = Mood.Nocturne;
+        keyPower = 1.0;
+        fillPower = 1.0;
+        rimPower = 1.0;
+        ambientPower = 1.0;
         // The anime look's light above the horizon, in degrees: as in the editor's pictures of the character this was made
         // with (Humanoit's default is 45).
         lightHeight = 15.0;
@@ -1853,13 +1861,11 @@ namespace HumanoitViewer {
                 // The arms may be out to the sides, or a leg behind.
                 radius *= 1.25;
             }
+            // The anime look has lights of its own.
+            const mood: int = anime ? Mood.Nocturne : settings.mood;
             let key: number[] = [0.0, 1.0, 0.0];
             for (let l = 0; l < LIGHTS; l++) {
-                const angle = settings.lightAngle * Math.PI / 180.0;
-                const cos = Math.cos(angle);
-                const sin = Math.sin(angle);
-                const d = LIGHT_DIRECTIONS[l];
-                let direction = normalize([d[0] * cos + d[2] * sin, d[1], d[2] * cos - d[0] * sin]);
+                let direction = normalize(lampDirection(mood, l, settings.lightAngle));
                 if (anime && l == 0) {
                     const azimuth = (ANIME_AZIMUTH + settings.lightAngle) * Math.PI / 180.0;
                     const elevation = settings.lightHeight * Math.PI / 180.0;
@@ -1871,8 +1877,9 @@ namespace HumanoitViewer {
                 for (let i = 0; i < 3; i++) {
                     c[FRAME_LIGHT_DIRECTION + l * 4 + i] = direction[i];
                 }
-                c[FRAME_LIGHT_DIRECTION + l * 4 + 3] = LIGHT_INTENSITIES[l] / Math.PI;
-                this.setColor(FRAME_LIGHT_COLOR + l * 4, LIGHT_COLORS[l], 1.0);
+                const share = anime ? 1.0 : l == Lamp.Key ? settings.keyPower : l == Lamp.Fill ? settings.fillPower : settings.rimPower;
+                c[FRAME_LIGHT_DIRECTION + l * 4 + 3] = lampPower(mood, l) * share / Math.PI;
+                this.setColor(FRAME_LIGHT_COLOR + l * 4, lampColor(mood, l), 1.0);
             }
             const lightForward = [-key[0], -key[1], -key[2]];
             const lightRight = normalize(cross(lightForward, [0.0, 1.0, 0.0]));
@@ -1902,8 +1909,20 @@ namespace HumanoitViewer {
             c[FRAME_CLOTH_DETAIL] = settings.clothDetail ? 1.0 : 0.0;
             c[FRAME_SKIN_GLOW] = settings.skinGlow;
             c[FRAME_FOCUS + 3] = settings.shadows ? 1.0 : 0.0;
-            this.setColor(FRAME_SKY, SKY_COLOR, HEMISPHERE_INTENSITY / Math.PI);
-            this.setColor(FRAME_GROUND, GROUND_COLOR, HEMISPHERE_INTENSITY / Math.PI);
+            const ambient = lampPower(mood, Lamp.Sky) * (anime ? 1.0 : settings.ambientPower) / Math.PI;
+            this.setColor(FRAME_SKY, lampColor(mood, Lamp.Sky), ambient);
+            this.setColor(FRAME_GROUND, lampColor(mood, Lamp.Ground), ambient);
+            for (let stop = 0; stop < BACKDROP_STOPS; stop++) {
+                const color = backdropColor(mood, stop);
+                for (let i = 0; i < 3; i++) {
+                    c[FRAME_BACKDROP_STOPS + stop * 4 + i] = color[i] / 255.0;
+                }
+                c[FRAME_BACKDROP_STOPS + stop * 4 + 3] = backdropPlace(mood, stop);
+            }
+            c[FRAME_STUDIO] = backdropCenter(mood, 0);
+            c[FRAME_STUDIO + 1] = backdropCenter(mood, 1);
+            c[FRAME_STUDIO + 2] = floorDepth(mood);
+            c[FRAME_STUDIO + 3] = mood == Mood.Softbox ? SOFTBOX_WIDTH : 0.0;
             this.setColor(FRAME_BACKDROP_CENTER, anime ? ANIME_BACKDROP_CENTER : BACKDROP_CENTER, 1.0);
             this.setColor(FRAME_BACKDROP_EDGE, anime ? ANIME_BACKDROP_EDGE : BACKDROP_EDGE, 1.0);
             const head = this.rig.follow(this.headCenter);
@@ -2426,6 +2445,15 @@ namespace HumanoitViewer {
                 s.hairSways = ImGui.checkbox("Hair sways", s.hairSways);
                 s.breeze = ImGui.sliderFloat("Breeze", s.breeze, 0.0, 1.0);
             }
+            if (s.viewMode != ViewMode.Anime) {
+                s.mood = ImGui.combo("Light rig", s.mood, MOODS);
+                if (ImGui.collapsingHeader("Lamps")) {
+                    s.keyPower = ImGui.sliderFloat("Key light", s.keyPower, 0.0, 2.0);
+                    s.fillPower = ImGui.sliderFloat("Fill light", s.fillPower, 0.0, 2.0);
+                    s.rimPower = ImGui.sliderFloat("Rim light", s.rimPower, 0.0, 2.0);
+                    s.ambientPower = ImGui.sliderFloat("Ambient light", s.ambientPower, 0.0, 2.0);
+                }
+            }
             s.exposure = ImGui.sliderFloat("Exposure", s.exposure, 0.1, 4.0);
             s.lightAngle = ImGui.sliderFloat("Light angle", s.lightAngle, -180.0, 180.0);
             s.shadows = ImGui.checkbox("Shadows", s.shadows);
@@ -2648,6 +2676,10 @@ namespace HumanoitViewer {
         hairCards = false;
         // -lightAngle <degrees>: turns the lights around the character, 180 for the key light behind it.
         lightAngle = NO_ANGLE;
+        // -mood nocturne|daylight|sienna|carbon|softbox: the realistic look's light rig and backdrop.
+        mood = "Nocturne";
+        // -lamps <key,fill,rim,ambient>: how strong its lights are, 1 as it has them.
+        lamps = "";
         // -rtxcrHair: the fine strands lit by RTXCR's formula, in builds with HUMANOIT_RTXCR_DIR.
         rtxcrHair = false;
         // -rtxcrSkin: light scattered under the skin by RTXCR's profile, in the same builds.
@@ -2743,6 +2775,8 @@ namespace HumanoitViewer {
             this.eyeColor = parseInt(this.optionValue("-eyeColor", "0"));
             this.makeup = this.optionValue("-makeup", "off");
             this.lightAngle = parseFloat(this.optionValue("-lightAngle", `${NO_ANGLE}`));
+            this.mood = this.optionValue("-mood", "Nocturne");
+            this.lamps = this.optionValue("-lamps", "");
             this.yaw = parseFloat(this.optionValue("-yaw", `${NO_ANGLE}`));
             this.pitch = parseFloat(this.optionValue("-pitch", `${NO_ANGLE}`));
             this.expression = this.optionValue("-expression", "");
@@ -2853,6 +2887,24 @@ namespace HumanoitViewer {
         }
         settings.eyeMode = args.eyeMode;
         settings.idle = !args.still;
+        settings.mood = findMood(args.mood);
+        if (settings.mood < 0) {
+            console.log(`No light rig is called ${args.mood}: nocturne, daylight, sienna, carbon, softbox`);
+            app.destroy();
+            return 1;
+        }
+        if (args.lamps != "") {
+            const powers = args.lamps.split(",");
+            if (powers.length != 4) {
+                console.log("-lamps takes four numbers: key,fill,rim,ambient");
+                app.destroy();
+                return 1;
+            }
+            settings.keyPower = parseFloat(powers[0]);
+            settings.fillPower = parseFloat(powers[1]);
+            settings.rimPower = parseFloat(powers[2]);
+            settings.ambientPower = parseFloat(powers[3]);
+        }
         settings.routine = findRoutine(args.routine);
         if (settings.routine < 0) {
             console.log(`No idle routine is called ${args.routine}: free, standard, quiet, expressive`);
@@ -2930,7 +2982,8 @@ namespace HumanoitViewer {
         app.run();
         let result = 0;
         if (args.test) {
-            let failure = checkFrame(app, args.litMin, args.litMax);
+            let failure = checkFrame(app, args.litMin, args.litMax,
+                viewer.settings.viewMode == ViewMode.Anime ? Mood.Nocturne : viewer.settings.mood);
             if (args.swingMax >= 0.0) {
                 const swing = viewer.hairSwing();
                 console.log(`Hair swing: ${swing} mm`);
