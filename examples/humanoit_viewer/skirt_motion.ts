@@ -1,4 +1,4 @@
-// How a skirt moves with a character: as the net of points skirt_cloth.cpp lays over it, which hangs from the waist, keeps its
+// How a skirt moves with a character: as the net of points skirt_cloth.ts lays over it, which hangs from the waist, keeps its
 // lengths, resists bending, and stays off the legs, the body, the floor and the layer under it. After Humanoit
 // (github.com/azakhary/humanoit, src/clothing/cloth-sheet.js and suspended-sheet.js), Copyright (c) 2026 Avetis Zakharyan and
 // Humanoit contributors, under the MIT License: drawn_head.ts has its text. Unlike there, the net is laid over the file's
@@ -7,6 +7,8 @@
 //
 // Imported with `import { SkirtMotion } from "./skirt_motion";` and listed in humanoit_viewer's sources.
 
+import { BufferHandle, CommandList } from "../../core/donut";
+import { BONE_FLOATS, HEIGHTS, LONGITUDES, NEIGHBORS, SkirtCloth } from "./skirt_cloth";
 import { GltfCharacter } from "./gltf_character";
 import { CharacterRig } from "./character_rig";
 import { floatZeros } from "./drawn_surface";
@@ -41,101 +43,55 @@ const EASE = 0.35;
 // How far a breeze of 1 pushes, in metres a second squared.
 const BREEZE = 1.6;
 
-// The places a sewn point is between, and the floats of a bone: its origin and axes, where it is along that, and its radii.
-const NEIGHBORS: int = 8;
-const LONGITUDES: int = 24;
-const HEIGHTS: int = 16;
-const BONE_FLOATS: int = 14 + LONGITUDES * HEIGHTS;
-
 @final
 export class SkirtMotion {
     // How much of the cloth's own movement there is, not the bones'.
     amount = 0.0;
-    readonly count: int;
+    cloth: SkirtCloth = new SkirtCloth();
 
-    private character: GltfCharacter;
-    private free: f32[] = [];
-    private anchors: int[] = [];
-    private reaches: f32[] = [];
+    // Its points.
+    private count: int = 0;
     private links: int[] = [];
-    private lengths: f32[] = [];
-    private stiffness: f32[] = [];
     private seams: int[] = [];
-    private seamWeights: f32[] = [];
     private layers: int[] = [];
-    private layerSides: f32[] = [];
     private triangles: int[] = [];
-    private boneJoints: int[] = [];
-    private bones: f32[] = [];
     private gaps: f32[] = [];
     // Where the pose has the points, now and a frame ago; where they are, and were a step ago; and the net's normals.
-    private target: f32[];
-    private before: f32[];
-    private places: f32[];
-    private last: f32[];
-    private normals: f32[];
+    private target: f32[] = [];
+    private before: f32[] = [];
+    private places: f32[] = [];
+    private last: f32[] = [];
+    private normals: f32[] = [];
     // The bones' matrices now and a frame ago, and what takes the world to beside a bone in the step.
-    private poses: f32[];
-    private posesBefore: f32[];
-    private toBone: f32[];
+    private poses: f32[] = [];
+    private posesBefore: f32[] = [];
+    private toBone: f32[] = [];
     private started = false;
     private time = 0.0;
 
-    // Of a character whose skirts have been found (GltfCharacter.findSkirts).
-    constructor(character: GltfCharacter) {
-        this.character = character;
-        this.count = character.getSkirtCount(GltfSkirtPart.Points);
-        const floats = floatZeros(BONE_FLOATS);
-        const ints: int[] = [];
-        for (let i = 0; i <= NEIGHBORS; i++) {
-            ints.push(0);
+    // Finds the skirts of a character's clothes, before the vertices are uploaded. False if there are none.
+    build(character: GltfCharacter): boolean {
+        const cloth = this.cloth;
+        if (!cloth.build(character)) {
+            return false;
         }
-        for (let i = 0; i < this.count; i++) {
-            character.copySkirt(GltfSkirtPart.Points, i, Ref(floats[0]), Ref(ints[0]));
-            this.free.push(floats[0]);
-            this.reaches.push(floats[1]);
-            this.anchors.push(ints[0]);
+        this.count = cloth.free.length;
+        const boneCount: int = cloth.boneJoints.length;
+        // The points' places are 3 floats each.
+        for (const point of cloth.links) {
+            this.links.push(point * 3);
         }
-        for (let i = 0; i < character.getSkirtCount(GltfSkirtPart.Links); i++) {
-            character.copySkirt(GltfSkirtPart.Links, i, Ref(floats[0]), Ref(ints[0]));
-            this.lengths.push(floats[0]);
-            this.stiffness.push(floats[1]);
-            this.links.push(ints[0] * 3);
-            this.links.push(ints[1] * 3);
+        for (const point of cloth.seams) {
+            this.seams.push(point * 3);
         }
-        for (let i = 0; i < character.getSkirtCount(GltfSkirtPart.Seams); i++) {
-            character.copySkirt(GltfSkirtPart.Seams, i, Ref(floats[0]), Ref(ints[0]));
-            for (let k = 0; k <= NEIGHBORS; k++) {
-                this.seamWeights.push(floats[k]);
-                this.seams.push(ints[k] * 3);
-            }
+        for (const point of cloth.layers) {
+            this.layers.push(point * 3);
         }
-        for (let i = 0; i < character.getSkirtCount(GltfSkirtPart.Layers); i++) {
-            character.copySkirt(GltfSkirtPart.Layers, i, Ref(floats[0]), Ref(ints[0]));
-            this.layerSides.push(floats[0]);
-            this.layers.push(ints[0] * 3);
-            this.layers.push(ints[1] * 3);
+        for (const point of cloth.triangles) {
+            this.triangles.push(point * 3);
         }
-        for (let i = 0; i < character.getSkirtCount(GltfSkirtPart.Triangles); i++) {
-            character.copySkirt(GltfSkirtPart.Triangles, i, Ref(floats[0]), Ref(ints[0]));
-            for (let k = 0; k < 3; k++) {
-                this.triangles.push(ints[k] * 3);
-            }
-        }
-        const boneCount = character.getSkirtCount(GltfSkirtPart.Bones);
-        for (let i = 0; i < boneCount; i++) {
-            character.copySkirt(GltfSkirtPart.Bones, i, Ref(floats[0]), Ref(ints[0]));
-            this.boneJoints.push(ints[0]);
-            for (let k = 0; k < BONE_FLOATS; k++) {
-                this.bones.push(floats[k]);
-            }
-        }
-        for (let i = 0; i < this.count; i++) {
-            character.copySkirt(GltfSkirtPart.Gaps, i, Ref(floats[0]), Ref(ints[0]));
-            for (let k = 0; k < boneCount; k++) {
-                const gap: number = floats[k];
-                this.gaps.push(gap < CLEARANCE ? gap : CLEARANCE);
-            }
+        for (const gap of cloth.gaps) {
+            this.gaps.push(gap < CLEARANCE ? gap : CLEARANCE);
         }
         this.target = floatZeros(this.count * 3);
         this.before = floatZeros(this.count * 3);
@@ -145,9 +101,10 @@ export class SkirtMotion {
         this.poses = floatZeros(boneCount * 16);
         this.posesBefore = floatZeros(boneCount * 16);
         this.toBone = floatZeros(boneCount * 12);
+        return true;
     }
 
-    // Moves the cloth by a frame's seconds, after the rig, and has the character's vertices follow (GltfCharacter.getMorphs).
+    // Moves the cloth by a frame's seconds, after the rig, and has the character's vertices follow (upload).
     // loose: whether it moves by itself, or goes back to its bones; at once if that's asked for.
     update(rig: CharacterRig, seconds: number, breeze: number, loose: boolean, atOnce: boolean) {
         const ease = atOnce ? 1.0 : seconds / EASE;
@@ -158,7 +115,7 @@ export class SkirtMotion {
         } else {
             this.started = false;
         }
-        this.character.deformSkirt(Ref(rig.palette[0]), Ref(this.places[0]), this.amount);
+        this.cloth.deform(rig.palette, this.places, this.amount);
     }
 
     // How far the point that is furthest from where the bones have it is, in metres.
@@ -174,9 +131,9 @@ export class SkirtMotion {
         return Math.sqrt(most);
     }
 
-    // What takes the vertices from firstVertex on to where they are: 6 floats each, for the morphs' buffer.
-    morphs(firstVertex: int): Opaque {
-        return this.character.getMorphs(firstVertex);
+    // Writes what takes the vertices to where they are into the morphs' buffer.
+    upload(commandList: CommandList, buffer: BufferHandle) {
+        this.cloth.upload(commandList, buffer);
     }
 
     private move(rig: CharacterRig, seconds: number, breeze: number) {
@@ -186,16 +143,16 @@ export class SkirtMotion {
         for (let k = 0; k < this.poses.length; k++) {
             this.posesBefore[k] = this.poses[k];
         }
-        this.character.copySkirtTargets(Ref(rig.palette[0]), Ref(this.target[0]));
-        for (let b = 0; b < this.boneJoints.length; b++) {
-            const from = this.boneJoints[b] * 16;
+        this.cloth.copyTargets(rig.palette, this.target);
+        for (let b = 0; b < this.cloth.boneJoints.length; b++) {
+            const from = this.cloth.boneJoints[b] * 16;
             for (let k = 0; k < 16; k++) {
                 this.poses[b * 16 + k] = rig.palette[from + k];
             }
         }
         let farthest = 0.0;
         for (let k = 0; k < this.target.length; k++) {
-            if (this.free[(k - k % 3) / 3] <= 0.0) {
+            if (this.cloth.free[(k - k % 3) / 3] <= 0.0) {
                 const way = Math.abs(this.target[k] - this.before[k]);
                 farthest = way > farthest ? way : farthest;
             }
@@ -239,7 +196,7 @@ export class SkirtMotion {
         const most = FASTEST * dt;
         for (let i = 0; i < this.count; i++) {
             const k = 3 * i;
-            const free: number = this.free[i];
+            const free: number = this.cloth.free[i];
             const gx = this.before[k] + (this.target[k] - this.before[k]) * share;
             const gy = this.before[k + 1] + (this.target[k + 1] - this.before[k + 1]) * share;
             const gz = this.before[k + 2] + (this.target[k + 2] - this.before[k + 2]) * share;
@@ -294,7 +251,7 @@ export class SkirtMotion {
     private tether() {
         const p = this.places;
         for (let i = 0; i < this.count; i++) {
-            const a = this.anchors[i] * 3;
+            const a = this.cloth.anchors[i] * 3;
             if (a < 0) {
                 continue;
             }
@@ -303,7 +260,7 @@ export class SkirtMotion {
             const y = p[k + 1] - p[a + 1];
             const z = p[k + 2] - p[a + 2];
             const square = x * x + y * y + z * z;
-            const reach: number = this.reaches[i];
+            const reach: number = this.cloth.reaches[i];
             if (square > reach * reach) {
                 const back = 1.0 - reach / Math.sqrt(square);
                 p[k] = p[k] - x * back;
@@ -316,13 +273,13 @@ export class SkirtMotion {
     // The links' lengths; from the last to the first in turns, for a skirt not to wind up.
     private stretch(reverse: boolean) {
         const p = this.places;
-        const count: int = this.lengths.length;
+        const count: int = this.cloth.lengths.length;
         for (let n = 0; n < count; n++) {
             const e = reverse ? count - 1 - n : n;
             const i = this.links[2 * e];
             const j = this.links[2 * e + 1];
-            const a: number = this.free[i / 3] > 0.0 ? 1.0 : 0.0;
-            const b: number = this.free[j / 3] > 0.0 ? 1.0 : 0.0;
+            const a: number = this.cloth.free[i / 3] > 0.0 ? 1.0 : 0.0;
+            const b: number = this.cloth.free[j / 3] > 0.0 ? 1.0 : 0.0;
             if (a + b == 0.0) {
                 continue;
             }
@@ -333,7 +290,7 @@ export class SkirtMotion {
             if (length < 1.0e-6) {
                 continue;
             }
-            const pull = (1.0 - this.lengths[e] / length) * this.stiffness[e] / (a + b);
+            const pull = (1.0 - this.cloth.lengths[e] / length) * this.cloth.stiffness[e] / (a + b);
             p[i] = p[i] - x * pull * a;
             p[i + 1] = p[i + 1] - y * pull * a;
             p[i + 2] = p[i + 2] - z * pull * a;
@@ -387,11 +344,11 @@ export class SkirtMotion {
                 let normal = 0.0;
                 for (let k = 1; k <= NEIGHBORS; k++) {
                     const from = this.seams[s + k];
-                    const weight: number = this.seamWeights[s + k];
+                    const weight: number = this.cloth.seamWeights[s + k];
                     sum += p[from + d] * weight;
                     normal += this.normals[from + d] * weight;
                 }
-                p[to + d] = sum + normal * this.seamWeights[s];
+                p[to + d] = sum + normal * this.cloth.seamWeights[s];
             }
         }
     }
@@ -401,7 +358,7 @@ export class SkirtMotion {
         const p = this.places;
         for (let i = 0; i < this.count; i++) {
             const k = 3 * i;
-            const allowance = ALLOWANCE * this.free[i];
+            const allowance = ALLOWANCE * this.cloth.free[i];
             if (allowance <= 0.0) {
                 continue;
             }
@@ -424,7 +381,7 @@ export class SkirtMotion {
     // A layer stays on its side of the one it's next to.
     private order() {
         const p = this.places;
-        for (let l = 0; l < this.layerSides.length; l++) {
+        for (let l = 0; l < this.cloth.layerSides.length; l++) {
             const i = this.layers[2 * l];
             const j = this.layers[2 * l + 1];
             const x = p[i] - p[j];
@@ -436,7 +393,7 @@ export class SkirtMotion {
             const nx: number = this.normals[j];
             const ny: number = this.normals[j + 1];
             const nz: number = this.normals[j + 2];
-            const side: number = this.layerSides[l];
+            const side: number = this.cloth.layerSides[l];
             const sign = side < 0.0 ? -1.0 : 1.0;
             const gap = sign * side < LAYER_GAP ? sign * side : LAYER_GAP;
             const missing = gap - sign * (x * nx + y * ny + z * nz);
@@ -446,7 +403,7 @@ export class SkirtMotion {
                 p[i] = p[i] + nx * way;
                 p[i + 1] = p[i + 1] + ny * way;
                 p[i + 2] = p[i + 2] + nz * way;
-                if (this.free[j / 3] > 0.0) {
+                if (this.cloth.free[j / 3] > 0.0) {
                     p[j] = p[j] - nx * way;
                     p[j + 1] = p[j + 1] - ny * way;
                     p[j + 2] = p[j + 2] - nz * way;
@@ -457,7 +414,7 @@ export class SkirtMotion {
 
     // What takes a place in the world to a bone's own axes in the file, as the bones are in the step.
     private placeBones(share: number) {
-        for (let b = 0; b < this.boneJoints.length; b++) {
+        for (let b = 0; b < this.cloth.boneJoints.length; b++) {
             const m: number[] = [];
             for (let k = 0; k < 16; k++) {
                 const from: number = this.posesBefore[b * 16 + k];
@@ -467,11 +424,11 @@ export class SkirtMotion {
             const scale = 1.0 / (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
             for (let axis = 0; axis < 3; axis++) {
                 // Along the bone, to its side and ahead of it.
-                const x: number = this.bones[first + 3 + axis * 3];
-                const y: number = this.bones[first + 4 + axis * 3];
-                const z: number = this.bones[first + 5 + axis * 3];
+                const x: number = this.cloth.bones[first + 3 + axis * 3];
+                const y: number = this.cloth.bones[first + 4 + axis * 3];
+                const z: number = this.cloth.bones[first + 5 + axis * 3];
                 const out = b * 12 + axis * 4;
-                let offset = -(this.bones[first] * x + this.bones[first + 1] * y + this.bones[first + 2] * z);
+                let offset = -(this.cloth.bones[first] * x + this.cloth.bones[first + 1] * y + this.cloth.bones[first + 2] * z);
                 for (let d = 0; d < 3; d++) {
                     const value = (m[d] * x + m[4 + d] * y + m[8 + d] * z) * scale;
                     this.toBone[out + d] = value;
@@ -486,9 +443,9 @@ export class SkirtMotion {
     private collide(floor: number) {
         const p = this.places;
         const t = this.toBone;
-        const boneCount: int = this.boneJoints.length;
+        const boneCount: int = this.cloth.boneJoints.length;
         for (let i = 0; i < this.count; i++) {
-            if (this.free[i] <= 0.0) {
+            if (this.cloth.free[i] <= 0.0) {
                 continue;
             }
             const k = 3 * i;
@@ -498,8 +455,8 @@ export class SkirtMotion {
                 const z: number = p[k + 2];
                 const f = b * BONE_FLOATS;
                 const r = b * 12;
-                const low: number = this.bones[f + 12];
-                const high: number = this.bones[f + 13];
+                const low: number = this.cloth.bones[f + 12];
+                const high: number = this.cloth.bones[f + 13];
                 const along = (t[r] * x + t[r + 1] * y + t[r + 2] * z + t[r + 3] - low) / (high - low) * (HEIGHTS - 1.0);
                 if (along < 0.0 || along > HEIGHTS - 1.0) {
                     continue;
@@ -519,8 +476,8 @@ export class SkirtMotion {
                 const u0 = f + 14 + u % LONGITUDES;
                 const u1 = f + 14 + (u + 1) % LONGITUDES;
                 const down = v * LONGITUDES;
-                const radius = (this.bones[u0 + down] * (1.0 - fu) + this.bones[u1 + down] * fu) * (1.0 - fv)
-                    + (this.bones[u0 + down + LONGITUDES] * (1.0 - fu) + this.bones[u1 + down + LONGITUDES] * fu) * fv;
+                const radius = (this.cloth.bones[u0 + down] * (1.0 - fu) + this.cloth.bones[u1 + down] * fu) * (1.0 - fv)
+                    + (this.cloth.bones[u0 + down + LONGITUDES] * (1.0 - fu) + this.cloth.bones[u1 + down + LONGITUDES] * fu) * fv;
                 const out = Math.sqrt(square);
                 const missing = radius + this.gaps[i * boneCount + b] - out;
                 if (radius <= 0.0 || missing <= 0.0) {

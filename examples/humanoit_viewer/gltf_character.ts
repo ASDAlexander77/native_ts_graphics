@@ -59,6 +59,11 @@ export class GltfCharacter {
         Donut_CopyGltfCharacterIndices(this.handle, first, count, dst);
     }
 
+    // Before the uploads: has a vertex go with one joint of its draw's skin.
+    setVertexJoint(vertex: int, joint: int): void {
+        Donut_SetGltfCharacterVertexJoint(this.handle, vertex, joint);
+    }
+
     // Before the uploads: adds a material, its values as copyMaterial has them, or a draw with another one's node and skin, its
     // vertices as copyVertices has them and its indices from 0. Which it is.
     addMaterial(name: string, factors: Ref<f32>, state: Ref<int>): int {
@@ -67,30 +72,6 @@ export class GltfCharacter {
 
     addDraw(like: int, material: int, floats: Ref<f32>, joints: Ref<int>, vertexCount: int, indices: Ref<int>, indexCount: int): int {
         return Donut_AddGltfCharacterDraw(this.handle, like, material, floats, joints, vertexCount, indices, indexCount);
-    }
-
-    // Finds the skirts of the clothes, before the vertices are uploaded: from then on those are where deformSkirt has them. False
-    // if there are none.
-    findSkirts(): boolean {
-        return Donut_FindGltfCharacterSkirts(this.handle);
-    }
-
-    getSkirtCount(part: GltfSkirtPart): int {
-        return Donut_GetGltfCharacterSkirtCount(this.handle, part);
-    }
-
-    copySkirt(part: GltfSkirtPart, index: int, floats: Ref<f32>, ints: Ref<int>): void {
-        Donut_CopyGltfCharacterSkirt(this.handle, part, index, floats, ints);
-    }
-
-    // Where the pose of the rig's palette has the skirts' points: 3 floats each.
-    copySkirtTargets(palette: Ref<f32>, dst: Ref<f32>): void {
-        Donut_CopyGltfCharacterSkirtTargets(this.handle, palette, dst);
-    }
-
-    // Has the vertices' morphs take them to where the points are, or for an amount of 0 to where their bones have them.
-    deformSkirt(palette: Ref<f32>, points: Ref<f32>, amount: number): void {
-        Donut_DeformGltfCharacterSkirt(this.handle, palette, points, amount);
     }
 
     // Frees what only the upload to the GPU needs: the vertices, indices and texels (their counts are 0 then).
