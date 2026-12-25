@@ -6329,6 +6329,16 @@ add_tslang_example_test(humanoit_viewer SUFFIX skirt_swings ARGS --scene ${HUMAN
     -motions ${HUMANOIT_MOTIONS}/raise.fbx -litMin 2.8 -litMax 3.4 -swingMin 40 -swingMax 86)
 add_tslang_example_test(humanoit_viewer SUFFIX skirt_skinned ARGS --scene ${HUMANOIT_SKIRT_BODY} -yaw 0 -pitch 0
     -motions ${HUMANOIT_MOTIONS}/raise.fbx -skinnedSkirt -litMin 3.3 -litMax 3.65 -swingMin 0 -swingMax 0)
+# What's under a skirt: the viewer adds shorts if that's only skin or see-through, and not over the file's own swimsuit, shorts, leggings or
+# pyjamas.
+foreach (HUMANOIT_UNDER skin:1 swimsuit:0 shorts:0 leggings:0 pyjamas:0 sheer:1)
+    string(REPLACE ":" ";" HUMANOIT_UNDER ${HUMANOIT_UNDER})
+    list(GET HUMANOIT_UNDER 0 HUMANOIT_WORN)
+    list(GET HUMANOIT_UNDER 1 HUMANOIT_ADDED)
+    add_tslang_example_test(humanoit_viewer SUFFIX under_skirt_${HUMANOIT_WORN} ARGS
+        --scene ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/${HUMANOIT_WORN}_skirt.gltf
+        -yaw 0 -pitch 0 -still -litMin 1 -litMax 99 -shorts ${HUMANOIT_ADDED})
+endforeach()
 # The garments' materials, on panels of them (tools/generate_cloth_panels.py): the light cloth darkens in its folds and under
 # another layer, and the metal reflects a soft box.
 set(HUMANOIT_CLOTH_PANELS ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/cloth_panels.gltf)

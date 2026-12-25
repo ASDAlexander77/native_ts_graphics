@@ -1,8 +1,11 @@
-"""Writes three of examples/humanoit_viewer/test_data's figures of boxes, a box a bone, with their arms out to the sides and
+"""Writes nine of examples/humanoit_viewer/test_data's figures of boxes, a box a bone, with their arms out to the sides and
 Mixamo's bone names. idle_body.gltf, humanoit_viewer's test of the idle motion, is dark but for the arms: from the side they're
 there when they hang. pose_body.gltf, its test of the poses, has toes and bright legs too, and its bones have axes as in
 Humanoit's exports: x along the bone (against it in the left leg and the right arm), and z the one it bends about. skirt_body.gltf, its test of a skirt that moves,
 is idle_body in a bright skirt down to the knees, which goes with the hips and the thighs.
+skin_, swimsuit_, shorts_, leggings_, pyjamas_ and sheer_skirt.gltf, its tests of what's under a skirt, are of a figure of skin in that
+skirt, with nothing under it, a swimsuit, short shorts, leggings, pyjamas and see-through
+leggings.
 
     python tools/generate_idle_body.py
 """
@@ -50,35 +53,46 @@ def quaternion(m):
     return [round(x / size, 6) for x in row]
 
 
-def write(file_name, bones, posed, skirt=False):
+def write(file_name, bones, posed, skirt=False, skin=False, garment=None, alpha=1, room=0.01):
+    # garment: how low the legs of what's worn under the skirt go; 0 for a swimsuit, which has none but goes up to the chest.
+    boxes = [(joint, start, end, half) for joint, (_, _, start, end, half) in enumerate(bones)]
+    worn = len(boxes)
+    if garment is not None:
+        boxes += [(joint, start, (end[0], garment, end[2]) if "Leg" in name else end, half + room)
+                  for joint, (name, _, start, end, half) in enumerate(bones)
+                  if name in (("Hips", "LeftUpLeg", "RightUpLeg") if garment else ("Hips", "Spine", "Spine1", "Spine2"))]
     lit = ("Arm", "Hand", "Leg") if posed else ("Arm", "Hand")
     names = [bone[0] for bone in bones]
 
     positions, normals, joints, weights = [], [], [], []
-    dark, bright = [], []
-    for joint, (_, _, start, end, half) in enumerate(bones):
+    dark, bright, under = [], [], []
+    for box, (joint, start, end, half) in enumerate(boxes):
         # Along the box's axis its length, across it its thickness.
         way = [b - a for a, b in zip(start, end)]
         low = [min(a, b) - (0 if abs(w) > 0.05 else half) for a, b, w in zip(start, end, way)]
         high = [max(a, b) + (0 if abs(w) > 0.05 else half) for a, b, w in zip(start, end, way)]
         for axis in range(3):
             for sign in (-1, 1):
-                first = len(positions)
-                for u, v in ((0, 0), (1, 0), (1, 1), (0, 1)):
-                    p = [0.0] * 3
-                    p[axis] = (high if sign > 0 else low)[axis]
-                    p[(axis + 1) % 3] = (high if u else low)[(axis + 1) % 3]
-                    p[(axis + 2) % 3] = (high if v else low)[(axis + 2) % 3]
-                    positions.append(p)
-                    normals.append([sign if d == axis else 0 for d in range(3)])
-                    joints.append((joint, 0, 0, 0))
-                    weights.append((1, 0, 0, 0))
-                corners = (0, 1, 2, 0, 2, 3) if sign > 0 else (0, 2, 1, 0, 3, 2)
-                (bright if any(part in bones[joint][0] for part in lit) else dark).extend(first + c for c in corners)
+                # The hips' skin has places all over.
+                count = 8 if skin and box == 0 else 1
+                for cell in range(count * count):
+                    first = len(positions)
+                    for u, v in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                        p = [0.0] * 3
+                        p[axis] = (high if sign > 0 else low)[axis]
+                        for d, t in ((axis + 1) % 3, (cell % count + u) / count), ((axis + 2) % 3, (cell // count + v) / count):
+                            p[d] = low[d] if t == 0 else high[d] if t == 1 else low[d] + (high[d] - low[d]) * t
+                        positions.append(p)
+                        normals.append([sign if d == axis else 0 for d in range(3)])
+                        joints.append((joint, 0, 0, 0))
+                        weights.append((1, 0, 0, 0))
+                    corners = (0, 1, 2, 0, 2, 3) if sign > 0 else (0, 2, 1, 0, 3, 2)
+                    (under if box >= worn else bright if any(part in bones[joint][0] for part in lit) else dark).extend(
+                        first + c for c in corners)
 
     if skirt:
         # A cone around the hips, in rows from the waist to the hem.
-        rows, sides = 14, 48
+        rows, sides = (8, 24) if skin else (14, 48)
         first = len(positions)
         for row in range(rows + 1):
             t = row / rows
@@ -142,9 +156,11 @@ def write(file_name, bones, posed, skirt=False):
         "scenes": [{"nodes": [0, 1]}],
         "nodes": nodes,
         "materials": [{"name": name, "pbrMetallicRoughness": {"baseColorFactor": [color] * 3 + [1], "metallicFactor": 0}}
-                      for name, color in (("Body", 0.01), ("Skirt" if skirt else "Arms", 0.8))],
+                      for name, color in (("Character surface" if skin else "Body", 0.01), ("Skirt" if skirt else "Arms", 0.8))]
+        + ([{"name": "Under", "pbrMetallicRoughness": {"baseColorFactor": [0.2] * 3 + [alpha], "metallicFactor": 0},
+             "alphaMode": "OPAQUE" if alpha == 1 else "BLEND"}] if under else []),
         "meshes": [{"primitives": [{"attributes": attributes, "indices": accessor([(i,) for i in part], "SCALAR", "H"), "material": m}
-                                   for m, part in enumerate((dark, bright))]}],
+                                   for m, part in enumerate((dark, bright, under)) if part]}],
         "skins": [{"joints": list(range(1, len(bones) + 1)), "inverseBindMatrices": inverse}],
         "accessors": accessors,
         "bufferViews": views,
@@ -158,5 +174,11 @@ def write(file_name, bones, posed, skirt=False):
 
 write("idle_body.gltf", BONES, False)
 write("skirt_body.gltf", BONES, False, True)
+write("skin_skirt.gltf", BONES, False, True, True)
+write("swimsuit_skirt.gltf", BONES, False, True, True, 0)
+write("shorts_skirt.gltf", BONES, False, True, True, 0.9)
+write("leggings_skirt.gltf", BONES, False, True, True, 0.51)
+write("pyjamas_skirt.gltf", BONES, False, True, True, 0.12, 1, 0.045)
+write("sheer_skirt.gltf", BONES, False, True, True, 0.51, 0.5)
 write("pose_body.gltf", BONES + [(side + "ToeBase", side + "Foot", (x, 0.03, 0.14), (x, 0.03, 0.2), 0.03)
                                  for side, x in (("Left", 0.09), ("Right", -0.09))], True)

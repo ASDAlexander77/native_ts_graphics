@@ -250,16 +250,22 @@ bool SkirtCloth::Build(const std::vector<ClothPart>& parts, const std::vector<Cl
     bool any = false;
     for (Sheet& sheet : sheets)
     {
-        // Ahead of and behind where the legs meet: trousers have nothing there.
+        // Goes from side to side ahead of and behind where the legs meet: trousers have nothing there, or, if they're tight and the
+        // legs touch, a surface for each leg. Loose ones, as pyjamas, may meet lower, so what's long is looked at lower.
+        const bool isLong = sheet.low < hip - 0.3f;
+        const float from = isLong ? -0.17f : -0.1f;
+        const float to = isLong ? -0.3f : -0.2f;
         bool ahead = false;
         bool behind = false;
         for (const int i : sheet.spots)
         {
             const Vec d = spots[size_t(i)].position - thigh;
-            if (d[1] > -0.1f || d[1] < -0.2f || std::abs(d[0]) > 0.02f)
+            if (d[1] > from || d[1] < to || d[0] > 0)
                 continue;
-            ahead = ahead || d[2] > 0.05f;
-            behind = behind || d[2] < -0.05f;
+            const bool crosses = std::any_of(neighbors[size_t(i)].begin(), neighbors[size_t(i)].end(),
+                [&](int n) { return spots[size_t(n)].position[0] > thigh[0]; });
+            ahead = ahead || (crosses && d[2] > 0.05f);
+            behind = behind || (crosses && d[2] < -0.05f);
         }
         sheet.skirt = ahead && behind && sheet.high > hip - 0.12f && sheet.low > joints[size_t(ends[6])].place[1];
         any = any || sheet.skirt;

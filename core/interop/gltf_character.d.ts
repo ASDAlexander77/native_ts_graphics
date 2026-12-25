@@ -125,7 +125,9 @@ enum GltfSkirtPart {
     // Of a point: how far it is outside each of the bones in the file.
     Gaps = 6,
     // The first of the file's vertices that are a skirt's, and how many follow.
-    Ranges = 7
+    Ranges = 7,
+    // 1 if shorts have been added under the skirts, as the file has nothing there.
+    Shorts = 8
 }
 
 // Finds the skirts of the clothes, before the vertices are uploaded: from then on those are where

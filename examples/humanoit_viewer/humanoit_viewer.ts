@@ -904,6 +904,9 @@ namespace HumanoitViewer {
             return true;
         }
 
+        // 1 if the viewer has put shorts under a skirt.
+        shortsAdded: int = 0;
+
         // Whether the clothes have a skirt that moves.
         hasSkirt(): boolean {
             return this.skirtMotion.length > 0;
@@ -915,6 +918,8 @@ namespace HumanoitViewer {
             }
             const motion = new SkirtMotion(character);
             console.log(`Skirt: a net of ${motion.count} points and ${character.getSkirtCount(GltfSkirtPart.Links)} links`);
+            this.shortsAdded = character.getSkirtCount(GltfSkirtPart.Shorts);
+            console.log(`Under the skirt: ${this.shortsAdded == 1 ? "shorts added" : "nothing added"}`);
             const none: f32[] = [0.0];
             const range: int[] = [0, 0];
             for (let i = 0; i < character.getSkirtCount(GltfSkirtPart.Ranges); i++) {
@@ -2968,6 +2973,8 @@ namespace HumanoitViewer {
         // -litMin, -litMax <percent>: how much of the frame -test wants the lit character to cover.
         litMin = 4.0;
         litMax = 60.0;
+        // -shorts <0 or 1>: whether -test wants the viewer to have added shorts under the skirt.
+        shorts: int = -1;
         // -swingMin, -swingMax <millimetres>: how far -test wants the hair, or a skirt, to have swung at most.
         swingMin = 0.0;
         swingMax = -1.0;
@@ -3027,6 +3034,7 @@ namespace HumanoitViewer {
             this.cursor = this.optionValue("-cursor", "");
             this.litMin = parseFloat(this.optionValue("-litMin", "4.0"));
             this.litMax = parseFloat(this.optionValue("-litMax", "60.0"));
+            this.shorts = parseInt(this.optionValue("-shorts", "-1"));
             this.swingMin = parseFloat(this.optionValue("-swingMin", "0.0"));
             this.swingMax = parseFloat(this.optionValue("-swingMax", "-1.0"));
             this.paintMin = parseFloat(this.optionValue("-paintMin", "0.0"));
@@ -3257,6 +3265,9 @@ namespace HumanoitViewer {
                 if (failure == "" && (swing < args.swingMin || swing > args.swingMax)) {
                     failure = `it has swung ${swing} mm, not ${args.swingMin} to ${args.swingMax}`;
                 }
+            }
+            if (failure == "" && args.shorts >= 0 && viewer.shortsAdded != args.shorts) {
+                failure = `shorts added under the skirt: ${viewer.shortsAdded}, not ${args.shorts}`;
             }
             if (args.paintMax >= 0.0) {
                 const paint = checkPaint(app, args.paintMin, args.paintMax);
