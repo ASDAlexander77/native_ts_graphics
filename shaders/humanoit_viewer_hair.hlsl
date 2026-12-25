@@ -28,13 +28,14 @@ float3 Swung(uint vertex, float along)
 // growth: how many metres from the scalp it is, and how low the lock grows (hair_locks.ts).
 float3 LockColor(uint vertex, float3 color, float4 values, float2 growth)
 {
+    const uint lock = vertex / (ROWS * SIDES);
     if (g_HairDye.w <= 0)
-        return color;
+        return HairAccent(color, lock, values.y);
     const float span = g_HairRoot.w;
-    color = HairPigment(growth.x + span * (0.08 + 0.22 * values.z + 0.35 * values.x), vertex / (ROWS * SIDES), 0.5);
+    color = HairPigment(growth.x + span * (0.08 + 0.22 * values.z + 0.35 * values.x), lock, 0.5, values.y);
     // The longer hair's color shows between grown out locks.
     if (span > 0)
-        color = lerp(color, g_HairDye.rgb, 0.16 + 0.18 * smoothstep(0, span * 1.3, growth.x) + 0.28 * growth.y);
+        color = lerp(color, HairAccent(g_HairDye.rgb, lock, values.y), 0.16 + 0.18 * smoothstep(0, span * 1.3, growth.x) + 0.28 * growth.y);
     return color * (1 - 0.0045 * 32 * (1 - smoothstep(0, 0.16, values.y))) * (1 + 0.004 * 15 * values.y);
 }
 

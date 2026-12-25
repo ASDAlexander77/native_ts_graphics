@@ -184,8 +184,8 @@ StrandPSInput strand_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     world += normalize(cross(tangent, v) + 1e-8) * (side * edge / pixels);
 
     float3 dye = lerp(t_Colors[first].rgb, t_Colors[first + 1].rgb, t);
-    if (g_HairDye.w > 0)
-        dye = HairPigment(arc, t_Cards[first / STATIONS], strand.w);
+    const uint card = t_Cards[first / STATIONS];
+    dye = g_HairDye.w > 0 ? HairPigment(arc, card, strand.w, arc / total) : HairAccent(dye, card, arc / total);
     if (g_ViewMode == 1)
         dye = 0.4;
     StrandPSInput output;

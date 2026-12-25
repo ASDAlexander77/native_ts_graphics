@@ -87,14 +87,25 @@ cbuffer c_Frame : register(b0)
     // backdrop in the image, how dark the floor is, and how wide the key light's source is, in metres 1 m away (0: a point).
     float4 g_BackdropStops[4];
     float4 g_Studio;
+    // The hair's accent color and the share of its locks that have it; and the lashes' color, w: whether they have another than
+    // the export's (hair_colors.ts).
+    float4 g_HairAccent;
+    float4 g_LashDye;
 };
 
-// The other color of the hair arc metres from the scalp: every lock (id) has grown out a little differently, and with seed, 0
-// to 1, every strand. Mixed as densities, which keeps the dark tones in between.
-float3 HairPigment(float arc, float id, float seed)
+// A lock's color, along it from 0 at the scalp to 1: locks of the accent color take it on a little way down.
+float3 HairAccent(float3 color, float id, float along)
 {
+    return frac(id * 0.7548777 + 0.31) < g_HairAccent.w ? lerp(color, g_HairAccent.rgb, smoothstep(0.14, 0.44, along)) : color;
+}
+
+// The other color of the hair arc metres from the scalp, along the lock from 0 to 1: every lock (id) has grown out a little differently, and with seed, 0
+// to 1, every strand. Mixed as densities, which keeps the dark tones in between.
+float3 HairPigment(float arc, float id, float seed, float along)
+{
+    const float3 color = HairAccent(g_HairDye.rgb, id, along);
     if (g_HairRoot.w <= 0)
-        return g_HairDye.rgb;
+        return color;
     const float start = g_HairRoot.w * (0.77 + 0.32 * frac(id * 0.618034) + 0.15 * seed);
-    return exp(lerp(log(max(g_HairRoot.rgb, 1e-4)), log(max(g_HairDye.rgb, 1e-4)), smoothstep(start, start + g_HairDye.w, arc)));
+    return exp(lerp(log(max(g_HairRoot.rgb, 1e-4)), log(max(color, 1e-4)), smoothstep(start, start + g_HairDye.w, arc)));
 }
