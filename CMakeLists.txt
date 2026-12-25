@@ -2276,7 +2276,7 @@ endif()
 add_tslang_example(threaded_rendering MEDIA glTF-Sample-Assets/Models/Sponza)
 add_tslang_example_test(threaded_rendering)
 # threaded_rendering with NRI and NRIFramework: Donut's forward shading and blit shaders
-# (shaders/framework), Sponza loaded as Donut's engine loads it (core/nri/nri_donut_scene.cpp).
+# (shaders/framework), Sponza loaded as Donut's engine loads it (core/nri_donut_scene.ts).
 add_tslang_nri_example(threaded_rendering_nri core/donut_first_person_camera.ts core/nri_donut_textures.ts core/nri_swap_chain.ts)
 add_tslang_example_test(threaded_rendering_nri)
 if (TARGET donut_shaders AND TARGET threaded_rendering_nri)
@@ -2308,7 +2308,7 @@ donut_compile_shaders(
 add_tslang_example(rt_shadows core/matrix.ts MEDIA glTF-Sample-Assets/Models/Sponza)
 add_tslang_example_test(rt_shadows)
 # rt_shadows with NRI and NRIFramework instead of Donut: rt_shadows' shader library, Donut's G-buffer fill and
-# blit shaders (shaders/framework), the scene loaded as Donut loads it (core/nri/nri_donut_scene.cpp).
+# blit shaders (shaders/framework), the scene loaded as Donut loads it (core/nri_donut_scene.ts).
 add_tslang_nri_example(rt_shadows_nri SHADERS rt_shadows_shaders core/matrix.ts core/donut_first_person_camera.ts
     core/nri_donut_textures.ts core/nri_donut_blit.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(rt_shadows_nri)
@@ -6077,7 +6077,7 @@ add_tslang_example_test(rt_bindless)
 # rt_bindless with NRI and NRIFramework instead of Donut: rt_bindless' shaders (the ray tracing library
 # and, -rayQuery, the compute shader: one permutation blob), Donut's skinning and blit shaders
 # (shaders/framework), the scene loaded and animated as Donut's engine does it
-# (core/nri/nri_donut_scene.cpp's Nri_LoadDonutAnimatedScene). D3D12 or Vulkan.
+# (core/nri_donut_animated_scene.ts). D3D12 or Vulkan.
 add_tslang_nri_example(rt_bindless_nri SHADERS rt_bindless_shaders core/matrix.ts core/donut_first_person_camera.ts
     core/nri_donut_textures.ts core/nri_donut_blit.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(rt_bindless_nri)
@@ -6101,7 +6101,7 @@ donut_compile_shaders(
 add_tslang_example(bindless_rendering core/matrix.ts MEDIA glTF-Sample-Assets/Models/Sponza)
 add_tslang_example_test(bindless_rendering)
 # bindless_rendering with NRI and NRIFramework: the same shaders, Sponza loaded as Donut's engine
-# loads it (core/nri/nri_donut_scene.cpp), its textures' mip chains blitted with Donut's blit shaders
+# loads it (core/nri_donut_scene.ts), its textures' mip chains blitted with Donut's blit shaders
 # (shaders/framework).
 add_tslang_nri_example(bindless_rendering_nri SHADERS bindless_rendering_shaders core/matrix.ts core/donut_first_person_camera.ts
     core/nri_donut_textures.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
@@ -6206,7 +6206,7 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/under_skirt.ts
     examples/humanoit_viewer/gltf_character.ts examples/humanoit_viewer/gltf_textures.ts
     examples/humanoit_viewer/gltf_expressions.ts
-    examples/humanoit_viewer/json_tree.ts examples/humanoit_viewer/gltf_file.ts examples/humanoit_viewer/gltf_file.cpp
+    core/json_tree.ts examples/humanoit_viewer/gltf_file.ts examples/humanoit_viewer/gltf_file.cpp
     examples/humanoit_viewer/fbx_file.ts examples/humanoit_viewer/fbx_motion.ts examples/humanoit_viewer/motion_fit.ts
     MEDIA fonts glTF-Sample-Assets/Models/BrainStem)
 if (HUMANOIT_RTXCR)
@@ -6456,7 +6456,7 @@ if (HUMANOIT_CHARACTER)
 endif()
 
 # environment_map with NRI and NRIFramework: Donut's passes' shaders (shaders/framework), Sponza
-# loaded as Donut's engine loads it (core/nri/nri_donut_scene.cpp); the DDS environment map only.
+# loaded as Donut's engine loads it (core/nri_donut_scene.ts); the DDS environment map only.
 add_tslang_nri_example(environment_map_nri core/matrix.ts core/donut_first_person_camera.ts core/nri_donut_textures.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(environment_map_nri)
 if (TARGET donut_shaders AND TARGET environment_map_nri)
@@ -6480,7 +6480,7 @@ add_tslang_example_test(rt_reflections)
 # alone (no local root signatures), so its shader library is its own: shaders/rt_reflections_nri.hlsl, whose
 # reflection closest-hit shader finds the hit geometry's resources in the scene's buffers and texture array;
 # D3D12 or Vulkan. Donut's G-buffer fill and blit shaders (shaders/framework), the scene loaded as Donut
-# loads it (core/nri/nri_donut_scene.cpp).
+# loads it (core/nri_donut_scene.ts).
 donut_compile_shaders(
     TARGET rt_reflections_nri_shaders
     PROJECT_NAME "Ray Traced Reflections - NRI"
@@ -6516,7 +6516,7 @@ add_tslang_example(rt_particles core/random.ts core/matrix.ts MEDIA rt_particles
 add_tslang_example_test(rt_particles)
 
 # rt_particles with NRI and NRIFramework instead of Donut: rt_particles' shaders (D3D12 and Vulkan:
-# ray queries), its scene as Donut's engine loads it (core/nri/nri_donut_scene.cpp) with the particle
+# ray queries), its scene as Donut's engine loads it (core/nri_donut_scene.ts) with the particle
 # mesh added, its textures (media/rt_particles, nvidia-logo.png: copied at configure), Donut's blit
 # shaders (donut_shaders).
 add_tslang_nri_example(rt_particles_nri SHADERS rt_particles_shaders core/matrix.ts core/random.ts

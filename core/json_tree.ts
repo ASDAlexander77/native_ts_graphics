@@ -1,9 +1,15 @@
 // A JSON text's values, each a number to ask for it by: 0 is the whole, -1 what isn't there, whose members aren't either. So
 // what a file may leave out is read as what it has.
 //
-// Imported with `import { JsonTree } from "./json_tree";` and listed in humanoit_viewer's sources.
+// Imported with `import { JsonTree } from "../../core/json_tree";` (from examples/<name>/) and listed in the example's sources
+// (add_tslang_nri_example lists it itself).
 
-/// <reference path="../../core/donut_interop.d.ts" />
+// What kind a value is.
+const OTHER: int = 0;
+const NUMBER: int = 1;
+const TEXT: int = 2;
+const ARRAY: int = 3;
+const OBJECT: int = 4;
 
 @final
 export class JsonTree {
@@ -13,6 +19,7 @@ export class JsonTree {
     private numbers: number[] = [];
     private firsts: int[] = [];
     private sizes: int[] = [];
+    private kinds: int[] = [];
 
     constructor(text: string) {
         const whole = JsonValue.parse(text);
@@ -26,21 +33,25 @@ export class JsonTree {
         this.numbers.push(0.0);
         this.firsts.push(-1);
         this.sizes.push(0);
+        this.kinds.push(OTHER);
     }
 
     private fill(node: int, value: JsonValue) {
         const kind = value.kind;
         if (kind == "number") {
             this.numbers[node] = value.asNumber();
+            this.kinds[node] = NUMBER;
         } else if (kind == "boolean") {
             this.numbers[node] = value.asBoolean() ? 1.0 : 0.0;
         } else if (kind == "string") {
             this.texts[node] = value.asString() + "";
+            this.kinds[node] = TEXT;
         } else if (kind == "array") {
             const first = this.names.length;
             const count = value.length;
             this.firsts[node] = first;
             this.sizes[node] = count;
+            this.kinds[node] = ARRAY;
             for (let i = 0; i < count; i++) {
                 this.addValue("");
             }
@@ -52,6 +63,7 @@ export class JsonTree {
             const keys = value.keys();
             this.firsts[node] = first;
             this.sizes[node] = keys.length;
+            this.kinds[node] = OBJECT;
             for (let i = 0; i < keys.length; i++) {
                 this.addValue(keys[i]);
             }
@@ -59,6 +71,23 @@ export class JsonTree {
                 this.fill(first + i, value.get(keys[i]));
             }
         }
+    }
+
+    // What it is; none of them for what isn't there.
+    isNumber(node: int): boolean {
+        return node >= 0 && this.kinds[node] == NUMBER;
+    }
+
+    isText(node: int): boolean {
+        return node >= 0 && this.kinds[node] == TEXT;
+    }
+
+    isArray(node: int): boolean {
+        return node >= 0 && this.kinds[node] == ARRAY;
+    }
+
+    isObject(node: int): boolean {
+        return node >= 0 && this.kinds[node] == OBJECT;
     }
 
     // How many members or elements it has.

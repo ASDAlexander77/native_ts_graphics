@@ -3,15 +3,16 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { perspProjD3DStyleReverse } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
+import { DonutScene } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDonutScene, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 
 namespace VariableShadingNri {
     // variable_shading, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: Donut's passes' shaders (forward shading, TAA's motion vectors and resolve, the
     // blit: shaders/framework, as Donut compiles them) and the example's shading rate compute shader,
-    // the scene loaded as Donut's engine loads it (core/nri/nri_donut_scene.cpp,
+    // the scene loaded as Donut's engine loads it (core/nri_donut_scene.ts,
     // core/nri_donut_textures.ts), the constants filled as Donut fills them
     // (core/nri/nri_donut_constants.cpp), through the NRI calls core/nri/nri_interop.d.ts binds.
 
@@ -140,7 +141,7 @@ namespace VariableShadingNri {
         private unsupportedReason: string = "";
 
         // The scene and its draws.
-        private scene: NriDonutScene | null = null;
+        private scene: DonutScene | null = null;
         private vertexBuffer: NriBuffer | null = null;
         private vertexBufferView: NriDescriptor | null = null;
         private instanceBuffer: NriBuffer | null = null;
@@ -336,18 +337,18 @@ namespace VariableShadingNri {
         // The scene, as Donut's engine loads it, its textures, the materials' constants; the draws
         // InstancedOpaqueDrawStrategy makes of it (opaque and alpha-tested materials), by material.
         loadScene(device: NriDevice, folder: string) {
-            const scene = NriDonutScene.load(this.scenePath);
+            const scene = DonutScene.load(this.scenePath);
             this.scene = scene;
             if (!scene) {
                 console.log(`Cannot load the scene ${this.scenePath}`);
                 return false;
             }
-            const vertexBuffer = device.createDonutSceneBuffer(this.queue, scene, 0);
-            const instanceBuffer = device.createDonutSceneBuffer(this.queue, scene, 2);
+            const vertexBuffer = scene.createBuffer(device, this.queue, 0);
+            const instanceBuffer = scene.createBuffer(device, this.queue, 2);
             this.vertexBuffer = vertexBuffer;
             this.instanceBuffer = instanceBuffer;
-            this.indexBuffer = device.createDonutSceneBuffer(this.queue, scene, 5);
-            this.materialBuffer = device.createDonutSceneMaterialBuffer(scene);
+            this.indexBuffer = scene.createBuffer(device, this.queue, 5);
+            this.materialBuffer = scene.createMaterialBuffer(device);
             if (!vertexBuffer || !instanceBuffer || !this.indexBuffer || !this.materialBuffer) {
                 console.log("Cannot create the scene's buffers");
                 return false;
@@ -367,7 +368,7 @@ namespace VariableShadingNri {
                 if (domain != DOMAIN_OPAQUE && domain != DOMAIN_ALPHA_TESTED) {
                     continue;
                 }
-                const doubleSided = scene.getMaterialDoubleSided(drawnMaterial) != 0;
+                const doubleSided = scene.isMaterialDoubleSided(drawnMaterial);
                 for (let instance = 0; instance < instanceCount; instance++) {
                     const geometryCount = scene.getInstanceGeometryCount(instance);
                     for (let geometry = 0; geometry < geometryCount; geometry++) {
@@ -1228,10 +1229,6 @@ namespace VariableShadingNri {
                 this.frames.destroy();
                 this.swapChain.destroy();
                 device.destroy();
-            }
-            const scene = this.scene;
-            if (scene) {
-                scene.destroy();
             }
             this.sample.destroy();
         }

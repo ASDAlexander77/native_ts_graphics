@@ -912,7 +912,7 @@ namespace
 }
 
 // A path relative to this library's folder (where the shaders and media are) as a full path: for
-// nri_donut_scene.cpp's files.
+// nri_gltf.cpp's files.
 std::string NriLibraryPath(const char* path)
 {
     return LibraryDirectory() + path;
@@ -5175,6 +5175,14 @@ extern "C"
     NRI_INTEROP_API int Nri_GetFileSize(const std::vector<uint8_t>* file)
     {
         return (int)file->size();
+    }
+
+    // The bytes of a file Nri_LoadFile read as text; valid until the next call.
+    NRI_INTEROP_API const char* Nri_GetFileText(const std::vector<uint8_t>* file)
+    {
+        static std::string text;
+        text.assign(file->begin(), file->end());
+        return text.c_str();
     }
 
     // count bytes of a file Nri_LoadFile read, from offset, one per int at dst (0 past its end), as

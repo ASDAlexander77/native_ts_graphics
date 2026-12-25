@@ -10,7 +10,7 @@
 
 import { GltfFile } from "./gltf_file";
 import { TextureLevels, TextureSource, decodeTexture } from "./gltf_textures";
-import { JsonTree } from "./json_tree";
+import { JsonTree } from "../../core/json_tree";
 import { ExpressionTrack, Expressions } from "./gltf_expressions";
 
 // The C library's, in single precision.

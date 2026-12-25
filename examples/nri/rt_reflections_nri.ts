@@ -3,16 +3,17 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { perspProjD3DStyleReverse } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
+import { DonutScene, DonutSceneAccelStructs } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriDonutScene, NriDonutSceneAccelStructs, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture } from "../../core/nri";
 
 namespace RtReflectionsNri {
     // rt_reflections, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
     // and NVRHI: rt_reflections.hlsl as shaders/rt_reflections_nri.hlsl rewrites it (NRI has no local
     // root signatures: the reflection closest-hit shader finds the hit geometry's resources in the
     // scene's buffers and texture array itself), Donut's G-buffer fill and blit shaders (as Donut
-    // compiles them), the scene loaded as Donut's engine loads it (core/nri/nri_donut_scene.cpp,
+    // compiles them), the scene loaded as Donut's engine loads it (core/nri_donut_scene.ts,
     // core/nri_donut_textures.ts) with its acceleration structures as Donut builds them, the constants
     // filled as Donut fills them (core/nri/nri_donut_constants.cpp), through the NRI calls
     // core/nri/nri_interop.d.ts binds. This example creates everything it runs, and does the rendering.
@@ -142,7 +143,7 @@ namespace RtReflectionsNri {
         scenePath: string = DEFAULT_SCENE;
 
         // The scene, its draws and its acceleration structures.
-        private scene: NriDonutScene | null = null;
+        private scene: DonutScene | null = null;
         private vertexBuffer: NriBuffer | null = null;
         private vertexBufferView: NriDescriptor | null = null;
         private instanceBuffer: NriBuffer | null = null;
@@ -153,7 +154,7 @@ namespace RtReflectionsNri {
         private materialSets: NriDescriptorSet[] = [];
         private textures: DonutSceneTextures = new DonutSceneTextures();
         private drawItems: DrawItem[] = [];
-        private accelStructs: NriDonutSceneAccelStructs | null = null;
+        private accelStructs: DonutSceneAccelStructs | null = null;
         private topLevelASView: NriDescriptor | null = null;
         // What the reflection closest-hit shader reads: the GeometryData and MaterialConstants (t6, t7),
         // the indices (t8: the ByteAddressBuffer's 4-byte elements), texture coordinates (t9, floats)
@@ -298,18 +299,18 @@ namespace RtReflectionsNri {
         // InstancedOpaqueDrawStrategy makes of it (opaque and alpha-tested materials), by material;
         // its acceleration structures, as Donut's buildSceneAccelStructs builds them.
         loadScene(device: NriDevice, folder: string) {
-            const scene = NriDonutScene.load(this.scenePath);
+            const scene = DonutScene.load(this.scenePath);
             this.scene = scene;
             if (!scene) {
                 console.log(`Cannot load the scene ${this.scenePath}`);
                 return false;
             }
-            const vertexBuffer = device.createDonutSceneBuffer(this.queue, scene, 0);
-            const instanceBuffer = device.createDonutSceneBuffer(this.queue, scene, 2);
+            const vertexBuffer = scene.createBuffer(device, this.queue, 0);
+            const instanceBuffer = scene.createBuffer(device, this.queue, 2);
             this.vertexBuffer = vertexBuffer;
             this.instanceBuffer = instanceBuffer;
-            this.indexBuffer = device.createDonutSceneBuffer(this.queue, scene, 5);
-            this.materialBuffer = device.createDonutSceneMaterialBuffer(scene);
+            this.indexBuffer = scene.createBuffer(device, this.queue, 5);
+            this.materialBuffer = scene.createMaterialBuffer(device);
             if (!vertexBuffer || !instanceBuffer || !this.indexBuffer || !this.materialBuffer) {
                 console.log("Cannot create the scene's buffers");
                 return false;
@@ -329,7 +330,7 @@ namespace RtReflectionsNri {
                 if (domain != DOMAIN_OPAQUE && domain != DOMAIN_ALPHA_TESTED) {
                     continue;
                 }
-                const doubleSided = scene.getMaterialDoubleSided(drawnMaterial) != 0;
+                const doubleSided = scene.isMaterialDoubleSided(drawnMaterial);
                 for (let instance = 0; instance < instanceCount; instance++) {
                     const geometryCount = scene.getInstanceGeometryCount(instance);
                     for (let geometry = 0; geometry < geometryCount; geometry++) {
@@ -352,19 +353,19 @@ namespace RtReflectionsNri {
 
             // As buildSceneAccelStructsWithHitGroupStride builds them: each instance's hit groups at its
             // mesh's first geometry index times the stride (and that index its instance ID).
-            const accelStructs = device.buildDonutSceneAccelStructsWithHitGroupStride(this.queue, scene, HIT_GROUPS_PER_GEOMETRY);
+            const accelStructs = scene.buildAccelStructs(device, this.queue, HIT_GROUPS_PER_GEOMETRY);
             this.accelStructs = accelStructs;
             if (!accelStructs) {
                 console.log("Cannot build the scene's acceleration structures");
                 return false;
             }
-            this.topLevelASView = accelStructs.getTopLevelAS().getTopLevelAccelerationStructure().createDescriptor();
+            this.topLevelASView = accelStructs.createView();
 
-            const geometryBuffer = device.createDonutSceneBuffer(this.queue, scene, 3);
-            const materialConstantsBuffer = device.createDonutSceneBuffer(this.queue, scene, 4);
+            const geometryBuffer = scene.createBuffer(device, this.queue, 3);
+            const materialConstantsBuffer = scene.createBuffer(device, this.queue, 4);
             // (The typed views' buffers have no structure stride: on Vulkan, texel buffers.)
-            const sceneIndexBuffer = device.createDonutSceneBuffer(this.queue, scene, 8);
-            const sceneVertexBuffer = device.createDonutSceneBuffer(this.queue, scene, 7);
+            const sceneIndexBuffer = scene.createBuffer(device, this.queue, 8);
+            const sceneVertexBuffer = scene.createBuffer(device, this.queue, 7);
             this.geometryBuffer = geometryBuffer;
             this.materialConstantsBuffer = materialConstantsBuffer;
             this.sceneIndexBuffer = sceneIndexBuffer;
@@ -997,10 +998,6 @@ namespace RtReflectionsNri {
                 this.frames.destroy();
                 this.swapChain.destroy();
                 device.destroy();
-            }
-            const scene = this.scene;
-            if (scene) {
-                scene.destroy();
             }
             this.sample.destroy();
         }
