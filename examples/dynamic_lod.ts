@@ -1,7 +1,7 @@
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
-import { MeshletModel } from "../core/meshlet_model";
+import { MeshletModel, MeshletModelData } from "../core/meshlet_model";
 import {
     matrixInverse, matrixMultiply, matrixPerspectiveFovRH, matrixTranslation, matrixTranspose,
     planeNormalize, row, vadd, vsub, XM_PI,
@@ -379,15 +379,13 @@ namespace DynamicLod {
                     console.log(`Cannot load ${path} (the sample's model: build with DIRECTX_GRAPHICS_SAMPLES_DIR set)`);
                     return false;
                 }
-                const loaded = MeshletModel.load(binaryFile.getData(), binaryFile.getSize());
+                const model = MeshletModel.load(binaryFile.getData(), binaryFile.getSize());
                 this.app.releaseObject(binaryFile.handle);
-                if (loaded.isNull()) {
+                if (!model) {
                     return false;
                 }
-                const model = loaded;
                 if (model.getVertexBufferStride(0, 0) != VERTEX_STRIDE) {
                     console.log(`${path}: vertices of another layout than the mesh shader's`);
-                    model.destroy();
                     return false;
                 }
                 // The finest LOD's bounding sphere spaces the instances.
@@ -425,7 +423,6 @@ namespace DynamicLod {
                 const primitiveCount = model.getDataCount(0, MeshletModelData.PrimitiveIndices);
                 this.lodBuffers.push(this.app.createStaticShaderBuffer(commandList, model.getData(0, MeshletModelData.PrimitiveIndices),
                     primitiveCount * 4, 4, "PrimitiveIndices"));
-                model.destroy();
             }
 
             // Placeholders: a zeroed MeshInfo, raw buffer, meshlet and primitive.

@@ -1,7 +1,7 @@
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
-import { MeshletModel } from "../core/meshlet_model";
+import { MeshletModel, MeshletModelData } from "../core/meshlet_model";
 import {
     dot3, matrixInverse, matrixLookToRH, matrixMultiply, matrixPerspectiveFovRH,
     matrixScaling, matrixTranspose, normalize3, planeNormalize, row, transform3, transformCoord3,
@@ -789,12 +789,11 @@ namespace MeshletCull {
                 console.log(`Cannot load ${path} (the sample's model: build with DIRECTX_GRAPHICS_SAMPLES_DIR set)`);
                 return false;
             }
-            const loaded = MeshletModel.load(binaryFile.getData(), binaryFile.getSize());
+            const model = MeshletModel.load(binaryFile.getData(), binaryFile.getSize());
             this.app.releaseObject(binaryFile.handle);
-            if (loaded.isNull()) {
+            if (!model) {
                 return false;
             }
-            const model = loaded;
 
             const instanceBuffer = this.app.createConstantBuffer(INSTANCE_SIZE, "Instance");
             const obj = new SceneObject(instanceBuffer, OBJECT_FLAGS[index], OBJECT_SCALES[index]);
@@ -891,7 +890,6 @@ namespace MeshletCull {
                 }
                 obj.meshes.push(mesh);
             }
-            model.destroy();
             this.objects.push(obj);
             return ok;
         }

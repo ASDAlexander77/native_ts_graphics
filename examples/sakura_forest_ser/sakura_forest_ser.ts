@@ -476,22 +476,16 @@ namespace SakuraForestSER {
         // sample (out-of-bounds raw buffer reads do on D3D12), which the zeros reproduce; read past
         // the end here, they hung the GPU.
         createObjMesh(commandList: CommandList, model: ObjModel, objectName: string, name: string, minIndexCount: int) {
-            const vertexCount = model.buildMesh(objectName, MODEL_SCALE);
-            if (vertexCount <= 0) {
+            const vertices: f32[] = [];
+            const indexCount = model.buildMesh(objectName, MODEL_SCALE, vertices);
+            if (indexCount <= 0) {
                 console.log(`The OBJ models have no object ${objectName}`);
                 return null;
             }
-            const vertices: f32[] = [];
-            for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                vertices.push(0.0);
-            }
             const indices: int[] = [];
-            const indexCount = model.getMeshIndexCount();
             for (let i = 0; i < indexCount; i++) {
-                indices.push(0);
+                indices.push(i);
             }
-            model.copyMeshVertices(Ref(vertices[0]));
-            model.copyMeshIndices(Ref(indices[0]));
             while (indices.length < minIndexCount) {
                 indices.push(0);
             }
@@ -517,12 +511,11 @@ namespace SakuraForestSER {
             this.meshes.push(cube as Mesh);
 
             // The models: trunk.obj's "tree", leaves.obj's "leaves", bush.obj's "bush".
-            const model = ObjModel.create();
+            const model = new ObjModel();
             for (const objFile of OBJ_FILES) {
                 const file = this.app.loadBinaryFile(MEDIA + objFile);
                 if (file.isNull()) {
                     console.log(`Cannot load ${MEDIA}${objFile}: set DIRECTX_GRAPHICS_SAMPLES_DIR when configuring`);
-                    model.destroy();
                     return false;
                 }
                 model.parse(file.getData(), file.getSize());
@@ -539,15 +532,13 @@ namespace SakuraForestSER {
                 }
                 const mesh = this.createObjMesh(commandList, model, objectNames[i], meshNames[i], minIndexCount);
                 if (!mesh) {
-                    model.destroy();
                     return false;
                 }
                 this.meshes.push(mesh as Mesh);
                 if (i == 0) {
-                    trunkIndexCount = model.getMeshIndexCount();
+                    trunkIndexCount = model.vertexCount(objectNames[i]);
                 }
             }
-            model.destroy();
 
             // The textures, as DirectXTK's WIC loader loads them (the trunk's JPEG is sRGB).
             const trunkTexture = this.app.loadWicTexture(commandList, MEDIA + TRUNK_TEXTURE, "TrunkTexture");

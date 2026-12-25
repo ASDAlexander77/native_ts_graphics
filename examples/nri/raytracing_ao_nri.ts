@@ -324,7 +324,7 @@ namespace RaytracingAoNri {
                 return false;
             }
             const mesh = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
-            if (mesh.isNull()) {
+            if (!mesh) {
                 binaryFile.destroy();
                 return false;
             }
@@ -363,7 +363,6 @@ namespace RaytracingAoNri {
             this.rawIndexBuffer = rawIndexBuffer;
             if (!this.vertexBuffer || !this.indexBuffer || !rawVertexBuffer || !rawIndexBuffer) {
                 console.log(`${file}: cannot create its buffers`);
-                mesh.destroy();
                 binaryFile.destroy();
                 return false;
             }
@@ -433,7 +432,6 @@ namespace RaytracingAoNri {
             const blas = device.buildBlasFromDesc(queue, blasDesc, NriAccelerationStructureFlags.PreferFastTrace);
             blasDesc.destroy();
             this.blas = blas;
-            mesh.destroy();
             binaryFile.destroy();
             if (!blas) {
                 console.log(`${file}: cannot build its bottom level acceleration structure`);

@@ -1,7 +1,7 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
-import { MeshletModel } from "../../core/meshlet_model";
+import { MeshletModel, MeshletModelData } from "../../core/meshlet_model";
 import {
     matrixInverse, matrixMultiply, matrixPerspectiveFovRH, matrixTranslation, matrixTranspose,
     XM_PI,
@@ -12,7 +12,7 @@ import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDevice, NriFile, Nr
 namespace MeshletInstancingNri {
     // meshlet_instancing, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: the same shaders (meshlet_instancing.hlsl's, the D3D12MeshShaders
-    // MeshletInstancing sample's) and model loader (core/meshlet_model.cpp), through the NRI calls
+    // MeshletInstancing sample's) and model loader (core/meshlet_model.ts), through the NRI calls
     // core/nri/nri_interop.d.ts binds, as meshlet_render_nri draws. SimpleCamera's keys are Donut's
     // Key values (GLFW's key codes), which NriSample.isKeyPressed takes.
 
@@ -297,7 +297,7 @@ namespace MeshletInstancingNri {
             }
             const model = MeshletModel.load(file.getData(), file.getSize());
             file.destroy();
-            if (model.isNull()) {
+            if (!model) {
                 return false;
             }
             const sphere: f32[] = [0.0, 0.0, 0.0, 0.0];
@@ -355,7 +355,6 @@ namespace MeshletInstancingNri {
                     mesh.packCounts.push(byVerts < byPrims ? byVerts : byPrims);
                 }
             }
-            model.destroy();
             return ok;
         }
 

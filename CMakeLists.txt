@@ -969,14 +969,11 @@ endif()
 # There is no JIT on Android, so no shared build there either.
 # Under the JIT this one library is all an example gets, so it also holds the C++ modules that only
 # some examples link into their executables (their add_tslang_example sources), with what those
-# need: the OBJ, SDKMESH and meshlet loaders, the PBRT scene, DirectXCollision, Basis Universal's
+# need: the PBRT scene, DirectXCollision, Basis Universal's
 # transcoder, the fast block compressor, the paged images, the PTLAS builds (on D3D12 the JIT gets
 # the pinned Agility SDK, not the preview: Vulkan only), and (Windows) the video player.
 set(JIT_MODULE_SOURCES
-    examples/sakura_forest_ser/obj_model.cpp
     examples/humanoit_viewer/gltf_file.cpp
-    core/sdkmesh.cpp
-    core/meshlet_model.cpp
     core/directx_collision.cpp
     core/basis_transcoder.cpp
     examples/fast_block_compress/fast_block_compress.cpp
@@ -5052,7 +5049,7 @@ endfunction()
 # a sprite per pixel of a quarter-resolution copy of the scene, its size the circle of confusion,
 # expanded by a geometry shader into near and far layers of three resolutions (viewports of one
 # target, SV_ViewportArrayIndex), recombined with the in-focus scene. The scene is the sample's
-# SDKMESH models (core/sdkmesh.cpp) from XBOX_ATG_SAMPLES_DIR; the text's font is
+# SDKMESH models (core/sdk_mesh.ts) from XBOX_ATG_SAMPLES_DIR; the text's font is
 # DONUT_SAMPLES_MEDIA_DIR's.
 donut_compile_shaders_all_platforms(
     TARGET bokeh_shaders
@@ -5064,7 +5061,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/bokeh_scene.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/bokeh
 )
-add_tslang_example(bokeh core/matrix.ts core/text_format.ts core/sdk_mesh.ts core/sdkmesh.cpp MEDIA fonts bokeh)
+add_tslang_example(bokeh core/matrix.ts core/text_format.ts core/sdk_mesh.ts core/model_bytes.ts MEDIA fonts bokeh)
 add_tslang_example_test(bokeh)
 add_atg_media(bokeh bokeh
     Media/Meshes/MicroscopeCity/scanner.sdkmesh
@@ -5076,10 +5073,10 @@ add_atg_media(bokeh bokeh
     XDKSamples/Graphics/Bokeh12/Assets/irishexa32.dds)
 
 # bokeh with NRI and NRIFramework instead of Donut: its shaders (the geometry shader's two
-# permutations), the sample's SDKMESH models (the reader is in nri_interop) and iris texture, the
+# permutations), the sample's SDKMESH models (core/sdk_mesh.ts) and iris texture, the
 # font. No D3D11: NRI's D3D11 backend has no structured buffers of 4-byte structures (the energy
 # shader's scratch memory), so the tests are D3D12's and Vulkan's.
-add_tslang_nri_example(bokeh_nri SHADERS bokeh_shaders core/matrix.ts core/text_format.ts core/sdk_mesh.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_nri_example(bokeh_nri SHADERS bokeh_shaders core/matrix.ts core/text_format.ts core/sdk_mesh.ts core/model_bytes.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(bokeh_nri)
 add_tslang_example_test(bokeh_nri SUFFIX slow ARGS -slow)
 if (TARGET bokeh_media AND TARGET bokeh_nri)
@@ -5090,7 +5087,7 @@ endif()
 # occlusion by ray tracing (DXR: primary rays, then a hemisphere of AO rays at each hit) beside
 # MiniEngine's screen-space AO (a G-buffer, depth and normals downsampled and deinterleaved,
 # SSAO at four resolutions, blurred and upsampled), split screen or one at a time, on the
-# sample's SDKMESH dragon and maze (core/sdkmesh.cpp) from XBOX_ATG_SAMPLES_DIR; the text's font is
+# sample's SDKMESH dragon and maze (core/sdk_mesh.ts) from XBOX_ATG_SAMPLES_DIR; the text's font is
 # DONUT_SAMPLES_MEDIA_DIR's. Ray tracing needs D3D12 or Vulkan, so no DXBC.
 donut_compile_shaders(
     TARGET raytracing_ao_shaders
@@ -5108,7 +5105,7 @@ donut_compile_shaders(
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/raytracing_ao/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/raytracing_ao/spirv
 )
-add_tslang_example(raytracing_ao core/matrix.ts core/text_format.ts core/sdk_mesh.ts core/sdkmesh.cpp MEDIA fonts raytracing_ao)
+add_tslang_example(raytracing_ao core/matrix.ts core/text_format.ts core/sdk_mesh.ts core/model_bytes.ts MEDIA fonts raytracing_ao)
 add_tslang_example_test(raytracing_ao)
 add_atg_media(raytracing_ao raytracing_ao
     Media/Meshes/Dragon/Dragon.sdkmesh
@@ -5117,9 +5114,9 @@ add_atg_media(raytracing_ao raytracing_ao
 
 # raytracing_ao with NRI and NRIFramework instead of Donut: raytracing_ao's shaders (D3D12 and Vulkan:
 # ray tracing; their storage textures' Vulkan formats declared for NRIFramework's validation), the
-# sample's SDKMESH models (the reader is in nri_interop) and texture (raytracing_ao_media), Donut's
+# sample's SDKMESH models (core/sdk_mesh.ts) and texture (raytracing_ao_media), Donut's
 # blit shaders (donut_shaders), its HUD drawn by NRIFramework's ImGui.
-add_tslang_nri_example(raytracing_ao_nri SHADERS raytracing_ao_shaders core/matrix.ts core/text_format.ts core/sdk_mesh.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_nri_example(raytracing_ao_nri SHADERS raytracing_ao_shaders core/matrix.ts core/text_format.ts core/sdk_mesh.ts core/model_bytes.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(raytracing_ao_nri)
 if (TARGET raytracing_ao_media AND TARGET raytracing_ao_nri)
     add_dependencies(raytracing_ao_nri raytracing_ao_media)
@@ -5130,7 +5127,7 @@ endif()
 
 # Port of the Xbox ATG SimplePBR12_UWP sample (UWPSamples/Graphics/SimplePBR12_UWP): physically based
 # rendering (ATGTK's PBREffect: Disney-style, image based lighting from radiance and irradiance cube
-# maps) of a toy robot, blocks and a floor (SDKMESH, core/sdkmesh.cpp) with albedo, normal and
+# maps) of a toy robot, blocks and a floor (SDKMESH, core/sdk_mesh.ts) with albedo, normal and
 # roughness / metallic / ambient occlusion textures, under a sky box, into an HDR scene tone mapped
 # (ACES filmic) or sent as HDR10 when the display is in HDR mode; an orbit camera on the mouse and
 # keys. Its assets are XBOX_ATG_SAMPLES_DIR's, the text's font DONUT_SAMPLES_MEDIA_DIR's.
@@ -5144,7 +5141,7 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/simple_pbr_tonemap.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/simple_pbr
 )
-add_tslang_example(simple_pbr core/matrix.ts core/sdk_mesh.ts core/sdkmesh.cpp MEDIA fonts simple_pbr)
+add_tslang_example(simple_pbr core/matrix.ts core/sdk_mesh.ts core/model_bytes.ts MEDIA fonts simple_pbr)
 add_tslang_example_test(simple_pbr)
 add_atg_media(simple_pbr simple_pbr
     Media/PBR/ToyRobot/Floor/Floor.sdkmesh
@@ -5163,9 +5160,9 @@ add_atg_media(simple_pbr simple_pbr
     Media/HDR/Stonewall_Ref_irradiance.dds)
 
 # simple_pbr with NRI and NRIFramework instead of Donut: simple_pbr's shaders, its SDKMESH reader
-# (core/sdkmesh.cpp, compiled into nri_interop) and XBOX_ATG_SAMPLES_DIR's models and textures
+# (core/sdk_mesh.ts) and XBOX_ATG_SAMPLES_DIR's models and textures
 # (simple_pbr_media).
-add_tslang_nri_example(simple_pbr_nri SHADERS simple_pbr_shaders core/matrix.ts core/sdk_mesh.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_nri_example(simple_pbr_nri SHADERS simple_pbr_shaders core/matrix.ts core/sdk_mesh.ts core/model_bytes.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(simple_pbr_nri)
 if (TARGET simple_pbr_media AND TARGET simple_pbr_nri)
     add_dependencies(simple_pbr_nri simple_pbr_media)
@@ -5212,7 +5209,7 @@ add_tslang_example_test(simple_bezier_nri)
 # Port of the Xbox ATG MouseCursor UWP sample (UWPSamples/System/MouseCursor): a menu picked with the
 # absolute mouse cursor, a first-person room turned by the captured mouse's relative motion, and a
 # real-time strategy map with a cursor of the sample's own that scrolls it at the window's edges.
-# Its SDKMESH models (core/sdkmesh.cpp) and menu images are XBOX_ATG_SAMPLES_DIR's, the text's font
+# Its SDKMESH models (core/sdk_mesh.ts) and menu images are XBOX_ATG_SAMPLES_DIR's, the text's font
 # DONUT_SAMPLES_MEDIA_DIR's.
 donut_compile_shaders_all_platforms(
     TARGET mouse_cursor_shaders
@@ -5221,7 +5218,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/mouse_cursor.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/mouse_cursor
 )
-add_tslang_example(mouse_cursor core/matrix.ts core/sdk_mesh.ts core/sdkmesh.cpp MEDIA fonts mouse_cursor)
+add_tslang_example(mouse_cursor core/matrix.ts core/sdk_mesh.ts core/model_bytes.ts MEDIA fonts mouse_cursor)
 add_tslang_example_test(mouse_cursor)
 add_atg_media(mouse_cursor mouse_cursor
     Media/Meshes/FPSRoom/FPSRoom.sdkmesh
@@ -5243,7 +5240,7 @@ add_atg_media(mouse_cursor mouse_cursor
 
 # mouse_cursor with NRI and NRIFramework instead of Donut: its shaders, the sample's SDKMESH models
 # (the reader is in nri_interop) and menu images, the font; the mouse and keys polled each frame.
-add_tslang_nri_example(mouse_cursor_nri SHADERS mouse_cursor_shaders core/matrix.ts core/sdk_mesh.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_nri_example(mouse_cursor_nri SHADERS mouse_cursor_shaders core/matrix.ts core/sdk_mesh.ts core/model_bytes.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(mouse_cursor_nri)
 if (TARGET mouse_cursor_media AND TARGET mouse_cursor_nri)
     add_dependencies(mouse_cursor_nri mouse_cursor_media)
@@ -5542,7 +5539,7 @@ endforeach()
 
 # Port of DirectX-Graphics-Samples' D3D12MeshShaders MeshletRender: the Stanford dragon drawn by a
 # mesh shader alone (a group per meshlet, no vertex or index buffers bound), each meshlet in a color
-# of its own. Its model is the sample's meshlet file (core/meshlet_model.cpp reads it), from
+# of its own. Its model is the sample's meshlet file (core/meshlet_model.ts reads it), from
 # DIRECTX_GRAPHICS_SAMPLES_DIR. Mesh shaders need D3D12 or Vulkan, so no DXBC.
 donut_compile_shaders(
     TARGET meshlet_render_shaders
@@ -5553,11 +5550,11 @@ donut_compile_shaders(
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/meshlet_render/spirv
     SHADERMAKE_OPTIONS_SPIRV "--spirvExt SPV_EXT_mesh_shader"
 )
-add_tslang_example(meshlet_render core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/meshlet_model.cpp MEDIA meshlet_render)
+add_tslang_example(meshlet_render core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/model_bytes.ts MEDIA meshlet_render)
 add_dxgs_media(meshlet_render meshlet_render Samples/Desktop/D3D12MeshShaders/src/Assets/Dragon_LOD0.bin)
 add_tslang_example_test(meshlet_render)
 # meshlet_render with NRI and NRIFramework instead of Donut: meshlet_render's shaders and model.
-add_tslang_nri_example(meshlet_render_nri SHADERS meshlet_render_shaders core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/meshlet_model.cpp core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_nri_example(meshlet_render_nri SHADERS meshlet_render_shaders core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/model_bytes.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(meshlet_render_nri)
 if (TARGET meshlet_render_media AND TARGET meshlet_render_nri)
     add_dependencies(meshlet_render_nri meshlet_render_media)
@@ -5567,7 +5564,7 @@ endif()
 # dragon's meshlets against a second camera's frustum and by their normal cones; that camera's
 # frustum and model are drawn, the meshlet under the mouse highlighted (a ray cast on the CPU) and,
 # selected with Tab, its bounding sphere and normal cone drawn by mesh shaders. Its models are the
-# sample's (core/meshlet_model.cpp), from DIRECTX_GRAPHICS_SAMPLES_DIR. Mesh shaders need D3D12 or
+# sample's (core/meshlet_model.ts), from DIRECTX_GRAPHICS_SAMPLES_DIR. Mesh shaders need D3D12 or
 # Vulkan, so no DXBC.
 donut_compile_shaders(
     TARGET meshlet_cull_shaders
@@ -5580,13 +5577,13 @@ donut_compile_shaders(
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/meshlet_cull/spirv
     SHADERMAKE_OPTIONS_SPIRV "--spirvExt SPV_EXT_mesh_shader"
 )
-add_tslang_example(meshlet_cull core/directx_math.ts core/meshlet_model.ts core/meshlet_model.cpp MEDIA meshlet_cull)
+add_tslang_example(meshlet_cull core/directx_math.ts core/meshlet_model.ts core/model_bytes.ts MEDIA meshlet_cull)
 add_dxgs_media(meshlet_cull meshlet_cull
     Samples/Desktop/D3D12MeshShaders/src/Assets/Dragon_LOD0.bin
     Samples/Desktop/D3D12MeshShaders/src/Assets/Camera.bin)
 add_tslang_example_test(meshlet_cull)
 # meshlet_cull with NRI and NRIFramework instead of Donut: meshlet_cull's shaders and models.
-add_tslang_nri_example(meshlet_cull_nri SHADERS meshlet_cull_shaders core/directx_math.ts core/meshlet_model.ts core/meshlet_model.cpp core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_nri_example(meshlet_cull_nri SHADERS meshlet_cull_shaders core/directx_math.ts core/meshlet_model.ts core/model_bytes.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(meshlet_cull_nri)
 if (TARGET meshlet_cull_media AND TARGET meshlet_cull_nri)
     add_dependencies(meshlet_cull_nri meshlet_cull_media)
@@ -5595,7 +5592,7 @@ endif()
 # Port of DirectX-Graphics-Samples' D3D12MeshShaders MeshletInstancing: a cube of toy robots drawn by a
 # mesh shader alone, a group per meshlet and instance, several instances of each subset's last meshlet
 # packed into one group, in batches of at most 65536 groups. Its model is the sample's
-# (core/meshlet_model.cpp), from DIRECTX_GRAPHICS_SAMPLES_DIR. Mesh shaders need D3D12 or Vulkan, so
+# (core/meshlet_model.ts), from DIRECTX_GRAPHICS_SAMPLES_DIR. Mesh shaders need D3D12 or Vulkan, so
 # no DXBC.
 donut_compile_shaders(
     TARGET meshlet_instancing_shaders
@@ -5606,11 +5603,11 @@ donut_compile_shaders(
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/meshlet_instancing/spirv
     SHADERMAKE_OPTIONS_SPIRV "--spirvExt SPV_EXT_mesh_shader"
 )
-add_tslang_example(meshlet_instancing core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/meshlet_model.cpp MEDIA meshlet_instancing)
+add_tslang_example(meshlet_instancing core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/model_bytes.ts MEDIA meshlet_instancing)
 add_dxgs_media(meshlet_instancing meshlet_instancing Samples/Desktop/D3D12MeshShaders/src/Assets/ToyRobot.bin)
 add_tslang_example_test(meshlet_instancing)
 # meshlet_instancing with NRI and NRIFramework instead of Donut: meshlet_instancing's shaders and model.
-add_tslang_nri_example(meshlet_instancing_nri SHADERS meshlet_instancing_shaders core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/meshlet_model.cpp core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_nri_example(meshlet_instancing_nri SHADERS meshlet_instancing_shaders core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/model_bytes.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(meshlet_instancing_nri)
 if (TARGET meshlet_instancing_media AND TARGET meshlet_instancing_nri)
     add_dependencies(meshlet_instancing_nri meshlet_instancing_media)
@@ -5619,7 +5616,7 @@ endif()
 # Port of DirectX-Graphics-Samples' D3D12MeshShaders DynamicLOD: a cube of dragons, an amplification
 # shader thread per dragon culling it and picking one of six levels of detail by its size on screen,
 # then mesh shader groups reading that LOD's meshlets from arrays of buffers. Its models are the
-# sample's (core/meshlet_model.cpp), from DIRECTX_GRAPHICS_SAMPLES_DIR. Mesh shaders need D3D12 or
+# sample's (core/meshlet_model.ts), from DIRECTX_GRAPHICS_SAMPLES_DIR. Mesh shaders need D3D12 or
 # Vulkan, so no DXBC.
 donut_compile_shaders(
     TARGET dynamic_lod_shaders
@@ -5630,7 +5627,7 @@ donut_compile_shaders(
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/dynamic_lod/spirv
     SHADERMAKE_OPTIONS_SPIRV "--spirvExt SPV_EXT_mesh_shader"
 )
-add_tslang_example(dynamic_lod core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/meshlet_model.cpp MEDIA dynamic_lod)
+add_tslang_example(dynamic_lod core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/model_bytes.ts MEDIA dynamic_lod)
 set(dynamic_lod_media)
 foreach(level RANGE 0 5)
     list(APPEND dynamic_lod_media "Samples/Desktop/D3D12MeshShaders/src/Assets/Dragon_LOD${level}.bin")
@@ -5638,7 +5635,7 @@ endforeach()
 add_dxgs_media(dynamic_lod dynamic_lod ${dynamic_lod_media})
 add_tslang_example_test(dynamic_lod)
 # dynamic_lod with NRI and NRIFramework instead of Donut: dynamic_lod's shaders and models.
-add_tslang_nri_example(dynamic_lod_nri SHADERS dynamic_lod_shaders core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/meshlet_model.cpp core/nri_frame_ring.ts core/nri_swap_chain.ts)
+add_tslang_nri_example(dynamic_lod_nri SHADERS dynamic_lod_shaders core/simple_camera.ts core/directx_math.ts core/meshlet_model.ts core/model_bytes.ts core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(dynamic_lod_nri)
 if (TARGET dynamic_lod_media AND TARGET dynamic_lod_nri)
     add_dependencies(dynamic_lod_nri dynamic_lod_media)
@@ -5923,7 +5920,7 @@ endif()
 # traced into hit objects and reordered (MaybeReorderThread) by the hit, a reflection hint, or both.
 # D3D12 only (shader model 6.9 hit objects, the Agility SDK runtime); the state object comes from
 # the DXIL library's subobjects (the sample builds them in C++), its OBJ models load with the
-# sample's loader (examples/sakura_forest_ser/obj_model.cpp). Its models and textures come from DIRECTX_GRAPHICS_SAMPLES_DIR,
+# sample's loader (examples/sakura_forest_ser/obj_model.ts). Its models and textures come from DIRECTX_GRAPHICS_SAMPLES_DIR,
 # a checkout from August 2025 or later (the sample is newer than some). The tests fix the
 # random forest's seeds and run each sort mode.
 if (NVRHI_WITH_DX12)
@@ -5937,7 +5934,7 @@ if (NVRHI_WITH_DX12)
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/sakura_forest_ser/dxil
         SHADER_MODEL 6_9
     )
-    add_tslang_example(sakura_forest_ser core/directx_math.ts examples/sakura_forest_ser/obj_model.ts examples/sakura_forest_ser/obj_model.cpp core/d3d12_agility_sdk.cpp
+    add_tslang_example(sakura_forest_ser core/directx_math.ts examples/sakura_forest_ser/obj_model.ts core/model_bytes.ts core/d3d12_agility_sdk.cpp
         MEDIA fonts)
     set(sakura_dir "Samples/Desktop/D3D12Raytracing/src/D3D12RaytracingSakuraForestSER")
     if (DIRECTX_GRAPHICS_SAMPLES_DIR AND NOT EXISTS "${DIRECTX_GRAPHICS_SAMPLES_DIR}/${sakura_dir}")

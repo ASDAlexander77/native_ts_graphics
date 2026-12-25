@@ -134,7 +134,7 @@ namespace Bokeh {
 
     // --- Models -----------------------------------------------------------------------------
 
-    // A SDKMESH model as DirectXTK's Model::CreateFromSDKMESH makes it (core/sdkmesh.cpp parses the
+    // A SDKMESH model as DirectXTK's Model::CreateFromSDKMESH makes it (core/sdk_mesh.ts parses the
     // file): its vertex and index buffers, its mesh parts (one per subset, drawn with their mesh's
     // buffers), and its materials' diffuse colors and textures.
     class Model {
@@ -175,12 +175,11 @@ namespace Bokeh {
             if (binaryFile.isNull()) {
                 return false;
             }
-            const loaded = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
-            if (loaded.isNull()) {
+            const mesh = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
+            if (!mesh) {
                 app.releaseObject(binaryFile.handle);
                 return false;
             }
-            const mesh = loaded;
 
             // The sample's models are position, normal and texture coordinates (DirectXTK's
             // VertexPositionNormalTexture layout), which bokeh_scene.hlsl reads.
@@ -251,7 +250,6 @@ namespace Bokeh {
                 }
             }
 
-            mesh.destroy();
             app.releaseObject(binaryFile.handle);
             return ok;
         }

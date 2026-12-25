@@ -233,12 +233,11 @@ namespace RaytracingAo {
             if (binaryFile.isNull()) {
                 return false;
             }
-            const loaded = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
-            if (loaded.isNull()) {
+            const mesh = SdkMesh.load(binaryFile.getData(), binaryFile.getSize());
+            if (!mesh) {
                 app.releaseObject(binaryFile.handle);
                 return false;
             }
-            const mesh = loaded;
 
             // Mesh::Mesh's checks.
             let ok = true;
@@ -332,7 +331,6 @@ namespace RaytracingAo {
                 ok = false;
             }
 
-            mesh.destroy();
             app.releaseObject(binaryFile.handle);
             return ok;
         }

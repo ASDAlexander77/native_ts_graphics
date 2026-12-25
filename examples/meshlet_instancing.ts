@@ -1,7 +1,7 @@
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
-import { MeshletModel } from "../core/meshlet_model";
+import { MeshletModel, MeshletModelData } from "../core/meshlet_model";
 import {
     matrixInverse, matrixMultiply, matrixPerspectiveFovRH, matrixTranslation, matrixTranspose,
     XM_PI,
@@ -335,12 +335,11 @@ namespace MeshletInstancing {
                 console.log(`Cannot load ${MESH_FILE} (the sample's model: build with DIRECTX_GRAPHICS_SAMPLES_DIR set)`);
                 return false;
             }
-            const loaded = MeshletModel.load(binaryFile.getData(), binaryFile.getSize());
+            const model = MeshletModel.load(binaryFile.getData(), binaryFile.getSize());
             this.app.releaseObject(binaryFile.handle);
-            if (loaded.isNull()) {
+            if (!model) {
                 return false;
             }
-            const model = loaded;
             const sphere: f32[] = [0.0, 0.0, 0.0, 0.0];
             model.copyBoundingSphere(-1, Ref(sphere[0]));
             this.radius = sphere[3];
@@ -398,7 +397,6 @@ namespace MeshletInstancing {
             commandList.close();
             this.app.executeCommandList(commandList);
             this.app.releaseResource(commandList.handle);
-            model.destroy();
             return ok;
         }
     }
