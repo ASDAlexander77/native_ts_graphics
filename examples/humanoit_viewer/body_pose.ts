@@ -197,7 +197,7 @@ export class BodyPose {
         return [up[0], up[1], up[2], -(up[0] * ankle[0] + up[1] * ankle[1] + up[2] * ankle[2])];
     }
 
-    // How far over the ankle the lowest point of its sole then is (GltfCharacter.getSoleHeight).
+    // How far over the ankle the lowest point of its sole then is (SolePoints).
     setSeatedSole(side: int, height: number) {
         this.seatedSoles[side] = height;
     }

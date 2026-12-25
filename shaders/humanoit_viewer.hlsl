@@ -285,7 +285,7 @@ PSOutput Shade(PSInput input, bool front)
         n = surface.diffuseNormal;
     }
 
-    // What little light gets into the nostrils and other hollows is red (gltf_character.cpp's MeasureVisibility).
+    // What little light gets into the nostrils and other hollows is red (skin_measures.ts).
     float hollow = materialClass == CLASS_SKIN ? saturate((input.color.a - 0.28) / 0.44) : 1;
     Paint paint = (Paint)0;
     float3 painted = color;

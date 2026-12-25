@@ -30,6 +30,12 @@ export class GltfCharacter {
         return new GltfCharacter(Donut_LoadGltfCharacter(path));
     }
 
+    // Waits for the textures, which are decoded on other threads: once, before anything asks for them. False (after logging why)
+    // if one of them can't be.
+    finishTextures(): boolean {
+        return Donut_FinishGltfCharacterTextures(this.handle);
+    }
+
     destroy(): void {
         Donut_DestroyGltfCharacter(this.handle);
     }
@@ -69,9 +75,10 @@ export class GltfCharacter {
         return Donut_AddGltfCharacterIndices(this.handle, indices, count);
     }
 
-    // Before the uploads: has count vertices from first on have the shade of copyVertices, 4 floats each.
-    setVertexShades(first: int, count: int, shades: Ref<f32>): void {
-        Donut_SetGltfCharacterVertexShades(this.handle, first, count, shades);
+    // Before the uploads: sets size of copyVertices' 25 floats, from part on and all of one attribute, of count vertices from
+    // first on.
+    setVertexValues(first: int, count: int, part: int, size: int, values: Ref<f32>): void {
+        Donut_SetGltfCharacterVertexValues(this.handle, first, count, part, size, values);
     }
 
     // Before the uploads: adds a material, its values as copyMaterial has them, or a draw with another one's node and skin, its
@@ -147,19 +154,6 @@ export class GltfCharacter {
     // Whether the build has the shader that lights the hair with RTXCR's formula (HUMANOIT_RTXCR_DIR in CMakeLists.txt).
     static hasRtxcrHair(): boolean {
         return Donut_HasRtxcrHair() != 0;
-    }
-
-    // How far the body and its clothes, without head and arms, are out from an upright axis: 96 longitudes, from behind to
-    // the character's right, front and left, by 80 heights from 0.8 to 1.56, a float each (0: nothing there); then the
-    // axis' x and z. The skins' matrices follow each other in palette.
-    copyTorso(palette: Ref<f32>, dst: Ref<f32>): void {
-        Donut_CopyGltfCharacterTorso(this.handle, palette, dst);
-    }
-
-    // The least of a plane's values (x, y, z and an offset, 4 floats) over the soles of the left (0) or right (1) foot and what it
-    // wears, skinned by palette, where the skins' matrices follow each other; 0 if there are none.
-    getSoleHeight(palette: Ref<f32>, side: int, plane: Ref<f32>): number {
-        return Donut_GetGltfCharacterSoleHeight(this.handle, palette, side, plane);
     }
 
     // Materials, one more than the file's: the last is for primitives without one. 38 floats into factors

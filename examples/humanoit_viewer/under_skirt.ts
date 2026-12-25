@@ -8,12 +8,9 @@
 
 import { GltfCharacter } from "./gltf_character";
 import {
-    COLOR, CharacterMesh, FLOATS, NORMAL, PlaceTable, SHADE, TEX_COORD, THICKNESS, WEIGHTS, bodyPart
+    COLOR, CharacterMesh, FLOATS, NORMAL, PlaceTable, SHADE, SOLID, TEX_COORD, THICKNESS, WEIGHTS, bodyPart
 } from "./character_mesh";
 import { SkirtCloth } from "./skirt_cloth";
-
-// As thick as the skin's body gets, in millimetres.
-const SOLID = 32.0;
 
 const SKIN = "Character surface";
 const MATERIAL_FLOATS = 38;

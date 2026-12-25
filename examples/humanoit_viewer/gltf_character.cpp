@@ -13,7 +13,6 @@
 #include <cstring>
 #include <filesystem>
 #include <future>
-#include <thread>
 #include <map>
 #include <memory>
 #include <string>
@@ -42,7 +41,7 @@ namespace
 {
     // shaders/humanoit_viewer.hlsl's vertex (108 bytes). A mesh without a skin has joint 0 at full
     // weight: its draw's palette entry is its node's transform.
-    constexpr float SOLID = 32.f; // as thick as the skin's body gets for MeasureThickness, in millimetres
+    constexpr float SOLID = 32.f; // as thick as the skin's body gets (skin_measures.ts), in millimetres
 
     struct CharacterVertex
     {
@@ -367,7 +366,6 @@ namespace
 struct GltfCharacter
 {
     std::vector<CharacterVertex> vertices;
-    std::vector<float> openness; // how much of what's around sees each vertex (MeasureVisibility)
     std::vector<uint32_t> indices;
     std::vector<CharacterDraw> draws;
     std::vector<CharacterMaterial> materials;
@@ -396,7 +394,7 @@ struct GltfCharacter
         cgltf_data* parsed = nullptr;
         if (cgltf_parse_file(&options, file.string().c_str(), &parsed) != cgltf_result_success)
             return Fail("cannot read", file);
-        const std::unique_ptr<cgltf_data, decltype(&cgltf_free)> data(parsed, cgltf_free);
+        std::unique_ptr<cgltf_data, decltype(&cgltf_free)> data(parsed, cgltf_free);
         if (cgltf_load_buffers(&options, parsed, file.string().c_str()) != cgltf_result_success)
             return Fail("cannot read the buffers of", file);
         if (cgltf_validate(parsed) != cgltf_result_success)
@@ -424,27 +422,27 @@ struct GltfCharacter
             AddSkin(*data, data->skins[i]);
         for (cgltf_size i = 0; i < data->animations_count; ++i)
             AddAnimation(*data, data->animations[i]);
-        MeasureFibers();
-        MeasureVisibility();
-        MeasureThickness();
 
-        std::vector<std::future<bool>> decoding;
         for (CharacterTexture& texture : textures)
-            decoding.push_back(std::async(std::launch::async, [&texture, &file] { return DecodeTexture(texture, file.parent_path()); }));
-        bool decoded = true;
-        for (auto& result : decoding)
-            decoded = result.get() && decoded;
-        for (CharacterTexture& texture : textures)
-            texture.image = nullptr; // the file's, freed here
-        return decoded || Fail("cannot decode a texture of", file);
+            m_Decoding.push_back(std::async(std::launch::async, [&texture, folder = file.parent_path()] { return DecodeTexture(texture, folder); }));
+        m_File = file;
+        m_Data = std::move(data);
+        return true;
     }
 
-    // How far the body and its clothes, without head and arms, are out from an upright axis through the chest, by
-    // longitude (TORSO_WIDTH, from behind to the character's right, front and left) and height (TORSO_HEIGHT, from
-    // TORSO_LOW to TORSO_HIGH), 0 where there's nothing; then the axis' x and z. The skins' matrices follow each other in
-    // palette.
-    static constexpr int TORSO_WIDTH = 96;
-    static constexpr int TORSO_HEIGHT = 80;
+    // Waits for the textures' texels, which are decoded on other threads: false if one of them can't be.
+    bool FinishTextures()
+    {
+        bool decoded = true;
+        for (auto& result : m_Decoding)
+            decoded = result.get() && decoded;
+        m_Decoding.clear();
+        for (CharacterTexture& texture : textures)
+            texture.image = nullptr; // the file's, freed here
+        m_Data.reset();
+        return decoded || Fail("cannot decode a texture of", m_File);
+    }
+
     // Adds the movements of FBX files (fbx_motion.h) to the clips: how many.
     int AddMotions(const char* path)
     {
@@ -472,154 +470,11 @@ struct GltfCharacter
         return int(clips.size());
     }
 
-    // The least of plane's (x, y, z, offset) values over a foot's sole and what it wears: the vertices near the floor, to the
-    // character's left (0) or right (1).
-    double SoleHeight(const float* palette, int side, const float* plane) const
-    {
-        const float sign = side == 0 ? 1.f : -1.f;
-        float least = INFINITY;
-        for (const CharacterDraw& draw : draws)
-        {
-            if (draw.skin < 0)
-                continue;
-            size_t firstJoint = 0;
-            for (int s = 0; s < draw.skin; ++s)
-                firstJoint += skins[size_t(s)].joints.size();
-            for (int i = 0; i < draw.indexCount; ++i)
-            {
-                const CharacterVertex& v = vertices[size_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i)]];
-                float p[3] = {};
-                for (int j = 0; j < 4; ++j)
-                {
-                    if (v.weights[j] == 0.f)
-                        continue;
-                    const float* m = palette + (firstJoint + v.joints[j]) * 16;
-                    for (int d = 0; d < 3; ++d)
-                        p[d] += v.weights[j] * (m[d] * v.position[0] + m[4 + d] * v.position[1] + m[8 + d] * v.position[2] + m[12 + d]);
-                }
-                if (p[1] < 0.143f && sign * p[0] > 0.f)
-                    least = std::min(least, plane[0] * p[0] + plane[1] * p[1] + plane[2] * p[2] + plane[3]);
-            }
-        }
-        return std::isfinite(least) ? least : 0.0;
-    }
-
-    void TorsoRadii(const float* palette, float* dst) const
-    {
-        constexpr float PI = 3.14159265f;
-        constexpr float TORSO_LOW = 0.8f;
-        constexpr float TORSO_HIGH = 1.56f;
-        const int w = TORSO_WIDTH;
-        const int h = TORSO_HEIGHT;
-        // The joints that move on their own.
-        const auto isApart = [&](int node)
-        {
-            for (const char* part : { "Head", "head", "Neck", "Arm", "Hand", "arm_", "hand_", "thumb_", "index_", "middle_", "ring_", "pinky_" })
-                if (nodeNames[size_t(node)].find(part) != std::string::npos)
-                    return true;
-            return false;
-        };
-        std::vector<char> apartNodes;
-        for (size_t node = 0; node < nodeNames.size(); ++node)
-            apartNodes.push_back(isApart(int(node)) ? 1 : 0);
-        std::vector<std::array<float, 3>> corners;
-        int firstJoint = 0;
-        for (size_t s = 0; s < skins.size(); ++s)
-        {
-            for (const CharacterDraw& draw : draws)
-            {
-                if (draw.skin != int(s))
-                    continue;
-                for (int i = 0; i + 2 < draw.indexCount; i += 3)
-                {
-                    std::array<float, 3> triangle[3];
-                    float apart = 0.f;
-                    for (int k = 0; k < 3; ++k)
-                    {
-                        const CharacterVertex& v = vertices[size_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i + k)]];
-                        triangle[k] = { 0.f, 0.f, 0.f };
-                        for (int j = 0; j < 4; ++j)
-                        {
-                            if (v.weights[j] == 0.f)
-                                continue;
-                            const float* m = palette + size_t(firstJoint + v.joints[j]) * 16;
-                            for (int d = 0; d < 3; ++d)
-                                triangle[k][size_t(d)] += v.weights[j] * (m[d] * v.position[0] + m[4 + d] * v.position[1]
-                                    + m[8 + d] * v.position[2] + m[12 + d]);
-                            if (apartNodes[size_t(skins[s].joints[v.joints[j]])])
-                                apart += v.weights[j] / 3.f;
-                        }
-                    }
-                    const float top = std::max({ triangle[0][1], triangle[1][1], triangle[2][1] });
-                    const float bottom = std::min({ triangle[0][1], triangle[1][1], triangle[2][1] });
-                    if (apart < 0.5f && top >= TORSO_LOW && bottom <= TORSO_HIGH)
-                        corners.insert(corners.end(), triangle, triangle + 3);
-                }
-            }
-            firstJoint += int(skins[s].joints.size());
-        }
-        float low[2] = { INFINITY, INFINITY };
-        float high[2] = { -INFINITY, -INFINITY };
-        for (const auto& p : corners)
-            if (p[1] > 1.2f && p[1] < 1.4f)
-                for (int d = 0; d < 2; ++d)
-                {
-                    low[d] = std::min(low[d], p[size_t(d * 2)]);
-                    high[d] = std::max(high[d], p[size_t(d * 2)]);
-                }
-        const float x0 = low[0] < high[0] ? 0.5f * (low[0] + high[0]) : 0.f;
-        const float z0 = low[1] < high[1] ? 0.5f * (low[1] + high[1]) : 0.f;
-        std::fill(dst, dst + w * h, 0.f);
-        dst[w * h] = x0;
-        dst[w * h + 1] = z0;
-        for (size_t i = 0; i < corners.size(); i += 3)
-        {
-            // Samples of the triangle, no further apart than the cells.
-            const auto& a = corners[i];
-            const auto& b = corners[i + 1];
-            const auto& c = corners[i + 2];
-            const float longest = std::max({ Distance(a.data(), b.data()), Distance(b.data(), c.data()), Distance(c.data(), a.data()) });
-            const int cuts = std::clamp(int(std::ceil(longest / 0.005f)), 1, 100);
-            for (int u = 0; u <= cuts; ++u)
-                for (int v = 0; u + v <= cuts; ++v)
-                {
-                    const float s = float(u) / float(cuts);
-                    const float t = float(v) / float(cuts);
-                    float p[3];
-                    for (size_t d = 0; d < 3; ++d)
-                        p[d] = a[d] + s * (b[d] - a[d]) + t * (c[d] - a[d]);
-                    const int row = int(std::lround((p[1] - TORSO_LOW) / (TORSO_HIGH - TORSO_LOW) * float(h - 1)));
-                    if (row < 0 || row >= h)
-                        continue;
-                    const float x = p[0] - x0;
-                    const float z = p[2] - z0;
-                    const int column = int(std::lround(float(w) * (0.5f + std::atan2(x, z) / (2.f * PI)) - 0.5f) + w) % w;
-                    float& radius = dst[row * w + column];
-                    radius = std::max(radius, std::hypot(x, z));
-                }
-        }
-        // Without edges that hair would jump over.
-        for (int pass = 0; pass < 3; ++pass)
-        {
-            const std::vector<float> before(dst, dst + w * h);
-            for (int j = 0; j < h; ++j)
-                for (int i = 0; i < w; ++i)
-                {
-                    float sum = 0.f;
-                    for (int y = -1; y <= 1; ++y)
-                        for (int x = -1; x <= 1; ++x)
-                            sum += float((2 - std::abs(x)) * (2 - std::abs(y)))
-                                * before[size_t(std::clamp(j + y, 0, h - 1) * w + (i + x + w) % w)];
-                    dst[j * w + i] = sum / 16.f;
-                }
-        }
-    }
-
 private:
-    static float Distance(const float* a, const float* b)
-    {
-        return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
-    }
+    // The file, and what's decoding its textures, which ends before that and them.
+    std::filesystem::path m_File;
+    std::unique_ptr<cgltf_data, decltype(&cgltf_free)> m_Data{ nullptr, cgltf_free };
+    std::vector<std::future<bool>> m_Decoding;
 
     // By the accessors of positions, texture coordinates and first expression.
     std::map<std::tuple<const void*, const void*, const void*>, int> m_BaseVertices;
@@ -772,8 +627,6 @@ private:
             draw.indexCount = primitive.indices ? int(primitive.indices->count) : vertexCount;
             for (int i = 0; i < draw.indexCount; ++i)
                 indices.push_back(primitive.indices ? uint32_t(cgltf_accessor_read_index(primitive.indices, cgltf_size(i))) : uint32_t(i));
-            if (!FindAccessor(&primitive, cgltf_attribute_type_normal, 0))
-                MakeNormals(draw, vertexCount);
             draws.push_back(draw);
         }
         return true;
@@ -924,363 +777,7 @@ private:
     }
 
 public:
-    // Gives the brows' and lashes' hairs, a ribbon of two vertices across each, half their width as tangents.
-    void MeasureFibers()
-    {
-        for (const CharacterDraw& draw : draws)
-        {
-            if (draw.material < 0 || (materials[size_t(draw.material)].name != "Eyebrows" && materials[size_t(draw.material)].name != "Lashes"))
-                continue;
-            for (int i = 0; i < draw.indexCount; ++i)
-            {
-                const uint32_t at = indices[size_t(draw.firstIndex + i)];
-                const uint32_t other = at ^ 1u;
-                if (size_t(draw.baseVertex) + other >= vertices.size())
-                    continue;
-                CharacterVertex& v = vertices[size_t(draw.baseVertex) + at];
-                const CharacterVertex& w = vertices[size_t(draw.baseVertex) + other];
-                const bool pair = v.texCoord[1] == w.texCoord[1] && std::abs(v.texCoord[0] - w.texCoord[0]) == 1.f;
-                for (int d = 0; d < 3; ++d)
-                    v.tangent[d] = pair ? 0.5f * (v.position[d] - w.position[d]) : 0.f;
-                v.tangent[3] = 0.f;
-            }
-        }
-    }
-
-    // How much of what's around them the points of a Humanoit head see, without its hair, into the skin's colors' alpha,
-    // which opaque materials have no other use for: the nostrils are dark by it. The editor has it baked; the files don't.
-    void MeasureVisibility()
-    {
-        constexpr int DIRECTIONS = 64;
-        constexpr int CELLS = 768;
-        constexpr float REACH = 0.14f; // metres around the eyes
-        constexpr float BIAS = 0.0006f;
-        const auto isNamed = [&](const CharacterDraw& draw, const char* name) { return draw.material >= 0 && materials[size_t(draw.material)].name == name; };
-        float low[3] = { INFINITY, INFINITY, INFINITY };
-        float high[3] = { -INFINITY, -INFINITY, -INFINITY };
-        for (const CharacterDraw& draw : draws)
-            if (isNamed(draw, "Cornea and iris"))
-                for (int i = 0; i < draw.indexCount; ++i)
-                    for (int d = 0; d < 3; ++d)
-                    {
-                        const float p = vertices[size_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i)]].position[d];
-                        low[d] = std::min(low[d], p);
-                        high[d] = std::max(high[d], p);
-                    }
-        openness.assign(vertices.size(), 1.f);
-        if (!(low[0] < high[0]))
-            return;
-        const float center[3] = { 0.5f * (low[0] + high[0]), 0.5f * (low[1] + high[1]) - 0.02f, high[2] - 0.05f };
-
-        // The skin's triangles and vertices there.
-        std::vector<uint32_t> headSkin;
-        std::vector<char> isNear(vertices.size(), 0);
-        for (const CharacterDraw& draw : draws)
-        {
-            if (!isNamed(draw, "Character surface") || materials[size_t(draw.material)].alphaMode != 0)
-                continue;
-            for (int i = 0; i + 2 < draw.indexCount; i += 3)
-            {
-                uint32_t t[3];
-                bool inside = true;
-                for (int k = 0; k < 3; ++k)
-                {
-                    t[k] = uint32_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i + k)];
-                    for (int d = 0; d < 3; ++d)
-                        inside = inside && std::abs(vertices[t[k]].position[d] - center[d]) < REACH;
-                }
-                if (!inside)
-                    continue;
-                for (int k = 0; k < 3; ++k)
-                {
-                    headSkin.push_back(t[k]);
-                    isNear[t[k]] = 1;
-                }
-            }
-        }
-        std::vector<uint32_t> points;
-        for (size_t i = 0; i < vertices.size(); ++i)
-            if (isNear[i])
-                points.push_back(uint32_t(i));
-        if (points.empty())
-            return;
-
-        // From every direction, what's nearest of the skin.
-        const auto look = [&](int first, int step)
-        {
-            std::vector<float> seen(points.size() * 2, 0.f);
-            std::vector<float> depth(size_t(CELLS) * CELLS);
-            const float extent = REACH * 1.7320508f;
-            const float cell = 2.f * extent / float(CELLS);
-            for (int n = first; n < DIRECTIONS; n += step)
-            {
-                // Evenly over the sphere, along a spiral.
-                const float z = 1.f - (2.f * float(n) + 1.f) / float(DIRECTIONS);
-                const float turn = 2.3999632f * float(n);
-                const float round = std::sqrt(1.f - z * z);
-                const float to[3] = { round * std::cos(turn), round * std::sin(turn), z };
-                const float side = 1.f / std::max(1e-6f, std::hypot(to[0], to[1]));
-                const float right[3] = { -to[1] * side, to[0] * side, 0.f };
-                const float up[3] = { to[1] * right[2] - to[2] * right[1], to[2] * right[0] - to[0] * right[2], to[0] * right[1] - to[1] * right[0] };
-                const auto project = [&](const float* p, float offset, const float* normal, float* q)
-                {
-                    q[0] = q[1] = q[2] = 0.f;
-                    for (int d = 0; d < 3; ++d)
-                    {
-                        const float x = p[d] - center[d] + offset * normal[d];
-                        q[0] += x * right[d];
-                        q[1] += x * up[d];
-                        q[2] += x * to[d];
-                    }
-                    q[0] = (q[0] + extent) / cell;
-                    q[1] = (q[1] + extent) / cell;
-                };
-                std::fill(depth.begin(), depth.end(), -INFINITY);
-                for (size_t i = 0; i < headSkin.size(); i += 3)
-                {
-                    float p[3][3];
-                    for (size_t k = 0; k < 3; ++k)
-                        project(vertices[headSkin[i + k]].position, 0.f, vertices[headSkin[i + k]].normal, p[k]);
-                    const float dx = p[1][0] - p[0][0], dy = p[1][1] - p[0][1], ex = p[2][0] - p[0][0], ey = p[2][1] - p[0][1];
-                    const float det = dx * ey - ex * dy;
-                    if (std::abs(det) < 1e-9f)
-                        continue;
-                    const int x1 = std::min(CELLS - 1, int(std::max({ p[0][0], p[1][0], p[2][0] })));
-                    const int y1 = std::min(CELLS - 1, int(std::max({ p[0][1], p[1][1], p[2][1] })));
-                    for (int y = std::max(0, int(std::ceil(std::min({ p[0][1], p[1][1], p[2][1] })))); y <= y1; ++y)
-                        for (int x = std::max(0, int(std::ceil(std::min({ p[0][0], p[1][0], p[2][0] })))); x <= x1; ++x)
-                        {
-                            const float s = ((float(x) - p[0][0]) * ey - (float(y) - p[0][1]) * ex) / det;
-                            const float t = (dx * (float(y) - p[0][1]) - dy * (float(x) - p[0][0])) / det;
-                            if (s < 0.f || t < 0.f || s + t > 1.f)
-                                continue;
-                            float& nearest = depth[size_t(y) * CELLS + size_t(x)];
-                            nearest = std::max(nearest, p[0][2] + s * (p[1][2] - p[0][2]) + t * (p[2][2] - p[0][2]));
-                        }
-                }
-                for (size_t i = 0; i < points.size(); ++i)
-                {
-                    const CharacterVertex& v = vertices[points[i]];
-                    const float cosine = v.normal[0] * to[0] + v.normal[1] * to[1] + v.normal[2] * to[2];
-                    if (cosine <= 0.f)
-                        continue;
-                    float q[3];
-                    project(v.position, BIAS, v.normal, q);
-                    const int x = std::clamp(int(std::lround(q[0])), 0, CELLS - 1);
-                    const int y = std::clamp(int(std::lround(q[1])), 0, CELLS - 1);
-                    seen[i * 2 + 1] += cosine;
-                    if (depth[size_t(y) * CELLS + size_t(x)] <= q[2] + BIAS)
-                        seen[i * 2] += cosine;
-                }
-            }
-            return seen;
-        };
-        const int workers = std::clamp(int(std::thread::hardware_concurrency()) / 2, 1, 8);
-        std::vector<std::future<std::vector<float>>> looking;
-        for (int w = 0; w < workers; ++w)
-            looking.push_back(std::async(std::launch::async, look, w, workers));
-        std::vector<float> seen(points.size() * 2, 0.f);
-        for (auto& result : looking)
-        {
-            const std::vector<float> part = result.get();
-            for (size_t i = 0; i < seen.size(); ++i)
-                seen[i] += part[i];
-        }
-        for (size_t i = 0; i < points.size(); ++i)
-        {
-            CharacterVertex& v = vertices[points[i]];
-            const float share = seen[i * 2 + 1] > 0.f ? seen[i * 2] / seen[i * 2 + 1] : 1.f;
-            // The lids unfold as they close: what they hide now they won't then.
-            float away = 0.f;
-            for (int d = 0; d < 3; ++d)
-                away = std::max(away, std::max(low[d] - v.position[d], v.position[d] - high[d]));
-            const float t = std::clamp((away - 0.002f) / 0.008f, 0.f, 1.f);
-            openness[points[i]] = share * t; // the eyes are behind the lids
-            // An ear isn't as deep: more of the light finds its way there.
-            const float aside = std::clamp((std::abs(v.position[0] - center[0]) - 0.03f) / 0.02f, 0.f, 1.f);
-            v.color[3] = 1.f + (share - 1.f) * t * (1.f - 0.55f * aside);
-        }
-    }
-
-    // How thin the skin's body is at each vertex, for the light that comes through ears and fingers: rays go in around the
-    // normal, and out where light gets in (not in the mouth). After the thickness that Humanoit's skin takes from its data.
-    void MeasureThickness()
-    {
-        constexpr float CELL = 0.008f;    // metres
-        constexpr float REACH = SOLID * 0.001f;
-        constexpr float DEPTH = 4.f;      // millimetres that let 1/e of the red light through (skinDepth)
-        constexpr int AROUND = 8;
-        constexpr float TILT = 0.45f;     // radians that the rays around the first one lean from it
-        std::vector<uint32_t> skin;
-        std::vector<char> isSkin(vertices.size(), 0);
-        for (const CharacterDraw& draw : draws)
-            if (draw.material >= 0 && materials[size_t(draw.material)].name == "Character surface" && materials[size_t(draw.material)].alphaMode == 0)
-                for (int i = 0; i + 2 < draw.indexCount; i += 3)
-                    for (int k = 0; k < 3; ++k)
-                    {
-                        skin.push_back(uint32_t(draw.baseVertex) + indices[size_t(draw.firstIndex + i + k)]);
-                        isSkin[skin.back()] = 1;
-                    }
-        std::vector<uint32_t> points;
-        float low[3] = { INFINITY, INFINITY, INFINITY };
-        float high[3] = { -INFINITY, -INFINITY, -INFINITY };
-        for (size_t i = 0; i < vertices.size(); ++i)
-        {
-            if (!isSkin[i])
-                continue;
-            points.push_back(uint32_t(i));
-            for (int d = 0; d < 3; ++d)
-            {
-                low[d] = std::min(low[d], vertices[i].position[d]);
-                high[d] = std::max(high[d], vertices[i].position[d]);
-            }
-        }
-        // Nothing to do for a figure that isn't in metres, either.
-        if (points.empty() || std::max({ high[0] - low[0], high[1] - low[1], high[2] - low[2] }) > 4.f)
-            return;
-
-        // The triangles by the cells of a grid that they touch.
-        int size[3];
-        for (int d = 0; d < 3; ++d)
-            size[d] = int((high[d] - low[d]) / CELL) + 1;
-        const auto cellOf = [&](float x, int d) { return std::clamp(int((x - low[d]) / CELL), 0, size[d] - 1); };
-        const auto eachCell = [&](size_t triangle, auto&& visit)
-        {
-            int from[3], to[3];
-            for (int d = 0; d < 3; ++d)
-            {
-                const float a = vertices[skin[triangle]].position[d], b = vertices[skin[triangle + 1]].position[d], c = vertices[skin[triangle + 2]].position[d];
-                from[d] = cellOf(std::min({ a, b, c }), d);
-                to[d] = cellOf(std::max({ a, b, c }), d);
-            }
-            for (int z = from[2]; z <= to[2]; ++z)
-                for (int y = from[1]; y <= to[1]; ++y)
-                    for (int x = from[0]; x <= to[0]; ++x)
-                        visit((size_t(z) * size_t(size[1]) + size_t(y)) * size_t(size[0]) + size_t(x));
-        };
-        std::vector<uint32_t> starts(size_t(size[0]) * size_t(size[1]) * size_t(size[2]) + 1, 0);
-        for (size_t i = 0; i < skin.size(); i += 3)
-            eachCell(i, [&](size_t cell) { ++starts[cell + 1]; });
-        for (size_t i = 1; i < starts.size(); ++i)
-            starts[i] += starts[i - 1];
-        std::vector<uint32_t> inCells(starts.back());
-        std::vector<uint32_t> next(starts.begin(), starts.end() - 1);
-        for (size_t i = 0; i < skin.size(); i += 3)
-            eachCell(i, [&](size_t cell) { inCells[next[cell]++] = uint32_t(i); });
-
-        // Where a ray leaves the skin: how far, and how open it is there (0 if it doesn't).
-        const auto leave = [&](const float* from, const float* to, float& open)
-        {
-            float nearest = REACH;
-            open = 0.f;
-            int cell[3], step[3];
-            float across[3], ahead[3];
-            for (int d = 0; d < 3; ++d)
-            {
-                cell[d] = cellOf(from[d], d);
-                step[d] = to[d] < 0.f ? -1 : 1;
-                across[d] = std::abs(to[d]) > 1e-9f ? CELL / std::abs(to[d]) : INFINITY;
-                const float edge = low[d] + CELL * float(cell[d] + (step[d] > 0 ? 1 : 0));
-                ahead[d] = std::abs(to[d]) > 1e-9f ? std::max(0.f, (edge - from[d]) / to[d]) : INFINITY;
-            }
-            for (float entered = 0.f; entered <= nearest;)
-            {
-                const size_t at = (size_t(cell[2]) * size_t(size[1]) + size_t(cell[1])) * size_t(size[0]) + size_t(cell[0]);
-                for (uint32_t i = starts[at]; i < starts[at + 1]; ++i)
-                {
-                    const uint32_t* t = &skin[inCells[i]];
-                    const float* p = vertices[t[0]].position;
-                    float a[3], b[3], o[3];
-                    for (int d = 0; d < 3; ++d)
-                    {
-                        a[d] = vertices[t[1]].position[d] - p[d];
-                        b[d] = vertices[t[2]].position[d] - p[d];
-                        o[d] = from[d] - p[d];
-                    }
-                    const float n[3] = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-                    const float facing = n[0] * to[0] + n[1] * to[1] + n[2] * to[2];
-                    if (facing <= 1e-14f)
-                        continue; // that's a way in
-                    const float distance = -(n[0] * o[0] + n[1] * o[1] + n[2] * o[2]) / facing;
-                    if (distance < 0.0003f || distance >= nearest)
-                        continue;
-                    const float q[3] = { o[1] * to[2] - o[2] * to[1], o[2] * to[0] - o[0] * to[2], o[0] * to[1] - o[1] * to[0] };
-                    const float u = -(q[0] * b[0] + q[1] * b[1] + q[2] * b[2]) / facing;
-                    const float v = (q[0] * a[0] + q[1] * a[1] + q[2] * a[2]) / facing;
-                    if (u < 0.f || v < 0.f || u + v > 1.f)
-                        continue;
-                    nearest = distance;
-                    open = (1.f - u - v) * openness[t[0]] + u * openness[t[1]] + v * openness[t[2]];
-                }
-                const int d = ahead[0] < ahead[1] ? (ahead[0] < ahead[2] ? 0 : 2) : (ahead[1] < ahead[2] ? 1 : 2);
-                entered = ahead[d];
-                ahead[d] += across[d];
-                cell[d] += step[d];
-                if (cell[d] < 0 || cell[d] >= size[d])
-                    break;
-            }
-            return nearest;
-        };
-        const auto measure = [&](size_t first, size_t step)
-        {
-            for (size_t i = first; i < points.size(); i += step)
-            {
-                CharacterVertex& v = vertices[points[i]];
-                const float* n = v.normal;
-                const float side = std::abs(n[1]) < 0.9f ? 0.f : 1.f;
-                float right[3] = { (1.f - side) * n[2], -side * n[2], side * n[1] - (1.f - side) * n[0] };
-                Normalize3(right);
-                const float up[3] = { n[1] * right[2] - n[2] * right[1], n[2] * right[0] - n[0] * right[2], n[0] * right[1] - n[1] * right[0] };
-                float through = 0.f;
-                for (int ray = 0; ray <= AROUND; ++ray)
-                {
-                    const float tilt = ray == 0 ? 0.f : TILT;
-                    const float turn = 6.2831853f * float(ray) / float(AROUND);
-                    float from[3], to[3];
-                    for (int d = 0; d < 3; ++d)
-                    {
-                        to[d] = -std::cos(tilt) * n[d] + std::sin(tilt) * (std::cos(turn) * right[d] + std::sin(turn) * up[d]);
-                        from[d] = v.position[d] - 0.0001f * n[d];
-                    }
-                    float open;
-                    const float distance = leave(from, to, open);
-                    const float t = std::clamp((open - 0.02f) / 0.08f, 0.f, 1.f);
-                    through += t * t * (3.f - 2.f * t) * std::exp(-1000.f * distance * std::cos(tilt) / DEPTH);
-                }
-                v.thickness = std::min(SOLID, -DEPTH * std::log(through / float(AROUND + 1) + 1e-9f));
-            }
-        };
-        const size_t workers = size_t(std::clamp(int(std::thread::hardware_concurrency()) / 2, 1, 8));
-        std::vector<std::future<void>> measuring;
-        for (size_t w = 0; w < workers; ++w)
-            measuring.push_back(std::async(std::launch::async, measure, w, workers));
-        for (auto& result : measuring)
-            result.get();
-    }
-
 private:
-    // Smooth normals, for a primitive without any.
-    void MakeNormals(const CharacterDraw& draw, int vertexCount)
-    {
-        CharacterVertex* v = &vertices[size_t(draw.baseVertex)];
-        for (int i = 0; i + 2 < draw.indexCount; i += 3)
-        {
-            const uint32_t* t = &indices[size_t(draw.firstIndex + i)];
-            float a[3], b[3];
-            for (int k = 0; k < 3; ++k)
-            {
-                a[k] = v[t[1]].position[k] - v[t[0]].position[k];
-                b[k] = v[t[2]].position[k] - v[t[0]].position[k];
-            }
-            const float n[3] = { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-            for (int c = 0; c < 3; ++c)
-                for (int k = 0; k < 3; ++k)
-                    v[t[c]].normal[k] += n[k];
-        }
-        for (int i = 0; i < vertexCount; ++i)
-            Normalize3(v[i].normal);
-    }
-
     void AddSkin(const cgltf_data& data, const cgltf_skin& source)
     {
         CharacterSkin skin;
@@ -1360,6 +857,11 @@ extern "C"
         return character->Load(path) ? character.release() : nullptr;
     }
 
+    DONUT_API bool Donut_FinishGltfCharacterTextures(GltfCharacter* c)
+    {
+        return c->FinishTextures();
+    }
+
     DONUT_API int Donut_AddGltfCharacterMotions(GltfCharacter* gltfCharacter, const char* path)
     {
         return gltfCharacter->AddMotions(path);
@@ -1435,10 +937,18 @@ extern "C"
         return first;
     }
 
-    DONUT_API void Donut_SetGltfCharacterVertexShades(GltfCharacter* c, int first, int count, const float* shades)
+    DONUT_API void Donut_SetGltfCharacterVertexValues(GltfCharacter* c, int first, int count, int part, int size, const float* values)
     {
         for (int i = 0; i < count; ++i)
-            std::copy_n(shades + i * 4, 4, c->vertices[size_t(first) + size_t(i)].shade);
+        {
+            CharacterVertex& v = c->vertices[size_t(first) + size_t(i)];
+            float* const parts[] = { v.position, v.normal, v.tangent, v.texCoord, v.color, v.weights, v.shade, &v.thickness };
+            constexpr int starts[] = { 0, 3, 6, 10, 12, 16, 20, 24, 25 };
+            int k = 0;
+            while (part >= starts[k + 1])
+                ++k;
+            std::copy_n(values + i * size, size, parts[k] + (part - starts[k]));
+        }
     }
 
     DONUT_API int Donut_AddGltfCharacterMaterial(GltfCharacter* c, const char* name, const float* factors, const int* state)
@@ -1627,16 +1137,6 @@ extern "C"
 #else
         return 0;
 #endif
-    }
-
-    DONUT_API void Donut_CopyGltfCharacterTorso(GltfCharacter* c, const float* palette, float* dst)
-    {
-        c->TorsoRadii(palette, dst);
-    }
-
-    DONUT_API double Donut_GetGltfCharacterSoleHeight(GltfCharacter* c, const float* palette, int side, const float* plane)
-    {
-        return c->SoleHeight(palette, side, plane);
     }
 
     DONUT_API const char* Donut_GetGltfCharacterMaterialName(GltfCharacter* c, int material)
