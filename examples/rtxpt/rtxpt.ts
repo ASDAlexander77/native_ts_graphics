@@ -7,6 +7,7 @@ import {
     App, Camera, CommandLine, Dlss, DlssNeuralRendering, DlssRayReconstruction, Frame, ImGui, ImGuiPass,
     Program, RawMemory
 } from "../../core/donut";
+import { JitterSequence, RtxptView } from "./rtxpt_view";
 
 // Port of NVIDIA's RTX Path Tracing sample (github.com/NVIDIA-RTX/RTXPT): its reference path tracer and its
 // real-time mode with the standalone denoiser (NRD's ReBLUR or ReLAX) and TAA. The
@@ -51,7 +52,7 @@ namespace Rtxpt {
     }
 
     // RtxptFrameSettings (examples/rtxpt/rtxpt.cpp), as byte offsets; all fields 4 bytes.
-    const FRAME_SETTINGS_SIZE = 280;
+    const FRAME_SETTINGS_SIZE = 336;
     const FS_CAMERA_POS = 0;
     const FS_FOV_Y = 12;
     const FS_CAMERA_DIR = 16;
@@ -112,6 +113,8 @@ namespace Rtxpt {
     const FS_NRD_DISOCCLUSION_THRESHOLD_ALTERNATE = 268;
     const FS_NRD_USE_ALTERNATE_DISOCCLUSION_THRESHOLD_MIX = 272;
     const FS_SAMPLES_PER_PIXEL = 276;
+    const FS_WORLD_TO_VIEW = 280;
+    const FS_JITTER = 328;
 
     // The sample's ToneMapperOperator (ToneMapper/ToneMapping_cb.h).
     enum ToneMapperOperator {
@@ -129,14 +132,6 @@ namespace Rtxpt {
 
     // cDenoisingLayerMaxVertexIndex (Shaders/PathTracer/Config.h) is 15: SampleUIData's default depth is min(9, it).
     const DENOISING_LAYERS_MAX_VERTEX_DEPTH = 9;
-
-    // Donut's TemporalAntiAliasingJitter.
-    enum TemporalAntiAliasingJitter {
-        Msaa = 0,
-        Halton = 1,
-        R2 = 2,
-        WhiteNoise = 3
-    }
 
     // The accumulation's warm-up (Sample::PreUpdatePathTracing with AccumulationPreWarmRealtimeCaches): the
     // first frames after a reset feed NEE-AT's feedback without accumulating.
@@ -248,7 +243,7 @@ namespace Rtxpt {
         nrdDisocclusionThreshold = 0.03;
         nrdUseAlternateDisocclusionThresholdMix = true;
         nrdDisocclusionThresholdAlternate = 0.2;
-        taaJitter: int = TemporalAntiAliasingJitter.Halton;
+        taaJitter: int = JitterSequence.Halton;
         taaNewFrameWeight = 0.1;
         taaEnableHistoryClamping = true;
         taaUseHistoryClampRelax = true;
@@ -375,6 +370,7 @@ namespace Rtxpt {
         // SampleGame (core/rtxpt_game.ts), with a camera of its own.
         game: RtxptGame;
         private frameSettings: ConstantBlock;
+        private view: RtxptView = new RtxptView();
         private cameraValues: f32[] = [];
         private lastCamera: number[] = [];
 
@@ -420,7 +416,7 @@ namespace Rtxpt {
         // -test's frames (0 without -test): the window closes once they have rendered, the loading's frames aside.
         testFrames: int = 0;
 
-        constructor(private app: App, private settings: Settings, private scenePath: string, private assetsPath: string,
+        constructor(private app: App, public settings: Settings, private scenePath: string, private assetsPath: string,
             width: int, height: int) {
             this.rtxpt = new RtxptRenderer(null);
             this.camera = new Camera(null);
@@ -942,6 +938,16 @@ namespace Rtxpt {
             this.camera.getPosition(Ref(v[0]));
             this.camera.getDirection(Ref(v[3]));
             this.camera.getUp(Ref(v[6]));
+            const view = this.view;
+            const displayPixels = this.width * this.height;
+            const renderPixels = this.renderWidth * this.renderHeight;
+            view.setCamera(v);
+            view.setUpscale(displayPixels, renderPixels);
+            if (s.realtimeMode && s.realtimeAA != 0) {
+                view.setJitter(this.app, s.taaJitter, this.frameIndex, displayPixels, renderPixels);
+            } else {
+                view.clearJitter();
+            }
             f.setFloat3(FS_CAMERA_POS, v[0], v[1], v[2]);
             f.setFloat(FS_FOV_Y, this.cameraVerticalFov);
             f.setFloat3(FS_CAMERA_DIR, v[3], v[4], v[5]);
@@ -955,7 +961,7 @@ namespace Rtxpt {
             f.setInt(FS_BOUNCE_COUNT, s.bounceCount);
             f.setInt(FS_DIFFUSE_BOUNCE_COUNT, s.diffuseBounceCount);
             f.setFloat(FS_ENV_MAP_DIFFUSE_MIP_LEVEL, s.environmentMapDiffuseSampleMipLevel);
-            f.setFloat(FS_TEX_LOD_BIAS, s.texLODBias);
+            f.setFloat(FS_TEX_LOD_BIAS, Math.fround(Math.fround(s.texLODBias) + view.textureLevelBias));
             f.setFloat(FS_PER_PIXEL_JITTER_AA_SCALE, !s.realtimeMode && s.accumulationAA ? 1.0 :
                 (s.realtimeMode && s.realtimeAA == 3 ? DLSS_RR_MICRO_JITTER : 0.0));
             f.setBool(FS_FIREFLY_FILTER_ENABLED, s.actualFireflyFilterEnabled());
@@ -1004,6 +1010,11 @@ namespace Rtxpt {
             f.setFloat(FS_NRD_DISOCCLUSION_THRESHOLD_ALTERNATE, s.nrdDisocclusionThresholdAlternate);
             f.setBool(FS_NRD_USE_ALTERNATE_DISOCCLUSION_THRESHOLD_MIX, s.nrdUseAlternateDisocclusionThresholdMix);
             f.setInt(FS_SAMPLES_PER_PIXEL, s.actualSamplesPerPixel());
+            for (let i = 0; i < view.worldToView.length; i++) {
+                f.setFloat(FS_WORLD_TO_VIEW + i * 4, view.worldToView[i]);
+            }
+            f.setFloat(FS_JITTER, view.jitterX);
+            f.setFloat(FS_JITTER + 4, view.jitterY);
         }
 
         // Sample::Render and AdvancedPathTracer::SampleRenderCode.
@@ -1090,7 +1101,8 @@ namespace Rtxpt {
 
         private imguiPass: ImGuiPass;
 
-        constructor(private settings: Settings, private renderer: Renderer) {
+        // Owns the renderer, and edits its settings.
+        constructor(public renderer: Renderer) {
             this.imguiPass = new ImGuiPass(null);
         }
 
@@ -1102,7 +1114,7 @@ namespace Rtxpt {
         private check(label: string, value: boolean) {
             const result = ImGui.checkbox(label, value);
             if (result != value) {
-                this.settings.resetAccumulation = true;
+                this.renderer.settings.resetAccumulation = true;
             }
             return result;
         }
@@ -1110,7 +1122,7 @@ namespace Rtxpt {
         private slider(label: string, value: number, min: number, max: number) {
             const result = ImGui.sliderFloat(label, value, min, max);
             if (result != value) {
-                this.settings.resetAccumulation = true;
+                this.renderer.settings.resetAccumulation = true;
             }
             return result;
         }
@@ -1118,7 +1130,7 @@ namespace Rtxpt {
         private sliderInt(label: string, value: int, min: int, max: int) {
             const result = ImGui.sliderInt(label, value, min, max);
             if (result != value) {
-                this.settings.resetAccumulation = true;
+                this.renderer.settings.resetAccumulation = true;
             }
             return result;
         }
@@ -1126,13 +1138,13 @@ namespace Rtxpt {
         private combo(label: string, value: int, items: string) {
             const result = ImGui.combo(label, value, items);
             if (result != value) {
-                this.settings.resetAccumulation = true;
+                this.renderer.settings.resetAccumulation = true;
             }
             return result;
         }
 
         buildUI() {
-            const s = this.settings;
+            const s = this.renderer.settings;
             const r = this.renderer;
 
             // The scene's loading progress until the renderer is ready (feature_demo's).
@@ -1371,7 +1383,7 @@ namespace Rtxpt {
         // The sample's: -overrideToRealtimeMode / -overrideToReferenceMode instead of the scene's mode,
         // -overrideAutoexposureOff, -stopAnimations, -disableFireflyFilters, -disablePostProcessFilters (bloom), and the real-time mode's -realtimeAA <0 none, 1 TAA, 2 DLSS, 3 DLSS-RR (default)>,
         // -overrideDLSSMode <1 performance, 2 balanced (default), 3 quality, 4 ultra performance, 5 ultra quality, 6 DLAA>,
-        // -standaloneDenoiser <0|1>, -nrdMethod <0 ReBLUR, 1 ReLAX>.
+        // -standaloneDenoiser <0|1>, -nrdMethod <0 ReBLUR, 1 ReLAX>, -taaJitter <0 MSAA, 1 Halton (default), 2 R2, 3 white noise>.
         overrideToRealtimeMode = false;
         overrideToReferenceMode = false;
         overrideAutoexposureOff = false;
@@ -1384,6 +1396,7 @@ namespace Rtxpt {
         realtimeAA: int = 3;
         dlssMode: int = 2;
         standaloneDenoiser = true;
+        taaJitter: int = JitterSequence.Halton;
         nrdMethod: int = 0;
         // -dlss: the real-time mode's DLSS (-realtimeAA 2); -dlss5: DLSS 5 (DLSS-NR) over the tone-mapped image. Both
         // where available. -nrModel <0-2>, -nrIntensity, -nrStructure, -nrTone, -nrSkin <0-1>, -noAutoMask: the DLSS 5
@@ -1459,6 +1472,9 @@ namespace Rtxpt {
                         this.neeType = parseInt(this[i + 1]);
                     } else if (arg == "-useNEE") {
                         this.useNEE = parseInt(this[i + 1]) != 0;
+                    } else if (arg == "-taaJitter") {
+                        const jitter = parseInt(this[i + 1]);
+                        this.taaJitter = jitter >= 0 && jitter <= 3 ? jitter : JitterSequence.Halton;
                     } else if (arg == "-nrdMethod") {
                         this.nrdMethod = parseInt(this[i + 1]) == 1 ? 1 : 0;
                     } else if (arg == "-nrModel") {
@@ -1538,6 +1554,7 @@ namespace Rtxpt {
         settings.dlssMode = args.dlssMode;
         settings.standaloneDenoiser = args.standaloneDenoiser;
         settings.nrdMethod = args.nrdMethod;
+        settings.taaJitter = args.taaJitter;
         settings.enableDlssNeuralRendering = args.dlss5;
         settings.dlssNeuralRenderingModel = args.nrModel;
         settings.dlssNeuralRenderingIntensity = args.nrIntensity;
@@ -1559,23 +1576,22 @@ namespace Rtxpt {
             return 1;
         }
         const input = new InputPass(app.handle);
-        if (!args.noUI) {
-            const ui = new UserInterface(settings, renderer);
-            if (!ui.init(app)) {
-                renderer.shutdown();
-                app.destroy();
-                return 1;
-            }
+        // Kept until the app has run: it calls the window's callback every frame.
+        const ui = new UserInterface(renderer);
+        if (!args.noUI && !ui.init(app)) {
+            ui.renderer.shutdown();
+            app.destroy();
+            return 1;
         }
 
         app.run();
         let result = 0;
-        if (renderer.loadingFailed) {
+        if (ui.renderer.loadingFailed) {
             result = 1;
         } else if (args.test) {
             result = app.finishTest(checkFrame(app));
         }
-        renderer.shutdown();
+        ui.renderer.shutdown();
         app.destroy();
         return result;
     }

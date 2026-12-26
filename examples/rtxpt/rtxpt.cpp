@@ -25,7 +25,6 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
-#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -134,13 +133,15 @@ struct RtxptFrameSettings
     uint32_t resetRealtimeCaches; uint32_t enableAnimations;    uint32_t taaJitter;             float taaNewFrameWeight;
     uint32_t taaEnableHistoryClamping; uint32_t taaUseHistoryClampRelax; float nrdDisocclusionThreshold; float nrdDisocclusionThresholdAlternate;
     uint32_t nrdUseAlternateDisocclusionThresholdMix; uint32_t samplesPerPixel;
+    float worldToView[12];      float jitter[2];
 };
-static_assert(sizeof(RtxptFrameSettings) == 280, "RtxptFrameSettings: examples/rtxpt/rtxpt.ts's FRAME_SETTINGS_SIZE");
+static_assert(sizeof(RtxptFrameSettings) == 336, "RtxptFrameSettings: examples/rtxpt/rtxpt.ts's FRAME_SETTINGS_SIZE");
 static_assert(offsetof(RtxptFrameSettings, apertureRadius) == 48 && offsetof(RtxptFrameSettings, bounceCount) == 64
     && offsetof(RtxptFrameSettings, neeEnabled) == 96 && offsetof(RtxptFrameSettings, envMapEnabled) == 128
     && offsetof(RtxptFrameSettings, toneMapOperator) == 160 && offsetof(RtxptFrameSettings, bloomIntensity) == 192
     && offsetof(RtxptFrameSettings, realtimeMode) == 224 && offsetof(RtxptFrameSettings, resetRealtimeCaches) == 240
-    && offsetof(RtxptFrameSettings, taaEnableHistoryClamping) == 256 && offsetof(RtxptFrameSettings, nrdUseAlternateDisocclusionThresholdMix) == 272,
+    && offsetof(RtxptFrameSettings, taaEnableHistoryClamping) == 256 && offsetof(RtxptFrameSettings, nrdUseAlternateDisocclusionThresholdMix) == 272
+    && offsetof(RtxptFrameSettings, worldToView) == 280 && offsetof(RtxptFrameSettings, jitter) == 328,
     "RtxptFrameSettings: examples/rtxpt/rtxpt.ts's FS_* offsets");
 
 // Sample.cpp's: input 32-bit radiance scaled to fit the baker's 16-bit range.
@@ -855,74 +856,19 @@ struct RtxptRenderer
         temporalAntiAliasingPass->SetJitter((render::TemporalAntiAliasingJitter)s.taaJitter);
     }
 
-    static float VanDerCorput(uint32_t base, uint32_t index)
-    {
-        float result = 0.0f;
-        for (float denominator = float(base); index > 0; index /= base, denominator *= base)
-            result += float(index % base) / denominator;
-        return result;
-    }
-
-    // Sample::ComputeCameraJitter: TAA's own sequence, or (DLSS, DLSS-RR) the same sequences by frame index; none in
-    // reference mode or without AA.
-    float2 ComputeCameraJitter() const
-    {
-        const RtxptFrameSettings& s = settings;
-        if (!s.realtimeMode || s.realtimeAA == 0)
-            return float2(0.0f, 0.0f);
-        if (s.realtimeAA == 1 && temporalAntiAliasingPass != nullptr)
-            return temporalAntiAliasingPass->GetCurrentPixelOffset();
-        const uint64_t frameIndex = s.frameIndex;
-        switch ((render::TemporalAntiAliasingJitter)s.taaJitter)
-        {
-        default:
-        case render::TemporalAntiAliasingJitter::MSAA:
-        {
-            // RTXPT_MSAA_JITTER_SAMPLE_COUNT 16: the standard D3D pattern, in 1/16 pixels.
-            static const int2 offsets[] = {
-                int2(1, 1), int2(-1, -3), int2(-3, 2), int2(4, -1), int2(-5, -2), int2(2, 5), int2(5, 3), int2(3, -5),
-                int2(-2, 6), int2(0, -7), int2(-4, -6), int2(-6, 4), int2(-8, 0), int2(7, -4), int2(6, 7), int2(-7, -8)
-            };
-            return float2(offsets[frameIndex % 16]) / 16.0f;
-        }
-        case render::TemporalAntiAliasingJitter::Halton:
-        {
-            // 8 * (display / render pixel area) phases (DLSS guide 3.7.1.1), at least 32 (DLSS-RR guide 3.6).
-            const float areaRatio = float(displaySize.x * displaySize.y) / float(renderSize.x * renderSize.y);
-            const uint32_t phaseCount = std::max(32u, uint32_t(std::ceil(8.0f * areaRatio)));
-            const uint32_t index = uint32_t(frameIndex % phaseCount) + 1;
-            return float2{ VanDerCorput(2, index), VanDerCorput(3, index) } - 0.5f;
-        }
-        case render::TemporalAntiAliasingJitter::R2:
-        {
-            const double g = 1.32471795724474602596;
-            return float2{ float(std::fmod(double(frameIndex) / g, 1.0)), float(std::fmod(double(frameIndex) / (g * g), 1.0)) } - 0.5f;
-        }
-        case render::TemporalAntiAliasingJitter::WhiteNoise:
-        {
-            std::mt19937 rng{ uint32_t(frameIndex) };
-            std::uniform_real_distribution<float> dist(-0.5f, 0.5f);
-            return float2{ dist(rng), dist(rng) };
-        }
-        }
-    }
-
-    // Sample::UpdateViews, with the camera's jitter.
+    // Sample::UpdateViews: the camera's transform and jitter examples/rtxpt/rtxpt_view.ts gives; TAA has its own
+    // pass' jitter.
     void UpdateViews(bool firstFrame)
     {
         UpdateTemporalAntiAliasingPass();
         const RtxptFrameSettings& s = settings;
-        const float3 pos(s.cameraPos[0], s.cameraPos[1], s.cameraPos[2]);
-        const float3 dir(s.cameraDir[0], s.cameraDir[1], s.cameraDir[2]);
-        const float3 up(s.cameraUp[0], s.cameraUp[1], s.cameraUp[2]);
-        // FirstPersonCamera::GetWorldToViewMatrix (BaseCamera::BaseLookAt and UpdateWorldToView).
-        const float3 right = normalize(cross(dir, up));
-        const float3 trueUp = normalize(cross(right, dir));
-        const affine3 worldToView = translation(-pos) * affine3::from_cols(right, trueUp, dir, 0.f);
+        const float* m = s.worldToView;
+        const affine3 worldToView(float3x3(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]), float3(m[9], m[10], m[11]));
         view->SetViewport(nvrhi::Viewport(float(renderSize.x), float(renderSize.y)));
         // The display's aspect ratio: the render size's rounds (DLSS upscaling).
         view->SetMatrices(worldToView, perspProjD3DStyleReverse(s.fovY, DisplayAspectRatio(), s.zNear));
-        view->SetPixelOffset(ComputeCameraJitter());
+        view->SetPixelOffset(temporalAntiAliasingPass != nullptr ? temporalAntiAliasingPass->GetCurrentPixelOffset()
+            : float2(s.jitter[0], s.jitter[1]));
         view->UpdateCache();
         if (firstFrame)
         {
@@ -1003,9 +949,7 @@ struct RtxptRenderer
         pt.bounceCount = s.bounceCount;
         pt.diffuseBounceCount = s.diffuseBounceCount;
         pt.perPixelJitterAAScale = s.perPixelJitterAAScale;
-        // Sharper textures where DLSS upscales: -log2 of the linear upscale.
-        const float dlssBias = -std::log2(std::sqrt(float(displaySize.x * displaySize.y) / float(renderSize.x * renderSize.y)));
-        pt.texLODBias = s.texLODBias + dlssBias;
+        pt.texLODBias = s.texLODBias;
         const uint32_t samplesPerPixel = ActualSamplesPerPixel();
         pt.sampleBaseIndex = s.sampleIndex * samplesPerPixel;
         pt.invSubSampleCount = 1.0f / (float)samplesPerPixel;

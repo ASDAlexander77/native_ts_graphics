@@ -87,7 +87,8 @@ upscales it, in a build with `DONUT_WITH_DLSS` (the `rtxpt` presets have it). `-
 over the sample's NRD (`-nrdMethod 0` ReBLUR, `1` ReLAX; `-standaloneDenoiser 0` for the noisy image), `1` Donut's
 TAA over NRD, `0` neither. Both DLSS modes render below the window's size and upscale (`-overrideDLSSMode 1`
 performance, `2` balanced, the default, `3` quality, `4` ultra performance, `6` DLAA, the full size); where they
-aren't available it falls back from DLSS-RR to DLSS to TAA. The sample runs them through Streamline;
+aren't available it falls back from DLSS-RR to DLSS to TAA. `-taaJitter` picks the camera's jitter (`0` MSAA's
+pattern, `1` Halton, the default, `2` R2, `3` white noise). The sample runs them through Streamline;
 `core/donut_interop.cpp` drives DLSS-RR's NGX feature with the same inputs (the path tracer's albedos, normals and
 roughness, specular motion vectors and the view's matrices). `-dlss5` adds DLSS 5 (DLSS-NR, with
 `DONUT_WITH_DLSS_NR`) over the tone-mapped image in either mode, as in `rtxcr_pathtracer`. Lights are sampled by
