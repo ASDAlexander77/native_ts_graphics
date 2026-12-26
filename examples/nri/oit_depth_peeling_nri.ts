@@ -3,6 +3,7 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, rotation, translation, scale, radians, samplePerspective } from "../../core/matrix";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace OitDepthPeelingNri {
     // oit_depth_peeling, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
@@ -226,7 +227,7 @@ namespace OitDepthPeelingNri {
             // The model and the background (KTX 1 files have no color space: the framework takes
             // color textures as sRGB).
             this.object = device.loadGltfMesh(this.queue, OBJECT_PATH);
-            const background = device.loadDdsTexture(this.queue, BACKGROUND_PATH, 1);
+            const background = DdsTexture.load(device, this.queue, BACKGROUND_PATH, true);
             this.background = background;
             if (!this.object || !background) {
                 console.log("Cannot load the model and the texture: set VULKAN_SAMPLES_ASSETS_DIR when configuring");

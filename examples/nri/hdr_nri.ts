@@ -3,6 +3,7 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radiansF32 } from "../../core/matrix";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace HdrNri {
     // hdr, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and NVRHI:
@@ -360,7 +361,7 @@ namespace HdrNri {
                     this.objects.push(mesh);
                 }
             }
-            const envmap = device.loadDdsTexture(this.queue, ENVMAP_PATH, 0);
+            const envmap = DdsTexture.load(device, this.queue, ENVMAP_PATH, false);
             this.envmap = envmap;
             if (!objectsLoaded || !envmap) {
                 console.log("Cannot load the models and the cube map: set VULKAN_SAMPLES_ASSETS_DIR when configuring");

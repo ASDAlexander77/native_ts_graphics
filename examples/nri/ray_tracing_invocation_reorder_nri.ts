@@ -5,6 +5,7 @@ import { radians, cross3, dot3 } from "../../core/matrix";
 import { randomFloat } from "../../core/random";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
 import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture, NriTopLevelAS, NriUpdatableBlas } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace RayTracingInvocationReorderNri {
     // ray_tracing_invocation_reorder, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
@@ -614,7 +615,7 @@ namespace RayTracingInvocationReorderNri {
                     return t;
                 }
             }
-            const texture = device.loadDdsTexture(this.queue, path, 1);
+            const texture = DdsTexture.load(device, this.queue, path, true);
             if (!texture) {
                 return -1;
             }

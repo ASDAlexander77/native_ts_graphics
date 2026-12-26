@@ -4,6 +4,7 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { perspProjReverse, radiansF32 } from "../../core/matrix";
 import { randomFloat } from "../../core/random";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace InstancingNri {
     // instancing, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
@@ -327,8 +328,8 @@ namespace InstancingNri {
             // textures); the rock instances.
             this.rock = device.loadGltfMesh(this.queue, ROCK_PATH);
             this.planet = device.loadGltfMesh(this.queue, PLANET_PATH);
-            const rockTextures = device.loadDdsTexture(this.queue, ROCK_TEXTURES_PATH, 1);
-            const planetTexture = device.loadDdsTexture(this.queue, PLANET_TEXTURE_PATH, 1);
+            const rockTextures = DdsTexture.load(device, this.queue, ROCK_TEXTURES_PATH, true);
+            const planetTexture = DdsTexture.load(device, this.queue, PLANET_TEXTURE_PATH, true);
             this.rockTextures = rockTextures;
             this.planetTexture = planetTexture;
             if (!this.modelsLoaded() || !rockTextures || !planetTexture) {

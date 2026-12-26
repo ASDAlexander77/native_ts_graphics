@@ -4,6 +4,7 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, rotation, translation, radians, samplePerspective } from "../../core/matrix";
 import { MsvcRandom } from "../../core/random";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace OitLinkedListsNri {
     // oit_linked_lists, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
@@ -263,7 +264,7 @@ namespace OitLinkedListsNri {
             }
 
             this.mesh = device.loadGltfMesh(this.queue, MODEL_PATH);
-            const background = device.loadDdsTexture(this.queue, BACKGROUND_PATH, 1);
+            const background = DdsTexture.load(device, this.queue, BACKGROUND_PATH, true);
             this.background = background;
             if (!this.mesh || !background) {
                 console.log("Cannot load the model and the background: set VULKAN_SAMPLES_ASSETS_DIR when configuring");

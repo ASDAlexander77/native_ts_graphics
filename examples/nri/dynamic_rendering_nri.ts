@@ -4,6 +4,7 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { inverseRigid, radians, perspective } from "../../core/matrix";
 import { LookAtCamera } from "../../core/vulkan_samples_camera";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace DynamicRenderingNri {
     // dynamic_rendering, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
@@ -195,7 +196,7 @@ namespace DynamicRenderingNri {
             // trilinear, clamped, the device's widest anisotropic filtering.
             this.skybox = device.loadGltfMesh(this.queue, CUBE_PATH);
             this.object = device.loadGltfMesh(this.queue, OBJECT_PATH);
-            const envmap = device.loadDdsTexture(this.queue, ENVMAP_PATH, 0);
+            const envmap = DdsTexture.load(device, this.queue, ENVMAP_PATH, false);
             this.envmap = envmap;
             if (!this.skybox || !this.object || !envmap) {
                 console.log("Cannot load the models and the cube map: set VULKAN_SAMPLES_ASSETS_DIR when configuring");

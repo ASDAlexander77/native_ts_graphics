@@ -3,6 +3,7 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, rotation, translation, radians, samplePerspective } from "../../core/matrix";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace FragmentShaderBarycentricNri {
     // fragment_shader_barycentric, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
@@ -228,8 +229,8 @@ namespace FragmentShaderBarycentricNri {
             // files have no color space: the framework takes color textures as sRGB).
             this.skybox = device.loadGltfMesh(this.queue, SKYBOX_PATH);
             this.object = device.loadGltfMesh(this.queue, OBJECT_PATH);
-            const envmap = device.loadDdsTexture(this.queue, ENVMAP_PATH, 0);
-            const cubeTexture = device.loadDdsTexture(this.queue, CUBE_TEXTURE_PATH, 1);
+            const envmap = DdsTexture.load(device, this.queue, ENVMAP_PATH, false);
+            const cubeTexture = DdsTexture.load(device, this.queue, CUBE_TEXTURE_PATH, true);
             this.envmap = envmap;
             this.cubeTexture = cubeTexture;
             if (!this.modelsLoaded() || !envmap || !cubeTexture) {

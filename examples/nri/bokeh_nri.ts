@@ -7,6 +7,7 @@ import {
 } from "../../core/matrix";
 import { formatFixed } from "../../core/text_format";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriImgui, NriImguiFont, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueryPool, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace BokehNri {
     // bokeh, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and
@@ -554,7 +555,7 @@ namespace BokehNri {
                 }
                 this.models.push(model);
             }
-            const irisTexture = device.loadDdsTexture(this.queue, MEDIA_DIR + "irishexa32.dds", 0);
+            const irisTexture = DdsTexture.load(device, this.queue, MEDIA_DIR + "irishexa32.dds", false);
             this.irisTexture = irisTexture;
             if (!loaded || !irisTexture) {
                 console.log("Cannot load the sample's models and textures: set XBOX_ATG_SAMPLES_DIR when configuring");

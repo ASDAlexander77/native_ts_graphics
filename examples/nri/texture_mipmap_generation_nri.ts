@@ -3,6 +3,7 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, multiply, rotate, radians, perspective } from "../../core/matrix";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace TextureMipmapGenerationNri {
     // texture_mipmap_generation, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
@@ -298,7 +299,7 @@ namespace TextureMipmapGenerationNri {
             // The model, and the texture: its first level in sRGB (as the sample takes KTX 1 files)
             // with the whole chain below it, generated with the first frame.
             this.mesh = device.loadGltfMesh(this.queue, MODEL_PATH);
-            const texture = device.loadDdsTextureWithMipChain(this.queue, TEXTURE_PATH, 1);
+            const texture = DdsTexture.loadWithMipChain(device, this.queue, TEXTURE_PATH, true);
             this.texture = texture;
             if (!this.mesh || !texture) {
                 console.log("Cannot load the model and texture: set VULKAN_SAMPLES_ASSETS_DIR when configuring");

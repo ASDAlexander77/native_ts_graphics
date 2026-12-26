@@ -8,6 +8,7 @@ import { DonutScene, DonutSceneAccelStructs } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
 import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTopLevelAS, NriUpdatableBlas } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 import { PLANAR_VIEW_SIZE, fillPlanarViewConstants } from "../../core/nri_donut_constants";
 
 namespace RtParticlesNri {
@@ -614,7 +615,7 @@ namespace RtParticlesNri {
 
         // The environment map and the particle textures (Donut_LoadBindlessTexture's).
         loadTextures(device: NriDevice) {
-            const environmentMap = device.loadDdsTexture(this.queue, ENVIRONMENT_MAP_PATH, 0);
+            const environmentMap = DdsTexture.load(device, this.queue, ENVIRONMENT_MAP_PATH, false);
             this.environmentMap = environmentMap;
             if (!environmentMap) {
                 console.log("Cannot load the particle textures");

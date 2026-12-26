@@ -5,6 +5,7 @@ import { radians, perspective } from "../../core/matrix";
 import { comboItems } from "../../core/text_format";
 import { LookAtCamera } from "../../core/vulkan_samples_camera";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace ExtendedDynamicState2Nri {
     // extended_dynamic_state2, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead
@@ -269,7 +270,7 @@ namespace ExtendedDynamicState2Nri {
             // The models and the cube map, its sampler as the sample's: trilinear and anisotropic,
             // clamped.
             const loaded = this.loadModels(device);
-            const envmap = device.loadDdsTexture(this.queue, ENVMAP_PATH, 0);
+            const envmap = DdsTexture.load(device, this.queue, ENVMAP_PATH, false);
             this.envmap = envmap;
             if (!loaded || !envmap) {
                 console.log("Cannot load the models and the cube map: set VULKAN_SAMPLES_ASSETS_DIR when configuring");

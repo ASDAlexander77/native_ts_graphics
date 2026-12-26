@@ -209,8 +209,11 @@ enum NriFormat {
     // a 16-bit depth buffer (async_compute_bloom_nri's shadow map)
     D16_UNORM = 64,
     BC1_RGBA_UNORM = 50,
+    BC1_RGBA_SRGB = 51,
     // the Basis Universal transcoder's targets (texture_compression_basisu_nri, ..._comparison_nri)
     BC3_RGBA_SRGB = 55,
+    BC5_RG_UNORM = 58,
+    BC7_RGBA_UNORM = 62,
     BC7_RGBA_SRGB = 63,
     D32_SFLOAT = 66,
     // deferred_shading_nri's G-buffer depth (Donut's), and the view shaders read it through
@@ -896,11 +899,14 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // The pixels of an 8-bit RGBA or BGRA texture, or an R10G10B10A2 one (each channel's top 8 bits, as
 // Donut reads its HDR back buffers), read back into the buffer (rowPitch bytes a row), one int each
 // with red in the low byte (0xAABBGGRR; BGRA swapped), row by row into dst (pixelCount ints; Ref of an
-// int array element). 0 if the buffer can't be mapped or the format isn't one of those.
+// int array element). 0 if the buffer can't be mapped or the format isn't one of those. An 8-bit one is saved
+// where -testOutput says (an R10G10B10A2 one: core/nri_hdr_test_image.ts).
 @nodrops declare function Nri_ReadBufferRGBA8(buffer: NriBufferHandle, rowPitch: int, width: int, height: int, format: NriFormat, dst: Ref<int>, pixelCount: int): int;
-// -testOutput (if given) for an RGBA16_SFLOAT texture read back into the buffer (rowPitch bytes a row),
-// as Donut saves a float back buffer: clamped to [0, 1], sRGB-encoded. 1, or 0 on failure.
-@nodrops declare function Nri_WriteTestOutputRGBA16F(buffer: NriBufferHandle, rowPitch: int, width: int, height: int): int;
+// 1 if the command line has a -testOutput.
+@nodrops declare function Nri_HasTestOutput(): int;
+// Saves width x height RGBA8 pixels (Ref of an int array element, one int each, red in the low byte) where
+// -testOutput says, as PNG; 1, or 0 if it can't be written. 1 without -testOutput, saving nothing.
+@nodrops declare function Nri_SaveTestOutput(pixels: Ref<int>, width: int, height: int): int;
 
 // Commands
 @nodrops declare function Nri_CreateCommandAllocator(queue: NriQueueHandle): NriCommandAllocatorHandle;
@@ -1402,17 +1408,13 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // queue and left in NriTextureState.ShaderResource; null if it can't be read.
 @nodrops declare function Nri_LoadTexture(device: NriDeviceHandle, queue: NriQueueHandle, path: string, sRGB: int): NriTextureHandle | null;
 @nodrops declare function Nri_LoadImageTexture(device: NriDeviceHandle, queue: NriQueueHandle, path: string, sRGB: int): NriTextureHandle | null;
-// A DDS file as tools/ktx_to_dds.py writes them (DX10 header; 2D textures, texture arrays, cubemaps), or a
-// FourCC DXT1 / BC5U / R16F one, with all its layers and mips (sRGB: 1, RGBA8 and BC1/BC7 as sRGB, as Donut's sRGB
-// loads), R16_UNORM, R16F, RGBA16F, BC1, BC5 and BC7 too,
-// left in NriTextureState.ShaderResource; null if it can't be read. (Nri_LoadTexture reads one layer.)
-@nodrops declare function Nri_LoadDdsTexture(device: NriDeviceHandle, queue: NriQueueHandle, path: string, sRGB: int): NriTextureHandle | null;
-// The first level of an RGBA8 2D DDS file in a texture with the whole mip chain below it (1 +
-// floor(log2(max(width, height))) levels; sRGB: 1, RGBA8_SRGB), the other levels zeroed, to be
-// rendered into (Nri_CreateColorAttachmentMipView), left in NriTextureState.ShaderResource; null on
-// failure. Its levels: Nri_GetTextureMipNum.
-@nodrops declare function Nri_LoadDdsTextureWithMipChain(device: NriDeviceHandle, queue: NriQueueHandle, path: string,
-    sRGB: int): NriTextureHandle | null;
+// A width x height texture of layerNum layers of mipNum mips each from the file: levels (Ref of an int array
+// element) has two ints a level, layer by layer, each with its mips: where its texels start (-1: zeros) and how
+// many bytes apart its rows (of blocks, for a block-compressed format) are. renderTarget 1: rendered into too
+// (Nri_CreateColorAttachmentMipView). Uploaded on the queue (which this waits for) and left in
+// NriTextureState.ShaderResource; null on failure, or if a level runs past the file's end.
+@nodrops declare function Nri_CreateTextureFromFileLevels(device: NriDeviceHandle, queue: NriQueueHandle, file: NriFileHandle, width: int,
+    height: int, mipNum: int, layerNum: int, format: NriFormat, renderTarget: int, levels: Ref<int>): NriTextureHandle | null;
 // An image file (RGB or RGBA, as Nri_LoadImageTexture reads it) in a texture with the mip chain
 // Donut's TextureCache gives the images it loads (1 + floor(log2(min(width, height))) levels), the
 // levels below the first zeroed, to be rendered into from the level above (Donut blits each);
@@ -1467,7 +1469,7 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_GetGltfModelNodeCount(model: NriGltfModelHandle): int;
 @nodrops declare function Nri_GetGltfModelNodeMesh(model: NriGltfModelHandle, node: int): int;
 @nodrops declare function Nri_CopyGltfModelNodeTransform(model: NriGltfModelHandle, node: int, dst: Ref<f32>): void;
-// A view of a cubemap's six faces and all its mips for shaders to read (TextureCube; Nri_LoadDdsTexture
+// A view of a cubemap's six faces and all its mips for shaders to read (TextureCube; DdsTexture.load
 // loads cubemaps).
 @nodrops declare function Nri_CreateTextureCubeView(texture: NriTextureHandle, format: NriFormat): NriDescriptorHandle;
 // A view of all the layers and mips of a 2D texture array for shaders to read (Texture2DArray).

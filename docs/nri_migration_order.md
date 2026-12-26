@@ -45,7 +45,7 @@ NRI's headers. Examples using something NRI lacks are excluded.
 | simple_compute_nri (#194) | the async compute loop's own root constants, pause and run count (`Nri_SetAsyncComputeConstants`, `Nri_SetAsyncComputePaused`, `Nri_GetAsyncComputeRunCount`), textures the compute queue reads (`Nri_CreateUploadedComputeTexture`), ImGui text drawn anywhere (`Nri_ImguiDrawText`, `Nri_ImguiDrawRect`); the fractal drawn with 16bit_arithmetic's visualization shaders; on D3D11 with the HUD, no async compute (the HUD's command buffer emulation breaks the compute queue) |
 | collision_nri (#194) | line lists, CPU-written vertex buffers (`Nri_CreateHostBuffer` with `NriBufferUsage.VertexBuffer`), a captured cursor (`Nri_SetCursorDisabled`) |
 | simple_bezier_nri (#194) | hull and domain shaders, patch lists (`Nri_PipelineDescSetPatchControlPoints`), wireframe (`Nri_PipelineDescSetWireframe`); NRI patched for D3D12's patch-list topology |
-| terrain_tessellation_nri (#194) | DDS texture arrays with their mips (`Nri_LoadDdsTexture`, `Nri_CreateTextureArrayView`), Donut's own blit shaders into the sRGB swap chain, Donut's FirstPersonCamera in float32 |
+| terrain_tessellation_nri (#194) | DDS texture arrays with their mips (`DdsTexture.load`, `Nri_CreateTextureArrayView`), Donut's own blit shaders into the sRGB swap chain, Donut's FirstPersonCamera in float32 |
 | dynamic_blending_nri (#194) | all blend factors and ops, blend constants (`Nri_CmdSetBlendConstants`), more ImGui widgets (`Nri_ImguiColorEdit4`, `Nri_ImguiButton`, `Nri_ImguiRadioButton`, `Nri_ImguiPushID`, `Nri_ImguiSameLine`); no advanced blend operations (NRI has none) |
 | atom_orbitals_nri (#194) | front-face winding (`Nri_PipelineDescSetFrontCounterClockwise`), three root descriptors in one layout, `Nri_ImguiSetNextWindowPosPivot`, `Nri_ImguiDragFloat` |
 | dynamic_rendering_nri (#195) | glTF meshes as Donut loads them (`Nri_LoadGltfMesh`: core/vulkan_samples_gltf.h, shared with Donut's interop), DDS cubemaps and cube views (`Nri_CreateTextureCubeView`) |
@@ -72,7 +72,7 @@ NRI's headers. Examples using something NRI lacks are excluded.
 | async_compute_bloom_nri | the bloom on the compute queue with fences both ways, `NriTextureState.ComputeShaderResource`, comparison samplers, depth-only passes, D16; NRI patched for D3D12 committed textures' alignment and D3D11's render targets left bound after rendering |
 | render_octomap_nri | nothing new; the octomap reader shared with the Donut example (core/octomap_common.ts) |
 | rasterization_order_attachment_access_nri | `NriFeature.RasterizerOrderedViews` (D3D's ROVs, Vulkan's fragment shader interlock) |
-| texture_mipmap_generation_nri | mip chains drawn level by level (`Nri_LoadDdsTextureWithMipChain`, `Nri_CreateColorAttachmentMipView`, `Nri_CreateTextureMipView`, `Nri_CmdTextureMipBarrier`), samplers with an LOD range |
+| texture_mipmap_generation_nri | mip chains drawn level by level (`DdsTexture.loadWithMipChain`, `Nri_CreateColorAttachmentMipView`, `Nri_CreateTextureMipView`, `Nri_CmdTextureMipBarrier`), samplers with an LOD range |
 | deferred_shading_nri (#200) | Donut's framework shaders with constants filled as Donut fills them (core/nri_donut_constants.ts; see tier 4) |
 | bindless_rendering_nri (#201) | Donut scenes (core/nri_donut_scene.ts), mip chains blitted as Donut's TextureCache makes them |
 | threaded_rendering_nri (#202) | full Donut materials, draw passes replayed on C++ worker threads |
@@ -94,7 +94,7 @@ NRI's headers. Examples using something NRI lacks are excluded.
 | simple_pbr_nri | the SDKMESH reader (core/sdk_mesh.ts), legacy FourCC DDS files (DXT1, BC5U) with BC1 and BC5 |
 | bokeh_nri | several viewports with scissors (`Nri_CmdSetViewportsAndScissors`), a border sampler with a mip filter, `NriTextureState.GeometryShaderResource`, R16F DDS files |
 | mouse_cursor_nri | the cursor's position and the window's focus (`Nri_SetCursorPosition`, `Nri_IsWindowFocused`) |
-| hdr_display_nri | 16-bit float (scRGB) swap chains, their `-testOutput` (`Nri_WriteTestOutputRGBA16F`) |
+| hdr_display_nri | 16-bit float (scRGB) swap chains, their `-testOutput` (`saveHdrTestImage`) |
 | raytracing_ao_nri | BLAS triangles from interleaved vertices (`Nri_BlasDescAddTrianglesFromPointer`), storage texture arrays; its shaders' storage textures get Vulkan formats (`VK_IMAGE_FORMAT`) |
 | ray_tracing_extended_nri | updatable BLASes over the example's buffers (`Nri_CreateUpdatableTriangleBlas`, `Nri_CmdUpdateUpdatableBlas`; NRI's validation layer patched to pass `HAS_BUFFER` through), host buffers that builds read (`NriBufferUsage.AccelerationStructureInput`) |
 | ray_tracing_position_fetch_nri | `NriFeature.RayTracingPositionFetch`, `NriAccelerationStructureFlags.AllowDataAccess`, per-geometry BLAS transforms (`Nri_BlasDescSetTransform`) |

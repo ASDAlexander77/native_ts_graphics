@@ -3,6 +3,7 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, rotation, translation, radians, samplePerspective } from "../../core/matrix";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace LogicOpDynamicStateNri {
     // logic_op_dynamic_state, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead
@@ -276,7 +277,7 @@ namespace LogicOpDynamicStateNri {
 
             // The background model and the cube map; the cube.
             this.background = device.loadGltfMesh(this.queue, BACKGROUND_PATH);
-            const envmap = device.loadDdsTexture(this.queue, ENVMAP_PATH, 0);
+            const envmap = DdsTexture.load(device, this.queue, ENVMAP_PATH, false);
             this.envmap = envmap;
             if (!this.background || !envmap) {
                 console.log("Cannot load the model and the cube map: set VULKAN_SAMPLES_ASSETS_DIR when configuring");

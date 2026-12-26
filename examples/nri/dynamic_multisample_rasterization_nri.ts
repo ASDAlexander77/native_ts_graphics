@@ -3,6 +3,7 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, multiply, rotate, radians, perspective } from "../../core/matrix";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace DynamicMultisampleRasterizationNri {
     // dynamic_multisample_rasterization, rendered with NRI (NVIDIA Rendering Interface) and
@@ -434,7 +435,7 @@ namespace DynamicMultisampleRasterizationNri {
                     }
                 }
                 // sRGB, as the Donut example loads them.
-                const texture = device.loadDdsTexture(this.queue, dir + name + ".dds", 1);
+                const texture = DdsTexture.load(device, this.queue, dir + name + ".dds", true);
                 if (!texture) {
                     return false;
                 }

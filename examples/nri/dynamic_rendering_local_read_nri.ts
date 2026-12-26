@@ -4,6 +4,7 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, radians, perspective } from "../../core/matrix";
 import { FirstPersonCamera } from "../../core/vulkan_samples_camera";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRandomEngine, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace DynamicRenderingLocalReadNri {
     // dynamic_rendering_local_read, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
@@ -355,7 +356,7 @@ namespace DynamicRenderingLocalReadNri {
             // trilinear, repeating, the device's widest anisotropic filtering.
             const loaded = this.opaqueScene.load(device, this.queue, OPAQUE_SCENE_PATH)
                 && this.transparentScene.load(device, this.queue, TRANSPARENT_SCENE_PATH);
-            const glass = device.loadDdsTexture(this.queue, GLASS_TEXTURE_PATH, 1);
+            const glass = DdsTexture.load(device, this.queue, GLASS_TEXTURE_PATH, true);
             this.glassTexture = glass;
             if (!loaded || !glass) {
                 console.log("Cannot load the scenes and the texture: set VULKAN_SAMPLES_ASSETS_DIR when configuring");

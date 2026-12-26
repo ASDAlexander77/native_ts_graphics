@@ -4,6 +4,7 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, perspective } from "../../core/matrix";
 import { FirstPersonCamera } from "../../core/vulkan_samples_camera";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace FragmentShadingRateDynamicNri {
     // fragment_shading_rate_dynamic, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
@@ -303,8 +304,8 @@ namespace FragmentShadingRateDynamicNri {
             // textures).
             this.skysphereMesh = device.loadGltfMesh(this.queue, SKYSPHERE_PATH);
             this.sceneMesh = device.loadGltfMesh(this.queue, SCENE_PATH);
-            const skysphereTexture = device.loadDdsTexture(this.queue, SKYSPHERE_TEXTURE_PATH, 1);
-            const sceneTexture = device.loadDdsTexture(this.queue, SCENE_TEXTURE_PATH, 1);
+            const skysphereTexture = DdsTexture.load(device, this.queue, SKYSPHERE_TEXTURE_PATH, true);
+            const sceneTexture = DdsTexture.load(device, this.queue, SCENE_TEXTURE_PATH, true);
             this.skysphereTexture = skysphereTexture;
             this.sceneTexture = sceneTexture;
             if (!this.modelsLoaded() || !skysphereTexture || !sceneTexture) {
