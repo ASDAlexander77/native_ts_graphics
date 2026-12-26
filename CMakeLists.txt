@@ -1214,7 +1214,12 @@ function(add_tslang_android_app name media)
     endif()
     string(REGEX REPLACE "_shaders$" "" shader_folder "${APP_SHADERS}")
 
-    add_library(${name}_app SHARED EXCLUDE_FROM_ALL ${source} ${APP_UNPARSED_ARGUMENTS}
+    # (the modules compiled once for every app: tslang_module)
+    set(modules ${APP_UNPARSED_ARGUMENTS})
+    list(FILTER modules INCLUDE REGEX "\\.ts$")
+    set(sources ${APP_UNPARSED_ARGUMENTS})
+    list(FILTER sources EXCLUDE REGEX "\\.ts$")
+    add_library(${name}_app SHARED EXCLUDE_FROM_ALL ${source} ${sources}
         core/android_main.cpp core/android_app_glue.c)
     set_target_properties(${name}_app PROPERTIES
         OUTPUT_NAME ${name}
@@ -1223,9 +1228,11 @@ function(add_tslang_android_app name media)
         TSLANG_ANDROID_NRI ${APP_NRI})
     target_include_directories(${name}_app PRIVATE "${ANDROID_NATIVE_APP_GLUE_DIR}")
     if (APP_NRI)
+        target_link_tslang_modules(${name}_app ${modules})
         target_link_libraries(${name}_app PRIVATE ${TSLANG_LINK_LIBS} nri_interop android log)
     else()
-        target_link_libraries(${name}_app PRIVATE tslang_core ${TSLANG_LINK_LIBS} donut_interop_static glfw android log)
+        target_link_tslang_modules(${name}_app ${modules} ${TSLANG_CORE_SOURCES})
+        target_link_libraries(${name}_app PRIVATE ${TSLANG_LINK_LIBS} donut_interop_static glfw android log)
     endif()
     if (APP_SHADERS)
         add_dependencies(${name}_app ${APP_SHADERS})
@@ -1392,54 +1399,36 @@ function(add_tslang_apk_dependencies name)
     endif()
 endfunction()
 
-# The files the examples' .ts files compile in, which their objects have to be rebuilt after: a
-# TSLANG object depends on its own .ts only, as tslang can't write a depfile (the DEP_FILE of the
-# rule is never made), so changing App in donut.ts left the examples' objects with the old layout.
-#   examples/<name>.ts imports core/input_pass.ts, which imports core/donut.ts, which references
-#   core/donut_interop.d.ts, which references core/donut_handles.d.ts and core/interop/*.d.ts.
-#   donut_globals.d.ts is for the editor only, but it's generated with donut.ts.
-# Listed by hand, so a change to any of them rebuilds every example's .ts, and a new import has to
-# be added here. Once tslang can write a depfile, set CMAKE_DEPFILE_FLAGS_TSLANG in
-# cmake/CMakeTSLANGInformation.cmake and drop these.
-set(TSLANG_DONUT_DECLARATIONS
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/donut_interop.d.ts"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/donut_handles.d.ts"
-    ${INTEROP_DECLARATIONS}
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/donut_globals.d.ts")
-set(TSLANG_CORE_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/input_pass.ts"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/args.ts"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/test_check.ts"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/donut.ts")
-set(TSLANG_CORE_SOURCES_WITH_DECLARATIONS
-    ${TSLANG_CORE_SOURCES}
-    ${TSLANG_DONUT_DECLARATIONS})
-set_source_files_properties(core/donut.ts PROPERTIES OBJECT_DEPENDS "${TSLANG_DONUT_DECLARATIONS}")
-
-# -mm=own: a call into another module may destroy anything unless the compiler knows that
-# module's ownership facts, which tslang reads from the module's object (--own-facts). So under
-# own each .ts object is compiled after objects of the modules it imports, directly or not, and
-# given them. Not the objects a target links: a source compiled in every target that lists it (a
-# module given to add_tslang_example) has one per target, which a source's OBJECT_DEPENDS can't name (it takes no generator expression).
-# Each imported module is compiled once more instead, into own-facts/<path>.obj, from the same
-# source with the same flags, so its facts are those of every copy linked. tslang picks
-# <name>.<os>.ts for `import "./<name>"`.
+# What a TSLANG object has to be rebuilt after, besides its own .ts: the files it compiles in, those
+# it imports (`from "./x"`) and references (/// <reference path="x.d.ts" />), directly or not. tslang
+# can't write a depfile (the DEP_FILE of the rule is never made), so they are read from the sources
+# when CMake configures: after adding an import to a file, run `cmake .` again, or a change to what it
+# imports won't rebuild it (and, for an NRI example, the link may miss the module). Once tslang can
+# write a depfile, set CMAKE_DEPFILE_FLAGS_TSLANG in cmake/CMakeTSLANGInformation.cmake and drop this.
+# tslang picks <name>.<os>.ts for `import "./<name>"`.
 if (WIN32)
     set(TSLANG_IMPORT_OS_SUFFIX win32)
 else()
     set(TSLANG_IMPORT_OS_SUFFIX linux)
 endif()
 
-# The .ts files a .ts file imports, directly or not (absolute paths).
-function(tslang_module_imports source out)
-    set(found)
-    set(work "${source}")
-    while(work)
-        list(POP_FRONT work current)
-        get_filename_component(dir "${current}" DIRECTORY)
+# The files a .ts or .d.ts file imports or references itself (absolute paths). Each file is read once.
+function(tslang_direct_dependencies source out)
+    get_property(known GLOBAL PROPERTY "TSLANG_DEPENDENCIES_${source}" SET)
+    if (NOT known)
+        get_filename_component(dir "${source}" DIRECTORY)
+        set(found)
+        file(READ "${source}" text)
+        string(REGEX MATCHALL "///[ \t]*<reference path=\"[^\"\n]+\"" lines "${text}")
+        foreach(line IN LISTS lines)
+            string(REGEX REPLACE "^.*path=\"([^\"]+)\"$" "\\1" relative "${line}")
+            get_filename_component(candidate "${dir}/${relative}" ABSOLUTE)
+            if (EXISTS "${candidate}")
+                list(APPEND found "${candidate}")
+            endif()
+        endforeach()
         # `from "./x"` anywhere outside a line comment (a module's header shows how to import it):
         # an import's names may span lines, and `export ... from` imports too
-        file(READ "${current}" text)
         string(REGEX REPLACE "//[^\n]*" "" text "${text}")
         string(REGEX MATCHALL "from[ \t\r\n]+\"(\\.\\.?/)+[A-Za-z0-9_/]+\"" lines "${text}")
         foreach(line IN LISTS lines)
@@ -1450,27 +1439,86 @@ function(tslang_module_imports source out)
             foreach(candidate "${dir}/${relative}.ts" "${dir}/${relative}.${TSLANG_IMPORT_OS_SUFFIX}.ts")
                 get_filename_component(candidate "${candidate}" ABSOLUTE)
                 if (EXISTS "${candidate}")
-                    if (NOT candidate IN_LIST found)
-                        list(APPEND found "${candidate}")
-                        list(APPEND work "${candidate}")
-                    endif()
+                    list(APPEND found "${candidate}")
                     break()
                 endif()
             endforeach()
+        endforeach()
+        list(REMOVE_DUPLICATES found)
+        set_property(GLOBAL PROPERTY "TSLANG_DEPENDENCIES_${source}" "${found}")
+    endif()
+    get_property(found GLOBAL PROPERTY "TSLANG_DEPENDENCIES_${source}")
+    set(${out} ${found} PARENT_SCOPE)
+endfunction()
+
+# The files a .ts file imports or references, directly or not (absolute paths).
+function(tslang_dependencies source out)
+    set(found)
+    set(work "${source}")
+    while(work)
+        list(POP_FRONT work current)
+        tslang_direct_dependencies("${current}" direct)
+        foreach(file IN LISTS direct)
+            if (NOT file IN_LIST found)
+                list(APPEND found "${file}")
+                list(APPEND work "${file}")
+            endif()
         endforeach()
     endwhile()
     list(REMOVE_ITEM found "${source}")
     set(${out} ${found} PARENT_SCOPE)
 endfunction()
 
-# The facts object of a module (own-facts/<path>.obj), its compile added once.
-function(tslang_own_facts_object source out)
+# The modules among them: the .ts files it imports, directly or not.
+function(tslang_module_imports source out)
+    tslang_dependencies("${source}" found)
+    list(FILTER found EXCLUDE REGEX "\\.d\\.ts$")
+    set(${out} ${found} PARENT_SCOPE)
+endfunction()
+
+# A module's path as this file names it: relative to this repository, or for a project's module,
+# outside it (NTG_PROJECT_FILES), project/<path in the project>.
+function(tslang_module_name source out)
     file(RELATIVE_PATH relative "${CMAKE_CURRENT_SOURCE_DIR}" "${source}")
     if (relative MATCHES "^\\.\\./")
-        # a project's module, outside this repository (NTG_PROJECT_FILES)
         file(RELATIVE_PATH relative "${CMAKE_SOURCE_DIR}" "${source}")
         set(relative "project/${relative}")
     endif()
+    set(${out} "${relative}" PARENT_SCOPE)
+endfunction()
+
+# The modules: each .ts file that examples import is compiled once, whatever the number of examples
+# (and Android apps) linking it, as the tslang flags are global: an OBJECT library of that one file,
+# named module.<path> with dots for slashes (module.core.matrix), added when first asked for. Not one
+# STATIC library of them all: every object a target lists is linked, whether it is referenced or not.
+function(tslang_module source out)
+    get_filename_component(source "${source}" ABSOLUTE)
+    tslang_module_name("${source}" module)
+    string(REGEX REPLACE "\\.ts$" "" module "${module}")
+    string(REGEX REPLACE "[^A-Za-z0-9_.+-]" "." module "module.${module}")
+    set(${out} ${module} PARENT_SCOPE)
+    if (TARGET ${module})
+        return()
+    endif()
+    add_library(${module} OBJECT EXCLUDE_FROM_ALL "${source}")
+    tslang_compile_after("${source}")
+endfunction()
+
+# Links the modules into a target, in their order.
+function(target_link_tslang_modules target)
+    foreach(source IN LISTS ARGN)
+        tslang_module("${source}" module)
+        target_link_libraries(${target} PRIVATE ${module})
+    endforeach()
+endfunction()
+
+# -mm=own: a call into another module may destroy anything unless the compiler knows that
+# module's ownership facts, which tslang reads from the module's object (--own-facts). So under
+# own each .ts object is compiled after the objects of the modules it imports, directly or not, and
+# given them. A source's OBJECT_DEPENDS takes no generator expression, so it can't name another
+# target's object: it names a copy at a known path instead, own-facts/<path>.obj.
+function(tslang_own_facts_object source out)
+    tslang_module_name("${source}" relative)
     set(object "${CMAKE_CURRENT_BINARY_DIR}/own-facts/${relative}.obj")
     set(${out} "${object}" PARENT_SCOPE)
     get_property(added GLOBAL PROPERTY TSLANG_OWN_FACTS_OBJECTS)
@@ -1478,63 +1526,37 @@ function(tslang_own_facts_object source out)
         return()
     endif()
     set_property(GLOBAL APPEND PROPERTY TSLANG_OWN_FACTS_OBJECTS "${object}")
-    tslang_own_facts_of("${source}" options depends)
-    separate_arguments(flags NATIVE_COMMAND "${CMAKE_TSLANG_FLAGS}")
+    tslang_module("${source}" module)
     get_filename_component(object_dir "${object}" DIRECTORY)
     add_custom_command(OUTPUT "${object}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${object_dir}"
-        COMMAND "${CMAKE_TSLANG_COMPILER}" ${flags} ${options} "--default-lib-path=${CMAKE_TSLANG_DIR}"
-                --emit=obj "-o=${object}" "${source}"
-        DEPENDS "${source}" ${depends} ${TSLANG_DONUT_DECLARATIONS}
-        COMMENT "Compiling ${relative} for its -mm=own facts"
+        COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_OBJECTS:${module}>" "${object}"
+        DEPENDS "$<TARGET_OBJECTS:${module}>"
+        COMMENT "Copying ${relative}'s object for its -mm=own facts"
         VERBATIM)
 endfunction()
 
-# What a module is compiled with to know its imports' facts: --own-facts options, and the objects.
-function(tslang_own_facts_of source out_options out_objects)
-    tslang_module_imports("${source}" imports)
-    set(objects)
-    foreach(import IN LISTS imports)
-        tslang_own_facts_object("${import}" object)
-        list(APPEND objects "${object}")
-    endforeach()
-    set(options ${objects})
-    list(TRANSFORM options PREPEND "--own-facts=")
-    set(${out_options} ${options} PARENT_SCOPE)
-    set(${out_objects} ${objects} PARENT_SCOPE)
-endfunction()
-
-# Gives each of the .ts sources the facts objects of the modules it imports: --own-facts, and the
-# objects among its OBJECT_DEPENDS (kept beside the ones it has: add_tslang_example sets those).
-function(tslang_own_facts)
-    if (NOT TSLANG_MEMORY_MODEL STREQUAL "own")
-        return()
-    endif()
-    foreach(source IN LISTS ARGN)
-        get_filename_component(source "${source}" ABSOLUTE)
-        tslang_own_facts_of("${source}" options objects)
-        if (NOT objects)
-            continue()
-        endif()
-        get_source_file_property(depends "${source}" OBJECT_DEPENDS)
-        if (NOT depends)
-            set(depends)
-        endif()
+# Has a .ts source compiled after what it imports and references, and under own with its imports' facts.
+function(tslang_compile_after source)
+    get_filename_component(source "${source}" ABSOLUTE)
+    tslang_dependencies("${source}" depends)
+    if (TSLANG_MEMORY_MODEL STREQUAL "own")
+        tslang_module_imports("${source}" imports)
+        set(objects)
+        foreach(import IN LISTS imports)
+            tslang_own_facts_object("${import}" object)
+            list(APPEND objects "${object}")
+        endforeach()
         list(APPEND depends ${objects})
-        list(REMOVE_DUPLICATES depends)
-        set_source_files_properties("${source}" PROPERTIES OBJECT_DEPENDS "${depends}" COMPILE_OPTIONS "${options}")
-    endforeach()
+        set(options ${objects})
+        list(TRANSFORM options PREPEND "--own-facts=")
+        set_source_files_properties("${source}" PROPERTIES COMPILE_OPTIONS "${options}")
+    endif()
+    set_source_files_properties("${source}" PROPERTIES OBJECT_DEPENDS "${depends}")
 endfunction()
-foreach(TSLANG_CORE_SOURCE IN LISTS TSLANG_CORE_SOURCES)
-    set_source_files_properties(${TSLANG_CORE_SOURCE} PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/donut.ts;${TSLANG_DONUT_DECLARATIONS}")
-endforeach()
 
-# The core .ts files, compiled once and linked into every example (and Android app): the tslang
-# flags are global, so each target's own copy was the same object. An OBJECT library, not a
-# STATIC one, so that every object is linked as before, whether the example references it or not.
-add_library(tslang_core OBJECT ${TSLANG_CORE_SOURCES})
-tslang_own_facts(${TSLANG_CORE_SOURCES})
+# The modules linked into every example (and Android app) rendering with Donut.
+set(TSLANG_CORE_SOURCES core/input_pass.ts core/args.ts core/test_check.ts core/donut.ts)
 
 # add_tslang_example(<name> [MEDIA <path>...] [<source>...]): its main source (tslang_example_main) and the further
 # sources. MEDIA lists the files and folders of the media folder it reads (paths in it), which
@@ -1542,25 +1564,23 @@ tslang_own_facts(${TSLANG_CORE_SOURCES})
 function(add_tslang_example name)
     cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "" "MEDIA")
     tslang_example_main(${name} main)
+    # The modules listed with it are linked, compiled once for every example (tslang_module).
+    set(modules ${EXAMPLE_UNPARSED_ARGUMENTS})
+    list(FILTER modules INCLUDE REGEX "\\.ts$")
+    set(sources ${EXAMPLE_UNPARSED_ARGUMENTS})
+    list(FILTER sources EXCLUDE REGEX "\\.ts$")
     # .ts files compile with the TSLANG command. Most targets have no .cpp, so link with the C++
     # rule explicitly: the C++ link flags (debug info, CRT) apply and the tslang compile flags
     # stay off the link line.
-    add_executable(${name} ${main} ${EXAMPLE_UNPARSED_ARGUMENTS})
+    add_executable(${name} ${main} ${sources})
     if (WIN32)
         # Its arguments and paths are UTF-8.
         target_sources(${name} PRIVATE core/utf8.manifest)
     endif()
-    set(module_ts ${EXAMPLE_UNPARSED_ARGUMENTS})
-    list(FILTER module_ts INCLUDE REGEX "\\.ts$")
-    # The example imports the modules listed with it, and compiles their declarations in; so may
-    # they each other (core/nvrhi.ts imports core/nvrhi_classes.<os>.ts).
-    set(module_ts_paths ${module_ts})
-    list(TRANSFORM module_ts_paths PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    set_source_files_properties(${module_ts} PROPERTIES OBJECT_DEPENDS "${TSLANG_CORE_SOURCES_WITH_DECLARATIONS};${module_ts_paths}")
-    set_source_files_properties(${main} PROPERTIES OBJECT_DEPENDS "${TSLANG_CORE_SOURCES_WITH_DECLARATIONS};${module_ts_paths}")
-    tslang_own_facts(${main} ${module_ts})
+    tslang_compile_after(${main})
     set_target_properties(${name} PROPERTIES LINKER_LANGUAGE CXX)
-    target_link_libraries(${name} PRIVATE tslang_core ${TSLANG_LINK_LIBS} donut_interop_static)
+    target_link_tslang_modules(${name} ${modules} ${TSLANG_CORE_SOURCES})
+    target_link_libraries(${name} PRIVATE ${TSLANG_LINK_LIBS} donut_interop_static)
     if (TARGET ${name}_shaders)
         add_dependencies(${name} ${name}_shaders)
     endif()
@@ -1698,7 +1718,7 @@ add_dependencies(nri_interop nri_interop_build)
 # loads, compiled by <target>, Donut's shaders (shaders/framework, donut_shaders: its blit, say) with
 # DONUT_SHADERS, the media/ folders it reads (copied beside it, in the APK's assets), and the further sources: modules it imports that need nothing of Donut (core/random.ts; the
 # modules it imports, all the way down, are added whether listed or not: core/nri.ts). It links
-# nri_interop, and nothing of Donut (tslang_core, donut_interop_static). On Android, only the app
+# nri_interop, and nothing of Donut (TSLANG_CORE_SOURCES, donut_interop_static). On Android, only the app
 # (<name>_app, <name>_apk): its window is the activity's.
 function(add_tslang_nri_example name)
     cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "DONUT_SHADERS;OPENXR" "SHADERS;SOURCE" "MEDIA")
@@ -1708,8 +1728,6 @@ function(add_tslang_nri_example name)
     endif()
     # The modules it imports (all the way down: core/nri.ts, which core/nri_swap_chain.ts imports,
     # say) are its sources too, listed or not.
-    # (read when CMake configures: after adding an import to a module, run `cmake .` again, or
-    # the link misses the module's symbols; re-running on every .ts edit would cost ~18 s each)
     # (Sources may be absolute: a project's own, from outside this repository, NTG_PROJECT_FILES.
     # A module in this repository is named relative to it, one outside by its absolute path.)
     get_filename_component(main_path "${main}" ABSOLUTE)
@@ -1719,26 +1737,11 @@ function(add_tslang_nri_example name)
         if (relative MATCHES "^\\.\\./")
             set(relative "${module}")
         endif()
-        if (relative MATCHES "\\.ts$" AND NOT relative IN_LIST EXAMPLE_UNPARSED_ARGUMENTS)
+        if (NOT relative IN_LIST EXAMPLE_UNPARSED_ARGUMENTS)
             list(APPEND EXAMPLE_UNPARSED_ARGUMENTS "${relative}")
         endif()
     endforeach()
-    set(module_ts ${EXAMPLE_UNPARSED_ARGUMENTS})
-    list(FILTER module_ts INCLUDE REGEX "\\.ts$")
-    set(module_ts_paths)
-    foreach(module IN LISTS module_ts)
-        get_filename_component(module "${module}" ABSOLUTE)
-        list(APPEND module_ts_paths "${module}")
-    endforeach()
-    set_source_files_properties(${main} PROPERTIES OBJECT_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/core/nri/nri_interop.d.ts;${module_ts_paths}")
-    # (each module rebuilt when a module it imports changes: a class it extends, say)
-    foreach(module IN LISTS module_ts_paths)
-        tslang_module_imports("${module}" imports)
-        set_source_files_properties("${module}" PROPERTIES OBJECT_DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/core/nri/nri_interop.d.ts;${imports}")
-    endforeach()
-    tslang_own_facts(${main} ${module_ts})
+    tslang_compile_after(${main})
     set(donut_shaders_option)
     if (EXAMPLE_DONUT_SHADERS)
         set(donut_shaders_option DONUT_SHADERS)
@@ -1754,12 +1757,18 @@ function(add_tslang_nri_example name)
         endif()
         return()
     endif()
-    add_executable(${name} ${main} ${EXAMPLE_UNPARSED_ARGUMENTS})
+    # (compiled once for every example: tslang_module)
+    set(modules ${EXAMPLE_UNPARSED_ARGUMENTS})
+    list(FILTER modules INCLUDE REGEX "\\.ts$")
+    set(sources ${EXAMPLE_UNPARSED_ARGUMENTS})
+    list(FILTER sources EXCLUDE REGEX "\\.ts$")
+    add_executable(${name} ${main} ${sources})
     if (WIN32)
         # Its arguments and paths are UTF-8.
         target_sources(${name} PRIVATE core/utf8.manifest)
     endif()
     set_target_properties(${name} PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_tslang_modules(${name} ${modules})
     target_link_libraries(${name} PRIVATE ${TSLANG_LINK_LIBS} nri_interop)
     if (EXAMPLE_SHADERS)
         add_dependencies(${name} ${EXAMPLE_SHADERS})
