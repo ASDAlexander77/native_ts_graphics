@@ -7,7 +7,7 @@ import {
     normalize3, normalize4, radians, transform3, vsub,
 } from "../../core/directx_math";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, ImGui, ImGuiFont, ImGuiPass,
+    App, BinaryFile, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, ImGui, ImGuiFont, ImGuiPass,
     Program, RtPipelineDesc, SceneAccelStructs, ShaderTable, TriangleBlas
 } from "../../core/donut";
 
@@ -65,6 +65,8 @@ namespace OpacityMicromaps {
     const PARAMS_SIZE = 256;
     const FOV_ZOOM_SPEED = 10.0;
     const MAX_USAGE_COUNTS = 64;
+    // The indices countOmmUsage reads at a time.
+    const INDEX_CHUNK = 4096;
     // -bake: the leaves' alpha (texture 0, BC4: channel 0) against the any-hit shader's cutoff, and
     // the SDK's dynamic subdivision scale the sample's files were baked with (their histograms: an
     // OMM's level up to the set's, by its triangle's size in the texture).
@@ -74,6 +76,82 @@ namespace OpacityMicromaps {
 
     // A micromap set of one subdivision level and state count: its file's (or bake's) descs, raw
     // data and per-triangle indices on the GPU, the counts the builds need, and its array once built.
+    // The usage counts of a micromap array by a geometry's triangles (Vulkan's BLAS builds need them): indexCount
+    // OMM indices of 16 or 32 bits at indexOffset of the file, one per triangle (negative ones the special fully
+    // opaque / transparent indices), of descCount descs at descOffset (a 32-bit data offset, a 16-bit subdivision
+    // level, a 16-bit format each). Writes three ints an entry (count, subdivision level, format), by level then
+    // format, for up to MAX_USAGE_COUNTS entries into usage; returns how many there are.
+    function countOmmUsage(file: BinaryFile, index16: boolean, indexOffset: int, indexCount: int, descOffset: int, descCount: int,
+        usage: int[]): int {
+        const indexSize = index16 ? 2 : 4;
+        if (indexOffset + indexCount * indexSize > file.getSize() || descOffset + descCount * 8 > file.getSize()) {
+            console.log("ERROR: the micromaps' indices or descs are past the end of the file");
+            return 0;
+        }
+        // The triangles using each desc.
+        const triangles: int[] = [];
+        for (let i = 0; i < descCount; i++) {
+            triangles.push(0);
+        }
+        // (a chunk of the indices: a 16-bit one's two bytes, or its value)
+        const values: int[] = [];
+        for (let i = 0; i < INDEX_CHUNK * 2; i++) {
+            values.push(0);
+        }
+        for (let first = 0; first < indexCount; first += INDEX_CHUNK) {
+            const count = Math.min(indexCount - first, INDEX_CHUNK);
+            if (index16) {
+                file.copyBytes(indexOffset + first * 2, count * 2, Ref(values[0]));
+            } else {
+                file.copyUInts(indexOffset + first * 4, count, Ref(values[0]));
+            }
+            for (let i = 0; i < count; i++) {
+                let index = values[i];
+                if (index16) {
+                    index = values[i * 2] + values[i * 2 + 1] * 256;
+                    if (index >= 0x8000) {
+                        index -= 0x10000;
+                    }
+                }
+                if (index >= 0 && index < descCount) {
+                    triangles[index]++;
+                }
+            }
+        }
+        // The levels and formats those have, in order.
+        const keys: int[] = [];
+        const keyTriangles: int[] = [];
+        const desc: int[] = [0];
+        for (let i = 0; i < descCount; i++) {
+            if (triangles[i] == 0) {
+                continue;
+            }
+            file.copyUInts(descOffset + i * 8 + 4, 1, Ref(desc[0]));
+            const key = (desc[0] & 0xFFFF) * 0x10000 + ((desc[0] >> 16) & 0xFFFF);
+            let at = 0;
+            while (at < keys.length && keys[at] < key) {
+                at++;
+            }
+            if (at == keys.length || keys[at] != key) {
+                keys.push(0);
+                keyTriangles.push(0);
+                for (let k = keys.length - 1; k > at; k--) {
+                    keys[k] = keys[k - 1];
+                    keyTriangles[k] = keyTriangles[k - 1];
+                }
+                keys[at] = key;
+                keyTriangles[at] = 0;
+            }
+            keyTriangles[at] += triangles[i];
+        }
+        for (let i = 0; i < Math.min(keys.length, MAX_USAGE_COUNTS); i++) {
+            usage[i * 3] = keyTriangles[i];
+            usage[i * 3 + 1] = keys[i] >> 16;
+            usage[i * 3 + 2] = keys[i] & 0xFFFF;
+        }
+        return keys.length;
+    }
+
     class OmmSet {
         loaded: boolean;
         // -bake: tried, and failed.
@@ -747,8 +825,7 @@ namespace OpacityMicromaps {
             for (let i = 0; i < MAX_USAGE_COUNTS * 3; i++) {
                 ommSet.usage.push(0);
             }
-            ommSet.usageCount = file.countOpacityMicromapUsage(indexOffset, indexCount, ommSet.indexFormat, descOffset, descCount,
-                Ref(ommSet.usage[0]), MAX_USAGE_COUNTS);
+            ommSet.usageCount = countOmmUsage(file, counts[3] == 0, indexOffset, indexCount, descOffset, descCount, ommSet.usage);
             this.app.releaseObject(file.handle);
             ommSet.loaded = ommSet.usageCount <= MAX_USAGE_COUNTS;
         }

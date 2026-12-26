@@ -1372,6 +1372,10 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // Files: read whole from path (relative to the executable's directory, as the shaders), their
 // regions uploaded.
 @nodrops declare function Nri_LoadFile(path: string): NriFileHandle | null;
+// The texels of an image file (as Nri_LoadImageTexture reads it), RGBA8, its rows packed, as a file of nothing else, for
+// Nri_CreateTextureFromFileLevels; its width, height and channels (3: opaque) in size (Ref of the first of three ints).
+// Null (after printing why) if it can't be read.
+@nodrops declare function Nri_LoadImageTexels(path: string, size: Ref<int>): NriFileHandle | null;
 @nodrops declare function Nri_DestroyFile(file: NriFileHandle): void;
 // The bytes of a file Nri_LoadFile read (valid until Nri_DestroyFile), e.g. for a loader taking them
 // (MeshletModel.load), and their count.
@@ -1411,12 +1415,6 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // NriTextureState.ShaderResource; null on failure, or if a level runs past the file's end.
 @nodrops declare function Nri_CreateTextureFromFileLevels(device: NriDeviceHandle, queue: NriQueueHandle, file: NriFileHandle, width: int,
     height: int, mipNum: int, layerNum: int, format: NriFormat, renderTarget: int, levels: Ref<int>): NriTextureHandle | null;
-// An image file (RGB or RGBA, as Nri_LoadImageTexture reads it) in a texture with the mip chain
-// Donut's TextureCache gives the images it loads (1 + floor(log2(min(width, height))) levels), the
-// levels below the first zeroed, to be rendered into from the level above (Donut blits each);
-// RGBA8 (sRGB: 1, RGBA8_SRGB), left in NriTextureState.ShaderResource; null on failure.
-@nodrops declare function Nri_LoadImageTextureWithMipChain(device: NriDeviceHandle, queue: NriQueueHandle, path: string,
-    sRGB: int): NriTextureHandle | null;
 // A view of a cubemap's six faces and all its mips for shaders to read (TextureCube; DdsTexture.load
 // loads cubemaps).
 @nodrops declare function Nri_CreateTextureCubeView(texture: NriTextureHandle, format: NriFormat): NriDescriptorHandle;

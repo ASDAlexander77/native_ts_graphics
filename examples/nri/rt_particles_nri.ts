@@ -8,6 +8,7 @@ import { DonutScene, DonutSceneAccelStructs } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { DonutBlit } from "../../core/nri_donut_blit";
 import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTopLevelAS, NriUpdatableBlas } from "../../core/nri";
+import { loadImageWithMipChain } from "../../core/nri_mip_chain";
 import { DdsTexture } from "../../core/nri_dds";
 import { PLANAR_VIEW_SIZE, fillPlanarViewConstants } from "../../core/nri_donut_constants";
 
@@ -281,7 +282,7 @@ namespace RtParticlesNri {
                 this.blitConstants.push(value);
             }
             for (const path of PARTICLE_TEXTURE_PATHS) {
-                const texture = device.loadImageTextureWithMipChain(queue, path, 1);
+                const texture = loadImageWithMipChain(device, queue, path, true);
                 if (!texture) {
                     console.log(`Cannot load the texture ${path}`);
                     return false;

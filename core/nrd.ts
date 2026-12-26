@@ -37,17 +37,18 @@ export class Nrd {
         return Donut_GetNrdVersion(this.handle);
     }
 
-    // The pool textures at a new size (the GPU idled; the history starts over). 1 if made.
+    // The pool textures at a new size (the GPU idled; the history starts over: Donut_SetNrdCommon with reset). 1 if made.
     resize(width: int, height: int): int {
         return Donut_ResizeNrd(this.handle, width, height);
     }
 
-    // The frame's view: worldToView and the unjittered viewToClip (16 floats each, Donut's row-vector matrices), the
-    // jitter the scene was drawn with (render pixels), the render size, the frame's index (one more every frame), reset (no
-    // history: 1), the distance past which nothing is denoised and the scene's milliseconds since the last frame (NRD weighs
-    // the motion by them; 0: the wall clock's). NRD's motion (IN_MV) is in render pixels, previous minus current.
-    setCommon(worldToView: Ref<f32>, viewToClip: Ref<f32>, jitterX: number, jitterY: number, width: int, height: int, frameIndex: int, reset: int, denoisingRange: number, frameMilliseconds: number): void {
-        Donut_SetNrdCommon(this.handle, worldToView, viewToClip, jitterX, jitterY, width, height, frameIndex, reset, denoisingRange, frameMilliseconds);
+    // The frame's view: worldToView and the unjittered viewToClip (16 floats each, Donut's row-vector matrices) and the
+    // jitter the scene was drawn with (x, y in render pixels), then the previous frame's three (NrdView in core/nrd_view.ts
+    // keeps them), the render size, the frame's index (one more every frame), reset (no history: 1), the distance past which
+    // nothing is denoised and the scene's milliseconds since the last frame (NRD weighs the motion by them; 0: the wall
+    // clock's). NRD's motion (IN_MV) is in render pixels, previous minus current.
+    setCommon(worldToView: Ref<f32>, viewToClip: Ref<f32>, jitter: Ref<f32>, worldToViewPrev: Ref<f32>, viewToClipPrev: Ref<f32>, jitterPrev: Ref<f32>, width: int, height: int, frameIndex: int, reset: int, denoisingRange: number, frameMilliseconds: number): void {
+        Donut_SetNrdCommon(this.handle, worldToView, viewToClip, jitter, worldToViewPrev, viewToClipPrev, jitterPrev, width, height, frameIndex, reset, denoisingRange, frameMilliseconds);
     }
 
     // SIGMA's light: the direction to the sun (world).
@@ -70,12 +71,6 @@ export class Nrd {
     // ReBLUR's budget: its history at most maxFrames frames (5..63: the history fix's 3 frames under the fast history) and its pre-pass blur (prepass 0: none).
     setReblurBudget(maxFrames: int, prepass: int): void {
         Donut_SetNrdReblurBudget(this.handle, maxFrames, prepass);
-    }
-
-    // The world's origin moved by (x, y, z) since the last Donut_SetNrdCommon (a floating origin's step): the previous view
-    // is put in the new coordinates, so the history carries on.
-    shiftOrigin(x: number, y: number, z: number): void {
-        Donut_ShiftNrdOrigin(this.handle, x, y, z);
     }
 
     // The texture in one of NRD's slots (an nrd::ResourceType value of NRD's Include/NRDDescs.h).

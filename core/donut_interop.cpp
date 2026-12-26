@@ -4443,7 +4443,7 @@ extern "C"
     // (Donut_CreateOpacityMicromap): an OMM index per triangle, ommIndexFormat (R16_UINT or
     // R32_UINT) values at ommIndexOffset of ommIndexBuffer (an acceleration structure input
     // buffer); usageCounts (Ref of an int array) holds numUsageCounts entries of three ints, how
-    // many triangles use OMMs of a subdivision level and format (Donut_CountOpacityMicromapUsage).
+    // many triangles use OMMs of a subdivision level and format (examples/opacity_micromaps counts them).
     // The BLAS keeps the array alive.
     DONUT_API void Donut_SetTriangleBlasGeometryOpacityMicromap(TriangleBlas* triangleBlas, int geometryIndex, nvrhi::rt::IOpacityMicromap* opacityMicromap,
         nvrhi::IBuffer* ommIndexBuffer, int ommIndexOffset, int ommIndexFormat, const int* usageCounts, int numUsageCounts)
@@ -4478,8 +4478,8 @@ extern "C"
 
     // An opacity micromap array (requires Feature.RayTracingOpacityMicromap), built into an open
     // command list from inputBuffer's raw OMM data at inputOffset and perOmmDescs' descs at
-    // descsOffset (both acceleration structure input buffers; the descs as
-    // Donut_CountOpacityMicromapUsage reads them); usageCounts (Ref of an int array) holds
+    // descsOffset (both acceleration structure input buffers; the descs
+    // a 32-bit data offset, a 16-bit subdivision level and a 16-bit format each); usageCounts (Ref of an int array) holds
     // numUsageCounts entries of three ints, how many OMMs the array has of a subdivision level and
     // format (D3D12's histogram). buildFlags: nvrhi::rt::OpacityMicromapBuildFlags bits (1 fast
     // trace, 2 fast build). Returns null on failure.
@@ -5525,59 +5525,6 @@ extern "C"
         }
         commandList->writeTexture(texture, 0, static_cast<uint32_t>(mipLevel), bytes.data() + fileOffset,
             static_cast<size_t>(rowPitch));
-    }
-
-    // The usage counts of an opacity micromap array by the triangles of a geometry
-    // (Donut_SetTriangleBlasGeometryOpacityMicromap; Vulkan's BLAS builds need them): indexCount
-    // OMM indices (indexFormat R16_UINT or R32_UINT; one per triangle, negative ones the special
-    // fully opaque / transparent indices) at indexOffset of the file, indexing descCount per-OMM
-    // descs (D3D12_RAYTRACING_OPACITY_MICROMAP_DESC, VkMicromapTriangleEXT: 32-bit data offset,
-    // 16-bit subdivision level, 16-bit format) at descOffset. Writes up to maxEntries entries of
-    // three ints (count, subdivision level, format) into dst; returns how many there are.
-    DONUT_API int Donut_CountOpacityMicromapUsage(BinaryFile* binaryFile, int indexOffset, int indexCount, int indexFormat,
-        int descOffset, int descCount, int* dst, int maxEntries)
-    {
-        const std::vector<uint8_t>& bytes = binaryFile->bytes;
-        const bool index16 = static_cast<nvrhi::Format>(indexFormat) == nvrhi::Format::R16_UINT;
-        const size_t indexSize = index16 ? 2 : 4;
-        if (size_t(indexOffset) + size_t(indexCount) * indexSize > bytes.size()
-            || size_t(descOffset) + size_t(descCount) * 8 > bytes.size())
-        {
-            donut::log::error("Donut_CountOpacityMicromapUsage: the indices or descs are past the end of the file");
-            return 0;
-        }
-        std::map<std::pair<uint32_t, uint32_t>, uint32_t> counts;
-        for (int i = 0; i < indexCount; i++)
-        {
-            int32_t index;
-            if (index16)
-            {
-                int16_t value;
-                memcpy(&value, &bytes[size_t(indexOffset) + size_t(i) * 2], 2);
-                index = value;
-            }
-            else
-            {
-                memcpy(&index, &bytes[size_t(indexOffset) + size_t(i) * 4], 4);
-            }
-            if (index < 0 || index >= descCount)
-                continue;
-            uint16_t levelAndFormat[2];
-            memcpy(levelAndFormat, &bytes[size_t(descOffset) + size_t(index) * 8 + 4], 4);
-            counts[{ levelAndFormat[0], levelAndFormat[1] }]++;
-        }
-        int entries = 0;
-        for (const auto& [key, count] : counts)
-        {
-            if (entries < maxEntries)
-            {
-                dst[entries * 3] = int(count);
-                dst[entries * 3 + 1] = int(key.first);
-                dst[entries * 3 + 2] = int(key.second);
-            }
-            entries++;
-        }
-        return entries;
     }
 
     // Writes byteSize bytes of data to a file (path as given: absolute, or relative to the current

@@ -4653,7 +4653,7 @@ export class TriangleBlas {
     // values at ommIndexOffset of ommIndexBuffer (an acceleration structure input buffer; negative
     // ones the special fully transparent / opaque indices); usageCounts (Ref of a `let` int array)
     // holds numUsageCounts entries of three ints, how many triangles use OMMs of a subdivision level
-    // and format (Donut_CountOpacityMicromapUsage; Vulkan's builds need them). The BLAS keeps the array.
+    // and format (Vulkan's builds need them; examples/opacity_micromaps counts them). The BLAS keeps the array.
     setGeometryOpacityMicromap(geometryIndex: int, opacityMicromap: OpacityMicromapHandle, ommIndexBuffer: BufferHandle, ommIndexOffset: int, ommIndexFormat: Format, usageCounts: Ref<int>, numUsageCounts: int): void {
         Donut_SetTriangleBlasGeometryOpacityMicromap(this.handle, geometryIndex, opacityMicromap, ommIndexBuffer, ommIndexOffset, ommIndexFormat, usageCounts, numUsageCounts);
     }
@@ -4964,15 +4964,6 @@ export class BinaryFile {
     // True if the function that returned it failed.
     isNull(): boolean {
         return !this.handle;
-    }
-
-    // The usage counts of an opacity micromap array by a geometry's triangles
-    // (Donut_SetTriangleBlasGeometryOpacityMicromap) from the file's data: indexCount OMM indices
-    // (indexFormat R16_UINT or R32_UINT) at indexOffset, indexing descCount per-OMM descs at descOffset
-    // (as Donut_CreateOpacityMicromap takes them). Writes up to maxEntries entries of three ints (count,
-    // subdivision level, format) into dst (Ref of a `let` int array); returns how many there are.
-    countOpacityMicromapUsage(indexOffset: int, indexCount: int, indexFormat: Format, descOffset: int, descCount: int, dst: Ref<int>, maxEntries: int): int {
-        return Donut_CountOpacityMicromapUsage(this.handle, indexOffset, indexCount, indexFormat, descOffset, descCount, dst, maxEntries);
     }
 
     getSize(): int {

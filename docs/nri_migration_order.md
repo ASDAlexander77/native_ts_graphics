@@ -189,7 +189,7 @@ example). core/nri_donut_scene.ts loads a glTF scene as Donut's engine does (Glt
 TRS nodes composed in doubles, SceneGraph's float transforms, Scene's InstanceData and GeometryData,
 Material::FillConstantBuffer's MaterialConstants), for what scene shaders read: positions, texture
 coordinates, indices, base color textures. The textures get the mip chain Donut's TextureCache
-gives images it loads (1 + floor(log2(min(width, height))) levels, `Nri_LoadImageTextureWithMipChain`),
+gives images it loads (1 + floor(log2(min(width, height))) levels, `loadImageWithMipChain` in `core/nri_mip_chain.ts`),
 each level blitted from the one above with Donut's blit shaders through sRGB views, in the first
 frame. Texture numbers differ from Donut's (its loader threads number them as they finish); the
 shaders only follow them. The shader's bindless arrays are set 1, bindings 0 and 1, on Vulkan

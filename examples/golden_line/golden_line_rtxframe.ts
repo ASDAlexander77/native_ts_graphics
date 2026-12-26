@@ -15,6 +15,7 @@ import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Dlss, 
     from "../../core/donut";
 import { Fsr } from "../../core/fsr";
 import { Nrd } from "../../core/nrd";
+import { NrdView } from "../../core/nrd_view";
 import { RTX_SUN_RADIUS } from "./golden_line_shadows";
 import { GpuProfile, PROFILE_NRD } from "./golden_line_profile";
 
@@ -90,6 +91,7 @@ export class RtxFrame {
     private upscaler: Fsr = new Fsr(null);
     // (the portable path) NRD's SIGMA, which denoises the sun's shadow: made with the targets, at the render size
     private denoiser: Nrd = new Nrd(null);
+    private denoiserView: NrdView = new NrdView();
     private fsrVersionIndex: int = -1;
     private jitterPhases: int = JITTER_PHASES;
 
@@ -457,6 +459,7 @@ export class RtxFrame {
         } else if (this.denoiser.resize(w, h) == 0) {
             throw new Error(`-rtx: NRD's textures can't be made for ${w}x${h}`);
         }
+        this.denoiserView.forget();
         this.denoiser.setReblur(REBLUR_HIT_A, REBLUR_HIT_B, REBLUR_HIT_C);
         this.denoiser.setReblurBudget(this.reblurFrames, this.reblurPrepass ? 1 : 0);
         // (the guides' motion carries the view Z's change: golden_line_dlss5.hlsl)
@@ -672,12 +675,12 @@ export class RtxFrame {
             const denoiser = this.denoiser;
             const lastOriginZ = this.nrdOriginZ;
             if (!reset && lastOriginZ == lastOriginZ && originZ != lastOriginZ) {
-                denoiser.shiftOrigin(0.0, 0.0, originZ - lastOriginZ);
+                this.denoiserView.shiftOrigin(0.0, 0.0, originZ - lastOriginZ);
                 this.originSteps++;
             }
             this.nrdOriginZ = originZ;
-            denoiser.setCommon(Ref(worldToView[0]), Ref(viewToClip[0]), jitterX, jitterY, this.renderWidth, this.renderHeight, frame,
-                reset ? 1 : 0, denoisingRange, frameMilliseconds);
+            this.denoiserView.set(denoiser, worldToView, viewToClip, jitterX, jitterY, this.renderWidth, this.renderHeight, frame,
+                reset, denoisingRange, frameMilliseconds);
             denoiser.setSigma(this.sun[0], this.sun[1], this.sun[2]);
             denoiser.setResource(NRD_IN_MV, motion);
             denoiser.setResource(NRD_IN_NORMAL_ROUGHNESS, normalRoughness);
