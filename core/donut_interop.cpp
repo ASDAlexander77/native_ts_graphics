@@ -4990,6 +4990,14 @@ extern "C"
             nvrhi::BindingSetItem::RayTracingPartitionedAccelStruct(static_cast<uint32_t>(slot), buffer));
     }
 
+    // Part of a buffer, byteSize bytes from byteOffset, read by the shader as a StructuredBuffer at t<slot>.
+    DONUT_API void Donut_BindStructuredBufferSRVRange(nvrhi::BindingSetDesc* bindingSetDesc, int slot, nvrhi::IBuffer* buffer,
+        int byteOffset, int byteSize)
+    {
+        bindingSetDesc->addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(static_cast<uint32_t>(slot), buffer, nvrhi::Format::UNKNOWN,
+            nvrhi::BufferRange(static_cast<uint64_t>(byteOffset), static_cast<uint64_t>(byteSize))));
+    }
+
     // Creates a binding set for an existing layout (see Donut_CreateBindingLayout) from a
     // description, which it frees. Returns null on failure.
     DONUT_API nvrhi::IBindingSet* Donut_CreateBindingSetForLayout(App* app, nvrhi::BindingSetDesc* bindingSetDesc, nvrhi::IBindingLayout* bindingLayout)

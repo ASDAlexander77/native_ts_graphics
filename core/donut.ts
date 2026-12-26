@@ -2758,6 +2758,11 @@ export class BindingSetDesc {
         Donut_BindStructuredBufferSRV(this.handle, slot, buffer);
     }
 
+    // Part of a buffer only: byteSize bytes from byteOffset (both multiples of the element's size).
+    bindStructuredBufferSRVRange(slot: int, buffer: BufferHandle, byteOffset: int, byteSize: int): void {
+        Donut_BindStructuredBufferSRVRange(this.handle, slot, buffer, byteOffset, byteSize);
+    }
+
     // RWStructuredBuffer at u<slot>, from Donut_CreateRWStructuredBuffer.
     bindStructuredBufferUAV(slot: int, buffer: BufferHandle): void {
         Donut_BindStructuredBufferUAV(this.handle, slot, buffer);

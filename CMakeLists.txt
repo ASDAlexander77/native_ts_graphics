@@ -6623,8 +6623,23 @@ if (RTXCR_DIR)
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rtxcr_pathtracer/dxil
         SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rtxcr_pathtracer/spirv
     )
-    add_tslang_example(rtxcr_pathtracer core/matrix.ts core/rtxcr_scene.ts core/rtxcr.cpp MEDIA fonts)
-    add_dependencies(rtxcr_pathtracer rtxcr_pathtracer_vs_shaders nrd_shaders)
+    # The sample's morph target pass, for the animated hair of the two examples.
+    foreach (example rtxcr_pathtracer rtxcr_raster)
+        donut_compile_shaders(
+            TARGET ${example}_morph_shaders
+            PROJECT_NAME "RTXCR Morph Targets"
+            CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rtxcr_morph.cfg
+            SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rtxcr_morph.hlsl
+            INCLUDES
+                ${RTXCR_DIR}/samples/pathtracer
+                ${RTXCR_DIR}/libraries/rtxcr/material/shaders/include
+                ${RTXCR_DIR}/libraries/rtxcr/geometry/shaders/include
+            DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/${example}/dxil
+            SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/${example}/spirv
+        )
+    endforeach()
+    add_tslang_example(rtxcr_pathtracer core/matrix.ts core/rtxcr_morph.ts core/rtxcr_scene.ts core/rtxcr.cpp MEDIA fonts)
+    add_dependencies(rtxcr_pathtracer rtxcr_pathtracer_vs_shaders rtxcr_pathtracer_morph_shaders nrd_shaders)
     target_link_libraries(rtxcr_pathtracer PRIVATE NRD)
     add_tslang_example_test(rtxcr_pathtracer ARGS -width 960 -height 540 --scene ${RTXCR_DIR}/assets/claire.scene.json)
     add_tslang_example_test(rtxcr_pathtracer SUFFIX animation
@@ -6660,21 +6675,7 @@ if (RTXCR_DIR)
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rtxcr_raster/dxil
         SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rtxcr_raster/spirv
     )
-    # The sample's morph target pass for the animated hair (polytubes, DOTS), compiled in place beside it.
-    donut_compile_shaders(
-        TARGET rtxcr_raster_morph_shaders
-        PROJECT_NAME "RTXCR Raster Morph Targets"
-        CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rtxcr_raster_morph.cfg
-        SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rtxcr_raster_morph.cfg
-        INCLUDES
-            ${RTXCR_DIR}/samples/pathtracer
-            ${RTXCR_DIR}/libraries/rtxcr/material/shaders/include
-            ${RTXCR_DIR}/libraries/rtxcr/geometry/shaders/include
-        DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rtxcr_raster/dxil
-        SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rtxcr_raster/spirv
-        SHADERMAKE_OPTIONS "--sourceDir ${RTXCR_DIR}/samples/pathtracer/shaders"
-    )
-    add_tslang_example(rtxcr_raster core/matrix.ts core/rtxcr_scene.ts core/rtxcr.cpp MEDIA fonts)
+    add_tslang_example(rtxcr_raster core/matrix.ts core/rtxcr_morph.ts core/rtxcr_scene.ts core/rtxcr.cpp MEDIA fonts)
     add_dependencies(rtxcr_raster rtxcr_raster_shaders rtxcr_raster_morph_shaders)
     target_link_libraries(rtxcr_raster PRIVATE NRD)
     add_tslang_example_test(rtxcr_raster ARGS -width 960 -height 540 --scene ${RTXCR_DIR}/assets/claire.scene.json)

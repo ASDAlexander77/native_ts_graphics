@@ -68,34 +68,75 @@ export class RtxcrScene {
         return Donut_RtxcrGetTlas(this.handle);
     }
 
-    // Makes the animated hair's keyframe, line segment and constant buffers (for the meshes with morph targets)
-    // and the per-instance mask of them; the number of such meshes.
-    createMorphTargets(): int {
-        return Donut_RtxcrCreateMorphTargets(this.handle);
+    // The scene's mesh instances, and whether an instance's mesh has morph targets.
+    getInstanceCount(): int {
+        return Donut_RtxcrGetInstanceCount(this.handle);
     }
 
-    // One uint per mesh instance, 1 where its mesh has morph targets (the shaders' instance meta data).
-    getMorphTargetMask(): BufferHandle {
-        return Donut_RtxcrGetMorphTargetMask(this.handle);
+    isInstanceMorphed(instance: int): boolean {
+        return Donut_RtxcrIsInstanceMorphed(this.handle, instance);
     }
 
-    // The morph target pass's compute shader for the scene's tessellation.
-    setMorphTargetShader(shader: ShaderHandle): void {
-        Donut_RtxcrSetMorphTargetShader(this.handle, shader);
+    // The hair meshes with morph targets, by index in the functions below, which core/rtxcr_morph.ts animates with.
+    getMorphMeshCount(): int {
+        return Donut_RtxcrGetMorphMeshCount(this.handle);
     }
 
-    // Restarts the morph target animation.
-    resetMorphTargetAnimation(): void {
-        Donut_RtxcrResetMorphTargetAnimation(this.handle);
+    // A morph mesh's keyframes: their number, all their vertices (a float4 each, valid as long as the scene) and the bytes of
+    // those, and where one keyframe's begin and how many bytes they are.
+    getKeyframeCount(mesh: int): int {
+        return Donut_RtxcrGetKeyframeCount(this.handle, mesh);
     }
 
-    // Blends the keyframes around the animation's time (animationTimestampPerFrame seconds apart; the last
-    // blends back to the first over animationSmoothingFactor of them) into the hair's vertex buffers and
-    // updates their bottom level structures, into an open command list. The frame's vertex buffer is the one the
-    // parity of frameIndex picks (the hit shaders read the global GlobalConstants' frameIndex % 2). With
-    // enableDebugOverride the keyframe and weight are the given ones. Returns the number of meshes animated.
-    animateMorphTargets(openCommandList: CommandListHandle, frameIndex: int, elapsedSeconds: number, animationTimestampPerFrame: number, enableDebugOverride: boolean, overrideKeyFrameIndex: int, overrideKeyFrameWeight: number, animationSmoothingFactor: number): int {
-        return Donut_RtxcrAnimateMorphTargets(this.handle, openCommandList, frameIndex, elapsedSeconds, animationTimestampPerFrame, enableDebugOverride, overrideKeyFrameIndex, overrideKeyFrameWeight, animationSmoothingFactor);
+    getKeyframeData(mesh: int): Opaque {
+        return Donut_RtxcrGetKeyframeData(this.handle, mesh);
+    }
+
+    getKeyframeDataSize(mesh: int): int {
+        return Donut_RtxcrGetKeyframeDataSize(this.handle, mesh);
+    }
+
+    getKeyframeOffset(mesh: int, keyframe: int): int {
+        return Donut_RtxcrGetKeyframeOffset(this.handle, mesh, keyframe);
+    }
+
+    getKeyframeSize(mesh: int, keyframe: int): int {
+        return Donut_RtxcrGetKeyframeSize(this.handle, mesh, keyframe);
+    }
+
+    // The line segments the keyframes move, and them as the shaders read them, 48 bytes each, into dst.
+    getLineSegmentCount(mesh: int): int {
+        return Donut_RtxcrGetLineSegmentCount(this.handle, mesh);
+    }
+
+    readLineSegments(mesh: int, dst: Opaque): void {
+        Donut_RtxcrReadLineSegments(this.handle, mesh, dst);
+    }
+
+    // Makes one of a morph mesh's two vertex buffers (0 or 1) the one the scene draws and traces, and returns it.
+    selectVertexBuffer(mesh: int, which: int): BufferHandle {
+        return Donut_RtxcrSelectVertexBuffer(this.handle, mesh, which);
+    }
+
+    // Null for linear swept spheres, which have none.
+    getMorphIndexBuffer(mesh: int): BufferHandle | null {
+        return Donut_RtxcrGetMorphIndexBuffer(this.handle, mesh);
+    }
+
+    // Binds the part of the selected vertex buffer with an attribute (0 positions, 1 normals, 2 tangents) for a pass to write
+    // at u<slot>.
+    bindMorphVertices(mesh: int, bindingSetDesc: BindingSetDescHandle, slot: int, attribute: int): void {
+        Donut_RtxcrBindMorphVertices(this.handle, mesh, bindingSetDesc, slot, attribute);
+    }
+
+    // Around the pass that writes the selected vertex buffer, in an open command list; End also updates the mesh's bottom level
+    // structure, if it has one.
+    beginMorphWrite(openCommandList: CommandListHandle, mesh: int): void {
+        Donut_RtxcrBeginMorphWrite(this.handle, openCommandList, mesh);
+    }
+
+    endMorphWrite(openCommandList: CommandListHandle, mesh: int): void {
+        Donut_RtxcrEndMorphWrite(this.handle, openCommandList, mesh);
     }
 
     // The sample's sky constants (GlobalConstants::skyParams, 96 bytes into dst) for a directional light.

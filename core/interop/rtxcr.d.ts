@@ -26,23 +26,32 @@
 @nodrops declare function Donut_RtxcrBeginMorphVertexBuffers(rtxcrScene: RtxcrSceneHandle, openCommandList: CommandListHandle): void;
 @nodrops declare function Donut_RtxcrEndMorphVertexBuffers(rtxcrScene: RtxcrSceneHandle, openCommandList: CommandListHandle): void;
 @nodrops declare function Donut_RtxcrGetTlas(rtxcrScene: RtxcrSceneHandle): AccelStructHandle;
-// Makes the animated hair's keyframe, line segment and constant buffers (for the meshes with morph targets)
-// and the per-instance mask of them; the number of such meshes.
-@nodrops declare function Donut_RtxcrCreateMorphTargets(rtxcrScene: RtxcrSceneHandle): int;
-// One uint per mesh instance, 1 where its mesh has morph targets (the shaders' instance meta data).
-@nodrops declare function Donut_RtxcrGetMorphTargetMask(rtxcrScene: RtxcrSceneHandle): BufferHandle;
-// The morph target pass's compute shader for the scene's tessellation.
-@nodrops declare function Donut_RtxcrSetMorphTargetShader(rtxcrScene: RtxcrSceneHandle, shader: ShaderHandle): void;
-// Restarts the morph target animation.
-@nodrops declare function Donut_RtxcrResetMorphTargetAnimation(rtxcrScene: RtxcrSceneHandle): void;
-// Blends the keyframes around the animation's time (animationTimestampPerFrame seconds apart; the last
-// blends back to the first over animationSmoothingFactor of them) into the hair's vertex buffers and
-// updates their bottom level structures, into an open command list. The frame's vertex buffer is the one the
-// parity of frameIndex picks (the hit shaders read the global GlobalConstants' frameIndex % 2). With
-// enableDebugOverride the keyframe and weight are the given ones. Returns the number of meshes animated.
-@nodrops declare function Donut_RtxcrAnimateMorphTargets(rtxcrScene: RtxcrSceneHandle, openCommandList: CommandListHandle, frameIndex: int, elapsedSeconds: number,
-    animationTimestampPerFrame: number, enableDebugOverride: boolean, overrideKeyFrameIndex: int, overrideKeyFrameWeight: number,
-    animationSmoothingFactor: number): int;
+// The scene's mesh instances, and whether an instance's mesh has morph targets.
+@nodrops declare function Donut_RtxcrGetInstanceCount(rtxcrScene: RtxcrSceneHandle): int;
+@nodrops declare function Donut_RtxcrIsInstanceMorphed(rtxcrScene: RtxcrSceneHandle, instance: int): boolean;
+// The hair meshes with morph targets, by index in the functions below, which core/rtxcr_morph.ts animates with.
+@nodrops declare function Donut_RtxcrGetMorphMeshCount(rtxcrScene: RtxcrSceneHandle): int;
+// A morph mesh's keyframes: their number, all their vertices (a float4 each, valid as long as the scene) and the bytes of
+// those, and where one keyframe's begin and how many bytes they are.
+@nodrops declare function Donut_RtxcrGetKeyframeCount(rtxcrScene: RtxcrSceneHandle, mesh: int): int;
+@nodrops declare function Donut_RtxcrGetKeyframeData(rtxcrScene: RtxcrSceneHandle, mesh: int): Opaque;
+@nodrops declare function Donut_RtxcrGetKeyframeDataSize(rtxcrScene: RtxcrSceneHandle, mesh: int): int;
+@nodrops declare function Donut_RtxcrGetKeyframeOffset(rtxcrScene: RtxcrSceneHandle, mesh: int, keyframe: int): int;
+@nodrops declare function Donut_RtxcrGetKeyframeSize(rtxcrScene: RtxcrSceneHandle, mesh: int, keyframe: int): int;
+// The line segments the keyframes move, and them as the shaders read them, 48 bytes each, into dst.
+@nodrops declare function Donut_RtxcrGetLineSegmentCount(rtxcrScene: RtxcrSceneHandle, mesh: int): int;
+@nodrops declare function Donut_RtxcrReadLineSegments(rtxcrScene: RtxcrSceneHandle, mesh: int, dst: Opaque): void;
+// Makes one of a morph mesh's two vertex buffers (0 or 1) the one the scene draws and traces, and returns it.
+@nodrops declare function Donut_RtxcrSelectVertexBuffer(rtxcrScene: RtxcrSceneHandle, mesh: int, which: int): BufferHandle;
+// Null for linear swept spheres, which have none.
+@nodrops declare function Donut_RtxcrGetMorphIndexBuffer(rtxcrScene: RtxcrSceneHandle, mesh: int): BufferHandle | null;
+// Binds the part of the selected vertex buffer with an attribute (0 positions, 1 normals, 2 tangents) for a pass to write
+// at u<slot>.
+@nodrops declare function Donut_RtxcrBindMorphVertices(rtxcrScene: RtxcrSceneHandle, mesh: int, bindingSetDesc: BindingSetDescHandle, slot: int, attribute: int): void;
+// Around the pass that writes the selected vertex buffer, in an open command list; End also updates the mesh's bottom level
+// structure, if it has one.
+@nodrops declare function Donut_RtxcrBeginMorphWrite(rtxcrScene: RtxcrSceneHandle, openCommandList: CommandListHandle, mesh: int): void;
+@nodrops declare function Donut_RtxcrEndMorphWrite(rtxcrScene: RtxcrSceneHandle, openCommandList: CommandListHandle, mesh: int): void;
 // The sample's sky constants (GlobalConstants::skyParams, 96 bytes into dst) for a directional light.
 // skyType: 0 constant, 1 procedural, 2 environment map.
 @nodrops declare function Donut_RtxcrFillSkyParameters(rtxcrScene: RtxcrSceneHandle, sun: LightHandle, skyR: number, skyG: number, skyB: number, enableSky: boolean, skyType: int, dst: Opaque): void;

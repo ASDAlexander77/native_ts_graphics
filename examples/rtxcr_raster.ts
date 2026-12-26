@@ -1,6 +1,7 @@
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
+import { MorphTargetAnimation } from "../core/rtxcr_morph";
 import { RtxcrScene } from "../core/rtxcr_scene";
 import { perspProjD3DStyleReverse } from "../core/matrix";
 import {
@@ -185,7 +186,7 @@ namespace RtxcrRaster {
         private rtxcrScene: RtxcrScene;
         // The animated hair's meshes (claire.animation.scene.json), the frames rendered (which of the hair's two
         // vertex buffers a frame writes), the last frame's time and the node animations' clock.
-        private morphTargetCount: int;
+        private hairAnimation: MorphTargetAnimation | null = null;
         private frameCounter: int;
         private elapsedSeconds: number;
         private wallclockTime: number;
@@ -244,7 +245,6 @@ namespace RtxcrRaster {
             this.dlss = new Dlss(null);
             this.dlssNeuralRendering = new DlssNeuralRendering(null);
             this.dlssNeuralRenderingActive = false;
-            this.morphTargetCount = 0;
             this.frameCounter = 0;
             this.elapsedSeconds = 0.0;
             this.wallclockTime = 0.0;
@@ -290,16 +290,10 @@ namespace RtxcrRaster {
 
             // The animated hair: the sample's morph target pass writes its vertices (no acceleration structures
             // to update here).
-            this.morphTargetCount = this.rtxcrScene.createMorphTargets();
-            this.settings.morphTargetCount = this.morphTargetCount;
-            if (this.morphTargetCount > 0) {
-                const morphShader = this.app.createShaderWithDefine("morphTargetAnimation.cs.hlsl", "main_cs", ShaderType.Compute,
-                    "RTXCR_CURVE_TESSELLATION_TYPE", `${this.hairTessellationType}`);
-                if (!morphShader) {
-                    console.log("Cannot load the morph target shader");
-                    return false;
-                }
-                this.rtxcrScene.setMorphTargetShader(morphShader);
+            this.hairAnimation = new MorphTargetAnimation(this.app, this.rtxcrScene, this.hairTessellationType);
+            this.settings.morphTargetCount = this.hairAnimation!.getMeshCount();
+            if (!this.hairAnimation!.loadShader()) {
+                return false;
             }
 
             // The scene's directional lights, else the pathtracer's default sun.
@@ -370,7 +364,7 @@ namespace RtxcrRaster {
             // A scene without Claire's hair (another character): the slice fitted to no bounds would be a
             // degenerate view, its light through the hair NaN; the character's own instead.
             if (this.hairBounds[0] > this.hairBounds[3]) {
-                this.hairBounds = this.characterBounds;
+                this.hairBounds = this.findMeshBounds(false);
             }
             // All the lights' shadow maps in one texture: the forward pass binds one for all lights.
             const shadowSlices = this.lights.length * SHADOW_SLICES_PER_LIGHT;
@@ -572,8 +566,8 @@ namespace RtxcrRaster {
             this.app.refreshScene(frame, this.scene);
 
             // The animated hair's vertices follow the keyframes, into this frame's vertex buffer of the two.
-            if (settings.enableAnimations && this.morphTargetCount > 0) {
-                this.rtxcrScene.animateMorphTargets(commandList.handle, this.frameCounter, this.elapsedSeconds,
+            if (settings.enableAnimations) {
+                this.hairAnimation!.animate(commandList, this.frameCounter, this.elapsedSeconds,
                     Math.max(1.0 / settings.animationFps, 0.001), false, 0, 0.0,
                     settings.enableAnimationSmoothing ? settings.animationSmoothingFactor : 1.0);
             }
@@ -809,12 +803,11 @@ namespace RtxcrRaster {
         }
 
         const input = new InputPass(app.handle);
-        if (!args.noUI) {
-            const ui = new UserInterface(settings);
-            if (!ui.init(app)) {
-                app.destroy();
-                return 1;
-            }
+        // Kept until the app has run: it calls the window's callback every frame.
+        const ui = new UserInterface(settings);
+        if (!args.noUI && !ui.init(app)) {
+            app.destroy();
+            return 1;
         }
 
         app.run();

@@ -189,6 +189,7 @@ RAW_MEMORY = {
     ("Donut_CreateFsr", "device"),
     ("Donut_CreateNrd", "device"),
     ("Donut_RtxcrCreateScene", "device"),
+    ("Donut_RtxcrReadLineSegments", "dst"),
     ("Donut_RtxcrNrdCreate", "device"),
     ("Donut_RtxptRendererCreate", "device"),
     ("Donut_RtxmgCreate", "device"),
