@@ -475,6 +475,7 @@ class UnderSkirt {
 
 // After SkirtCloth.build and before the vertices are uploaded. False if the file has its own, or no skin there.
 export function addShorts(character: GltfCharacter, cloth: SkirtCloth): boolean {
+    // The shorts are made from the skirt's cloth, which is a little further out than the skin, and the file's own is checked for.
     const under = new UnderSkirt(character, cloth);
     return under.make(character);
 }

@@ -267,6 +267,19 @@
             }
         },
         {
+            "name": "Humanoit Viewer (Debug)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "preLaunchTask": "CMake: build",
+            "program": "${workspaceFolder}/build/bin/humanoit_viewer.exe",
+            "args": [
+                "--scene", "..\\..\\..\\ext_media\\Anime-01-game.glb",
+                "-motions", "..\\..\\..\\ext_media\\Capoeira Pack.zip"
+            ],
+            "cwd": "${workspaceFolder}/build/bin",
+            "environment": []
+        },        
+        {
             "name": "GDB: tslang JIT (Current File)",
             "type": "cppdbg",
             "request": "launch",
