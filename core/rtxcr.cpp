@@ -99,16 +99,9 @@ namespace
         // The curve meshes' line segments by mesh name (the morph target passes' input).
         std::unordered_map<std::string, uint32_t> lineSegmentIndexByMeshName;
 
-        // The morph target animation: per animated mesh its keyframes, the line segments they move,
-        // the constants; the pass's shader and pipeline; the time it has run.
-        struct MorphTargetResources
-        {
-            nvrhi::BufferHandle dataBuffer;
-            nvrhi::BufferHandle lineSegmentsBuffer;
-            nvrhi::BufferHandle constantBuffer;
-            uint32_t vertexSize = 0;
-        };
-        std::unordered_map<const MeshInfo*, MorphTargetResources> morphTargets;
+        // The morph target meshes with line segments to move (Donut_RtxcrGetMorphMeshCount), which
+        // core/rtxcr_morph.ts animates.
+        std::vector<std::shared_ptr<MeshInfo>> morphMeshes;
         // The animated meshes' two vertex buffers: the hit shaders read the one the frame's parity picks
         // (their bindless descriptors are consecutive: the mesh's, then the next one) and the previous
         // frame's, the other.
@@ -118,12 +111,6 @@ namespace
             std::shared_ptr<DescriptorHandle> secondDescriptor;
         };
         std::unordered_map<const BufferGroup*, DynamicVertexBuffers> dynamicVertexBuffers;
-        nvrhi::BufferHandle morphTargetMask;
-        nvrhi::ShaderHandle morphShader;
-        nvrhi::BindingLayoutHandle morphLayout;
-        nvrhi::ComputePipelineHandle morphPipeline;
-        float totalTime = 0.0f;
-        float prevAnimationTimestampPerFrame = 0.0f;
     };
 
     // The sample's LineSegment (shared/shared.h) as the shaders read it: 48 bytes.
@@ -137,15 +124,6 @@ namespace
         float radius1;
     };
     static_assert(sizeof(GpuLineSegment) == 48, "LineSegment layout");
-
-    // MorphTargetConstants (shared/shared.h).
-    struct GpuMorphTargetConstants
-    {
-        int32_t vertexCount;
-        float lerpWeight;
-        float prevLerpWeight;
-        float pad0;
-    };
 
     bool isNear(float a, float b)
     {
@@ -614,6 +592,13 @@ extern "C"
         tessellate(*s, DisjointOrthogonalTriangleStrip, meshInstances);
         tessellate(*s, LinearSweptSphere, meshInstances);
         replacingSceneMesh(*s, tessellationType, meshInstances);
+        for (const auto& mesh : scene->GetSceneGraph()->GetMeshes())
+        {
+            const auto found = s->lineSegmentIndexByMeshName.find(mesh->name);
+            if (mesh->isMorphTargetAnimationMesh && found != s->lineSegmentIndexByMeshName.end() &&
+                !s->lineSegments[found->second].empty())
+                s->morphMeshes.push_back(mesh);
+        }
 
         scene->FinishedLoading(0);
         return s.release();
@@ -621,7 +606,7 @@ extern "C"
 
     // Makes the scene's hair `type` (0 polytubes, 1 DOTS, 2 LSS) and uploads its buffers again. The morph
     // targets, bottom level structures and everything bound to the scene's buffers are the caller's to
-    // make again (Donut_RtxcrCreateMorphTargets, Donut_RtxcrBuildAccelStructs). Returns 1 if it changed.
+    // make again (core/rtxcr_morph.ts, Donut_RtxcrBuildAccelStructs). Returns 1 if it changed.
     DONUT_API int Donut_RtxcrSetTessellationType(RtxcrScene* s, int type, int frameIndex)
     {
         if (type == s->tessellationType || type < 0 || type >= TessellationTypeCount)
@@ -629,9 +614,6 @@ extern "C"
 
         s->device->waitForIdle();
         s->tessellationType = type;
-        s->morphTargets.clear();
-        s->morphPipeline = nullptr;
-        s->morphLayout = nullptr;
         replacingSceneMesh(*s, type, s->scene->GetSceneGraph()->GetMeshInstances());
         s->scene->FinishedLoading(static_cast<uint32_t>(frameIndex));
         return 1;
@@ -764,266 +746,122 @@ extern "C"
         std::memcpy(dst, &params, sizeof(params));
     }
 
-    // The sample's CreateMorphTargetBuffers: for each mesh with morph targets (the animated hair), its
-    // keyframes, line segments and constants for the animation pass, and for every mesh instance a uint
-    // that says whether its mesh has them (the shaders' t_instanceMorphTargetMetaDataBuffer). Returns
-    // the number of morph target meshes.
-    DONUT_API int Donut_RtxcrCreateMorphTargets(RtxcrScene* s)
+    // Whether a mesh instance's mesh has morph targets.
+    DONUT_API bool Donut_RtxcrIsInstanceMorphed(RtxcrScene* s, int instance)
     {
-        s->morphTargets.clear();
-        s->totalTime = 0.0f;
-        s->prevAnimationTimestampPerFrame = 0.0f;
+        return !s->scene->GetSceneGraph()->GetMeshInstances()[instance]->GetMesh()->buffers->morphTargetData.empty();
+    }
 
-        auto createBuffer = [&](size_t byteSize, uint32_t stride, const std::string& name, bool raw) {
-            nvrhi::BufferDesc bufferDesc;
-            bufferDesc.byteSize = byteSize;
-            bufferDesc.structStride = stride;
-            bufferDesc.debugName = name;
-            bufferDesc.canHaveTypedViews = true;
-            bufferDesc.canHaveRawViews = raw;
-            bufferDesc.initialState = nvrhi::ResourceStates::ShaderResource | nvrhi::ResourceStates::CopyDest;
-            return s->device->createBuffer(bufferDesc);
-        };
+    DONUT_API int Donut_RtxcrGetInstanceCount(RtxcrScene* s)
+    {
+        return static_cast<int>(s->scene->GetSceneGraph()->GetMeshInstances().size());
+    }
 
-        nvrhi::CommandListHandle commandList = s->device->createCommandList();
-        int count = 0;
-        for (const auto& mesh : s->scene->GetSceneGraph()->GetMeshes())
+    // The meshes core/rtxcr_morph.ts animates (hair with morph targets), by their index below.
+    DONUT_API int Donut_RtxcrGetMorphMeshCount(RtxcrScene* s)
+    {
+        return static_cast<int>(s->morphMeshes.size());
+    }
+
+    // A morph mesh's keyframes: their number, all their vertices (a float4 each) and the bytes of those,
+    // and where one keyframe's begin and how many bytes they are.
+    DONUT_API int Donut_RtxcrGetKeyframeCount(RtxcrScene* s, int mesh)
+    {
+        return static_cast<int>(s->morphMeshes[mesh]->buffers->morphTargetBufferRange.size());
+    }
+
+    DONUT_API const void* Donut_RtxcrGetKeyframeData(RtxcrScene* s, int mesh)
+    {
+        return s->morphMeshes[mesh]->buffers->morphTargetData.data();
+    }
+
+    DONUT_API int Donut_RtxcrGetKeyframeDataSize(RtxcrScene* s, int mesh)
+    {
+        return static_cast<int>(s->morphMeshes[mesh]->buffers->morphTargetData.size() * sizeof(dm::float4));
+    }
+
+    DONUT_API int Donut_RtxcrGetKeyframeOffset(RtxcrScene* s, int mesh, int keyframe)
+    {
+        return static_cast<int>(s->morphMeshes[mesh]->buffers->morphTargetBufferRange[keyframe].byteOffset);
+    }
+
+    DONUT_API int Donut_RtxcrGetKeyframeSize(RtxcrScene* s, int mesh, int keyframe)
+    {
+        return static_cast<int>(s->morphMeshes[mesh]->buffers->morphTargetBufferRange[keyframe].byteSize);
+    }
+
+    // A morph mesh's line segments, and them as the shaders read them, 48 bytes each, into dst.
+    DONUT_API int Donut_RtxcrGetLineSegmentCount(RtxcrScene* s, int mesh)
+    {
+        return static_cast<int>(s->lineSegments[s->lineSegmentIndexByMeshName.at(s->morphMeshes[mesh]->name)].size());
+    }
+
+    DONUT_API void Donut_RtxcrReadLineSegments(RtxcrScene* s, int mesh, void* dst)
+    {
+        GpuLineSegment* gpu = static_cast<GpuLineSegment*>(dst);
+        for (const auto& segment : s->lineSegments[s->lineSegmentIndexByMeshName.at(s->morphMeshes[mesh]->name)])
         {
-            const auto found = s->lineSegmentIndexByMeshName.find(mesh->name);
-            if (!mesh->isMorphTargetAnimationMesh || found == s->lineSegmentIndexByMeshName.end() ||
-                s->lineSegments[found->second].empty())
-                continue;
-            const auto& lineSegments = s->lineSegments[found->second];
-
-            RtxcrScene::MorphTargetResources resources;
-            const std::string name = std::to_string(mesh->globalMeshIndex);
-
-            commandList->open();
-
-            // All the keyframes in one buffer, which the pass binds two ranges of.
-            const auto& keyframes = mesh->buffers->morphTargetData;
-            const size_t keyframesSize = sizeof(dm::float4) * keyframes.size();
-            resources.dataBuffer = createBuffer(keyframesSize, sizeof(dm::float4), "Morph Target Data Buffer " + name, true);
-            commandList->beginTrackingBufferState(resources.dataBuffer, nvrhi::ResourceStates::Common);
-            commandList->writeBuffer(resources.dataBuffer, keyframes.data(), keyframesSize);
-            commandList->setPermanentBufferState(resources.dataBuffer, nvrhi::ResourceStates::ShaderResource);
-
-            // The vertices the animation makes, per segment, by the tessellation.
-            if (s->tessellationType == Polytube)
-                resources.vertexSize = static_cast<uint32_t>(lineSegments.size()) * POLYTUBE_ORDER * 6;
-            else if (s->tessellationType == DisjointOrthogonalTriangleStrip)
-                resources.vertexSize = static_cast<uint32_t>(lineSegments.size()) * 3 * 4;
-            else
-                resources.vertexSize = static_cast<uint32_t>(lineSegments.size()) * 2;
-
-            std::vector<GpuLineSegment> segments(lineSegments.size());
-            for (size_t i = 0; i < lineSegments.size(); ++i)
-            {
-                const auto& segment = lineSegments[i];
-                GpuLineSegment& gpu = segments[i];
-                std::memset(&gpu, 0, sizeof(gpu));
-                gpu.geometryIndex = static_cast<int32_t>(segment.geometryIndex);
-                std::memcpy(gpu.point0, segment.vertices[0].position, sizeof(gpu.point0));
-                gpu.radius0 = segment.vertices[0].radius;
-                std::memcpy(gpu.point1, segment.vertices[1].position, sizeof(gpu.point1));
-                gpu.radius1 = segment.vertices[1].radius;
-            }
-            const size_t segmentsSize = sizeof(GpuLineSegment) * segments.size();
-            resources.lineSegmentsBuffer = createBuffer(segmentsSize, sizeof(GpuLineSegment), "Mesh Line Segments Buffer " + name, false);
-            commandList->beginTrackingBufferState(resources.lineSegmentsBuffer, nvrhi::ResourceStates::Common);
-            commandList->writeBuffer(resources.lineSegmentsBuffer, segments.data(), segmentsSize);
-            commandList->setPermanentBufferState(resources.lineSegmentsBuffer, nvrhi::ResourceStates::ShaderResource);
-
-            resources.constantBuffer = s->device->createBuffer(
-                nvrhi::utils::CreateStaticConstantBufferDesc(sizeof(GpuMorphTargetConstants), "MorphTargetConstants"));
-            commandList->beginTrackingBufferState(resources.constantBuffer, nvrhi::ResourceStates::Common);
-
-            commandList->commitBarriers();
-            commandList->close();
-            s->device->executeCommandList(commandList);
-
-            s->morphTargets[mesh.get()] = resources;
-            ++count;
+            std::memset(gpu, 0, sizeof(*gpu));
+            gpu->geometryIndex = static_cast<int32_t>(segment.geometryIndex);
+            std::memcpy(gpu->point0, segment.vertices[0].position, sizeof(gpu->point0));
+            gpu->radius0 = segment.vertices[0].radius;
+            std::memcpy(gpu->point1, segment.vertices[1].position, sizeof(gpu->point1));
+            gpu->radius1 = segment.vertices[1].radius;
+            ++gpu;
         }
+    }
 
-        // The mask: 1 for the instances of the meshes with morph targets.
-        const auto& meshInstances = s->scene->GetSceneGraph()->GetMeshInstances();
-        std::vector<uint32_t> mask(std::max<size_t>(meshInstances.size(), 1), 0);
-        for (size_t i = 0; i < meshInstances.size(); ++i)
-        {
-            if (!meshInstances[i]->GetMesh()->buffers->morphTargetData.empty())
-                mask[i] = 1;
-        }
-        nvrhi::BufferDesc maskDesc;
-        maskDesc.byteSize = mask.size() * sizeof(uint32_t);
-        maskDesc.structStride = sizeof(uint32_t);
-        maskDesc.debugName = "Instance Morph Target Meta Data";
-        maskDesc.initialState = nvrhi::ResourceStates::ShaderResource | nvrhi::ResourceStates::CopyDest;
-        s->morphTargetMask = s->device->createBuffer(maskDesc);
-        commandList->open();
-        commandList->beginTrackingBufferState(s->morphTargetMask, nvrhi::ResourceStates::Common);
-        commandList->writeBuffer(s->morphTargetMask, mask.data(), mask.size() * sizeof(uint32_t));
-        commandList->setPermanentBufferState(s->morphTargetMask, nvrhi::ResourceStates::ShaderResource);
+    // Makes one of a morph mesh's two vertex buffers (0 or 1) the one the scene draws and traces, and
+    // returns it.
+    DONUT_API nvrhi::IBuffer* Donut_RtxcrSelectVertexBuffer(RtxcrScene* s, int mesh, int which)
+    {
+        BufferGroup* buffers = s->morphMeshes[mesh]->buffers.get();
+        const auto dynamicBuffers = s->dynamicVertexBuffers.find(buffers);
+        if (dynamicBuffers != s->dynamicVertexBuffers.end())
+            buffers->vertexBuffer = dynamicBuffers->second.buffers[which];
+        return buffers->vertexBuffer;
+    }
+
+    // Null for linear swept spheres, which have none.
+    DONUT_API nvrhi::IBuffer* Donut_RtxcrGetMorphIndexBuffer(RtxcrScene* s, int mesh)
+    {
+        return s->morphMeshes[mesh]->buffers->indexBuffer;
+    }
+
+    // Binds the part of a morph mesh's vertex buffer with an attribute (0 positions, 1 normals, 2 tangents)
+    // for the pass to write at u<slot>.
+    DONUT_API void Donut_RtxcrBindMorphVertices(RtxcrScene* s, int mesh, nvrhi::BindingSetDesc* bindingSetDesc, int slot, int attribute)
+    {
+        const VertexAttribute attributes[] = { VertexAttribute::Position, VertexAttribute::Normal, VertexAttribute::Tangent };
+        BufferGroup* buffers = s->morphMeshes[mesh]->buffers.get();
+        bindingSetDesc->addItem(nvrhi::BindingSetItem::RawBuffer_UAV(static_cast<uint32_t>(slot), buffers->vertexBuffer,
+            buffers->getVertexBufferRange(attributes[attribute])));
+    }
+
+    // Around the pass that writes a morph mesh's vertex buffer: it rests as the shaders and acceleration
+    // structures read it. After it, the mesh's bottom level structure follows the vertices; a rasterizer
+    // (no Donut_RtxcrBuildAccelStructs) has none.
+    DONUT_API void Donut_RtxcrBeginMorphWrite(RtxcrScene* s, nvrhi::ICommandList* commandList, int mesh)
+    {
+        nvrhi::IBuffer* vertexBuffer = s->morphMeshes[mesh]->buffers->vertexBuffer;
+        commandList->beginTrackingBufferState(vertexBuffer, vertexBufferRestState(s->device));
+        commandList->setBufferState(vertexBuffer, nvrhi::ResourceStates::UnorderedAccess);
         commandList->commitBarriers();
-        commandList->close();
-        s->device->executeCommandList(commandList);
-        return count;
     }
 
-    // The buffer of one uint per mesh instance, 1 where the mesh has morph targets; valid as long as
-    // the scene (Donut_RtxcrCreateMorphTargets makes it).
-    DONUT_API nvrhi::IBuffer* Donut_RtxcrGetMorphTargetMask(RtxcrScene* s)
+    DONUT_API void Donut_RtxcrEndMorphWrite(RtxcrScene* s, nvrhi::ICommandList* commandList, int mesh)
     {
-        return s->morphTargetMask;
-    }
-
-    // The compute shader of the morph target pass for the scene's tessellation (the sample's
-    // morphTargetAnimation.cs.hlsl with RTXCR_CURVE_TESSELLATION_TYPE).
-    DONUT_API void Donut_RtxcrSetMorphTargetShader(RtxcrScene* s, nvrhi::IShader* shader)
-    {
-        s->morphShader = shader;
-        s->morphPipeline = nullptr;
-        s->morphLayout = nullptr;
-    }
-
-    // Restarts the morph target animation.
-    DONUT_API void Donut_RtxcrResetMorphTargetAnimation(RtxcrScene* s)
-    {
-        s->totalTime = 0.0f;
-        s->prevAnimationTimestampPerFrame = 0.0f;
-    }
-
-    // The sample's MorphTargetAnimationPass for every morph target mesh, then their bottom level
-    // structures' update (the meshes that have one): blends the two keyframes around the animation's time into the vertex
-    // buffers. animationTimestampPerFrame is the time between keyframes; the last keyframe blends back
-    // to the first over animationSmoothingFactor of them. With enableDebugOverride the keyframe and
-    // blend weight are the given ones. Returns the number of meshes animated.
-    DONUT_API int Donut_RtxcrAnimateMorphTargets(RtxcrScene* s, nvrhi::ICommandList* commandList, int frameIndex, double elapsedSeconds,
-        double animationTimestampPerFrame, bool enableDebugOverride, int overrideKeyFrameIndex, double overrideKeyFrameWeight,
-        double animationSmoothingFactor)
-    {
-        if (s->morphTargets.empty() || !s->morphShader)
-            return 0;
-
-        s->totalTime += static_cast<float>(elapsedSeconds);
-
-        if (!s->morphPipeline)
+        const auto& morphed = s->morphMeshes[mesh];
+        if (morphed->accelStruct)
         {
-            nvrhi::BindingLayoutDesc layoutDesc;
-            layoutDesc.visibility = nvrhi::ShaderType::Compute;
-            layoutDesc.bindings = {
-                nvrhi::BindingLayoutItem::ConstantBuffer(0),
-                nvrhi::BindingLayoutItem::StructuredBuffer_SRV(0),
-                nvrhi::BindingLayoutItem::StructuredBuffer_SRV(1),
-                nvrhi::BindingLayoutItem::StructuredBuffer_SRV(2),
-                nvrhi::BindingLayoutItem::RawBuffer_UAV(0),
-                nvrhi::BindingLayoutItem::RawBuffer_UAV(1),
-                nvrhi::BindingLayoutItem::RawBuffer_UAV(2),
-            };
-            // LSS has no index buffer.
-            if (s->tessellationType != LinearSweptSphere)
-                layoutDesc.bindings.push_back(nvrhi::BindingLayoutItem::TypedBuffer_SRV(3));
-            s->morphLayout = s->device->createBindingLayout(layoutDesc);
-
-            nvrhi::ComputePipelineDesc pipelineDesc;
-            pipelineDesc.CS = s->morphShader;
-            pipelineDesc.addBindingLayout(s->morphLayout);
-            s->morphPipeline = s->device->createComputePipeline(pipelineDesc);
-        }
-
-        const float timestamp = static_cast<float>(animationTimestampPerFrame);
-        const float smoothing = static_cast<float>(animationSmoothingFactor);
-        int animated = 0;
-        for (const auto& mesh : s->scene->GetSceneGraph()->GetMeshes())
-        {
-            const auto found = s->morphTargets.find(mesh.get());
-            if (found == s->morphTargets.end() || found->second.vertexSize == 0)
-                continue;
-            const auto& resources = found->second;
-
-            // The frame's vertex buffer: the hit shaders read the descriptor index + (frame index % 2).
-            const auto dynamicBuffers = s->dynamicVertexBuffers.find(mesh->buffers.get());
-            if (dynamicBuffers != s->dynamicVertexBuffers.end())
-                mesh->buffers->vertexBuffer = dynamicBuffers->second.buffers[frameIndex & 1];
-
-            const auto& positionRange = mesh->buffers->getVertexBufferRange(VertexAttribute::Position);
-            const auto& normalRange = mesh->buffers->getVertexBufferRange(VertexAttribute::Normal);
-            const auto& tangentRange = mesh->buffers->getVertexBufferRange(VertexAttribute::Tangent);
-
-            // The keyframes to blend: the time of the animation, wrapped.
-            const uint32_t morphTargetSize = static_cast<uint32_t>(mesh->buffers->morphTargetBufferRange.size());
-            const float totalAnimationTime = (morphTargetSize - 1) * timestamp;
-            const float adjustedTotalAnimationTime = totalAnimationTime + smoothing * timestamp;
-            s->totalTime *= s->prevAnimationTimestampPerFrame != 0.0f ? (timestamp / s->prevAnimationTimestampPerFrame) : 1.0f;
-            while (s->totalTime > adjustedTotalAnimationTime)
-                s->totalTime -= adjustedTotalAnimationTime;
-
-            uint32_t keyFrameIndex = 0;
-            if (!enableDebugOverride)
-                keyFrameIndex = s->totalTime < totalAnimationTime ? static_cast<uint32_t>(s->totalTime / timestamp) : morphTargetSize - 1;
-            else
-                keyFrameIndex = static_cast<uint32_t>(overrideKeyFrameIndex) % morphTargetSize;
-
-            const auto& keyframeRange = mesh->buffers->morphTargetBufferRange[keyFrameIndex];
-            const auto& nextKeyframeRange = mesh->buffers->morphTargetBufferRange[(keyFrameIndex + 1) % morphTargetSize];
-
-            // The last keyframe's blend back to the first is slowed to avoid flickering.
-            float adjustedTimestamp = timestamp;
-            if ((keyFrameIndex + 1) % morphTargetSize == 0)
-                adjustedTimestamp *= smoothing;
-
-            GpuMorphTargetConstants constants = {};
-            constants.vertexCount = static_cast<int32_t>(resources.vertexSize);
-            const float weight = !enableDebugOverride ?
-                (s->totalTime - keyFrameIndex * timestamp) / adjustedTimestamp : static_cast<float>(overrideKeyFrameWeight);
-            constants.lerpWeight = std::min(std::max(weight, 0.0f), 1.0f);
-
-            commandList->beginTrackingBufferState(resources.constantBuffer, nvrhi::ResourceStates::Common);
-            commandList->writeBuffer(resources.constantBuffer, &constants, sizeof(constants));
-
-            // The vertex buffer rests as the shaders and acceleration structures read it.
-            commandList->beginTrackingBufferState(mesh->buffers->vertexBuffer, vertexBufferRestState(s->device));
-            commandList->setBufferState(mesh->buffers->vertexBuffer, nvrhi::ResourceStates::UnorderedAccess);
+            commandList->setBufferState(morphed->buffers->vertexBuffer, nvrhi::ResourceStates::AccelStructBuildInput);
             commandList->commitBarriers();
-
-            nvrhi::BindingSetDesc bindingSetDesc;
-            bindingSetDesc.bindings = {
-                nvrhi::BindingSetItem::ConstantBuffer(0, resources.constantBuffer),
-                nvrhi::BindingSetItem::StructuredBuffer_SRV(0, resources.dataBuffer, nvrhi::Format::UNKNOWN, keyframeRange),
-                nvrhi::BindingSetItem::StructuredBuffer_SRV(1, resources.dataBuffer, nvrhi::Format::UNKNOWN, nextKeyframeRange),
-                nvrhi::BindingSetItem::StructuredBuffer_SRV(2, resources.lineSegmentsBuffer),
-                nvrhi::BindingSetItem::RawBuffer_UAV(0, mesh->buffers->vertexBuffer, positionRange),
-                nvrhi::BindingSetItem::RawBuffer_UAV(1, mesh->buffers->vertexBuffer, normalRange),
-                nvrhi::BindingSetItem::RawBuffer_UAV(2, mesh->buffers->vertexBuffer, tangentRange),
-            };
-            if (s->tessellationType != LinearSweptSphere)
-                bindingSetDesc.bindings.push_back(nvrhi::BindingSetItem::TypedBuffer_SRV(3, mesh->buffers->indexBuffer));
-            nvrhi::BindingSetHandle bindingSet = s->device->createBindingSet(bindingSetDesc, s->morphLayout);
-
-            nvrhi::ComputeState state;
-            state.setPipeline(s->morphPipeline);
-            state.addBindingSet(bindingSet);
-            commandList->setComputeState(state);
-            commandList->dispatch((resources.vertexSize - 1) / 32 + 1);
-
-            s->prevAnimationTimestampPerFrame = timestamp;
-            while (s->totalTime > adjustedTotalAnimationTime)
-                s->totalTime -= adjustedTotalAnimationTime;
-
-            // The bottom level structure follows the vertices; a rasterizer (no Donut_RtxcrBuildAccelStructs) has none.
-            if (mesh->accelStruct)
-            {
-                commandList->setBufferState(mesh->buffers->vertexBuffer, nvrhi::ResourceStates::AccelStructBuildInput);
-                commandList->commitBarriers();
-                nvrhi::rt::AccelStructDesc blasDesc;
-                getMeshBlasDesc(*mesh, blasDesc, true);
-                nvrhi::utils::BuildBottomLevelAccelStruct(commandList, mesh->accelStruct, blasDesc);
-            }
-            commandList->setBufferState(mesh->buffers->vertexBuffer, vertexBufferRestState(s->device));
-            commandList->commitBarriers();
-            ++animated;
+            nvrhi::rt::AccelStructDesc blasDesc;
+            getMeshBlasDesc(*morphed, blasDesc, true);
+            nvrhi::utils::BuildBottomLevelAccelStruct(commandList, morphed->accelStruct, blasDesc);
         }
-        return animated;
+        commandList->setBufferState(morphed->buffers->vertexBuffer, vertexBufferRestState(s->device));
+        commandList->commitBarriers();
     }
 
     // The morph target meshes' vertex buffers have no permanent state: a command list that draws them (rasterizing

@@ -16,6 +16,8 @@
 @nodrops declare function Donut_BindEntireConstantBuffer(bindingSetDesc: BindingSetDescHandle, slot: int, constantBuffer: BufferHandle): void;
 // StructuredBuffer at t<slot>, e.g. from Donut_GetSceneBuffer.
 @nodrops declare function Donut_BindStructuredBufferSRV(bindingSetDesc: BindingSetDescHandle, slot: int, buffer: BufferHandle): void;
+// Part of a buffer only: byteSize bytes from byteOffset (both multiples of the element's size).
+@nodrops declare function Donut_BindStructuredBufferSRVRange(bindingSetDesc: BindingSetDescHandle, slot: int, buffer: BufferHandle, byteOffset: int, byteSize: int): void;
 // RWStructuredBuffer at u<slot>, from Donut_CreateRWStructuredBuffer.
 @nodrops declare function Donut_BindStructuredBufferUAV(bindingSetDesc: BindingSetDescHandle, slot: int, buffer: BufferHandle): void;
 // ByteAddressBuffer at t<slot> (e.g. Donut_CreateStaticRawVertexBuffer).

@@ -1,6 +1,7 @@
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
+import { MorphTargetAnimation } from "../core/rtxcr_morph";
 import { RtxcrScene, RtxcrNrd } from "../core/rtxcr_scene";
 import { perspProjD3DStyleReverse } from "../core/matrix";
 import {
@@ -583,7 +584,7 @@ namespace RtxcrPathtracer {
         private globalBuffer: BufferHandle;
         private viewConstantsSize: int;
         private lightConstantsSize: int;
-        private morphTargetCount: int;
+        private hairAnimation: MorphTargetAnimation | null = null;
         private wallclockTime: number;
         private elapsedSeconds: number;
 
@@ -711,7 +712,6 @@ namespace RtxcrPathtracer {
             this.nrdCompositeShader = [];
             this.nrdPackPipeline = [];
             this.nrdCompositePipeline = [];
-            this.morphTargetCount = 0;
             this.wallclockTime = 0.0;
             this.elapsedSeconds = 0.0;
             this.frameCounter = 0;
@@ -822,7 +822,7 @@ namespace RtxcrPathtracer {
             this.globalBuffer = this.app.createVolatileConstantBuffer(GLOBAL_CONSTANTS_SIZE, "GlobalConstants");
 
             // The animated hair (morph targets), and the acceleration structures over the scene.
-            this.morphTargetCount = this.rtxcrScene.createMorphTargets();
+            this.hairAnimation = new MorphTargetAnimation(this.app, this.rtxcrScene, this.hairTessellationType);
             this.buildAccelStructs();
 
             if (!this.createPipelines()) {
@@ -1122,7 +1122,7 @@ namespace RtxcrPathtracer {
             }
 
             // The morph target pass.
-            if (!this.createMorphTargetShader()) {
+            if (!this.hairAnimation!.loadShader()) {
                 return false;
             }
 
@@ -1171,20 +1171,6 @@ namespace RtxcrPathtracer {
             return true;
         }
 
-        // The morph target pass's shader for the hair's tessellation.
-        createMorphTargetShader() {
-            if (this.morphTargetCount > 0) {
-                const morphShader = this.app.createShaderWithDefine("morphTargetAnimation.cs.hlsl", "main_cs", ShaderType.Compute,
-                    "RTXCR_CURVE_TESSELLATION_TYPE", `${this.hairTessellationType}`);
-                if (!morphShader) {
-                    console.log("Cannot load the morph target shader");
-                    return false;
-                }
-                this.rtxcrScene.setMorphTargetShader(morphShader);
-            }
-            return true;
-        }
-
         // The window asked for another hair tessellation: the scene's hair, morph targets and
         // acceleration structures are made again, and the render targets' bindings (the scene's buffers).
         changeTessellation() {
@@ -1197,8 +1183,9 @@ namespace RtxcrPathtracer {
                 return;
             }
             this.hairTessellationType = type;
-            this.morphTargetCount = this.rtxcrScene.createMorphTargets();
-            this.createMorphTargetShader();
+            this.hairAnimation!.destroy();
+            this.hairAnimation = new MorphTargetAnimation(this.app, this.rtxcrScene, type);
+            this.hairAnimation!.loadShader();
             this.buildAccelStructs();
             this.releaseTargets();
         }
@@ -1224,7 +1211,7 @@ namespace RtxcrPathtracer {
             gbufferDesc.bindStructuredBufferSRV(1, this.scene.getBuffer(SceneBuffer.Instances));
             gbufferDesc.bindStructuredBufferSRV(2, this.scene.getBuffer(SceneBuffer.Geometries));
             gbufferDesc.bindStructuredBufferSRV(3, this.scene.getBuffer(SceneBuffer.Materials));
-            gbufferDesc.bindStructuredBufferSRV(4, this.rtxcrScene.getMorphTargetMask());
+            gbufferDesc.bindStructuredBufferSRV(4, this.hairAnimation!.getMask());
             gbufferDesc.bindSampler(0, this.app.getCommonSampler(CommonSampler.AnisotropicWrap));
             if (this.useLss) {
                 gbufferDesc.bindNullTypedBufferUAV(NVAPI_SHADER_EXT_SLOT);
@@ -1251,7 +1238,7 @@ namespace RtxcrPathtracer {
             ptDesc.bindStructuredBufferSRV(2, this.scene.getBuffer(SceneBuffer.Geometries));
             ptDesc.bindStructuredBufferSRV(3, this.scene.getBuffer(SceneBuffer.Materials));
             ptDesc.bindTextureSRV(4, Donut_GetLoadedTextureTexture(this.envMap.handle));
-            ptDesc.bindStructuredBufferSRV(5, this.rtxcrScene.getMorphTargetMask());
+            ptDesc.bindStructuredBufferSRV(5, this.hairAnimation!.getMask());
             ptDesc.bindSampler(0, this.app.getCommonSampler(CommonSampler.AnisotropicWrap));
             ptDesc.bindTextureUAV(0, output);
             if (this.useLss) {
@@ -1524,7 +1511,7 @@ namespace RtxcrPathtracer {
 
             this.camera.setMoveSpeed(this.settings.cameraSpeed);
             this.settings.accumulatedFrames = this.accumulatedFrameCount;
-            this.settings.morphTargetCount = this.morphTargetCount;
+            this.settings.morphTargetCount = this.hairAnimation!.getMeshCount();
             this.settings.frameSeconds = this.app.getAverageFrameTime();
             if (this.settings.dirty) {
                 this.resetAccumulation = true;
@@ -1574,12 +1561,10 @@ namespace RtxcrPathtracer {
             // instances their nodes; the samples accumulated so far are of another picture.
             if (this.settings.enableAnimations) {
                 this.resetAccumulation = true;
-                if (this.morphTargetCount > 0) {
-                    this.rtxcrScene.animateMorphTargets(commandList.handle, this.frameCounter, this.elapsedSeconds,
-                        Math.max(1.0 / this.settings.animationFps, 0.001), this.settings.enableAnimationDebugging,
-                        this.settings.animationKeyFrameIndexOverride, this.settings.animationKeyFrameWeightOverride,
-                        this.settings.enableAnimationSmoothing ? this.settings.animationSmoothingFactor : 1.0);
-                }
+                this.hairAnimation!.animate(commandList, this.frameCounter, this.elapsedSeconds,
+                    Math.max(1.0 / this.settings.animationFps, 0.001), this.settings.enableAnimationDebugging,
+                    this.settings.animationKeyFrameIndexOverride, this.settings.animationKeyFrameWeightOverride,
+                    this.settings.enableAnimationSmoothing ? this.settings.animationSmoothingFactor : 1.0);
                 this.rtxcrScene.buildTlas(commandList.handle, this.settings.showEmissiveSurfaces);
             }
             this.updateConstants(commandList, width, height);
@@ -1806,12 +1791,11 @@ namespace RtxcrPathtracer {
         }
 
         const input = new InputPass(app.handle);
-        if (!args.noUI) {
-            const ui = new UserInterface(settings);
-            if (!ui.init(app)) {
-                app.destroy();
-                return 1;
-            }
+        // Kept until the app has run: it calls the window's callback every frame.
+        const ui = new UserInterface(settings);
+        if (!args.noUI && !ui.init(app)) {
+            app.destroy();
+            return 1;
         }
 
         app.run();

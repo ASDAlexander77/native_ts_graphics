@@ -91,19 +91,19 @@ meshes. Then:
 | --- | --- |
 | Switch tessellation at run time | `setTessellationType(type, frameIndex)` — in the animate callback, not inside render (two immediate command lists can't be open) |
 | Ray tracing | `buildAccelStructs(cmd, rebuild)`, `buildTlas(cmd, showEmissive)`, `getTlas()` |
-| Morph-target hair animation | `createMorphTargets()`, `setMorphTargetShader(...)` (the sample's `morphTargetAnimation.cs.hlsl` with `RTXCR_CURVE_TESSELLATION_TYPE`), per frame `animateMorphTargets(cmd, ...)`, then `beginMorphVertexBuffers(cmd)` before the draws and `endMorphVertexBuffers(cmd)` after them |
+| Morph-target hair animation | `new MorphTargetAnimation(app, rtxcrScene, type)` (core/rtxcr_morph.ts) and its `loadShader()` (shaders/rtxcr_morph.hlsl), per frame `animate(cmd, ...)`, then `beginMorphVertexBuffers(cmd)` before the draws and `endMorphVertexBuffers(cmd)` after them |
 | Teardown | `destroy()` |
 
 The animated hair alternates between two vertex buffers: frame N's morph target pass writes buffer
 `N & 1` while the GPU may still draw the previous frame from the other. What follows from that:
 
-- Pass the same frame counter to `animateMorphTargets` every frame; it switches the mesh's
+- Pass the same frame counter to `animate` every frame; it switches the mesh's
   `BufferGroup::vertexBuffer`.
 - Anything that cached a binding set over the old buffer must rebuild it. Donut's forward and depth
   passes now do so (`patches/Donut-input-binding-set-vertex-buffer-change.patch`).
 - Shadow maps must be re-rendered every animated frame. The hair's bounds already cover all
   keyframes, because the glTF loader includes the morph target positions in them.
-- Without ray tracing there is no BLAS: `animateMorphTargets` updates one only where
+- Without ray tracing there is no BLAS: `animate` updates one only where
   `buildAccelStructs` made it.
 - Donut's motion vectors come from the camera only, so TAA and DLSS see the strands as static.
 
