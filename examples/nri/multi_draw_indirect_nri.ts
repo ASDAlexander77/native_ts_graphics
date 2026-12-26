@@ -1,15 +1,16 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, samplePerspective } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace MultiDrawIndirectNri {
     // multi_draw_indirect, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: the same shaders (multi_draw_indirect.hlsl's), scene (read as Donut's
-    // loadGltfModel reads it) and textures, through the NRI calls core/nri/nri_interop.d.ts binds,
+    // example reads it) and textures, through the NRI calls core/nri/nri_interop.d.ts binds,
     // with NRIFramework's ImGui for the sample's overlay. This example creates everything it runs,
     // and does the rendering.
 
@@ -29,7 +30,7 @@ namespace MultiDrawIndirectNri {
     // The shaders' texture array (TEXTURE_COUNT in multi_draw_indirect.hlsl): one per mesh.
     const TEXTURE_COUNT = 225;
 
-    // NriGltfModel.load's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
     const TEXCOORD_OFFSET = 24;
@@ -373,14 +374,13 @@ namespace MultiDrawIndirectNri {
         // (into its world), but not the bounding spheres, computed from the vertices as read: so its
         // culling tests mirrored spheres.
         loadScene(device: NriDevice) {
-            const scene = NriGltfModel.load(SCENE_PATH);
+            const scene = loadGltfModel(SCENE_PATH);
             if (!scene) {
                 return false;
             }
             this.modelCount = scene.getPrimitiveCount();
             if (this.modelCount != TEXTURE_COUNT) {
                 console.log(`${SCENE_PATH} has ${this.modelCount} meshes, the shaders expect ${TEXTURE_COUNT}`);
-                scene.destroy();
                 return false;
             }
 
@@ -400,16 +400,8 @@ namespace MultiDrawIndirectNri {
 
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const modelVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    modelVertices.push(0.0);
-                }
-                const modelIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    modelIndices.push(0);
-                }
-                scene.copyVertices(p, Ref(modelVertices[0]));
-                scene.copyIndices(p, Ref(modelIndices[0]));
+                const modelVertices = scene.makeVertices(p);
+                const modelIndices = scene.copyIndices(p);
 
                 const firstVertex = vertices.length / VERTEX_FLOATS;
                 const firstIndex = indices.length;
@@ -470,7 +462,6 @@ namespace MultiDrawIndirectNri {
                 this.commands.push(firstVertex);
                 this.commands.push(p);
             }
-            scene.destroy();
             if (!loaded) {
                 return false;
             }

@@ -1,14 +1,16 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
+import { GltfModel } from "../../core/gltf_model";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, rotation, translation, scale, radians, samplePerspective } from "../../core/matrix";
 import { OctomapReader, hsvToRgb, sortDescending } from "../../core/octomap_common";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 
 namespace RenderOctomapNri {
     // render_octomap, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: the same shaders (render_octomap.hlsl's), octomap, glTF map (read as Donut's
-    // loadGltfModel reads it) and Gaussian splats, through the NRI calls core/nri/nri_interop.d.ts
+    // example reads it) and Gaussian splats, through the NRI calls core/nri/nri_interop.d.ts
     // binds, with NRIFramework's ImGui for the sample's overlay. This example creates everything it
     // runs, and does the rendering.
 
@@ -485,7 +487,7 @@ namespace RenderOctomapNri {
         // transform mirrored in y (the octomap's convention) and its material's color.
         loadGltf(device: NriDevice) {
             this.gltfLoaded = true;
-            const model = NriGltfModel.load(GLTF_PATH);
+            const model = loadGltfModel(GLTF_PATH);
             if (!model) {
                 console.log("Cannot load the glTF map: set VULKAN_SAMPLES_ASSETS_DIR when configuring");
                 return;
@@ -498,7 +500,6 @@ namespace RenderOctomapNri {
             const primitiveIndexCount: int[] = [];
             const primitiveBaseVertex: int[] = [];
             const primitiveColor: f32[] = [];
-            const color: f32[] = [1.0, 1.0, 1.0, 1.0];
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = model.getAttributeCount(p, "POSITION");
                 const indexCount = model.getIndexCount(p);
@@ -512,38 +513,31 @@ namespace RenderOctomapNri {
                     continue;
                 }
                 const firstVertex = Math.floor(positions.length / 3);
-                for (let i = 0; i < vertexCount * 3; i++) {
-                    positions.push(0.0);
+                for (const value of model.copyAttribute(p, "POSITION")) {
+                    positions.push(value);
                 }
-                for (let i = 0; i < vertexCount * 4; i++) {
-                    colors.push(0.0);
+                for (const value of model.copyAttribute(p, "COLOR_0")) {
+                    colors.push(value);
                 }
-                model.copyAttribute(p, "POSITION", Ref(positions[firstVertex * 3]));
-                model.copyAttribute(p, "COLOR_0", Ref(colors[firstVertex * 4]));
                 const firstIndex = indices.length;
-                for (let i = 0; i < indexCount; i++) {
-                    indices.push(0);
+                for (const index of model.copyIndices(p)) {
+                    indices.push(index);
                 }
-                model.copyIndices(p, Ref(indices[firstIndex]));
                 primitiveFirstIndex.push(firstIndex);
                 primitiveIndexCount.push(indexCount);
                 primitiveBaseVertex.push(firstVertex);
                 // Try to get color from material, otherwise use white
-                model.copyBaseColorFactor(p, Ref(color[0]));
+                const color = model.getBaseColorFactor(p);
                 for (let i = 0; i < 4; i++) {
                     primitiveColor.push(color[i]);
                 }
             }
 
             const flipY = scale(1.0, -1.0, 1.0);
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
             const nodeCount = model.getNodeCount();
             for (let node = 0; node < nodeCount && indices.length > 0; node++) {
                 const mesh = model.getNodeMesh(node);
-                model.copyNodeTransform(node, Ref(transform[0]));
+                const transform = model.getNodeTransform(node);
                 const world: number[] = [];
                 for (let i = 0; i < 16; i++) {
                     world.push(transform[i]);
@@ -564,7 +558,6 @@ namespace RenderOctomapNri {
                     }
                 }
             }
-            model.destroy();
             if (indices.length == 0) {
                 return;
             }
@@ -576,16 +569,12 @@ namespace RenderOctomapNri {
 
         // One accessor of a splat cell, count elements of `components` floats, into the splats'
         // data at `offset` of each splat (the splats from `first` on).
-        copySplatAttribute(model: NriGltfModel, name: string, components: int, offset: int, first: int, count: int) {
+        copySplatAttribute(model: GltfModel, name: string, components: int, offset: int, first: int, count: int) {
             if (model.getAttributeCount(0, name) != count || model.getAttributeComponents(0, name) < components) {
                 return false;
             }
             const stride = model.getAttributeComponents(0, name);
-            const values: f32[] = [];
-            for (let i = 0; i < count * stride; i++) {
-                values.push(0.0);
-            }
-            model.copyAttribute(0, name, Ref(values[0]));
+            const values = model.copyAttribute(0, name);
             for (let i = 0; i < count; i++) {
                 for (let k = 0; k < components; k++) {
                     this.splatData[(first + i) * SPLAT_FLOATS + offset + k] = values[i * stride + k];
@@ -600,7 +589,7 @@ namespace RenderOctomapNri {
         loadSplats(device: NriDevice) {
             this.splatsLoaded = true;
             for (const splatCell of SPLAT_CELLS) {
-                const model = NriGltfModel.load(MEDIA + splatCell);
+                const model = loadGltfModel(MEDIA + splatCell);
                 if (!this.appendSplats(model, splatCell)) {
                     console.log(`Cannot load the splats of ${splatCell}`);
                 }
@@ -623,12 +612,11 @@ namespace RenderOctomapNri {
         }
 
         // A cell's splats appended (false if it can't be read; the model destroyed after).
-        appendSplats(model: NriGltfModel | null, splatCell: string) {
+        appendSplats(model: GltfModel | null, splatCell: string) {
             if (!model) {
                 return false;
             }
             if (model.getPrimitiveCount() == 0) {
-                model.destroy();
                 return false;
             }
             const count = model.getAttributeCount(0, "POSITION");
@@ -650,7 +638,6 @@ namespace RenderOctomapNri {
                     this.splatData.pop();
                 }
             }
-            model.destroy();
             return true;
         }
 

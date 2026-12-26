@@ -1,13 +1,14 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { inverseGaussJordan, multiply, radians, rotation, samplePerspective, translation, transpose } from "../../core/matrix";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 
 namespace GshaderToMshaderNri {
     // gshader_to_mshader, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: the same shaders (gshader_to_mshader.hlsl's and gshader_to_mshader_mesh.hlsl's)
-    // and model (read as Donut's loadGltfModel reads it), through the NRI calls
+    // and model (read as Donut's example reads it), through the NRI calls
     // core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the sample's overlay. This
     // example creates everything it runs, and does the rendering.
 
@@ -20,7 +21,7 @@ namespace GshaderToMshaderNri {
     // in CMakeLists.txt): its first mesh's first primitive, the node's scale ignored.
     const MODEL_PATH = "media/gshader_to_mshader/teapot.gltf";
 
-    // NriGltfModel.load's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const GLTF_VERTEX_FLOATS = 8;
     // The model's vertex buffer: float3 position, float3 normal (the framework's Vertex, as the
     // sample's input layout reads it).
@@ -388,24 +389,15 @@ namespace GshaderToMshaderNri {
         // The model: the framework's glTF loader's vertices (positions, normals normalized) and
         // indices; with mesh shaders, its meshlets and its vertices aligned to float4s.
         loadModel(device: NriDevice) {
-            const model = NriGltfModel.load(MODEL_PATH);
+            const model = loadGltfModel(MODEL_PATH);
             if (!model) {
                 console.log("Cannot load the model: set VULKAN_SAMPLES_ASSETS_DIR when configuring");
                 return false;
             }
             const vertexCount = model.getVertexCount(0);
             this.indexCount = model.getIndexCount(0);
-            const gltfVertices: f32[] = [];
-            for (let i = 0; i < vertexCount * GLTF_VERTEX_FLOATS; i++) {
-                gltfVertices.push(0.0);
-            }
-            const indices: int[] = [];
-            for (let i = 0; i < this.indexCount; i++) {
-                indices.push(0);
-            }
-            model.copyVertices(0, Ref(gltfVertices[0]));
-            model.copyIndices(0, Ref(indices[0]));
-            model.destroy();
+            const gltfVertices = model.makeVertices(0);
+            const indices = model.copyIndices(0);
 
             const vertices: f32[] = [];
             const alignedVertices: f32[] = [];

@@ -1,14 +1,15 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, perspective, inverseGaussJordan } from "../../core/matrix";
 import { MlpReader, MobileNerfCamera } from "../../core/mobile_nerf_common";
-import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriGltfModel, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTopLevelAS } from "../../core/nri";
+import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTopLevelAS } from "../../core/nri";
 
 namespace MobileNerfRayQueryNri {
     // mobile_nerf_rayquery, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: the same shaders (mobile_nerf_rayquery.hlsl's), NeRF meshes (read as Donut's
-    // loadGltfModel reads them), feature textures and MLPs, through the NRI calls
+    // example reads them), feature textures and MLPs, through the NRI calls
     // core/nri/nri_interop.d.ts binds. This example creates everything it runs, and does the rendering.
 
     // Test mode: the frames rendered.
@@ -45,7 +46,7 @@ namespace MobileNerfRayQueryNri {
     // The clear color in the sRGB back buffer, as test_check's rgb() reads it (0xBBGGRR).
     const CLEARED = 0x070707;
 
-    // NriGltfModel.load's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const GLTF_VERTEX_FLOATS = 8;
     // The sample's Vertex: float3 position, float2 texture coordinates.
     const VERTEX_FLOATS = 5;
@@ -453,7 +454,7 @@ namespace MobileNerfRayQueryNri {
             const firstIndices: int[] = [];
             const counts: int[] = [];
             for (const modelName of MODELS) {
-                const model = NriGltfModel.load(MEDIA_DIR + modelName + "/shape0.gltf");
+                const model = loadGltfModel(MEDIA_DIR + modelName + "/shape0.gltf");
                 if (!model) {
                     return false;
                 }
@@ -464,16 +465,8 @@ namespace MobileNerfRayQueryNri {
                     const vertexStart = vertices.length / VERTEX_FLOATS - firstVertex;
                     const vertexCount = model.getVertexCount(p);
                     const indexCount = model.getIndexCount(p);
-                    const gltfVertices: f32[] = [];
-                    for (let i = 0; i < vertexCount * GLTF_VERTEX_FLOATS; i++) {
-                        gltfVertices.push(0.0);
-                    }
-                    const gltfIndices: int[] = [];
-                    for (let i = 0; i < indexCount; i++) {
-                        gltfIndices.push(0);
-                    }
-                    model.copyVertices(p, Ref(gltfVertices[0]));
-                    model.copyIndices(p, Ref(gltfIndices[0]));
+                    const gltfVertices = model.makeVertices(p);
+                    const gltfIndices = model.copyIndices(p);
                     for (let v = 0; v < vertexCount; v++) {
                         const g = v * GLTF_VERTEX_FLOATS;
                         vertices.push(gltfVertices[g]);
@@ -486,7 +479,6 @@ namespace MobileNerfRayQueryNri {
                         indices.push(vertexStart + gltfIndices[i]);
                     }
                 }
-                model.destroy();
                 firstVertices.push(firstVertex);
                 firstIndices.push(firstIndex);
                 counts.push(vertices.length / VERTEX_FLOATS - firstVertex);

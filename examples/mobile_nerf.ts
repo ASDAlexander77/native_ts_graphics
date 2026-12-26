@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { identity, radians, perspective } from "../core/matrix";
 import { MlpReader, MobileNerfCamera } from "../core/mobile_nerf_common";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GltfMesh, GraphicsPipelineDesc,
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc,
     InputLayoutDesc, Program
 } from "../core/donut";
 
@@ -52,7 +53,7 @@ namespace MobileNerf {
     const Z_NEAR = 0.01;
     const Z_FAR = 256.0;
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct GlobalUniform { float4x4 model, view, proj; float3 camera_position, camera_side,
@@ -133,7 +134,7 @@ namespace MobileNerf {
 
     // --- Pass -------------------------------------------------------------------------------
 
-    // One NeRF: its mesh (Donut_LoadGltfMesh: the framework's loader also ignores the nodes), its
+    // One NeRF: its mesh (GltfMesh: the framework's loader also ignores the nodes), its
     // feature textures and MLP, and the binding set for them.
     class NerfModel {
         mesh: GltfMesh;
@@ -242,7 +243,7 @@ namespace MobileNerf {
             for (let m = 0; m < MODELS.length && loaded; m++) {
                 const dir = MEDIA_DIR + MODELS[m] + "/";
                 const weights: f32[] = [];
-                const mesh = this.app.loadGltfMesh(commandList, dir + "shape0.gltf");
+                const mesh = GltfMesh.load(this.app, commandList, dir + "shape0.gltf");
                 const feature0 = this.app.loadTexture(commandList, dir + "shape0.pngfeat0.png", 0);
                 const feature1 = this.app.loadTexture(commandList, dir + "shape0.pngfeat1.png", 0);
                 if (mesh.isNull() || !feature0 || !feature1 || !loadMlp(this.app, dir + "mlp.json", weights)) {

@@ -1,15 +1,17 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
+import { AlphaMode, GltfModel } from "../../core/gltf_model";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, reversedPerspective, vulkanStyleProjection, toDonutClip } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace MsaaNri {
     // msaa, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and
     // NVRHI: the same shaders (msaa.hlsl's and msaa_post.hlsl's), scene (read as Donut's
-    // loadGltfModel reads it) and textures, through the NRI calls core/nri/nri_interop.d.ts binds,
+    // example reads it) and textures, through the NRI calls core/nri/nri_interop.d.ts binds,
     // with NRIFramework's ImGui for the sample's overlay. This example creates everything it runs,
     // and does the rendering.
 
@@ -23,7 +25,7 @@ namespace MsaaNri {
     const SCENE_DIR = "media/msaa/space_module/";
     const SCENE_PATH = SCENE_DIR + "SpaceModule.gltf";
 
-    // NriGltfModel.load's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
     const NORMAL_OFFSET = 12;
@@ -1153,16 +1155,14 @@ namespace MsaaNri {
         // The scene's base color textures and its draws: every node's primitives, their vertices and
         // indices in one vertex and one index buffer; false on failure.
         loadScene(device: NriDevice): boolean {
-            const scene = NriGltfModel.load(SCENE_PATH);
+            const scene = loadGltfModel(SCENE_PATH);
             if (!scene) {
                 return false;
             }
-            const loaded = this.loadSceneFrom(device, scene);
-            scene.destroy();
-            return loaded;
+            return this.loadSceneFrom(device, scene);
         }
 
-        loadSceneFrom(device: NriDevice, scene: NriGltfModel): boolean {
+        loadSceneFrom(device: NriDevice, scene: GltfModel): boolean {
             const primitiveCount = scene.getPrimitiveCount();
 
             // The primitives' textures (by image URI) and vertices.
@@ -1202,16 +1202,8 @@ namespace MsaaNri {
 
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                scene.copyVertices(p, Ref(primitiveVertices[0]));
-                scene.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = scene.makeVertices(p);
+                const primitiveIndices = scene.copyIndices(p);
 
                 primitiveBaseVertex.push(vertices.length / VERTEX_FLOATS);
                 primitiveFirstIndex.push(indices.length);
@@ -1249,16 +1241,12 @@ namespace MsaaNri {
             // The draws: by mesh, then node, then primitive, as the framework's meshes list their
             // nodes and submeshes.
             const nodeCount = scene.getNodeCount();
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
             for (let mesh = 0; mesh + 1 < meshFirstPrimitive.length; mesh++) {
                 for (let node = 0; node < nodeCount; node++) {
                     if (scene.getNodeMesh(node) != mesh) {
                         continue;
                     }
-                    scene.copyNodeTransform(node, Ref(transform[0]));
+                    const transform = scene.getNodeTransform(node);
                     // Flipped: scaled by a negative factor, as the framework tells by the node's
                     // scale (the determinant of its world transform here: no parent flips here).
                     const determinant = transform[0] * (transform[5] * transform[10] - transform[9] * transform[6])
@@ -1283,7 +1271,7 @@ namespace MsaaNri {
                         this.drawBaseVertex.push(primitiveBaseVertex[p]);
                         this.drawTexture.push(primitiveTexture[p]);
                         // Alpha mode 2: blend.
-                        this.drawBlend.push(scene.getPrimitiveAlphaMode(p) == 2);
+                        this.drawBlend.push(scene.getAlphaMode(p) == AlphaMode.Blend);
                         this.drawFlipped.push(determinant < 0.0);
                         for (let k = 0; k < 3; k++) {
                             this.drawCenters.push(0.5 * (low[k] + high[k]));

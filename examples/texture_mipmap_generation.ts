@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { identity, multiply, rotate, radians, perspective } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GltfMesh,
-    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program, RawMemory
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program, RawMemory
 } from "../core/donut";
 
 namespace TextureMipmapGeneration {
@@ -37,7 +38,7 @@ namespace TextureMipmapGeneration {
     const MODEL_PATH = "media/texture_mipmap_generation/tunnel_cylinder.gltf";
     const TEXTURE_PATH = "media/texture_mipmap_generation/checkerboard_rgba.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 8 * 4;
 
     // The sample's UBO: float4x4 projection, modelview; float lodBias; int samplerIndex; padded.
@@ -225,7 +226,7 @@ namespace TextureMipmapGeneration {
             const commandList = this.app.createCommandList();
             commandList.open();
             const texture = this.loadTextureGenerateMipmaps(commandList);
-            this.mesh = this.app.loadGltfMesh(commandList, MODEL_PATH);
+            this.mesh = GltfMesh.load(this.app, commandList, MODEL_PATH);
             commandList.close();
             this.app.executeCommandList(commandList);
             this.app.waitForIdle();

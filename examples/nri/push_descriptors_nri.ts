@@ -1,9 +1,10 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { rotate, radians, perspective, translation } from "../../core/matrix";
 import { LookAtCamera } from "../../core/vulkan_samples_camera";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace PushDescriptorsNri {
@@ -30,7 +31,7 @@ namespace PushDescriptorsNri {
         "media/push_descriptors/crate02_color_height_rgba.dds",
     ];
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 uv.
+    // GltfModel's vertices: float3 position, float3 normal, float2 uv.
     const VERTEX_SIZE = 32;
     const UV_OFFSET = 24;
 
@@ -231,7 +232,7 @@ namespace PushDescriptorsNri {
             // load_assets: the cube and its textures (sRGB); ApiVulkanSample::load_texture's
             // sampler: trilinear, repeating, all the levels, the device's widest anisotropic
             // filtering.
-            this.cube = device.loadGltfMesh(this.queue, CUBE_PATH);
+            this.cube = NriGltfMesh.load(device, this.queue, CUBE_PATH);
             for (let i = 0; i < 2; i++) {
                 const texture = DdsTexture.load(device, this.queue, TEXTURE_PATHS[i], true);
                 if (texture) {

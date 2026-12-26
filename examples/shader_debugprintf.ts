@@ -1,9 +1,10 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
 import { identity, multiply, rotate, radians, perspective } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GltfMesh, GraphicsPipelineDesc, ImGui,
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc, ImGui,
     InputLayoutDesc, Program, RawMemory
 } from "../core/donut";
 
@@ -17,7 +18,7 @@ namespace ShaderDebugPrintf {
     const GEOSPHERE_PATH = MEDIA_DIR + "geosphere.gltf";
     const SKYSPHERE_TEXTURE_PATH = MEDIA_DIR + "skysphere_rgba.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 8 * 4;
 
     // struct UBO { float4x4 projection, modelview, skybox_modelview; float modelscale; }, padded.
@@ -197,7 +198,7 @@ namespace ShaderDebugPrintf {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            this.geosphere = this.app.loadGltfMesh(commandList, GEOSPHERE_PATH);
+            this.geosphere = GltfMesh.load(this.app, commandList, GEOSPHERE_PATH);
             // As the framework loads KTX 1 color textures: as sRGB.
             const texture = this.app.loadTexture(commandList, SKYSPHERE_TEXTURE_PATH, 1);
             commandList.close();

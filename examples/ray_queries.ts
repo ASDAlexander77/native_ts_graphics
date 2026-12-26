@@ -1,3 +1,4 @@
+import { loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
@@ -50,7 +51,7 @@ namespace RayQueries {
     const PI = 3.14159;
     const LIGHT_RADIUS = 100.0;
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const GLTF_VERTEX_FLOATS = 8;
     // The sample's vertices: float3 position, float3 normal.
     const VERTEX_FLOATS = 6;
@@ -298,19 +299,15 @@ namespace RayQueries {
         // one vertex and one index list; then create_bottom_level_acceleration_structure and
         // create_uniforms: a BLAS of them, and the buffers the rasterization reads.
         loadScene(commandList: CommandList) {
-            const scene = this.app.loadGltfModel(SCENE_PATH);
-            if (scene.isNull()) {
+            const scene = loadGltfModel(SCENE_PATH);
+            if (!scene) {
                 return false;
             }
             const vertices: f32[] = [];
             const indices: int[] = [];
-            const m: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                m.push(0.0);
-            }
             for (let node = 0; node < scene.getNodeCount(); node++) {
                 const mesh = scene.getNodeMesh(node);
-                scene.copyNodeTransform(node, Ref(m[0]));
+                const m = scene.getNodeTransform(node);
                 // transpose(inverse(mat3(m))): the cofactor matrix over the determinant.
                 const a = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
                 const c = [
@@ -326,16 +323,8 @@ namespace RayQueries {
                     const vertexStart = vertices.length / VERTEX_FLOATS;
                     const vertexCount = scene.getVertexCount(p);
                     const indexCount = scene.getIndexCount(p);
-                    const gltfVertices: f32[] = [];
-                    for (let i = 0; i < vertexCount * GLTF_VERTEX_FLOATS; i++) {
-                        gltfVertices.push(0.0);
-                    }
-                    const gltfIndices: int[] = [];
-                    for (let i = 0; i < indexCount; i++) {
-                        gltfIndices.push(0);
-                    }
-                    scene.copyVertices(p, Ref(gltfVertices[0]));
-                    scene.copyIndices(p, Ref(gltfIndices[0]));
+                    const gltfVertices = scene.makeVertices(p);
+                    const gltfIndices = scene.copyIndices(p);
                     for (let v = 0; v < vertexCount; v++) {
                         const g = v * GLTF_VERTEX_FLOATS;
                         const x = gltfVertices[g];
@@ -359,7 +348,6 @@ namespace RayQueries {
                     }
                 }
             }
-            this.app.releaseObject(scene.handle);
 
             const vertexCount = vertices.length / VERTEX_FLOATS;
             this.indexCount = indices.length;

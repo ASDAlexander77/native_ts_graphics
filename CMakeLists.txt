@@ -2538,7 +2538,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/instancing.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/instancing
 )
-add_tslang_example(instancing core/random.ts core/matrix.ts MEDIA instancing)
+add_tslang_example(instancing core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/random.ts core/matrix.ts MEDIA instancing)
 add_tslang_example_test(instancing)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -2589,7 +2589,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hdr.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/hdr
 )
-add_tslang_example(hdr core/matrix.ts MEDIA hdr)
+add_tslang_example(hdr core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA hdr)
 add_tslang_example_test(hdr)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -2632,7 +2632,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hdr.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/calibrated_timestamps
 )
-add_tslang_example(calibrated_timestamps core/matrix.ts MEDIA fonts hdr)
+add_tslang_example(calibrated_timestamps core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA fonts hdr)
 if (TARGET hdr_media)
     add_dependencies(calibrated_timestamps hdr_media)
 endif()
@@ -2660,7 +2660,7 @@ donut_compile_shaders(
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/ray_tracing_extended/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/ray_tracing_extended/spirv
 )
-add_tslang_example(ray_tracing_extended core/random.ts core/ray_tracing_extended_scene.ts core/matrix.ts MEDIA ray_tracing_extended)
+add_tslang_example(ray_tracing_extended core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/random.ts core/ray_tracing_extended_scene.ts core/matrix.ts MEDIA ray_tracing_extended)
 add_tslang_example_test(ray_tracing_extended)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -2736,7 +2736,7 @@ donut_compile_shaders(
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/multi_draw_indirect/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/multi_draw_indirect/spirv
 )
-add_tslang_example(multi_draw_indirect core/matrix.ts MEDIA multi_draw_indirect)
+add_tslang_example(multi_draw_indirect core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA multi_draw_indirect)
 add_tslang_example_test(multi_draw_indirect)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -2794,7 +2794,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/async_compute_bloom.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/async_compute_bloom_post.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/async_compute_bloom
 )
-add_tslang_example(async_compute_bloom core/matrix.ts MEDIA async_compute_bloom)
+add_tslang_example(async_compute_bloom core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA async_compute_bloom)
 add_tslang_example_test(async_compute_bloom)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -2853,7 +2853,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/oit_linked_lists.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/oit_linked_lists
 )
-add_tslang_example(oit_linked_lists core/random.ts core/matrix.ts MEDIA oit_linked_lists)
+add_tslang_example(oit_linked_lists core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/random.ts core/matrix.ts MEDIA oit_linked_lists)
 add_tslang_example_test(oit_linked_lists)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -2904,7 +2904,7 @@ donut_compile_shaders(
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/gshader_to_mshader/spirv
     SHADERMAKE_OPTIONS_SPIRV "--spirvExt SPV_EXT_mesh_shader"
 )
-add_tslang_example(gshader_to_mshader core/matrix.ts MEDIA gshader_to_mshader)
+add_tslang_example(gshader_to_mshader core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA gshader_to_mshader)
 add_tslang_example_test(gshader_to_mshader)
 add_dependencies(gshader_to_mshader gshader_to_mshader_mesh_shaders)
 if (VULKAN_SAMPLES_ASSETS_DIR)
@@ -3001,7 +3001,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/conditional_rendering.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/conditional_rendering
 )
-add_tslang_example(conditional_rendering core/matrix.ts MEDIA conditional_rendering)
+add_tslang_example(conditional_rendering core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA conditional_rendering)
 add_tslang_example_test(conditional_rendering)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     set(source "${VULKAN_SAMPLES_ASSETS_DIR}/scenes/Buggy/glTF-Embedded/Buggy.gltf")
@@ -3028,7 +3028,7 @@ donut_compile_shaders_all_platforms(
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rasterization_order_attachment_access
     SHADERMAKE_OPTIONS_SPIRV "--spirvExt SPV_EXT_fragment_shader_interlock"
 )
-add_tslang_example(rasterization_order_attachment_access core/random.ts core/matrix.ts MEDIA rasterization_order_attachment_access)
+add_tslang_example(rasterization_order_attachment_access core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/random.ts core/matrix.ts MEDIA rasterization_order_attachment_access)
 add_tslang_example_test(rasterization_order_attachment_access)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3072,7 +3072,7 @@ donut_compile_shaders(
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/fragment_shader_barycentric/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/fragment_shader_barycentric/spirv
 )
-add_tslang_example(fragment_shader_barycentric core/matrix.ts MEDIA fragment_shader_barycentric)
+add_tslang_example(fragment_shader_barycentric core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA fragment_shader_barycentric)
 add_tslang_example_test(fragment_shader_barycentric)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3161,7 +3161,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/logic_op_dynamic_state.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/logic_op_dynamic_state
 )
-add_tslang_example(logic_op_dynamic_state core/matrix.ts MEDIA logic_op_dynamic_state)
+add_tslang_example(logic_op_dynamic_state core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA logic_op_dynamic_state)
 add_tslang_example_test(logic_op_dynamic_state)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3207,7 +3207,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/oit_depth_peeling.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/oit_depth_peeling
 )
-add_tslang_example(oit_depth_peeling core/matrix.ts MEDIA oit_depth_peeling)
+add_tslang_example(oit_depth_peeling core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA oit_depth_peeling)
 add_tslang_example_test(oit_depth_peeling)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3249,7 +3249,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/render_octomap.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/render_octomap
 )
-add_tslang_example(render_octomap core/octomap_common.ts core/matrix.ts MEDIA render_octomap)
+add_tslang_example(render_octomap core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/octomap_common.ts core/matrix.ts MEDIA render_octomap)
 add_tslang_example_test(render_octomap)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     set(octomap_source "${VULKAN_SAMPLES_ASSETS_DIR}/scenes/octmap_and_splats")
@@ -3289,9 +3289,9 @@ donut_compile_shaders(
 )
 # Hit objects are shader model 6.9: the Agility SDK runtime on D3D12 (the OS's may not have it).
 if (NVRHI_WITH_DX12)
-    add_tslang_example(ray_tracing_invocation_reorder core/random.ts core/ray_tracing_extended_scene.ts core/matrix.ts core/d3d12_agility_sdk.cpp)
+    add_tslang_example(ray_tracing_invocation_reorder core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/random.ts core/ray_tracing_extended_scene.ts core/matrix.ts core/d3d12_agility_sdk.cpp)
 else()
-    add_tslang_example(ray_tracing_invocation_reorder core/random.ts core/matrix.ts core/ray_tracing_extended_scene.ts MEDIA ray_tracing_extended)
+    add_tslang_example(ray_tracing_invocation_reorder core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/random.ts core/matrix.ts core/ray_tracing_extended_scene.ts MEDIA ray_tracing_extended)
 endif()
 add_tslang_example_test(ray_tracing_invocation_reorder)
 if (TARGET ray_tracing_extended_media)
@@ -3310,7 +3310,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/msaa.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/msaa_post.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/msaa
 )
-add_tslang_example(msaa core/matrix.ts MEDIA msaa)
+add_tslang_example(msaa core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA msaa)
 add_tslang_example_test(msaa)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3383,7 +3383,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/texture_mipmap_generation.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/texture_mipmap_generation
 )
-add_tslang_example(texture_mipmap_generation core/matrix.ts MEDIA texture_mipmap_generation)
+add_tslang_example(texture_mipmap_generation core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA texture_mipmap_generation)
 add_tslang_example_test(texture_mipmap_generation)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3426,7 +3426,7 @@ donut_compile_shaders(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/ray_tracing_position_fetch.hlsl
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/ray_tracing_position_fetch/spirv
 )
-add_tslang_example(ray_tracing_position_fetch core/matrix.ts MEDIA ray_tracing_position_fetch)
+add_tslang_example(ray_tracing_position_fetch core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA ray_tracing_position_fetch)
 add_tslang_example_test(ray_tracing_position_fetch APIS vk)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     set(position_fetch_media)
@@ -3466,7 +3466,7 @@ donut_compile_shaders(
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/fragment_shading_rate_dynamic/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/fragment_shading_rate_dynamic/spirv
 )
-add_tslang_example(fragment_shading_rate_dynamic core/vulkan_samples_camera.ts core/matrix.ts MEDIA fragment_shading_rate_dynamic)
+add_tslang_example(fragment_shading_rate_dynamic core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA fragment_shading_rate_dynamic)
 add_tslang_example_test(fragment_shading_rate_dynamic)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3543,7 +3543,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/msaa.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/texture_compression_comparison
 )
-add_tslang_example(texture_compression_comparison core/matrix.ts core/transcoded_texture.ts core/basis_transcoder.cpp MEDIA texture_compression_comparison)
+add_tslang_example(texture_compression_comparison core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts core/transcoded_texture.ts core/basis_transcoder.cpp MEDIA texture_compression_comparison)
 add_tslang_example_test(texture_compression_comparison)
 target_link_libraries(texture_compression_comparison PRIVATE basisu_transcoder)
 if (TARGET texture_compression_comparison_app)
@@ -3645,7 +3645,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/extended_dynamic_state2.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/extended_dynamic_state2
 )
-add_tslang_example(extended_dynamic_state2 core/vulkan_samples_camera.ts core/matrix.ts core/text_format.ts MEDIA extended_dynamic_state2)
+add_tslang_example(extended_dynamic_state2 core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts core/text_format.ts MEDIA extended_dynamic_state2)
 add_tslang_example_test(extended_dynamic_state2)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3691,7 +3691,7 @@ donut_compile_shaders(
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/fragment_shading_rate/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/fragment_shading_rate/spirv
 )
-add_tslang_example(fragment_shading_rate core/matrix.ts MEDIA fragment_shading_rate)
+add_tslang_example(fragment_shading_rate core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA fragment_shading_rate)
 add_tslang_example_test(fragment_shading_rate)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3739,7 +3739,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/instancing.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/memory_budget
 )
-add_tslang_example(memory_budget core/random.ts core/matrix.ts core/text_format.ts MEDIA memory_budget)
+add_tslang_example(memory_budget core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/random.ts core/matrix.ts core/text_format.ts MEDIA memory_budget)
 add_tslang_example_test(memory_budget)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -3779,7 +3779,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/mobile_nerf.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/mobile_nerf
 )
-add_tslang_example(mobile_nerf core/mobile_nerf_common.ts core/matrix.ts MEDIA mobile_nerf)
+add_tslang_example(mobile_nerf core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/mobile_nerf_common.ts core/matrix.ts MEDIA mobile_nerf)
 add_tslang_example_test(mobile_nerf)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     set(mobile_nerf_media)
@@ -3817,7 +3817,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dynamic_primitive_clipping.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/dynamic_primitive_clipping
 )
-add_tslang_example(dynamic_primitive_clipping core/vulkan_samples_camera.ts core/matrix.ts core/text_format.ts MEDIA dynamic_primitive_clipping)
+add_tslang_example(dynamic_primitive_clipping core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts core/text_format.ts MEDIA dynamic_primitive_clipping)
 add_tslang_example_test(dynamic_primitive_clipping)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     set(dynamic_primitive_clipping_media)
@@ -3853,7 +3853,7 @@ donut_compile_shaders(
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/mobile_nerf_rayquery/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/mobile_nerf_rayquery/spirv
 )
-add_tslang_example(mobile_nerf_rayquery core/mobile_nerf_common.ts core/matrix.ts MEDIA mobile_nerf)
+add_tslang_example(mobile_nerf_rayquery core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/mobile_nerf_common.ts core/matrix.ts MEDIA mobile_nerf)
 add_tslang_example_test(mobile_nerf_rayquery)
 if (TARGET mobile_nerf_media)
     add_dependencies(mobile_nerf_rayquery mobile_nerf_media)
@@ -3879,7 +3879,7 @@ donut_compile_shaders(
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/ray_queries/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/ray_queries/spirv
 )
-add_tslang_example(ray_queries core/vulkan_samples_camera.ts core/matrix.ts MEDIA ray_tracing_extended)
+add_tslang_example(ray_queries core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA ray_tracing_extended)
 add_tslang_example_test(ray_queries)
 if (TARGET ray_tracing_extended_media)
     add_dependencies(ray_queries ray_tracing_extended_media)
@@ -3920,7 +3920,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hdr.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/timestamp_queries
 )
-add_tslang_example(timestamp_queries core/matrix.ts MEDIA hdr)
+add_tslang_example(timestamp_queries core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA hdr)
 add_tslang_example_test(timestamp_queries)
 if (TARGET hdr_media)
     add_dependencies(timestamp_queries hdr_media)
@@ -3944,7 +3944,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/patch_control_points.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/patch_control_points
 )
-add_tslang_example(patch_control_points core/vulkan_samples_camera.ts core/matrix.ts MEDIA patch_control_points)
+add_tslang_example(patch_control_points core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA patch_control_points)
 add_tslang_example_test(patch_control_points)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     set(source "${VULKAN_SAMPLES_ASSETS_DIR}/scenes/terrain/terrain.gltf")
@@ -4026,7 +4026,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dynamic_multisample_rasterization.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/dynamic_multisample_rasterization
 )
-add_tslang_example(dynamic_multisample_rasterization core/matrix.ts MEDIA msaa dynamic_multisample_rasterization)
+add_tslang_example(dynamic_multisample_rasterization core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA msaa dynamic_multisample_rasterization)
 add_tslang_example_test(dynamic_multisample_rasterization)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     set(sources)
@@ -4077,7 +4077,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/vertex_dynamic_state.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/vertex_dynamic_state
 )
-add_tslang_example(vertex_dynamic_state core/vulkan_samples_camera.ts core/matrix.ts MEDIA hdr)
+add_tslang_example(vertex_dynamic_state core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA hdr)
 add_tslang_example_test(vertex_dynamic_state)
 if (TARGET hdr_media)
     add_dependencies(vertex_dynamic_state hdr_media)
@@ -4099,7 +4099,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/vertex_dynamic_state.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/dynamic_rendering
 )
-add_tslang_example(dynamic_rendering core/vulkan_samples_camera.ts core/matrix.ts MEDIA hdr)
+add_tslang_example(dynamic_rendering core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA hdr)
 add_tslang_example_test(dynamic_rendering)
 if (TARGET hdr_media)
     add_dependencies(dynamic_rendering hdr_media)
@@ -4122,7 +4122,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/graphics_pipeline_library.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/graphics_pipeline_library
 )
-add_tslang_example(graphics_pipeline_library core/vulkan_samples_camera.ts core/matrix.ts MEDIA hdr)
+add_tslang_example(graphics_pipeline_library core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA hdr)
 add_tslang_example_test(graphics_pipeline_library)
 if (TARGET hdr_media)
     add_dependencies(graphics_pipeline_library hdr_media)
@@ -4670,7 +4670,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/texture_loading.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/host_image_copy
 )
-add_tslang_example(host_image_copy core/vulkan_samples_camera.ts core/matrix.ts MEDIA fonts fragment_shading_rate)
+add_tslang_example(host_image_copy core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA fonts fragment_shading_rate)
 if (TARGET fragment_shading_rate_media)
     add_dependencies(host_image_copy fragment_shading_rate_media)
 endif()
@@ -4705,7 +4705,7 @@ donut_compile_shaders(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/shader_debugprintf.hlsl
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/shader_debugprintf/spirv
 )
-add_tslang_example(shader_debugprintf core/matrix.ts MEDIA fonts fragment_shading_rate_dynamic)
+add_tslang_example(shader_debugprintf core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA fonts fragment_shading_rate_dynamic)
 if (TARGET fragment_shading_rate_dynamic_media)
     add_dependencies(shader_debugprintf fragment_shading_rate_dynamic_media)
 endif()
@@ -4734,7 +4734,7 @@ donut_compile_shaders(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/push_descriptors.hlsl
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/push_descriptors/spirv
 )
-add_tslang_example(push_descriptors core/vulkan_samples_camera.ts core/matrix.ts MEDIA fonts fragment_shading_rate push_descriptors)
+add_tslang_example(push_descriptors core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA fonts fragment_shading_rate push_descriptors)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(push_descriptors_media)
@@ -4782,7 +4782,7 @@ donut_compile_shaders(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/descriptor_buffer_basic.hlsl
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/descriptor_buffer_basic/spirv
 )
-add_tslang_example(descriptor_buffer_basic core/vulkan_samples_camera.ts core/matrix.ts MEDIA fonts fragment_shading_rate push_descriptors)
+add_tslang_example(descriptor_buffer_basic core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA fonts fragment_shading_rate push_descriptors)
 if (TARGET push_descriptors_media)
     add_dependencies(descriptor_buffer_basic push_descriptors_media fragment_shading_rate_media)
 endif()
@@ -4822,7 +4822,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dynamic_rendering_local_read.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/dynamic_rendering_local_read
 )
-add_tslang_example(dynamic_rendering_local_read core/vulkan_samples_camera.ts core/matrix.ts MEDIA dynamic_rendering_local_read)
+add_tslang_example(dynamic_rendering_local_read core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/vulkan_samples_camera.ts core/matrix.ts MEDIA dynamic_rendering_local_read)
 add_tslang_example_test(dynamic_rendering_local_read)
 if (VULKAN_SAMPLES_ASSETS_DIR)
     set(dynamic_rendering_local_read_media)
@@ -4867,7 +4867,7 @@ donut_compile_shaders_all_platforms(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/shader_object.hlsl
     OUTPUT_BASE ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/shader_object
 )
-add_tslang_example(shader_object core/matrix.ts MEDIA hdr instancing/rock.gltf terrain_tessellation texture_mipmap_generation/checkerboard_rgba.dds)
+add_tslang_example(shader_object core/donut_gltf.ts core/gltf_model.ts core/json_tree.ts core/matrix.ts MEDIA hdr instancing/rock.gltf terrain_tessellation texture_mipmap_generation/checkerboard_rgba.dds)
 add_tslang_example_test(shader_object)
 foreach(media hdr_media instancing_media terrain_tessellation_media texture_mipmap_generation_media)
     if (TARGET ${media})

@@ -1436,23 +1436,6 @@ export class App {
         return Donut_AddD3D12GenericProgram(this.handle, genericProgram, pixelShader, pixelExport, programName);
     }
 
-    // The first primitive of a glTF file's first mesh (path relative to the executable's
-    // directory), as the Vulkan-Samples framework loads it: float3 position, float3 normal and
-    // float2 texture coordinates interleaved (32 bytes), R32_UINT indices, the nodes' transforms
-    // ignored. Uploaded by an open command list. A null handle (after logging why) on failure.
-    loadGltfMesh(commandList: CommandList, path: string): GltfMesh {
-        return new GltfMesh(Donut_LoadGltfMesh(this.handle, commandList.handle, path));
-    }
-
-    // Every primitive of a glTF file's meshes (path relative to the executable's directory), in
-    // mesh and primitive order, as the Vulkan-Samples framework's scene loader reads them into
-    // submeshes: vertices as Donut_LoadGltfMesh's (in mesh space, the nodes' transforms ignored),
-    // int indices, and the base color image's URI ("" if none). Kept on the CPU. A null handle
-    // (after logging why) on failure.
-    loadGltfModel(path: string): GltfModel {
-        return new GltfModel(Donut_LoadGltfModel(this.handle, path));
-    }
-
     // A file read whole (path relative to the executable's directory), for TypeScript to parse: its
     // size, and bytes [offset, offset + count) into dst, an int (0..255) each (0 past the end).
     loadBinaryFile(path: string): BinaryFile {
@@ -4617,139 +4600,6 @@ export class LightProbeProcessingPass {
 }
 
 @value
-export class GltfMesh {
-    readonly handle: GltfMeshHandle;
-
-    constructor(handle: GltfMeshHandle | null) {
-        this.handle = handle as GltfMeshHandle;
-    }
-
-    // True if the function that returned it failed.
-    isNull(): boolean {
-        return !this.handle;
-    }
-
-    // Valid as long as the mesh.
-    getVertexBuffer(): BufferHandle {
-        return Donut_GetGltfMeshVertexBuffer(this.handle);
-    }
-
-    getIndexBuffer(): BufferHandle {
-        return Donut_GetGltfMeshIndexBuffer(this.handle);
-    }
-
-    getIndexCount(): int {
-        return Donut_GetGltfMeshIndexCount(this.handle);
-    }
-}
-
-@value
-export class GltfModel {
-    readonly handle: GltfModelHandle;
-
-    constructor(handle: GltfModelHandle | null) {
-        this.handle = handle as GltfModelHandle;
-    }
-
-    // True if the function that returned it failed.
-    isNull(): boolean {
-        return !this.handle;
-    }
-
-    getPrimitiveCount(): int {
-        return Donut_GetGltfModelPrimitiveCount(this.handle);
-    }
-
-    getVertexCount(primitive: int): int {
-        return Donut_GetGltfModelVertexCount(this.handle, primitive);
-    }
-
-    getIndexCount(primitive: int): int {
-        return Donut_GetGltfModelIndexCount(this.handle, primitive);
-    }
-
-    // Into dst: Ref(arr[0]) of a `let` f32 array of 8 x the vertex count / int array of the index count.
-    copyVertices(primitive: int, dst: Ref<f32>): void {
-        Donut_CopyGltfModelVertices(this.handle, primitive, dst);
-    }
-
-    // A primitive's vertex attribute by its name in the file ("COLOR_0",
-    // "KHR_gaussian_splatting:ROTATION"...): its elements (0 if none), floats per element, and the
-    // floats themselves (normalized integers converted; count * components into dst).
-    getAttributeCount(primitive: int, name: string): int {
-        return Donut_GetGltfModelAttributeCount(this.handle, primitive, name);
-    }
-
-    getAttributeComponents(primitive: int, name: string): int {
-        return Donut_GetGltfModelAttributeComponents(this.handle, primitive, name);
-    }
-
-    copyAttribute(primitive: int, name: string, dst: Ref<f32>): void {
-        Donut_CopyGltfModelAttribute(this.handle, primitive, name, dst);
-    }
-
-    copyIndices(primitive: int, dst: Ref<int>): void {
-        Donut_CopyGltfModelIndices(this.handle, primitive, dst);
-    }
-
-    getBaseColorImage(primitive: int): string {
-        return Donut_GetGltfModelBaseColorImage(this.handle, primitive);
-    }
-
-    // The name of the primitive's mesh ("" if none).
-    // A primitive's material's base color factor (RGBA) into dst (Ref of a `let` f32 array of 4).
-    copyBaseColorFactor(primitive: int, dst: Ref<f32>): void {
-        Donut_CopyGltfModelBaseColorFactor(this.handle, primitive, dst);
-    }
-
-    getMeshName(primitive: int): string {
-        return Donut_GetGltfModelMeshName(this.handle, primitive);
-    }
-
-    // The index of the primitive's mesh, and its material's alpha mode.
-    getPrimitiveMesh(primitive: int): int {
-        return Donut_GetGltfModelPrimitiveMesh(this.handle, primitive);
-    }
-
-    getPrimitiveAlphaMode(primitive: int): AlphaMode {
-        return Donut_GetGltfModelPrimitiveAlphaMode(this.handle, primitive);
-    }
-
-    // The nodes that instantiate meshes, in node order: their mesh, and their world transform (16
-    // floats, column-major as glm) into dst (Ref of a `let` f32 array element).
-    // A primitive's material's texture (0 base color, 1 normal, 2 metallic-roughness) as an index into
-    // the file's textures (-1 if none), and its metallic (0) or roughness (1) factor.
-    getMaterialTexture(primitive: int, which: int): int {
-        return Donut_GetGltfModelMaterialTexture(this.handle, primitive, which);
-    }
-
-    getMaterialFactor(primitive: int, which: int): number {
-        return Donut_GetGltfModelMaterialFactor(this.handle, primitive, which);
-    }
-
-    // The file's textures, and a texture's image URI ("" if none).
-    getTextureCount(): int {
-        return Donut_GetGltfModelTextureCount(this.handle);
-    }
-
-    getTextureImage(texture: int): string {
-        return Donut_GetGltfModelTextureImage(this.handle, texture);
-    }
-
-    getNodeCount(): int {
-        return Donut_GetGltfModelNodeCount(this.handle);
-    }
-
-    getNodeMesh(node: int): int {
-        return Donut_GetGltfModelNodeMesh(this.handle, node);
-    }
-
-    copyNodeTransform(node: int, dst: Ref<f32>): void {
-        Donut_CopyGltfModelNodeTransform(this.handle, node, dst);
-    }
-}
-
-@value
 export class TriangleBlas {
     readonly handle: TriangleBlasHandle;
 
@@ -5150,6 +5000,52 @@ export class BinaryFile {
     // open command list.
     writeTextureLevelFromBinaryFile(commandList: CommandList, texture: TextureHandle, mipLevel: int, fileOffset: int, rowPitch: int): void {
         Donut_WriteTextureLevelFromBinaryFile(this.handle, commandList.handle, texture, mipLevel, fileOffset, rowPitch);
+    }
+}
+
+@value
+export class GltfFile {
+    readonly handle: GltfFileHandle;
+
+    constructor(handle: GltfFileHandle | null) {
+        this.handle = handle as GltfFileHandle;
+    }
+
+    // True if the function that returned it failed.
+    isNull(): boolean {
+        return !this.handle;
+    }
+
+    // A .glb or .gltf file with its buffers, read by cgltf, its path relative to the executable's directory or absolute. Null
+    // (after logging why) if it can't be read; free it with Donut_CloseGltfFile. (core/donut_gltf.ts makes models and
+    // meshes of it.)
+    static open(path: string): GltfFile {
+        return new GltfFile(Donut_OpenGltfFile(path));
+    }
+
+    close(): void {
+        Donut_CloseGltfFile(this.handle);
+    }
+
+    // Whether it keeps glTF's rules, its accessors within their buffers, as cgltf checks it. (Not every file worth reading does:
+    // render_octomap's splats have an accessor, which nothing uses, that runs past its buffer view.)
+    isValid(): boolean {
+        return Donut_IsGltfFileValid(this.handle);
+    }
+
+    // Its JSON, valid as long as it is.
+    getJson(): string {
+        return Donut_GetGltfFileJson(this.handle);
+    }
+
+    // count of an accessor's numbers, its components one after the other, as floats (a normalized integer's from 0 or -1 to 1; a
+    // sparse accessor's too), or as indices. False if it doesn't have as many.
+    readFloats(accessor: int, dst: Ref<f32>, count: int): boolean {
+        return Donut_ReadGltfFileFloats(this.handle, accessor, dst, count);
+    }
+
+    readIndices(accessor: int, dst: Ref<int>, count: int): boolean {
+        return Donut_ReadGltfFileIndices(this.handle, accessor, dst, count);
     }
 }
 

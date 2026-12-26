@@ -1,16 +1,17 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh, loadGltfModel } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, perspective } from "../../core/matrix";
 import { comboItems } from "../../core/text_format";
 import { LookAtCamera } from "../../core/vulkan_samples_camera";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace ExtendedDynamicState2Nri {
     // extended_dynamic_state2, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead
     // of Donut and NVRHI: the same shaders (extended_dynamic_state2.hlsl's), scene and background
-    // (read as Donut's loadGltfModel and loadGltfMesh read them) and cube map, through the NRI calls
+    // (read as Donut's example reads them) and cube map, through the NRI calls
     // core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the sample's overlay. This example
     // creates everything it runs, and does the rendering.
 
@@ -30,7 +31,7 @@ namespace ExtendedDynamicState2Nri {
     const TESSELLATED = "Geosphere";
     const MOVING = "Cube_1";
 
-    // NriGltfModel.load's vertices (and NriDevice.loadGltfMesh's): position, normal, texture coordinates.
+    // GltfModel's vertices (and NriGltfMesh's): position, normal, texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
     const NORMAL_OFFSET = 12;
@@ -425,13 +426,12 @@ namespace ExtendedDynamicState2Nri {
         // The sample's load_assets and model_data_creation: every primitive of the scene in shared
         // buffers, the nodes in the framework's order; the background cube; the restarting cube.
         loadModels(device: NriDevice) {
-            const model = NriGltfModel.load(SCENE_PATH);
-            this.background = device.loadGltfMesh(this.queue, BACKGROUND_PATH);
+            const model = loadGltfModel(SCENE_PATH);
+            this.background = NriGltfMesh.load(device, this.queue, BACKGROUND_PATH);
             if (!model) {
                 return false;
             }
             if (!this.background) {
-                model.destroy();
                 return false;
             }
 
@@ -444,16 +444,8 @@ namespace ExtendedDynamicState2Nri {
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = model.getVertexCount(p);
                 const indexCount = model.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                model.copyVertices(p, Ref(primitiveVertices[0]));
-                model.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = model.makeVertices(p);
+                const primitiveIndices = model.copyIndices(p);
                 baseVertex.push(vertices.length / VERTEX_FLOATS);
                 firstIndex.push(indices.length);
                 indexCounts.push(indexCount);
@@ -465,11 +457,6 @@ namespace ExtendedDynamicState2Nri {
                 }
             }
 
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
-            const color: f32[] = [0.0, 0.0, 0.0, 0.0];
             const nodeCount = model.getNodeCount();
             for (let o = 0; o < SCENE_ORDER.length; o++) {
                 for (let p = 0; p < primitiveCount; p++) {
@@ -480,8 +467,8 @@ namespace ExtendedDynamicState2Nri {
                         if (model.getNodeMesh(n) != model.getPrimitiveMesh(p)) {
                             continue;
                         }
-                        model.copyNodeTransform(n, Ref(transform[0]));
-                        model.copyBaseColorFactor(p, Ref(color[0]));
+                        const transform = model.getNodeTransform(n);
+                        const color = model.getBaseColorFactor(p);
                         const t: number[] = [];
                         for (let i = 0; i < 16; i++) {
                             t.push(transform[i]);
@@ -503,7 +490,6 @@ namespace ExtendedDynamicState2Nri {
                     }
                 }
             }
-            model.destroy();
             const names: string[] = [];
             for (const node of this.baselineNodes) {
                 names.push(node.name);

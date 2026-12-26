@@ -1,10 +1,11 @@
+import { loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { radians } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, CommandList, Frame, GraphicsPipelineDesc,
-    ImGui, InputLayoutDesc, Program, RawMemory
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, CommandList, Frame,
+    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program, RawMemory
 } from "../core/donut";
 
 namespace MultiDrawIndirect {
@@ -44,7 +45,7 @@ namespace MultiDrawIndirect {
     // The shaders' texture array (TEXTURE_COUNT in multi_draw_indirect.hlsl): one per mesh.
     const TEXTURE_COUNT = 225;
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
     // struct GpuModelInformation { vec3 bounding_sphere_center; float bounding_sphere_radius;
@@ -559,8 +560,8 @@ namespace MultiDrawIndirect {
         // sample, the vertices are mirrored in y (into its world), but not the bounding spheres,
         // computed from the vertices as read: so its culling tests mirrored spheres.
         loadScene(commandList: CommandList, sampler: SamplerHandle) {
-            const scene = this.app.loadGltfModel(SCENE_PATH);
-            if (scene.isNull()) {
+            const scene = loadGltfModel(SCENE_PATH);
+            if (!scene) {
                 return false;
             }
             this.modelCount = scene.getPrimitiveCount();
@@ -586,16 +587,8 @@ namespace MultiDrawIndirect {
 
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const modelVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    modelVertices.push(0.0);
-                }
-                const modelIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    modelIndices.push(0);
-                }
-                scene.copyVertices(p, Ref(modelVertices[0]));
-                scene.copyIndices(p, Ref(modelIndices[0]));
+                const modelVertices = scene.makeVertices(p);
+                const modelIndices = scene.copyIndices(p);
 
                 const firstVertex = vertices.length / VERTEX_FLOATS;
                 const firstIndex = indices.length;

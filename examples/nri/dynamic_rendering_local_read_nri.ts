@@ -1,15 +1,16 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, radians, perspective } from "../../core/matrix";
 import { FirstPersonCamera } from "../../core/vulkan_samples_camera";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRandomEngine, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRandomEngine, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace DynamicRenderingLocalReadNri {
     // dynamic_rendering_local_read, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
     // instead of Donut and NVRHI: the same shaders (dynamic_rendering_local_read.hlsl's), scenes (read
-    // as Donut's loadGltfModel reads them) and glass texture, through the NRI calls
+    // as Donut's example reads them) and glass texture, through the NRI calls
     // core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the sample's overlay. This example
     // creates everything it runs, and does the rendering.
 
@@ -25,7 +26,7 @@ namespace DynamicRenderingLocalReadNri {
     const TRANSPARENT_SCENE_PATH = MEDIA_DIR + "subpass_scene_transparent.gltf";
     const GLASS_TEXTURE_PATH = MEDIA_DIR + "transparent_glass_rgba.dds";
 
-    // NriGltfModel.load's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
     const NORMAL_OFFSET = 12;
@@ -149,7 +150,7 @@ namespace DynamicRenderingLocalReadNri {
         push: f32[] = [];
 
         load(device: NriDevice, queue: NriQueue, path: string) {
-            const model = NriGltfModel.load(path);
+            const model = loadGltfModel(path);
             if (!model) {
                 return false;
             }
@@ -162,16 +163,8 @@ namespace DynamicRenderingLocalReadNri {
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = model.getVertexCount(p);
                 const indexCount = model.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                model.copyVertices(p, Ref(primitiveVertices[0]));
-                model.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = model.makeVertices(p);
+                const primitiveIndices = model.copyIndices(p);
                 baseVertex.push(vertices.length / VERTEX_FLOATS);
                 firstIndex.push(indices.length);
                 for (let v = 0; v < vertexCount * VERTEX_FLOATS; v++) {
@@ -183,18 +176,13 @@ namespace DynamicRenderingLocalReadNri {
                 meshCount = Math.max(meshCount, model.getPrimitiveMesh(p) + 1);
             }
 
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
-            const color: f32[] = [0.0, 0.0, 0.0, 0.0];
             const nodeCount = model.getNodeCount();
             for (let mesh = 0; mesh < meshCount; mesh++) {
                 for (let node = 0; node < nodeCount; node++) {
                     if (model.getNodeMesh(node) != mesh) {
                         continue;
                     }
-                    model.copyNodeTransform(node, Ref(transform[0]));
+                    const transform = model.getNodeTransform(node);
                     for (let p = 0; p < primitiveCount; p++) {
                         if (model.getPrimitiveMesh(p) != mesh) {
                             continue;
@@ -202,7 +190,7 @@ namespace DynamicRenderingLocalReadNri {
                         this.firstIndex.push(firstIndex[p]);
                         this.indexCount.push(model.getIndexCount(p));
                         this.baseVertex.push(baseVertex[p]);
-                        model.copyBaseColorFactor(p, Ref(color[0]));
+                        const color = model.getBaseColorFactor(p);
                         for (let i = 0; i < 16; i++) {
                             this.push.push(transform[i]);
                         }
@@ -212,7 +200,6 @@ namespace DynamicRenderingLocalReadNri {
                     }
                 }
             }
-            model.destroy();
 
             this.vertexBuffer = device.createUploadedBuffer(queue, Ref(vertices[0]), vertices.length * 4, NriBufferUsage.VertexBuffer);
             this.indexBuffer = device.createUploadedBufferFromInts(queue, Ref(indices[0]), indices.length * 4, NriBufferUsage.IndexBuffer);

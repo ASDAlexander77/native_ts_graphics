@@ -1,14 +1,15 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, multiply, rotate, radians, perspective } from "../../core/matrix";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace TextureMipmapGenerationNri {
     // texture_mipmap_generation, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
     // instead of Donut and NVRHI: the same shaders (texture_mipmap_generation.hlsl's), model (read as
-    // Donut's loadGltfMesh reads it) and texture, through the NRI calls core/nri/nri_interop.d.ts
+    // Donut's example reads it) and texture, through the NRI calls core/nri/nri_interop.d.ts
     // binds, with NRIFramework's ImGui for the sample's overlay. This example creates everything it
     // runs, and does the rendering.
 
@@ -23,7 +24,7 @@ namespace TextureMipmapGenerationNri {
     const MODEL_PATH = "media/texture_mipmap_generation/tunnel_cylinder.gltf";
     const TEXTURE_PATH = "media/texture_mipmap_generation/checkerboard_rgba.dds";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
     const TEXCOORD_OFFSET = 24;
 
@@ -298,7 +299,7 @@ namespace TextureMipmapGenerationNri {
 
             // The model, and the texture: its first level in sRGB (as the sample takes KTX 1 files)
             // with the whole chain below it, generated with the first frame.
-            this.mesh = device.loadGltfMesh(this.queue, MODEL_PATH);
+            this.mesh = NriGltfMesh.load(device, this.queue, MODEL_PATH);
             const texture = DdsTexture.loadWithMipChain(device, this.queue, TEXTURE_PATH, true);
             this.texture = texture;
             if (!this.mesh || !texture) {

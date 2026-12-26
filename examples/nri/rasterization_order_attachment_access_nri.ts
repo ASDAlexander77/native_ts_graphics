@@ -1,15 +1,16 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, rotation, translation, radians, samplePerspective } from "../../core/matrix";
 import { MsvcRandom } from "../../core/random";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueryPool, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueryPool, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace RasterizationOrderAttachmentAccessNri {
     // rasterization_order_attachment_access, rendered with NRI (NVIDIA Rendering Interface) and
     // NRIFramework instead of Donut and NVRHI: the same shaders (rasterization_order_attachment_access
-    // .hlsl's), model (read as Donut's loadGltfMesh reads it) and background, through the NRI calls
+    // .hlsl's), model (read as Donut's example reads it) and background, through the NRI calls
     // core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the sample's overlay. This
     // example creates everything it runs, and does the rendering.
 
@@ -23,7 +24,7 @@ namespace RasterizationOrderAttachmentAccessNri {
     const MODEL_PATH = "media/rasterization_order_attachment_access/geosphere.gltf";
     const BACKGROUND_PATH = "media/rasterization_order_attachment_access/vulkan_logo_full.dds";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // The sample's grid of transparent spheres: rows (x) by columns (y) by layers (z), one unit
@@ -256,7 +257,7 @@ namespace RasterizationOrderAttachmentAccessNri {
 
             // The model and the background (KTX 1 files have no color space: the framework takes
             // color textures as sRGB).
-            this.mesh = device.loadGltfMesh(this.queue, MODEL_PATH);
+            this.mesh = NriGltfMesh.load(device, this.queue, MODEL_PATH);
             const background = DdsTexture.load(device, this.queue, BACKGROUND_PATH, true);
             this.background = background;
             if (!this.mesh || !background) {

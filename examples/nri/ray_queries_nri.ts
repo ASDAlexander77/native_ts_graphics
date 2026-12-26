@@ -1,13 +1,14 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, perspective } from "../../core/matrix";
 import { FirstPersonCamera } from "../../core/vulkan_samples_camera";
-import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTopLevelAS } from "../../core/nri";
+import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTopLevelAS } from "../../core/nri";
 
 namespace RayQueriesNri {
     // ray_queries, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and
-    // NVRHI: the same shaders (ray_queries.hlsl's) and scene (read as Donut's loadGltfModel reads it),
+    // NVRHI: the same shaders (ray_queries.hlsl's) and scene (read as Donut's example reads it),
     // through the NRI calls core/nri/nri_interop.d.ts binds. This example creates everything it runs,
     // and does the rendering.
 
@@ -42,7 +43,7 @@ namespace RayQueriesNri {
     const PI = 3.14159;
     const LIGHT_RADIUS = 100.0;
 
-    // NriGltfModel.load's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const GLTF_VERTEX_FLOATS = 8;
     // The sample's vertices: float3 position, float3 normal.
     const VERTEX_FLOATS = 6;
@@ -351,22 +352,18 @@ namespace RayQueriesNri {
         // one index list; then create_bottom_level_acceleration_structure and create_uniforms: a BLAS of
         // them (preferring fast tracing), and the buffers the rasterization reads. False on failure.
         loadScene(device: NriDevice) {
-            const model = NriGltfModel.load(SCENE_PATH);
+            const model = loadGltfModel(SCENE_PATH);
             if (!model) {
                 return false;
             }
             const vertices: f32[] = [];
             const positions: f32[] = [];
             const indices: int[] = [];
-            const m: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                m.push(0.0);
-            }
             const primitiveCount = model.getPrimitiveCount();
             const nodeCount = model.getNodeCount();
             for (let node = 0; node < nodeCount; node++) {
                 const mesh = model.getNodeMesh(node);
-                model.copyNodeTransform(node, Ref(m[0]));
+                const m = model.getNodeTransform(node);
                 // transpose(inverse(mat3(m))): the cofactor matrix over the determinant.
                 const a = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
                 const c = [
@@ -382,16 +379,8 @@ namespace RayQueriesNri {
                     const vertexStart = vertices.length / VERTEX_FLOATS;
                     const vertexCount = model.getVertexCount(p);
                     const indexCount = model.getIndexCount(p);
-                    const gltfVertices: f32[] = [];
-                    for (let i = 0; i < vertexCount * GLTF_VERTEX_FLOATS; i++) {
-                        gltfVertices.push(0.0);
-                    }
-                    const gltfIndices: int[] = [];
-                    for (let i = 0; i < indexCount; i++) {
-                        gltfIndices.push(0);
-                    }
-                    model.copyVertices(p, Ref(gltfVertices[0]));
-                    model.copyIndices(p, Ref(gltfIndices[0]));
+                    const gltfVertices = model.makeVertices(p);
+                    const gltfIndices = model.copyIndices(p);
                     for (let v = 0; v < vertexCount; v++) {
                         const g = v * GLTF_VERTEX_FLOATS;
                         const x = gltfVertices[g];
@@ -417,7 +406,6 @@ namespace RayQueriesNri {
                     }
                 }
             }
-            model.destroy();
 
             const vertexCount = vertices.length / VERTEX_FLOATS;
             if (vertexCount == 0) {

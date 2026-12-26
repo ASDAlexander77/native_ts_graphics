@@ -96,8 +96,7 @@
 @cpp declare class JsonDocumentHandle extends ObjectHandle { private readonly __jsonDocument: index; }
 @cpp declare class ImGuiPassHandle { private readonly __imguiPass: index; }
 @cpp declare class ImGuiFontHandle { private readonly __imguiFont: index; }
-@cpp declare class GltfModelHandle extends ObjectHandle { private readonly __gltfModel: index; }
-@cpp declare class GltfMeshHandle extends ObjectHandle { private readonly __gltfMesh: index; }
+@cpp declare class GltfFileHandle { private readonly __gltfFile: index; }
 @cpp declare class BinaryFileHandle extends ObjectHandle { private readonly __binaryFile: index; }
 @cpp declare class AsyncComputeLoopHandle extends ObjectHandle { private readonly __asyncComputeLoop: index; }
 @cpp declare class TileMappingsHandle { private readonly __tileMappings: index; }

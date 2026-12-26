@@ -48,7 +48,7 @@ NRI's headers. Examples using something NRI lacks are excluded.
 | terrain_tessellation_nri (#194) | DDS texture arrays with their mips (`DdsTexture.load`, `Nri_CreateTextureArrayView`), Donut's own blit shaders into the sRGB swap chain, Donut's FirstPersonCamera in float32 |
 | dynamic_blending_nri (#194) | all blend factors and ops, blend constants (`Nri_CmdSetBlendConstants`), more ImGui widgets (`Nri_ImguiColorEdit4`, `Nri_ImguiButton`, `Nri_ImguiRadioButton`, `Nri_ImguiPushID`, `Nri_ImguiSameLine`); no advanced blend operations (NRI has none) |
 | atom_orbitals_nri (#194) | front-face winding (`Nri_PipelineDescSetFrontCounterClockwise`), three root descriptors in one layout, `Nri_ImguiSetNextWindowPosPivot`, `Nri_ImguiDragFloat` |
-| dynamic_rendering_nri (#195) | glTF meshes as Donut loads them (`Nri_LoadGltfMesh`: core/vulkan_samples_gltf.h, shared with Donut's interop), DDS cubemaps and cube views (`Nri_CreateTextureCubeView`) |
+| dynamic_rendering_nri (#195) | glTF meshes as the Donut example loads them (`NriGltfMesh.load`: core/nri_gltf.ts), DDS cubemaps and cube views (`Nri_CreateTextureCubeView`) |
 | vertex_dynamic_state_nri (#195) | nothing new: a pipeline per vertex layout (NRI has no dynamic vertex input) |
 | dynamic_primitive_clipping_nri (#195) | depth clipping on or off (`Nri_PipelineDescSetDepthClip`, which sets NRI's depthClamp for the API) |
 | fragment_shader_barycentric_nri (#195) | `NriFeature.Barycentrics`; no D3D11 (shader model 6.1) |
@@ -63,7 +63,7 @@ NRI's headers. Examples using something NRI lacks are excluded.
 | fragment_shading_rate_nri (#197) | variable rate shading (`NriFeature.VariableRateShading`, `Nri_PipelineDescSetShadingRate`, `Nri_CmdSetShadingRate`, `Nri_CmdBeginRenderingWithShadingRate`), shading rate attachments (`Nri_CreateShadingRateTexture`, `NriTextureState.ShadingRateAttachment`), the device's rates (`Nri_GetFragmentShadingRates`, `Nri_GetShadingRateTileSize`); no D3D11 (shader model 6.4) |
 | fragment_shading_rate_dynamic_nri (#197) | shading rates a compute shader writes (storage and shading rate attachment in one texture), render targets compute shaders read (`Nri_CreateRenderTargetStorageTexture`), rect clears (`Nri_CmdClearColorAttachmentRect`, `Nri_CmdClearDepthRect`); no D3D11 |
 | mobile_nerf_nri (#197) | a file's bytes for parsers in TypeScript (`Nri_CopyFileBytes`): core/mobile_nerf_common.ts no longer depends on Donut and is shared with the Donut ports |
-| gshader_to_mshader_nri (#198) | glTF models as Donut loads them (`Nri_LoadGltfModel` and its accessors: core/vulkan_samples_gltf.h's GltfModel, shared with Donut's interop) |
+| gshader_to_mshader_nri (#198) | glTF models as the Donut example loads them (`loadGltfModel`: core/gltf_model.ts, shared with the Donut examples) |
 | multi_draw_indirect_nri (#198) | `Nri_ReadBufferInts`, `Nri_GetDrawIndirectMaxNum`, a 225-texture array (`NriRangeFlags.Array`), Donut's FirstPersonCamera as a shared module (core/donut_first_person_camera.ts, terrain_tessellation_nri's too); no D3D11 |
 | dynamic_rendering_local_read_nri (#198) | three color attachments with depth (`Nri_CmdBeginRenderingWithThreeColorsAndDepth`) |
 | extended_dynamic_state2_nri (#198) | depth bias (`Nri_PipelineDescSetDepthBias`); rasterizer discard by skipping the draw, as Donut does |
@@ -140,8 +140,8 @@ threads; recorded serially, the port would lose its point).
 ## Tier 4: scenes (NRIFramework utils::Scene, cgltf)
 
 This tier covers the Vulkan-Samples ports that load glTF, then deferred_shading,
-threaded_rendering, environment_map and bindless_rendering. The meshes come from Donut's own glTF
-reader (core/vulkan_samples_gltf.h, through `Nri_LoadGltfMesh`), not NRIFramework's utils::Scene,
+threaded_rendering, environment_map and bindless_rendering. The meshes come from the Donut examples' glTF
+reader (core/gltf_model.ts, through `NriGltfMesh.load`), not NRIFramework's utils::Scene,
 whose vertex layout and transforms differ: the frames then match Donut's pixel for pixel.
 
 First batch: dynamic_rendering_nri, vertex_dynamic_state_nri, dynamic_primitive_clipping_nri,
@@ -158,7 +158,7 @@ has no calibrated timestamps), rasterization_order_attachment_access, texture_mi
 (NRI has no blits), and the examples that load whole glTF models with materials
 (`loadGltfModel`: extended_dynamic_state2, msaa, multi_draw_indirect and others).
 
-Fourth batch, the first with whole glTF models (`Nri_LoadGltfModel`): gshader_to_mshader_nri,
+Fourth batch, the first with whole glTF models (`loadGltfModel`): gshader_to_mshader_nri,
 multi_draw_indirect_nri, dynamic_rendering_local_read_nri, extended_dynamic_state2_nri and
 dynamic_multisample_rasterization_nri. Still to come with models: msaa, async_compute_bloom,
 render_octomap, texture_compression_comparison.

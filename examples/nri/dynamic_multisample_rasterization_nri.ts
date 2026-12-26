@@ -1,14 +1,16 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
+import { AlphaMode, GltfModel, GltfTexture } from "../../core/gltf_model";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, multiply, rotate, radians, perspective } from "../../core/matrix";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace DynamicMultisampleRasterizationNri {
     // dynamic_multisample_rasterization, rendered with NRI (NVIDIA Rendering Interface) and
     // NRIFramework instead of Donut and NVRHI: the same shaders (dynamic_multisample_rasterization.hlsl's),
-    // scene (read as Donut's loadGltfModel reads it) and textures, through the NRI calls
+    // scene (read as Donut's example reads it) and textures, through the NRI calls
     // core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the sample's overlay. This example
     // creates everything it runs, and does the rendering.
 
@@ -27,7 +29,7 @@ namespace DynamicMultisampleRasterizationNri {
     const OWN_TEXTURES = ["PlaneCylinderRoom_M_CylinderRoom_Normal", "PlaneCylinderRoom_M_CylinderRoom_OcclusionRoughnessMetallic",
         "T_Metal_S", "T_Pedestal_N", "T_Pedestal_S", "phone_NORM", "phone_SPEC"];
 
-    // NriGltfModel.load's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
     const NORMAL_OFFSET = 12;
@@ -409,16 +411,14 @@ namespace DynamicMultisampleRasterizationNri {
         // textures (in the file's order: the shader's indices), and the draws, by group, in the
         // framework's order (by mesh, node, primitive); false on failure.
         loadScene(device: NriDevice): boolean {
-            const scene = NriGltfModel.load(SCENE_PATH);
+            const scene = loadGltfModel(SCENE_PATH);
             if (!scene) {
                 return false;
             }
-            const loaded = this.loadSceneFrom(device, scene);
-            scene.destroy();
-            return loaded;
+            return this.loadSceneFrom(device, scene);
         }
 
-        loadSceneFrom(device: NriDevice, scene: NriGltfModel): boolean {
+        loadSceneFrom(device: NriDevice, scene: GltfModel): boolean {
             const textureCount = scene.getTextureCount();
             if (textureCount > MAX_TEXTURES) {
                 console.log(`${SCENE_PATH} has more than ${MAX_TEXTURES} textures`);
@@ -455,16 +455,8 @@ namespace DynamicMultisampleRasterizationNri {
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                scene.copyVertices(p, Ref(primitiveVertices[0]));
-                scene.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = scene.makeVertices(p);
+                const primitiveIndices = scene.copyIndices(p);
                 baseVertex.push(vertices.length / VERTEX_FLOATS);
                 firstIndex.push(indices.length);
                 for (let v = 0; v < vertexCount * VERTEX_FLOATS; v++) {
@@ -476,18 +468,13 @@ namespace DynamicMultisampleRasterizationNri {
                 meshCount = Math.max(meshCount, scene.getPrimitiveMesh(p) + 1);
             }
 
-            const transform: f32[] = [];
-            const factor: f32[] = [0.0, 0.0, 0.0, 0.0];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
             const nodeCount = scene.getNodeCount();
             for (let mesh = 0; mesh < meshCount; mesh++) {
                 for (let node = 0; node < nodeCount; node++) {
                     if (scene.getNodeMesh(node) != mesh) {
                         continue;
                     }
-                    scene.copyNodeTransform(node, Ref(transform[0]));
+                    const transform = scene.getNodeTransform(node);
                     // Flipped: scaled by a negative factor (the determinant of its world transform).
                     const determinant = transform[0] * (transform[5] * transform[10] - transform[9] * transform[6])
                         - transform[4] * (transform[1] * transform[10] - transform[9] * transform[2])
@@ -497,7 +484,7 @@ namespace DynamicMultisampleRasterizationNri {
                             continue;
                         }
                         // Alpha mode 2: blend.
-                        const transparent = scene.getPrimitiveAlphaMode(p) == 2;
+                        const transparent = scene.getAlphaMode(p) == AlphaMode.Blend;
                         const flipped = determinant < 0.0;
                         this.drawGroup.push(transparent ? (flipped ? DrawGroup.TransparentFlipped : DrawGroup.Transparent)
                             : (flipped ? DrawGroup.OpaqueFlipped : DrawGroup.Opaque));
@@ -513,14 +500,14 @@ namespace DynamicMultisampleRasterizationNri {
                         for (let i = 0; i < 16; i++) {
                             this.drawPush[pushStart + PUSH_MODEL + i] = transform[i];
                         }
-                        scene.copyBaseColorFactor(p, Ref(factor[0]));
+                        const factor = scene.getBaseColorFactor(p);
                         for (let i = 0; i < 4; i++) {
                             this.drawPush[pushStart + PUSH_BASE_COLOR_FACTOR + i] = factor[i];
                         }
-                        this.drawPush[pushStart + PUSH_METALLIC_FACTOR] = scene.getMaterialFactor(p, 0);
-                        this.drawPush[pushStart + PUSH_ROUGHNESS_FACTOR] = scene.getMaterialFactor(p, 1);
+                        this.drawPush[pushStart + PUSH_METALLIC_FACTOR] = scene.getMetallicFactor(p);
+                        this.drawPush[pushStart + PUSH_ROUGHNESS_FACTOR] = scene.getRoughnessFactor(p);
                         for (let k = 0; k < 3; k++) {
-                            Nri.storeInt32(Ref(this.drawPush[pushStart + PUSH_TEXTURE_INDICES + k]), scene.getMaterialTexture(p, k));
+                            Nri.storeInt32(Ref(this.drawPush[pushStart + PUSH_TEXTURE_INDICES + k]), scene.getMaterialTexture(p, k as GltfTexture));
                         }
                     }
                 }

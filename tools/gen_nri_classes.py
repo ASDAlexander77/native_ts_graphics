@@ -52,8 +52,6 @@ EXTRA_NOUNS = {
 # a getter whose result callers keep (device.getGraphicsQueue(), stored once at start-up) is not cached:
 # each call makes a wrapper of the caller's own (destroying nothing).
 CACHED = {
-    'Nri_GetGltfMeshIndexBuffer',
-    'Nri_GetGltfMeshVertexBuffer',
     'Nri_GetTopLevelAccelerationStructure',
 }
 

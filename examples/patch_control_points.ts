@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { radians, perspective } from "../core/matrix";
 import { FirstPersonCamera } from "../core/vulkan_samples_camera";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GltfMesh, GraphicsPipelineDesc, ImGui,
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc, ImGui,
     InputLayoutDesc, Program
 } from "../core/donut";
 
@@ -41,7 +42,7 @@ namespace PatchControlPoints {
     // VULKAN_SAMPLES_ASSETS_DIR in CMakeLists.txt).
     const MODEL_PATH = "media/patch_control_points/terrain.gltf";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct UBO { float4x4 projection, view; }.
@@ -144,7 +145,7 @@ namespace PatchControlPoints {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            const model = this.app.loadGltfMesh(commandList, MODEL_PATH);
+            const model = GltfMesh.load(this.app, commandList, MODEL_PATH);
             commandList.close();
             this.app.executeCommandList(commandList);
             this.app.waitForIdle();

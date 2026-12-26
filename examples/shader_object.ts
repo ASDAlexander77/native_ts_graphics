@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { identity, multiply, radians, perspective, translation } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GltfMesh,
-    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program, RandomEngine
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program, RandomEngine
 } from "../core/donut";
 
 namespace ShaderObjectSample {
@@ -50,7 +51,7 @@ namespace ShaderObjectSample {
     const TERRAIN_RESOLUTION = 256;
     const TERRAIN_SIZE = 1024;
 
-    // Donut_LoadGltfMesh's vertices (and the terrain's): float3 position, float3 normal, float2
+    // GltfModel's vertices (and the terrain's): float3 position, float3 normal, float2
     // texture coordinates.
     const VERTEX_SIZE = 32;
     const NORMAL_OFFSET = 12;
@@ -496,11 +497,11 @@ namespace ShaderObjectSample {
             // As the sample (vkb) loads KTX 1 files: color as sRGB, the heightmap as is.
             const commandList = this.app.createCommandList();
             commandList.open();
-            this.torus = this.app.loadGltfMesh(commandList, TORUS_PATH);
-            this.rock = this.app.loadGltfMesh(commandList, ROCK_PATH);
-            this.cube = this.app.loadGltfMesh(commandList, CUBE_PATH);
-            this.skybox = this.app.loadGltfMesh(commandList, SKYBOX_PATH);
-            this.teapot = this.app.loadGltfMesh(commandList, TEAPOT_PATH);
+            this.torus = GltfMesh.load(this.app, commandList, TORUS_PATH);
+            this.rock = GltfMesh.load(this.app, commandList, ROCK_PATH);
+            this.cube = GltfMesh.load(this.app, commandList, CUBE_PATH);
+            this.skybox = GltfMesh.load(this.app, commandList, SKYBOX_PATH);
+            this.teapot = GltfMesh.load(this.app, commandList, TEAPOT_PATH);
             const envmap = this.app.loadTexture(commandList, ENVMAP_PATH, 1);
             const checkerboard = this.app.loadTexture(commandList, CHECKERBOARD_PATH, 1);
             const terrainLayers = this.app.loadTexture(commandList, TERRAIN_LAYERS_PATH, 1);

@@ -177,8 +177,7 @@ using namespace donut::math;
 #include <GLFW/glfw3native.h>
 #endif
 // Its implementation is compiled into donut_engine (GltfImporter.cpp).
-#include <cgltf.h>
-#include "vulkan_samples_gltf.h"
+#include "gltf_file.h"
 
 #include <atomic>
 #include <chrono>
@@ -1628,62 +1627,6 @@ namespace
         commandList->setPermanentBufferState(buffer, permanentState);
         return a->Own(buffer);
     }
-
-    // A glTF file (path relative to the executable's directory) with its buffers loaded.
-    struct GltfFile
-    {
-        std::string fileName;
-        std::shared_ptr<donut::vfs::IBlob> blob;
-        cgltf_data* data = nullptr;
-
-        ~GltfFile()
-        {
-            if (data)
-                cgltf_free(data);
-        }
-
-        // Returns false (after logging why) on failure.
-        bool Read(const char* path)
-        {
-            const std::filesystem::path filePath = GetExecutablePath().parent_path() / path;
-            fileName = filePath.generic_string();
-            donut::vfs::NativeFileSystem fs;
-            blob = fs.readFile(filePath);
-            if (!blob)
-            {
-                donut::log::error("Cannot read %s", fileName.c_str());
-                return false;
-            }
-
-            // The buffers can be files next to the glTF or data URIs.
-            cgltf_options options{};
-            cgltf_result result = cgltf_parse(&options, blob->data(), blob->size(), &data);
-            if (result == cgltf_result_success)
-                result = cgltf_load_buffers(&options, data, fileName.c_str());
-            if (result != cgltf_result_success)
-            {
-                donut::log::error("Cannot parse %s", fileName.c_str());
-                return false;
-            }
-            return true;
-        }
-    };
-
-    // ReadGltfPrimitive (a glTF primitive as the Vulkan-Samples framework reads one) is in
-    // core/vulkan_samples_gltf.h, which nri_interop shares.
-
-    // A glTF mesh primitive as the Vulkan-Samples framework loads one (Donut_LoadGltfMesh).
-    struct GltfMesh
-    {
-        // float3 position, float3 normal, float2 texture coordinates.
-        nvrhi::BufferHandle vertexBuffer;
-        // R32_UINT.
-        nvrhi::BufferHandle indexBuffer;
-        int indexCount = 0;
-    };
-
-    // GltfModel (every mesh primitive of a glTF file, kept on the CPU: Donut_LoadGltfModel) is in
-    // core/vulkan_samples_gltf.h too.
 
     // A bottom-level acceleration structure of one triangle geometry, with the description it's
     // rebuilt from (Donut_CreateTriangleBlas).
@@ -5431,59 +5374,6 @@ extern "C"
             nvrhi::ResourceStates::IndexBuffer, data, byteSize);
     }
 
-    // The first primitive of a glTF file's first mesh (path relative to the executable's
-    // directory), as the Vulkan-Samples framework's load_model reads it: positions, normals and
-    // texture coordinates interleaved, 32-bit indices, the nodes' transforms ignored. Uploaded by
-    // an open command list. Returns null (after logging why) on failure.
-    DONUT_API GltfMesh* Donut_LoadGltfMesh(App* app, nvrhi::ICommandList* commandList, const char* path)
-    {
-        GltfFile file;
-        if (!file.Read(path))
-            return nullptr;
-        const std::string& fileNameString = file.fileName;
-
-        std::vector<float> vertices;
-        std::vector<uint32_t> indices;
-        if (file.data->meshes_count == 0 || file.data->meshes[0].primitives_count == 0
-            || !ReadGltfPrimitive(file.data->meshes[0].primitives[0], vertices, indices))
-        {
-            donut::log::error("Cannot load an indexed mesh from %s", fileNameString.c_str());
-            return nullptr;
-        }
-
-        App* a = app;
-        auto mesh = std::make_shared<GltfMesh>();
-        mesh->vertexBuffer = CreateStaticBuffer(a, commandList,
-            nvrhi::BufferDesc().setIsVertexBuffer(true).setDebugName(fileNameString + " vertices"),
-            nvrhi::ResourceStates::VertexBuffer, vertices.data(), static_cast<int>(vertices.size() * sizeof(float)));
-        mesh->indexBuffer = CreateStaticBuffer(a, commandList,
-            nvrhi::BufferDesc().setIsIndexBuffer(true).setDebugName(fileNameString + " indices"),
-            nvrhi::ResourceStates::IndexBuffer, indices.data(), static_cast<int>(indices.size() * sizeof(uint32_t)));
-        mesh->indexCount = static_cast<int>(indices.size());
-        if (!mesh->vertexBuffer || !mesh->indexBuffer)
-        {
-            donut::log::error("Cannot create the buffers of %s", fileNameString.c_str());
-            return nullptr;
-        }
-        return a->OwnObject(mesh);
-    }
-
-    // Valid as long as the mesh.
-    DONUT_API nvrhi::IBuffer* Donut_GetGltfMeshVertexBuffer(GltfMesh* gltfMesh)
-    {
-        return gltfMesh->vertexBuffer.Get();
-    }
-
-    DONUT_API nvrhi::IBuffer* Donut_GetGltfMeshIndexBuffer(GltfMesh* gltfMesh)
-    {
-        return gltfMesh->indexBuffer.Get();
-    }
-
-    DONUT_API int Donut_GetGltfMeshIndexCount(GltfMesh* gltfMesh)
-    {
-        return gltfMesh->indexCount;
-    }
-
     // A file's bytes (Donut_LoadBinaryFile).
     struct BinaryFile
     {
@@ -5697,156 +5587,56 @@ extern "C"
         return written == static_cast<size_t>(byteSize) ? 1 : 0;
     }
 
-    // Every primitive of a glTF file's meshes (path relative to the executable's directory), in
-    // mesh and primitive order, as the Vulkan-Samples framework's scene loader reads them into
-    // submeshes: vertices as Donut_LoadGltfMesh's (in mesh space, the nodes' transforms
-    // ignored), indices, and the base color image's URI. Kept on the CPU, to copy out with the
-    // functions below. Returns null (after logging why) on failure.
-    DONUT_API GltfModel* Donut_LoadGltfModel(App* app, const char* path)
+    // A .glb or .gltf file with its buffers, its path relative to the executable's directory or absolute. Null (after
+    // logging why) if it can't be read.
+    DONUT_API GltfFile* Donut_OpenGltfFile(const char* path)
     {
-        GltfFile file;
-        if (!file.Read(path))
-            return nullptr;
-
-        auto model = std::make_shared<GltfModel>();
-        std::string error;
-        if (!ReadGltfModel(file.data, *model, error))
+        std::filesystem::path file = std::filesystem::u8path(path);
+        if (file.is_relative())
+            file = GetExecutablePath().parent_path() / file;
+        auto opened = std::make_unique<GltfFile>();
+        const char* failed = nullptr;
+        cgltf_options options{};
+        cgltf_data* data = nullptr;
+        if (cgltf_parse_file(&options, file.string().c_str(), &data) != cgltf_result_success)
+            failed = "Cannot read";
+        opened->data.reset(data);
+        if (!failed && cgltf_load_buffers(&options, data, file.string().c_str()) != cgltf_result_success)
+            failed = "Cannot read the buffers of";
+        if (failed)
         {
-            donut::log::error("%s in %s", error.c_str(), file.fileName.c_str());
+            donut::log::error("%s %s", failed, file.string().c_str());
             return nullptr;
         }
-        return app->OwnObject(model);
+        opened->folder = file.parent_path();
+        opened->json.assign(data->json, data->json_size);
+        return opened.release();
     }
 
-    DONUT_API int Donut_GetGltfModelPrimitiveCount(GltfModel* gltfModel)
+    DONUT_API void Donut_CloseGltfFile(GltfFile* gltfFile)
     {
-        return static_cast<int>(gltfModel->primitives.size());
+        delete gltfFile;
     }
 
-    DONUT_API int Donut_GetGltfModelVertexCount(GltfModel* gltfModel, int primitive)
+    // Whether it keeps glTF's rules, its accessors within their buffers, as cgltf checks it.
+    DONUT_API bool Donut_IsGltfFileValid(GltfFile* gltfFile)
     {
-        return static_cast<int>(gltfModel->primitives[primitive].vertices.size() / 8);
+        return cgltf_validate(gltfFile->data.get()) == cgltf_result_success;
     }
 
-    DONUT_API int Donut_GetGltfModelIndexCount(GltfModel* gltfModel, int primitive)
+    DONUT_API const char* Donut_GetGltfFileJson(GltfFile* gltfFile)
     {
-        return static_cast<int>(gltfModel->primitives[primitive].indices.size());
+        return gltfFile->json.c_str();
     }
 
-    // The elements of a primitive's vertex attribute named `name` (as in the file: "COLOR_0",
-    // "KHR_gaussian_splatting:ROTATION"...); 0 if it has none.
-    DONUT_API int Donut_GetGltfModelAttributeCount(GltfModel* gltfModel, int primitive, const char* name)
+    DONUT_API bool Donut_ReadGltfFileFloats(GltfFile* gltfFile, int accessor, float* dst, int count)
     {
-        const auto& attributes = gltfModel->primitives[primitive].attributes;
-        auto it = attributes.find(name);
-        return it == attributes.end() || it->second.components == 0 ? 0
-            : static_cast<int>(it->second.data.size() / size_t(it->second.components));
+        return cgltf_accessor_unpack_floats(&gltfFile->data->accessors[accessor], dst, cgltf_size(count)) == cgltf_size(count);
     }
 
-    // Its floats per element (1 for SCALAR, 3 for VEC3...); 0 if it has none.
-    DONUT_API int Donut_GetGltfModelAttributeComponents(GltfModel* gltfModel, int primitive, const char* name)
+    DONUT_API bool Donut_ReadGltfFileIndices(GltfFile* gltfFile, int accessor, int* dst, int count)
     {
-        const auto& attributes = gltfModel->primitives[primitive].attributes;
-        auto it = attributes.find(name);
-        return it == attributes.end() ? 0 : it->second.components;
-    }
-
-    // Its elements as floats (normalized integers converted) into dst, e.g. Ref of an f32 array
-    // element: count * components of them.
-    DONUT_API void Donut_CopyGltfModelAttribute(GltfModel* gltfModel, int primitive, const char* name, float* dst)
-    {
-        const auto& attributes = gltfModel->primitives[primitive].attributes;
-        auto it = attributes.find(name);
-        if (it != attributes.end())
-            memcpy(dst, it->second.data.data(), it->second.data.size() * sizeof(float));
-    }
-
-    // A primitive's vertices (8 floats each) into dst, e.g. Ref of an f32 array element.
-    DONUT_API void Donut_CopyGltfModelVertices(GltfModel* gltfModel, int primitive, float* dst)
-    {
-        const std::vector<float>& vertices = gltfModel->primitives[primitive].vertices;
-        memcpy(dst, vertices.data(), vertices.size() * sizeof(float));
-    }
-
-    // A primitive's indices into dst, e.g. Ref of an int array element.
-    DONUT_API void Donut_CopyGltfModelIndices(GltfModel* gltfModel, int primitive, int* dst)
-    {
-        const std::vector<uint32_t>& indices = gltfModel->primitives[primitive].indices;
-        memcpy(dst, indices.data(), indices.size() * sizeof(uint32_t));
-    }
-
-    // Valid as long as the model.
-    DONUT_API const char* Donut_GetGltfModelBaseColorImage(GltfModel* gltfModel, int primitive)
-    {
-        return gltfModel->primitives[primitive].baseColorImage.c_str();
-    }
-
-    // A primitive's material's base color factor (RGBA) into dst (Ref of a `let` f32 array of 4).
-    DONUT_API void Donut_CopyGltfModelBaseColorFactor(GltfModel* gltfModel, int primitive, float* dst)
-    {
-        memcpy(dst, gltfModel->primitives[primitive].baseColorFactor, 4 * sizeof(float));
-    }
-
-    // The name of a primitive's mesh ("" if it has none); valid as long as the model.
-    DONUT_API const char* Donut_GetGltfModelMeshName(GltfModel* gltfModel, int primitive)
-    {
-        return gltfModel->primitives[primitive].meshName.c_str();
-    }
-
-    // The index of a primitive's mesh.
-    DONUT_API int Donut_GetGltfModelPrimitiveMesh(GltfModel* gltfModel, int primitive)
-    {
-        return gltfModel->primitives[primitive].mesh;
-    }
-
-    // The alpha mode of a primitive's material: 0 opaque (also without a material), 1 mask, 2 blend.
-    DONUT_API int Donut_GetGltfModelPrimitiveAlphaMode(GltfModel* gltfModel, int primitive)
-    {
-        return gltfModel->primitives[primitive].alphaMode;
-    }
-
-    // The nodes that instantiate meshes, in node order.
-    // A primitive's material's texture (0 base color, 1 normal, 2 metallic-roughness) as an index
-    // into the file's textures; -1 if it has none.
-    DONUT_API int Donut_GetGltfModelMaterialTexture(GltfModel* gltfModel, int primitive, int which)
-    {
-        return gltfModel->primitives[primitive].materialTextures[which];
-    }
-
-    // A primitive's material's metallic (which 0) or roughness (1) factor.
-    DONUT_API double Donut_GetGltfModelMaterialFactor(GltfModel* gltfModel, int primitive, int which)
-    {
-        const GltfModel::Primitive& p = gltfModel->primitives[primitive];
-        return which == 0 ? p.metallicFactor : p.roughnessFactor;
-    }
-
-    // The file's textures, and a texture's image URI ("" if none).
-    DONUT_API int Donut_GetGltfModelTextureCount(GltfModel* gltfModel)
-    {
-        return static_cast<int>(gltfModel->textureImages.size());
-    }
-
-    DONUT_API const char* Donut_GetGltfModelTextureImage(GltfModel* gltfModel, int texture)
-    {
-        return gltfModel->textureImages[texture].c_str();
-    }
-
-    DONUT_API int Donut_GetGltfModelNodeCount(GltfModel* gltfModel)
-    {
-        return static_cast<int>(gltfModel->nodes.size());
-    }
-
-    // The index of a node's mesh.
-    DONUT_API int Donut_GetGltfModelNodeMesh(GltfModel* gltfModel, int node)
-    {
-        return gltfModel->nodes[node].mesh;
-    }
-
-    // A node's world transform (16 floats, column-major as glm) into dst, e.g. Ref of an f32 array
-    // element.
-    DONUT_API void Donut_CopyGltfModelNodeTransform(GltfModel* gltfModel, int node, float* dst)
-    {
-        memcpy(dst, gltfModel->nodes[node].transform, sizeof(float) * 16);
+        return cgltf_accessor_unpack_indices(&gltfFile->data->accessors[accessor], dst, sizeof(int), cgltf_size(count)) == cgltf_size(count);
     }
 
     // An image file (path relative to the executable's directory) decoded with WIC into an RGBA8

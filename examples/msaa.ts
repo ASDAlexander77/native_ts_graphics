@@ -1,10 +1,12 @@
+import { loadGltfModel } from "../core/donut_gltf";
+import { AlphaMode } from "../core/gltf_model";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { multiply, reversedPerspective, vulkanStyleProjection, toDonutClip } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, CommandList, Frame, GraphicsPipelineDesc,
-    ImGui, InputLayoutDesc, Program
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, CommandList, Frame,
+    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program
 } from "../core/donut";
 
 namespace Msaa {
@@ -35,7 +37,7 @@ namespace Msaa {
     const SCENE_DIR = "media/msaa/space_module/";
     const SCENE_PATH = SCENE_DIR + "SpaceModule.gltf";
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
 
@@ -670,8 +672,8 @@ namespace Msaa {
         // The scene's base color textures and its draws: every node's primitives, their vertices and
         // indices in one vertex and one index buffer, recorded into an open command list.
         loadScene(commandList: CommandList, linearWrap: SamplerHandle) {
-            const scene = this.app.loadGltfModel(SCENE_PATH);
-            if (scene.isNull()) {
+            const scene = loadGltfModel(SCENE_PATH);
+            if (!scene) {
                 return false;
             }
             const primitiveCount = scene.getPrimitiveCount();
@@ -713,16 +715,8 @@ namespace Msaa {
 
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                scene.copyVertices(p, Ref(primitiveVertices[0]));
-                scene.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = scene.makeVertices(p);
+                const primitiveIndices = scene.copyIndices(p);
 
                 primitiveBaseVertex.push(vertices.length / VERTEX_FLOATS);
                 primitiveFirstIndex.push(indices.length);
@@ -762,16 +756,12 @@ namespace Msaa {
             // The draws: by mesh, then node, then primitive, as the framework's meshes list their
             // nodes and submeshes.
             const nodeCount = scene.getNodeCount();
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
             for (let mesh = 0; mesh + 1 < meshFirstPrimitive.length; mesh++) {
                 for (let node = 0; node < nodeCount; node++) {
                     if (scene.getNodeMesh(node) != mesh) {
                         continue;
                     }
-                    scene.copyNodeTransform(node, Ref(transform[0]));
+                    const transform = scene.getNodeTransform(node);
                     // Flipped: scaled by a negative factor, as the framework tells by the node's
                     // scale (the determinant of its world transform here: no parent flips here).
                     const determinant = transform[0] * (transform[5] * transform[10] - transform[9] * transform[6])
@@ -795,7 +785,7 @@ namespace Msaa {
                         this.drawIndexCount.push(scene.getIndexCount(p));
                         this.drawBaseVertex.push(primitiveBaseVertex[p]);
                         this.drawTexture.push(primitiveTexture[p]);
-                        this.drawBlend.push(scene.getPrimitiveAlphaMode(p) == AlphaMode.Blend);
+                        this.drawBlend.push(scene.getAlphaMode(p) == AlphaMode.Blend);
                         this.drawFlipped.push(determinant < 0.0);
                         for (let k = 0; k < 3; k++) {
                             this.drawCenters.push(0.5 * (low[k] + high[k]));

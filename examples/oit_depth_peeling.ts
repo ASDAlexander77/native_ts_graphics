@@ -1,9 +1,10 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { multiply, rotation, translation, scale, radians, samplePerspective } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GltfMesh, GraphicsPipelineDesc, ImGui,
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc, ImGui,
     InputLayoutDesc, Program, RawMemory
 } from "../core/donut";
 
@@ -34,7 +35,7 @@ namespace OitDepthPeeling {
     const OBJECT_PATH = "media/oit_depth_peeling/torusknot.gltf";
     const BACKGROUND_PATH = "media/oit_depth_peeling/vulkan_logo_full.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // The layers peeled at most, and the depth targets taking turns.
@@ -174,7 +175,7 @@ namespace OitDepthPeeling {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            const mesh = this.app.loadGltfMesh(commandList, OBJECT_PATH);
+            const mesh = GltfMesh.load(this.app, commandList, OBJECT_PATH);
             // KTX 1 files have no color space: the framework takes color textures as sRGB.
             const background = this.app.loadTexture(commandList, BACKGROUND_PATH, 1);
             commandList.close();

@@ -1,3 +1,4 @@
+import { GltfMesh, loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
@@ -5,8 +6,8 @@ import { radians, perspective } from "../core/matrix";
 import { comboItems } from "../core/text_format";
 import { LookAtCamera } from "../core/vulkan_samples_camera";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GltfMesh,
-    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program
 } from "../core/donut";
 
 namespace ExtendedDynamicState2 {
@@ -46,7 +47,7 @@ namespace ExtendedDynamicState2 {
     const TESSELLATED = "Geosphere";
     const MOVING = "Cube_1";
 
-    // Donut_LoadGltfModel's vertices (and Donut_LoadGltfMesh's): position, normal, texture
+    // GltfModel's vertices (and GltfMesh's): position, normal, texture
     // coordinates.
     const VERTEX_FLOATS = 8;
 
@@ -518,9 +519,9 @@ namespace ExtendedDynamicState2 {
 
         // The sample's load_assets and model_data_creation.
         loadModels(commandList: CommandList) {
-            const model = this.app.loadGltfModel(SCENE_PATH);
-            this.background = this.app.loadGltfMesh(commandList, BACKGROUND_PATH);
-            if (model.isNull() || this.background.isNull()) {
+            const model = loadGltfModel(SCENE_PATH);
+            this.background = GltfMesh.load(this.app, commandList, BACKGROUND_PATH);
+            if (!model || this.background.isNull()) {
                 return false;
             }
 
@@ -534,16 +535,8 @@ namespace ExtendedDynamicState2 {
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = model.getVertexCount(p);
                 const indexCount = model.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                model.copyVertices(p, Ref(primitiveVertices[0]));
-                model.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = model.makeVertices(p);
+                const primitiveIndices = model.copyIndices(p);
                 baseVertex.push(vertices.length / VERTEX_FLOATS);
                 firstIndex.push(indices.length);
                 indexCounts.push(indexCount);
@@ -555,11 +548,6 @@ namespace ExtendedDynamicState2 {
                 }
             }
 
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
-            const color: f32[] = [0.0, 0.0, 0.0, 0.0];
             const nodeCount = model.getNodeCount();
             for (let o = 0; o < SCENE_ORDER.length; o++) {
                 for (let p = 0; p < primitiveCount; p++) {
@@ -570,8 +558,8 @@ namespace ExtendedDynamicState2 {
                         if (model.getNodeMesh(n) != model.getPrimitiveMesh(p)) {
                             continue;
                         }
-                        model.copyNodeTransform(n, Ref(transform[0]));
-                        model.copyBaseColorFactor(p, Ref(color[0]));
+                        const transform = model.getNodeTransform(n);
+                        const color = model.getBaseColorFactor(p);
                         const t: number[] = [];
                         for (let i = 0; i < 16; i++) {
                             t.push(transform[i]);

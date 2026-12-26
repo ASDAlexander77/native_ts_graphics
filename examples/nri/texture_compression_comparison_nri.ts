@@ -1,15 +1,17 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
+import { GltfModel } from "../../core/gltf_model";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { TranscodedTexture } from "../../core/transcoded_texture";
 import { multiply, reversedPerspective, vulkanStyleProjection, toDonutClip } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTextureLevels } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture, NriTextureLevels } from "../../core/nri";
 
 namespace TextureCompressionComparisonNri {
     // texture_compression_comparison, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
     // instead of Donut and NVRHI: the same shaders (msaa.hlsl's, compiled for the Donut example), scene
-    // (read as Donut's loadGltfModel reads it), KTX 2 textures and Basis Universal transcoder
+    // (read as Donut's example reads it), KTX 2 textures and Basis Universal transcoder
     // (core/basis_transcoder.cpp, compiled into nri_interop), through the NRI calls
     // core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the sample's options window. This
     // example creates everything it runs, and does the rendering.
@@ -25,7 +27,7 @@ namespace TextureCompressionComparisonNri {
     const SCENE_DIR = "media/texture_compression_comparison/sponza/";
     const SCENE_PATH = SCENE_DIR + "Sponza01.gltf";
 
-    // NriGltfModel.load's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
     const NORMAL_OFFSET = 12;
@@ -732,16 +734,14 @@ namespace TextureCompressionComparisonNri {
         // The scene's draws: every node's primitives, their vertices and indices in one vertex and one
         // index buffer; false on failure.
         loadScene(device: NriDevice): boolean {
-            const scene = NriGltfModel.load(SCENE_PATH);
+            const scene = loadGltfModel(SCENE_PATH);
             if (!scene) {
                 return false;
             }
-            const loaded = this.loadSceneFrom(device, scene);
-            scene.destroy();
-            return loaded;
+            return this.loadSceneFrom(device, scene);
         }
 
-        loadSceneFrom(device: NriDevice, scene: NriGltfModel): boolean {
+        loadSceneFrom(device: NriDevice, scene: GltfModel): boolean {
             const primitiveCount = scene.getPrimitiveCount();
 
             // The primitives' images (by URI) and vertices.
@@ -780,16 +780,8 @@ namespace TextureCompressionComparisonNri {
 
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                scene.copyVertices(p, Ref(primitiveVertices[0]));
-                scene.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = scene.makeVertices(p);
+                const primitiveIndices = scene.copyIndices(p);
 
                 primitiveBaseVertex.push(vertices.length / VERTEX_FLOATS);
                 primitiveFirstIndex.push(indices.length);
@@ -814,16 +806,12 @@ namespace TextureCompressionComparisonNri {
             // The draws: by mesh, then node, then primitive, as the framework's meshes list their
             // nodes and submeshes.
             const nodeCount = scene.getNodeCount();
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
             for (let mesh = 0; mesh + 1 < meshFirstPrimitive.length; mesh++) {
                 for (let node = 0; node < nodeCount; node++) {
                     if (scene.getNodeMesh(node) != mesh) {
                         continue;
                     }
-                    scene.copyNodeTransform(node, Ref(transform[0]));
+                    const transform = scene.getNodeTransform(node);
                     // The mesh's bounds, transformed (their corners), and their center.
                     const low = [HUGE, HUGE, HUGE];
                     const high = [-HUGE, -HUGE, -HUGE];

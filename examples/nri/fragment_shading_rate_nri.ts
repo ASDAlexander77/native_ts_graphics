@@ -1,14 +1,15 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, multiply, rotate, radians, perspective } from "../../core/matrix";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace FragmentShadingRateNri {
     // fragment_shading_rate, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead
     // of Donut and NVRHI: the same shaders (fragment_shading_rate.hlsl's), models (read as Donut's
-    // loadGltfMesh reads them) and textures, through the NRI calls core/nri/nri_interop.d.ts binds,
+    // example reads them) and textures, through the NRI calls core/nri/nri_interop.d.ts binds,
     // with NRIFramework's ImGui for the sample's overlay. This example creates everything it runs,
     // and does the rendering.
 
@@ -29,7 +30,7 @@ namespace FragmentShadingRateNri {
     const SKYSPHERE_TEXTURE_PATH = MEDIA_DIR + "skysphere_rgba.dds";
     const SCENE_TEXTURE_PATH = MEDIA_DIR + "metalplate01_rgba.dds";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct UBOScene { float4x4 projection, modelview, skysphere_modelview; int color_shading_rate; },
@@ -258,8 +259,8 @@ namespace FragmentShadingRateNri {
 
             // The models and textures, the textures as sRGB (as the framework loads KTX 1 color
             // textures).
-            this.skysphereMesh = device.loadGltfMesh(this.queue, SKYSPHERE_PATH);
-            this.sceneMesh = device.loadGltfMesh(this.queue, SCENE_PATH);
+            this.skysphereMesh = NriGltfMesh.load(device, this.queue, SKYSPHERE_PATH);
+            this.sceneMesh = NriGltfMesh.load(device, this.queue, SCENE_PATH);
             const skysphereTexture = DdsTexture.load(device, this.queue, SKYSPHERE_TEXTURE_PATH, true);
             const sceneTexture = DdsTexture.load(device, this.queue, SCENE_TEXTURE_PATH, true);
             this.skysphereTexture = skysphereTexture;

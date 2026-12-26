@@ -1,14 +1,15 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, rotation, translation, radians, samplePerspective } from "../../core/matrix";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace LogicOpDynamicStateNri {
     // logic_op_dynamic_state, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead
     // of Donut and NVRHI: the same shaders (logic_op_dynamic_state.hlsl's, and Donut's blit shaders),
-    // model (read as Donut's loadGltfMesh reads it) and cube map, through the NRI calls
+    // model (read as Donut's example reads it) and cube map, through the NRI calls
     // core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the sample's overlay. This
     // example creates everything it runs, and does the rendering.
 
@@ -25,7 +26,7 @@ namespace LogicOpDynamicStateNri {
     const BACKGROUND_PATH = "media/logic_op_dynamic_state/cube.gltf";
     const ENVMAP_PATH = "media/logic_op_dynamic_state/uffizi_rgba16f_cube.dds";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct UBOCOMM { float4x4 projection, view; } and struct UBOBAS, as f32 offsets; a queued
@@ -276,7 +277,7 @@ namespace LogicOpDynamicStateNri {
             }
 
             // The background model and the cube map; the cube.
-            this.background = device.loadGltfMesh(this.queue, BACKGROUND_PATH);
+            this.background = NriGltfMesh.load(device, this.queue, BACKGROUND_PATH);
             const envmap = DdsTexture.load(device, this.queue, ENVMAP_PATH, false);
             this.envmap = envmap;
             if (!this.background || !envmap) {

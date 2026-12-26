@@ -1,15 +1,16 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, rotate, radians, perspective } from "../../core/matrix";
 import { comboItems } from "../../core/text_format";
 import { LookAtCamera } from "../../core/vulkan_samples_camera";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 
 namespace DynamicPrimitiveClippingNri {
     // dynamic_primitive_clipping, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
     // instead of Donut and NVRHI: the same shaders (dynamic_primitive_clipping.hlsl's) and models
-    // (read as Donut's loadGltfMesh reads them), through the NRI calls core/nri/nri_interop.d.ts
+    // (read as Donut's example reads them), through the NRI calls core/nri/nri_interop.d.ts
     // binds, with NRIFramework's ImGui for the sample's settings. This example creates everything it
     // runs, and does the rendering.
 
@@ -27,7 +28,7 @@ namespace DynamicPrimitiveClippingNri {
         "Half-space in clip space coordinates", "Clip space X", "Clip space Y", "Euclidean distance to center",
         "Manhattan distance to center", "Chebyshev distance to center"];
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // The sample's camera: a look-at camera at (0, 0, -50) turned by (0, 180, 0) degrees, a 60
@@ -197,7 +198,7 @@ namespace DynamicPrimitiveClippingNri {
 
             // The models.
             for (const modelPath of MODEL_PATHS) {
-                const model = device.loadGltfMesh(this.queue, modelPath);
+                const model = NriGltfMesh.load(device, this.queue, modelPath);
                 if (!model) {
                     console.log("Cannot load the models: set VULKAN_SAMPLES_ASSETS_DIR when configuring");
                     return 0;

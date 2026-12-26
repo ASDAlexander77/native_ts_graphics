@@ -1,11 +1,12 @@
+import { loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { TranscodedTexture } from "../core/transcoded_texture";
 import { multiply, reversedPerspective, vulkanStyleProjection, toDonutClip } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, CommandList, Frame, GraphicsPipelineDesc,
-    ImGui, InputLayoutDesc, Program
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, CommandList, Frame,
+    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program
 } from "../core/donut";
 
 namespace TextureCompressionComparison {
@@ -37,7 +38,7 @@ namespace TextureCompressionComparison {
     const SCENE_DIR = "media/texture_compression_comparison/sponza/";
     const SCENE_PATH = SCENE_DIR + "Sponza01.gltf";
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
 
@@ -443,8 +444,8 @@ namespace TextureCompressionComparison {
         // The scene's draws: every node's primitives, their vertices and indices in one vertex and
         // one index buffer, recorded into an open command list.
         loadScene(commandList: CommandList) {
-            const scene = this.app.loadGltfModel(SCENE_PATH);
-            if (scene.isNull()) {
+            const scene = loadGltfModel(SCENE_PATH);
+            if (!scene) {
                 return false;
             }
             const primitiveCount = scene.getPrimitiveCount();
@@ -483,16 +484,8 @@ namespace TextureCompressionComparison {
 
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                scene.copyVertices(p, Ref(primitiveVertices[0]));
-                scene.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = scene.makeVertices(p);
+                const primitiveIndices = scene.copyIndices(p);
 
                 primitiveBaseVertex.push(vertices.length / VERTEX_FLOATS);
                 primitiveFirstIndex.push(indices.length);
@@ -512,16 +505,12 @@ namespace TextureCompressionComparison {
             meshFirstPrimitive.push(primitiveCount);
 
             const nodeCount = scene.getNodeCount();
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
             for (let mesh = 0; mesh + 1 < meshFirstPrimitive.length; mesh++) {
                 for (let node = 0; node < nodeCount; node++) {
                     if (scene.getNodeMesh(node) != mesh) {
                         continue;
                     }
-                    scene.copyNodeTransform(node, Ref(transform[0]));
+                    const transform = scene.getNodeTransform(node);
                     const low = [HUGE, HUGE, HUGE];
                     const high = [-HUGE, -HUGE, -HUGE];
                     for (let corner = 0; corner < 8; corner++) {

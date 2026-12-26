@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { perspProjReverse, radiansF32 } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, Frame, GltfMesh, GraphicsPipelineDesc,
-    ImGui, InputLayoutDesc, Program, View
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, Frame, GraphicsPipelineDesc, ImGui,
+    InputLayoutDesc, Program, View
 } from "../core/donut";
 
 namespace TimestampQueries {
@@ -37,7 +38,7 @@ namespace TimestampQueries {
     const OBJECT_NAMES = "Sphere|Teapot|Torusknot";
     const ENVMAP_PATH = "media/hdr/uffizi_rgba16f_cube.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct UBOMatrices, as f32 offsets (HLSL packing).
@@ -221,10 +222,10 @@ namespace TimestampQueries {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            const skybox = this.app.loadGltfMesh(commandList, SKYBOX_PATH);
+            const skybox = GltfMesh.load(this.app, commandList, SKYBOX_PATH);
             let objectsLoaded = !skybox.isNull();
             for (const objectPath of OBJECT_PATHS) {
-                const mesh = this.app.loadGltfMesh(commandList, objectPath);
+                const mesh = GltfMesh.load(this.app, commandList, objectPath);
                 objectsLoaded = objectsLoaded && !mesh.isNull();
                 this.objects.push(mesh);
             }

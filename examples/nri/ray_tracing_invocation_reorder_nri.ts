@@ -1,10 +1,11 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, cross3, dot3 } from "../../core/matrix";
 import { randomFloat } from "../../core/random";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
-import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture, NriTopLevelAS, NriUpdatableBlas } from "../../core/nri";
+import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture, NriTopLevelAS, NriUpdatableBlas } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace RayTracingInvocationReorderNri {
@@ -629,7 +630,7 @@ namespace RayTracingInvocationReorderNri {
         // The sample's RaytracingScene: every Sponza submesh, its positions scaled to meters and its
         // axes turned (the vase moved too), with its base color texture. False on failure.
         loadScene(device: NriDevice): boolean {
-            const scene = NriGltfModel.load(SCENE_PATH);
+            const scene = loadGltfModel(SCENE_PATH);
             if (!scene) {
                 return false;
             }
@@ -652,16 +653,8 @@ namespace RayTracingInvocationReorderNri {
 
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const vertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    vertices.push(0.0);
-                }
-                const triangles: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    triangles.push(0);
-                }
-                scene.copyVertices(p, Ref(vertices[0]));
-                scene.copyIndices(p, Ref(triangles[0]));
+                const vertices = scene.makeVertices(p);
+                const triangles = scene.copyIndices(p);
 
                 // pt = vec3(mat4(transform) * vec4(pt, 1)) + translation, with the sample's
                 // column-major transform (0, 0, s, tx | s, 0, 0, 0 | 0, s, 0, tz): (s y + tx, s z, s x + tz),
@@ -679,7 +672,6 @@ namespace RayTracingInvocationReorderNri {
 
                 this.models.push(new Model(vertices, triangles, textureIndex, ObjectType.Normal));
             }
-            scene.destroy();
             return loaded;
         }
 

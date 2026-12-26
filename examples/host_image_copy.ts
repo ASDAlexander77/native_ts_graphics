@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
 import { radians, perspective } from "../core/matrix";
 import { SampleView } from "../core/vulkan_samples_camera";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GltfMesh, GraphicsPipelineDesc, ImGui,
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc, ImGui,
     InputLayoutDesc, Program
 } from "../core/donut";
 
@@ -18,7 +19,7 @@ namespace HostImageCopy {
     const CUBE_PATH = "media/fragment_shading_rate/textured_unit_cube.gltf";
     const MIP_LEVELS = 10;
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 uv.
+    // GltfModel's vertices: float3 position, float3 normal, float2 uv.
     const VERTEX_SIZE = 32;
 
     // Test mode: the frames rendered, each 1/60 s.
@@ -108,7 +109,7 @@ namespace HostImageCopy {
             // load_assets: the cube, uploaded the usual way.
             const commandList = this.app.createCommandList();
             commandList.open();
-            const cube = this.app.loadGltfMesh(commandList, CUBE_PATH);
+            const cube = GltfMesh.load(this.app, commandList, CUBE_PATH);
             commandList.close();
             this.app.executeCommandList(commandList);
             this.app.waitForIdle();

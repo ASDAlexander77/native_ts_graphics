@@ -35,10 +35,6 @@
 @cpp declare class NriAsyncComputeLoopHandle { private readonly __nriAsyncComputeLoop: index; }
 // A file's bytes (Nri_LoadFile).
 @cpp declare class NriFileHandle { private readonly __nriFile: index; }
-// A glTF mesh primitive's vertex and index buffers (Nri_LoadGltfMesh).
-@cpp declare class NriGltfMeshHandle { private readonly __nriGltfMesh: index; }
-// Every primitive of a glTF file with its materials and nodes, on the CPU (Nri_LoadGltfModel).
-@cpp declare class NriGltfModelHandle { private readonly __nriGltfModel: index; }
 // A texture's levels gathered on the CPU (Nri_CreateTextureLevels), for Nri_CreateTextureFromLevels.
 @cpp declare class NriTextureLevelsHandle { private readonly __nriTextureLevels: index; }
 // Timestamps of several time domains sampled together (Nri_CreateCalibratedTimestamps).
@@ -1421,54 +1417,6 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // RGBA8 (sRGB: 1, RGBA8_SRGB), left in NriTextureState.ShaderResource; null on failure.
 @nodrops declare function Nri_LoadImageTextureWithMipChain(device: NriDeviceHandle, queue: NriQueueHandle, path: string,
     sRGB: int): NriTextureHandle | null;
-// The first primitive of a glTF file's first mesh, as Donut's loadGltfMesh reads it (the
-// Vulkan-Samples framework's load_model: float3 position, float3 normal, float2 texture coordinates,
-// 32 bytes a vertex; 32-bit indices; the nodes' transforms ignored), uploaded into a vertex and an
-// index buffer; null on failure. Destroyed with Nri_DestroyGltfMesh (its buffers with it).
-@nodrops declare function Nri_LoadGltfMesh(device: NriDeviceHandle, queue: NriQueueHandle, path: string): NriGltfMeshHandle | null;
-@nodrops declare function Nri_DestroyGltfMesh(mesh: NriGltfMeshHandle): void;
-// Valid as long as the mesh.
-@nodrops declare function Nri_GetGltfMeshVertexBuffer(mesh: NriGltfMeshHandle): NriBufferHandle;
-@nodrops declare function Nri_GetGltfMeshIndexBuffer(mesh: NriGltfMeshHandle): NriBufferHandle;
-@nodrops declare function Nri_GetGltfMeshIndexCount(mesh: NriGltfMeshHandle): int;
-// Every primitive of a glTF file's meshes, in mesh and primitive order, with its material, the
-// file's textures and the nodes that instantiate meshes, as Donut's loadGltfModel reads them; kept on
-// the CPU to copy out with the functions below; null on failure. Destroyed with Nri_DestroyGltfModel.
-@nodrops declare function Nri_LoadGltfModel(path: string): NriGltfModelHandle | null;
-@nodrops declare function Nri_DestroyGltfModel(model: NriGltfModelHandle): void;
-@nodrops declare function Nri_GetGltfModelPrimitiveCount(model: NriGltfModelHandle): int;
-@nodrops declare function Nri_GetGltfModelVertexCount(model: NriGltfModelHandle, primitive: int): int;
-@nodrops declare function Nri_GetGltfModelIndexCount(model: NriGltfModelHandle, primitive: int): int;
-// Into dst: Ref(arr[0]) of an f32 array of 8 x the vertex count (float3 position, float3 normal,
-// float2 texture coordinates) / an int array of the index count.
-@nodrops declare function Nri_CopyGltfModelVertices(model: NriGltfModelHandle, primitive: int, dst: Ref<f32>): void;
-@nodrops declare function Nri_CopyGltfModelIndices(model: NriGltfModelHandle, primitive: int, dst: Ref<int>): void;
-// A primitive's vertex attribute by its name in the file ("COLOR_0"...): its elements (0 if none),
-// floats per element, and the floats themselves (count * components into dst).
-@nodrops declare function Nri_GetGltfModelAttributeCount(model: NriGltfModelHandle, primitive: int, name: string): int;
-@nodrops declare function Nri_GetGltfModelAttributeComponents(model: NriGltfModelHandle, primitive: int, name: string): int;
-@nodrops declare function Nri_CopyGltfModelAttribute(model: NriGltfModelHandle, primitive: int, name: string, dst: Ref<f32>): void;
-// The URI of a primitive's material's base color image ("" if none).
-@nodrops declare function Nri_GetGltfModelBaseColorImage(model: NriGltfModelHandle, primitive: int): string;
-// A primitive's material's base color factor (RGBA) into dst (Ref of an f32 array of 4).
-@nodrops declare function Nri_CopyGltfModelBaseColorFactor(model: NriGltfModelHandle, primitive: int, dst: Ref<f32>): void;
-// The name of the primitive's mesh ("" if none), the mesh's index, and its material's alpha mode
-// (0 opaque, 1 mask, 2 blend).
-@nodrops declare function Nri_GetGltfModelMeshName(model: NriGltfModelHandle, primitive: int): string;
-@nodrops declare function Nri_GetGltfModelPrimitiveMesh(model: NriGltfModelHandle, primitive: int): int;
-@nodrops declare function Nri_GetGltfModelPrimitiveAlphaMode(model: NriGltfModelHandle, primitive: int): int;
-// A primitive's material's texture (0 base color, 1 normal, 2 metallic-roughness) as an index into
-// the file's textures (-1 if none), and its metallic (0) or roughness (1) factor.
-@nodrops declare function Nri_GetGltfModelMaterialTexture(model: NriGltfModelHandle, primitive: int, which: int): int;
-@nodrops declare function Nri_GetGltfModelMaterialFactor(model: NriGltfModelHandle, primitive: int, which: int): number;
-// The file's textures, and a texture's image URI ("" if none).
-@nodrops declare function Nri_GetGltfModelTextureCount(model: NriGltfModelHandle): int;
-@nodrops declare function Nri_GetGltfModelTextureImage(model: NriGltfModelHandle, texture: int): string;
-// The nodes that instantiate meshes, in node order: their mesh, and their world transform (16
-// floats, column-major as glm) into dst.
-@nodrops declare function Nri_GetGltfModelNodeCount(model: NriGltfModelHandle): int;
-@nodrops declare function Nri_GetGltfModelNodeMesh(model: NriGltfModelHandle, node: int): int;
-@nodrops declare function Nri_CopyGltfModelNodeTransform(model: NriGltfModelHandle, node: int, dst: Ref<f32>): void;
 // A view of a cubemap's six faces and all its mips for shaders to read (TextureCube; DdsTexture.load
 // loads cubemaps).
 @nodrops declare function Nri_CreateTextureCubeView(texture: NriTextureHandle, format: NriFormat): NriDescriptorHandle;

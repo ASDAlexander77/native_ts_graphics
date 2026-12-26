@@ -1,14 +1,15 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, multiply, rotate, radians, perspective } from "../../core/matrix";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace ShaderDebugPrintfNri {
     // shader_debugprintf, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: the same shaders (shader_debugprintf.hlsl's SPIR-V), model (read as Donut's
-    // loadGltfMesh reads it) and texture, through the NRI calls core/nri/nri_interop.d.ts binds, with
+    // example reads it) and texture, through the NRI calls core/nri/nri_interop.d.ts binds, with
     // NRIFramework's ImGui for the sample's overlay. This example creates everything it runs, and
     // does the rendering.
 
@@ -28,7 +29,7 @@ namespace ShaderDebugPrintfNri {
     const GEOSPHERE_PATH = MEDIA_DIR + "geosphere.gltf";
     const SKYSPHERE_TEXTURE_PATH = MEDIA_DIR + "skysphere_rgba.dds";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct UBO { float4x4 projection, modelview, skybox_modelview; float modelscale; }, padded, as
@@ -282,7 +283,7 @@ namespace ShaderDebugPrintfNri {
             this.viewFormat = viewFormat;
 
             // The model and the texture, as sRGB (as the framework loads KTX 1 color textures).
-            this.geosphere = device.loadGltfMesh(this.queue, GEOSPHERE_PATH);
+            this.geosphere = NriGltfMesh.load(device, this.queue, GEOSPHERE_PATH);
             const texture = DdsTexture.load(device, this.queue, SKYSPHERE_TEXTURE_PATH, true);
             this.texture = texture;
             if (!this.geosphere || !texture) {

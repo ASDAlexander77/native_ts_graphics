@@ -1,14 +1,15 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, perspective } from "../../core/matrix";
 import { FirstPersonCamera } from "../../core/vulkan_samples_camera";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 
 namespace PatchControlPointsNri {
     // patch_control_points, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead
     // of Donut and NVRHI: the same shaders (patch_control_points.hlsl's) and model (read as Donut's
-    // loadGltfMesh reads it), through the NRI calls core/nri/nri_interop.d.ts binds, with
+    // example reads it), through the NRI calls core/nri/nri_interop.d.ts binds, with
     // NRIFramework's ImGui for the sample's overlay. This example creates everything it runs, and does
     // the rendering.
 
@@ -21,7 +22,7 @@ namespace PatchControlPointsNri {
     // in CMakeLists.txt).
     const MODEL_PATH = "media/patch_control_points/terrain.gltf";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct UBO { float4x4 projection, view; } and struct UBOTessellation { float
@@ -217,7 +218,7 @@ namespace PatchControlPointsNri {
                 return 0;
             }
 
-            this.model = device.loadGltfMesh(this.queue, MODEL_PATH);
+            this.model = NriGltfMesh.load(device, this.queue, MODEL_PATH);
             if (!this.model) {
                 console.log("Cannot load the model: set VULKAN_SAMPLES_ASSETS_DIR when configuring");
                 return 0;

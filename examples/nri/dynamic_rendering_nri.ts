@@ -1,9 +1,10 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { inverseRigid, radians, perspective } from "../../core/matrix";
 import { LookAtCamera } from "../../core/vulkan_samples_camera";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace DynamicRenderingNri {
@@ -23,7 +24,7 @@ namespace DynamicRenderingNri {
     const OBJECT_PATH = "media/hdr/geosphere.gltf";
     const ENVMAP_PATH = "media/hdr/uffizi_rgba16f_cube.dds";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
     const NORMAL_OFFSET = 12;
 
@@ -194,8 +195,8 @@ namespace DynamicRenderingNri {
 
             // The models and the cube map, its sampler as the framework's load_texture_cubemap:
             // trilinear, clamped, the device's widest anisotropic filtering.
-            this.skybox = device.loadGltfMesh(this.queue, CUBE_PATH);
-            this.object = device.loadGltfMesh(this.queue, OBJECT_PATH);
+            this.skybox = NriGltfMesh.load(device, this.queue, CUBE_PATH);
+            this.object = NriGltfMesh.load(device, this.queue, OBJECT_PATH);
             const envmap = DdsTexture.load(device, this.queue, ENVMAP_PATH, false);
             this.envmap = envmap;
             if (!this.skybox || !this.object || !envmap) {

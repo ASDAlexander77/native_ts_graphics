@@ -1,10 +1,12 @@
+import { loadGltfModel } from "../core/donut_gltf";
+import { AlphaMode, GltfTexture } from "../core/gltf_model";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { identity, multiply, rotate, radians, perspective } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
-    InputLayoutDesc, Program, RawMemory
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program, RawMemory
 } from "../core/donut";
 
 namespace DynamicMultisampleRasterization {
@@ -38,7 +40,7 @@ namespace DynamicMultisampleRasterization {
     const OWN_TEXTURES = ["PlaneCylinderRoom_M_CylinderRoom_Normal", "PlaneCylinderRoom_M_CylinderRoom_OcclusionRoughnessMetallic",
         "T_Metal_S", "T_Pedestal_N", "T_Pedestal_S", "phone_NORM", "phone_SPEC"];
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
 
@@ -421,8 +423,8 @@ namespace DynamicMultisampleRasterization {
         // textures (in the file's order: the shader's indices), and the draws, by group, in the
         // framework's order (by mesh, node, primitive), recorded into an open command list.
         loadScene(commandList: CommandList, setDesc: BindingSetDesc) {
-            const scene = this.app.loadGltfModel(SCENE_PATH);
-            if (scene.isNull()) {
+            const scene = loadGltfModel(SCENE_PATH);
+            if (!scene) {
                 return false;
             }
 
@@ -465,16 +467,8 @@ namespace DynamicMultisampleRasterization {
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                scene.copyVertices(p, Ref(primitiveVertices[0]));
-                scene.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = scene.makeVertices(p);
+                const primitiveIndices = scene.copyIndices(p);
                 baseVertex.push(vertices.length / VERTEX_FLOATS);
                 firstIndex.push(indices.length);
                 for (let v = 0; v < vertexCount * VERTEX_FLOATS; v++) {
@@ -486,18 +480,13 @@ namespace DynamicMultisampleRasterization {
                 meshCount = Math.max(meshCount, scene.getPrimitiveMesh(p) + 1);
             }
 
-            const transform: f32[] = [];
-            const factor: f32[] = [0.0, 0.0, 0.0, 0.0];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
             const nodeCount = scene.getNodeCount();
             for (let mesh = 0; mesh < meshCount; mesh++) {
                 for (let node = 0; node < nodeCount; node++) {
                     if (scene.getNodeMesh(node) != mesh) {
                         continue;
                     }
-                    scene.copyNodeTransform(node, Ref(transform[0]));
+                    const transform = scene.getNodeTransform(node);
                     // Flipped: scaled by a negative factor (the determinant of its world transform).
                     const determinant = transform[0] * (transform[5] * transform[10] - transform[9] * transform[6])
                         - transform[4] * (transform[1] * transform[10] - transform[9] * transform[2])
@@ -506,7 +495,7 @@ namespace DynamicMultisampleRasterization {
                         if (scene.getPrimitiveMesh(p) != mesh) {
                             continue;
                         }
-                        const transparent = scene.getPrimitiveAlphaMode(p) == AlphaMode.Blend;
+                        const transparent = scene.getAlphaMode(p) == AlphaMode.Blend;
                         const flipped = determinant < 0.0;
                         this.drawGroup.push(transparent ? (flipped ? DrawGroup.TransparentFlipped : DrawGroup.Transparent)
                             : (flipped ? DrawGroup.OpaqueFlipped : DrawGroup.Opaque));
@@ -522,19 +511,18 @@ namespace DynamicMultisampleRasterization {
                         for (let i = 0; i < 16; i++) {
                             this.drawPush[pushStart + PUSH_MODEL + i] = transform[i];
                         }
-                        scene.copyBaseColorFactor(p, Ref(factor[0]));
+                        const factor = scene.getBaseColorFactor(p);
                         for (let i = 0; i < 4; i++) {
                             this.drawPush[pushStart + PUSH_BASE_COLOR_FACTOR + i] = factor[i];
                         }
-                        this.drawPush[pushStart + PUSH_METALLIC_FACTOR] = scene.getMaterialFactor(p, 0);
-                        this.drawPush[pushStart + PUSH_ROUGHNESS_FACTOR] = scene.getMaterialFactor(p, 1);
+                        this.drawPush[pushStart + PUSH_METALLIC_FACTOR] = scene.getMetallicFactor(p);
+                        this.drawPush[pushStart + PUSH_ROUGHNESS_FACTOR] = scene.getRoughnessFactor(p);
                         for (let k = 0; k < 3; k++) {
-                            RawMemory.storeInt32(Ref(this.drawPush[pushStart + PUSH_TEXTURE_INDICES + k]), scene.getMaterialTexture(p, k));
+                            RawMemory.storeInt32(Ref(this.drawPush[pushStart + PUSH_TEXTURE_INDICES + k]), scene.getMaterialTexture(p, k as GltfTexture));
                         }
                     }
                 }
             }
-            this.app.releaseObject(scene.handle);
 
             this.vertexBuffer = this.app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "Vertices");
             this.indexBuffer = this.app.createStaticIndexBuffer(commandList, Ref(indices[0]), indices.length * 4, "Indices");

@@ -1,3 +1,4 @@
+import { loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
@@ -37,7 +38,7 @@ namespace GshaderToMshader {
     // in CMakeLists.txt): its first mesh's first primitive, the node's scale ignored.
     const MODEL_PATH = "media/gshader_to_mshader/teapot.gltf";
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const GLTF_VERTEX_FLOATS = 8;
     // The model's vertex buffer: float3 position, float3 normal (the framework's Vertex, as the
     // sample's input layout reads it).
@@ -324,23 +325,15 @@ namespace GshaderToMshader {
             layoutDescModel.layoutVolatileConstantBuffer(0);
             this.bindingLayout = this.app.createBindingLayout(layoutDescModel, ShaderType.All);
 
-            const model = this.app.loadGltfModel(MODEL_PATH);
-            if (model.isNull()) {
+            const model = loadGltfModel(MODEL_PATH);
+            if (!model) {
                 console.log("Cannot load the model: set VULKAN_SAMPLES_ASSETS_DIR when configuring");
                 return false;
             }
             const vertexCount = model.getVertexCount(0);
             this.indexCount = model.getIndexCount(0);
-            const gltfVertices: f32[] = [];
-            for (let i = 0; i < vertexCount * GLTF_VERTEX_FLOATS; i++) {
-                gltfVertices.push(0.0);
-            }
-            const indices: int[] = [];
-            for (let i = 0; i < this.indexCount; i++) {
-                indices.push(0);
-            }
-            model.copyVertices(0, Ref(gltfVertices[0]));
-            model.copyIndices(0, Ref(indices[0]));
+            const gltfVertices = model.makeVertices(0);
+            const indices = model.copyIndices(0);
 
             // The framework's glTF loader's vertices: normals normalized.
             let vertices: f32[] = [];
