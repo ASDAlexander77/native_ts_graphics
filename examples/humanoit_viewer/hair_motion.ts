@@ -1,10 +1,12 @@
-// How hair moves with a character: a line through the middle of every hair card or solid lock, in the character's space,
-// that springs back to where the hairstyle has it, keeps its length and its curls, and stays off the head and the clothes.
-// What it's away from the hairstyle by, the card's strands or the lock are, too. After Humanoit
-// (github.com/azakhary/humanoit, src/hair-studio/locks/motion.js), Copyright (c) 2026 Avetis Zakharyan and Humanoit
-// contributors, under the MIT License: drawn_head.ts has its text. Unlike there, the ends that lie on the body go with the chest,
-// not with the head; and there is no friction. As there, hair has weight: the hairstyle is how it hangs from an upright head,
-// so when the head or the chest leans, it's pulled by as much as down has turned away from the hairstyle's down.
+// How hair moves with a character: a line through the middle of every hair card or solid lock that springs back to where the
+// hairstyle has it, keeps its length and its curls, and stays off the head and the clothes. What it's away from the hairstyle by,
+// the card's strands or the lock are, too. After Humanoit (github.com/azakhary/humanoit, src/hair-studio/locks/motion.js and
+// live.js), Copyright (c) 2026 Avetis Zakharyan and Humanoit contributors, under the MIT License: drawn_head.ts has its text.
+//
+// As there, all of it happens in the head's space: hair goes where the head goes, and how the head speeds up, slows down and
+// turns only pushes it, by no more than a limit. So it trails a quick head by some centimetres, all locks alike, and never
+// loses it. Unlike there, there is no friction, and the hairstyle is how hair hangs from an upright head: its weight pulls it
+// by as much as down has turned away from the hairstyle's down.
 //
 // Imported with `import { HairMotion } from "./hair_motion";` and listed in humanoit_viewer's sources.
 
@@ -20,46 +22,48 @@ const SCALP_Z = 0.01;
 
 // The first stations stay where the head takes them.
 const PINNED: int = 2;
-const LONGEST_STEP = 0.0112;
+// The hair moves in steps this long, in seconds, and what's drawn is between the last two.
+const STEP = 1.0 / 60.0;
 const LONGEST_FRAME = 0.1;
-// A jump of the character, not a movement, in metres.
-const JUMP = 0.25;
-// How fast a lock swings at its root and at its tip, in radians a second, if it's as long as LENGTH; and how much of a
-// swing is damped.
-const ROOT_SWING = 17.0;
-const TIP_SWING = 4.6;
-const LENGTH = 0.4;
-// The fastest a short lock's tip swings.
-const STIFFEST = 40.0;
-const DAMPING = 0.34;
-// Damped against the air, not the head: by this much of the head's speed, and by no more than AIR_MOST metres a second of it,
-// or a character that runs would have its hair streaming as in a gale.
-const AIR = 0.45;
-const AIR_MOST = 0.3;
-const FASTEST = 3.0;
+// Faster than this, in metres and radians a second, the head has jumped (a clip that starts over), which doesn't push the hair.
+const FASTEST_HEAD = 8.0;
+const FASTEST_TURN = 40.0;
+// How much of the head's new speed counts in a step: clips have keys that repeat.
+const NEWEST = 0.4;
+// How hard a hair's tip is pulled to its place, for a metre it's away, and how much harder its root, in 1 / s^2; and how much
+// of its speed is left after a step.
+const SPRING = 140.0;
+const ROOT_SPRING = 68.0;
+const KEPT = 0.846;
+// The air the head moves through pushes the hair back, by this much for a metre, or a radian, a second.
+const AIR = 5.0;
+// The most that a movement and a turn of the head push, in metres and radians a second squared.
+const MOST_PUSH = 15.0;
+const MOST_TWIST = 45.0;
+// The fastest hair moves past the head, in metres a second.
+const FASTEST = 0.9;
+// Hair shorter than SHORT, in metres, gives way this much as far as hair longer than LONG: a fringe keeps its place when long
+// hair flies.
+const SHORT = 0.08;
+const LONG = 0.3;
+const SHORT_FLEX = 0.32;
 // How much of a bend that isn't the hairstyle's goes away in a step.
-const STIFFNESS = 0.2;
+const STIFFNESS = 0.28;
 // How far from the skin and the clothes hair stays, unless the hairstyle has it closer.
 const CLEARANCE = 0.004;
 // How much of the way out of them it goes in a step, and the most of that way that counts, in metres.
 const FIRMNESS = 0.3;
 const DEEPEST = 0.003;
-// How hard hair is pulled down, in metres a second squared; and how far from the hairstyle, in metres, the hairstyle still
-// holds it up, and no longer does: thrown further, hair falls as a rope would, and slides off the head.
+// The furthest it goes out of the body in a step: hair that has come over a shoulder slides off it, and doesn't jump.
+const MOST_OUT = 0.01;
+// How hard hair is pulled down, in metres a second squared.
 const WEIGHT = 9.8;
-const HELD = 0.05;
-const FALLEN = 0.25;
-// How much the air slows hair that is as loose as a tip, for a metre a second of its speed.
-const AIR_DRAG = 0.4;
-// How much of the way the head goes in a frame the hair goes with it at once, as if it weighed that much less: a character
-// that lunges or runs leaves only the rest of it behind.
-const CARRIED = 0.5;
 // How many steps the hair takes to hang as it does when it starts.
-const SETTLING: int = 200;
+const SETTLING: int = 120;
 // How many times a line's spans are made as long as they were with both ends giving way.
 const SHARED_PASSES: int = 4;
 // How far a breeze of 1 pushes, in metres a second squared.
-const BREEZE = 1.5;
+const BREEZE = 10.0;
 
 // The matrix that undoes one of a rotation, a scale the same along all axes, and a translation (by columns).
 function undo(m: number[]): number[] {
@@ -98,15 +102,50 @@ function along(m: number[], row: int, x: number, y: number, z: number): number {
     return m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row];
 }
 
-// Deeper than DEEPEST it leaves at once: its weight would take it through the head otherwise.
 // How much of a correction a line's station takes: none where it's pinned, all of it from the fourth free one on.
 function give(station: int): number {
     const free = (station - PINNED + 1) * 0.32;
     return free <= 0.0 ? 0.0 : free < 1.0 ? free : 1.0;
 }
 
+// Deeper than DEEPEST it leaves at once: its weight would take it through the head otherwise.
 function push(depth: number): number {
     return depth < DEEPEST ? FIRMNESS * depth : FIRMNESS * DEEPEST + depth - DEEPEST;
+}
+
+// A vector no longer than most.
+function limited(v: number[], most: number): number[] {
+    const length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    const scale = length > most ? most / length : 1.0;
+    return [v[0] * scale, v[1] * scale, v[2] * scale];
+}
+
+// A direction of the world in the space a matrix is undone to, as long as it was.
+function turned(undone: number[], x: number, y: number, z: number): number[] {
+    const scale = 1.0 / Math.sqrt(undone[0] * undone[0] + undone[4] * undone[4] + undone[8] * undone[8]);
+    return [
+        scale * (undone[0] * x + undone[4] * y + undone[8] * z),
+        scale * (undone[1] * x + undone[5] * y + undone[9] * z),
+        scale * (undone[2] * x + undone[6] * y + undone[10] * z)
+    ];
+}
+
+// The axis a matrix has turned around since another, as long as the angle.
+function turnSince(was: number[], is: number[]): number[] {
+    const scale = 1.0 / Math.sqrt((was[0] * was[0] + was[1] * was[1] + was[2] * was[2]) * (is[0] * is[0] + is[1] * is[1] + is[2] * is[2]));
+    const turn: number[] = [];
+    for (let row = 0; row < 3; row++) {
+        for (let column = 0; column < 3; column++) {
+            turn.push(scale * (is[row] * was[column] + is[4 + row] * was[4 + column] + is[8 + row] * was[8 + column]));
+        }
+    }
+    const x = turn[7] - turn[5];
+    const y = turn[2] - turn[6];
+    const z = turn[3] - turn[1];
+    const sine = 0.5 * Math.sqrt(x * x + y * y + z * z);
+    const angle = Math.atan2(sine, 0.5 * (turn[0] + turn[4] + turn[8] - 1.0));
+    const size = sine > 1.0e-7 ? 0.5 * angle / sine : 0.0;
+    return [x * size, y * size, z * size];
 }
 
 @final
@@ -115,40 +154,44 @@ export class HairMotion {
     offsets: f32[] = [];
     readonly count: int;
 
-    // The hairstyle, in the hair's space and in the character's as the file has it.
+    // The hairstyle, where the hair is and was a step ago, and how fast it gets on, all in the hair's space.
     private style: f32[] = [];
-    private placed: f32[] = [];
-    // Where the hairstyle is now and was a frame ago, where the hair is, and how fast it gets on.
-    private target: f32[];
-    private before: f32[];
-    private earlier: f32[];
-    private places: f32[];
-    private speeds: f32[];
-    // A station's: the distance to the one before, how much of it goes with the chest, how much it swings, and how close it may
-    // get to the head and to the body.
+    private places: f32[] = [];
+    private earlier: f32[] = [];
+    private speeds: f32[] = [];
+    // A station's: the distance to the one before, and how close it may get to the head and to the body.
     private spans: f32[] = [];
-    private lying: f32[] = [];
-    private swings: f32[] = [];
     private headGaps: f32[] = [];
     private bodyGaps: f32[] = [];
+    // How far a line gives way, 1 for a long one.
+    private flex: f32[] = [];
     private scalp: f32[] = [];
     private torso: f32[] = [];
     private torsoX: number;
     private torsoZ: number;
     private hairNode: int;
     private chestNode: int;
-    private hairUndo: number[];
     private chestUndo: number[];
-    // A line's places before a step.
-    private old: f32[];
+    // The hairstyle's up.
+    private up: number[];
     private started = false;
-    private fresh = false;
     private time = 0.0;
-    // What the hairstyle's up is now, with the head and with the chest.
-    private headUp: number[] = [0.0, 1.0, 0.0];
-    private chestUp: number[] = [0.0, 1.0, 0.0];
-    // Where the head was a frame ago.
-    private headWas: number[] = [0.0, 0.0, 0.0];
+    // The hair's matrix a frame ago; how far the head has moved and turned since the last step, and the seconds that took.
+    private hairWas: number[] = [];
+    private moved: number[] = [0.0, 0.0, 0.0];
+    private spun: number[] = [0.0, 0.0, 0.0];
+    private waited = 0.0;
+    // How fast the head moves and turns.
+    private speed: number[] = [0.0, 0.0, 0.0];
+    private spin: number[] = [0.0, 0.0, 0.0];
+    // What pushes the hair in a step, in its space: all of it alike, by a turn of the head, and the wind.
+    private force: number[] = [0.0, 0.0, 0.0];
+    private twist: number[] = [0.0, 0.0, 0.0];
+    private windX: number[] = [0.0, 0.0, 0.0];
+    private windZ: number[] = [0.0, 0.0, 0.0];
+    // From the hair's space to where the file has the chest, and back.
+    private toChest: number[] = [];
+    private fromChest: number[] = [];
 
     // Of lines of STATIONS points each in the hair's space, the scalp there, and the torso in the character's, all as the rig has them now. hairMatrix is the hair's in the rig's palette.
     constructor(lines: f32[], scalp: f32[], torso: f32[], rig: CharacterRig, hairMatrix: int) {
@@ -164,14 +207,9 @@ export class HairMotion {
         this.hairNode = hairMatrix - rig.nodesFirstMatrix;
         this.chestNode = rig.chest;
         const hair = rig.nodeMatrix(this.hairNode);
-        this.hairUndo = undo(hair);
+        this.up = turned(undo(hair), 0.0, 1.0, 0.0);
         this.chestUndo = undo(rig.nodeMatrix(this.chestNode >= 0 ? this.chestNode : this.hairNode));
-        this.target = floatZeros(lines.length);
-        this.before = floatZeros(lines.length);
-        this.earlier = floatZeros(lines.length);
-        this.places = floatZeros(lines.length);
         this.speeds = floatZeros(lines.length);
-        this.old = floatZeros(STRIDE);
         for (let i = 0; i < this.count; i++) {
             this.addLine(lines, i * STRIDE, hair);
         }
@@ -193,32 +231,20 @@ export class HairMotion {
             }
             length += span;
             this.spans.push(span);
-            this.style.push(x);
-            this.style.push(y);
-            this.style.push(z);
-            for (let d = 0; d < 3; d++) {
-                this.placed.push(along(hair, d, x, y, z));
+            for (const v of [x, y, z]) {
+                this.style.push(v);
+                this.places.push(v);
+                this.earlier.push(v);
             }
             for (let d = 0; d < 4; d++) {
                 this.offsets.push(0.0);
             }
             const off = this.offScalp(x, y - SCALP_Y, z - SCALP_Z);
             this.headGaps.push(off < CLEARANCE ? off : CLEARANCE);
-            const gap = this.offTorso(this.placed[k], this.placed[k + 1], this.placed[k + 2]);
+            const gap = this.offTorso(along(hair, 0, x, y, z), along(hair, 1, x, y, z), along(hair, 2, x, y, z));
             this.bodyGaps.push(gap < CLEARANCE ? gap : CLEARANCE);
-            // Hair that hangs free stays below the head, too, when that turns.
-            const low = 1.0 - smooth(1.34, 1.5, this.placed[k + 1]);
-            this.lying.push(this.chestNode >= 0 ? low * (1.0 - 0.4 * smooth(0.02, 0.1, gap)) : 0.0);
         }
-        // Short hair is stiffer, as a short rod is: a fringe keeps its place when long hair flies.
-        const short = LENGTH / (length > 0.06 ? length : 0.06);
-        const quick = short > 1.0 ? short * Math.sqrt(short) : 1.0;
-        const tip = TIP_SWING * quick < STIFFEST ? TIP_SWING * quick : STIFFEST;
-        for (let j = 0; j < STATIONS; j++) {
-            const t = smooth(0.0, 0.6, j / (STATIONS - 1.0));
-            const swing = ROOT_SWING + (tip - ROOT_SWING) * t;
-            this.swings.push(swing);
-        }
+        this.flex.push(SHORT_FLEX + (1.0 - SHORT_FLEX) * smooth(SHORT, LONG, length));
     }
 
     // How far a point (from the scalp's middle) is off the head's skin.
@@ -286,156 +312,140 @@ export class HairMotion {
     update(rig: CharacterRig, seconds: number, breeze: number) {
         const hair = rig.nodeMatrix(this.hairNode);
         const undone = undo(hair);
-        const withHead = product(hair, this.hairUndo);
-        const withChest = this.chestNode >= 0 ? product(rig.nodeMatrix(this.chestNode), this.chestUndo) : product(hair, this.hairUndo);
-        const chestBack = undo(withChest);
-        const headScale = Math.sqrt(withHead[4] * withHead[4] + withHead[5] * withHead[5] + withHead[6] * withHead[6]);
-        const chestScale = Math.sqrt(withChest[4] * withChest[4] + withChest[5] * withChest[5] + withChest[6] * withChest[6]);
-        for (let d = 0; d < 3; d++) {
-            this.headUp[d] = withHead[4 + d] / headScale;
-            this.chestUp[d] = withChest[4 + d] / chestScale;
-        }
-
-        let farthest = 0.0;
-        for (let i = 0; i < this.spans.length; i++) {
-            const k = 3 * i;
-            const x: number = this.placed[k];
-            const y: number = this.placed[k + 1];
-            const z: number = this.placed[k + 2];
-            const w: number = this.lying[i];
-            for (let d = 0; d < 3; d++) {
-                const was: number = this.target[k + d];
-                const is = (1.0 - w) * along(withHead, d, x, y, z) + w * along(withChest, d, x, y, z);
-                this.earlier[k + d] = this.before[k + d];
-                this.before[k + d] = was;
-                this.target[k + d] = is;
-                const way = Math.abs(is - was);
-                farthest = way > farthest ? way : farthest;
-            }
-        }
-        const span = seconds < LONGEST_FRAME ? seconds : LONGEST_FRAME;
+        const withChest = product(rig.nodeMatrix(this.chestNode >= 0 ? this.chestNode : this.hairNode), this.chestUndo);
+        this.toChest = product(undo(withChest), hair);
+        this.fromChest = product(undone, withChest);
+        this.windX = turned(undone, 1.0, 0.0, 0.0);
+        this.windZ = turned(undone, 0.0, 0.0, 1.0);
         if (!this.started) {
+            // It starts as it hangs, not on its way there.
             this.started = true;
-            this.fresh = true;
+            this.waited = 0.0;
             for (let d = 0; d < 3; d++) {
-                this.headWas[d] = along(hair, d, 0.0, SCALP_Y, SCALP_Z);
+                this.moved[d] = 0.0;
+                this.spun[d] = 0.0;
+                this.speed[d] = 0.0;
+                this.spin[d] = 0.0;
             }
-            for (let k = 0; k < this.target.length; k++) {
-                this.before[k] = this.target[k];
-                this.places[k] = this.target[k];
+            for (let k = 0; k < this.style.length; k++) {
+                this.places[k] = this.style[k];
                 this.speeds[k] = 0.0;
             }
-            // It starts as it hangs from a head that leans, not on its way there.
             for (let s = 0; s < SETTLING; s++) {
-                for (let line = 0; line < this.count; line++) {
-                    this.step(line * STATIONS, LONGEST_STEP, 1.0, 1.0 / LONGEST_STEP, 0.0, undone, hair, chestBack, withChest);
-                }
+                this.step(undone, 0.0, 0.0, 0.0);
             }
-            for (let k = 0; k < this.target.length; k++) {
-                this.speeds[k] = 0.0;
+        } else if (seconds > 0.0) {
+            this.follow(hair, seconds);
+        }
+        this.hairWas = hair;
+
+        const steps: int = <int>Math.floor(this.waited / STEP + 1.0e-4);
+        if (steps > 0) {
+            const rate = 1.0 / this.waited;
+            for (let s = 0; s < steps; s++) {
+                this.time += STEP;
+                this.step(undone, rate, STEP, breeze);
             }
-        } else if (farthest > JUMP) {
-            // The hair jumps with the character, as it hangs and as it moves: a clip that starts over doesn't jerk it.
-            for (let k = 0; k < this.target.length; k++) {
-                // before is the hairstyle a frame ago, earlier the one before that.
-                const way = this.before[k] - this.earlier[k];
-                this.places[k] = this.places[k] + this.target[k] - this.before[k];
-                this.before[k] = this.target[k] - way;
-            }
+            const rest = this.waited - steps * STEP;
+            this.waited = rest > 0.0 ? rest : 0.0;
             for (let d = 0; d < 3; d++) {
-                this.headWas[d] = along(hair, d, 0.0, SCALP_Y, SCALP_Z);
-            }
-        } else if (this.fresh) {
-            // It starts as fast as the character moves, not from a standstill.
-            this.fresh = false;
-            for (let k = 0; k < this.target.length; k++) {
-                this.speeds[k] = (this.target[k] - this.before[k]) / span;
+                this.moved[d] = this.moved[d] * this.waited * rate;
+                this.spun[d] = this.spun[d] * this.waited * rate;
             }
         }
 
-        // The hairstyle a frame ago and the hair, as far as they go with the head.
-        for (let d = 0; d < 3; d++) {
-            const shift = CARRIED * (along(hair, d, 0.0, SCALP_Y, SCALP_Z) - this.headWas[d]);
-            this.headWas[d] = along(hair, d, 0.0, SCALP_Y, SCALP_Z);
-            for (let k = d; k < this.target.length; k += 3) {
-                this.before[k] = this.before[k] + shift;
-                this.places[k] = this.places[k] + shift;
-            }
-        }
-        const steps: int = <int>Math.ceil(span / LONGEST_STEP);
-        for (let s = 0; s < steps; s++) {
-            const dt = span / steps;
-            this.time += dt;
-            for (let line = 0; line < this.count; line++) {
-                this.step(line * STATIONS, dt, (s + 1.0) / steps, 1.0 / span, breeze, undone, hair, chestBack, withChest);
-            }
-        }
-
+        const share = this.waited / STEP;
         for (let i = 0; i < this.spans.length; i++) {
-            const k = 3 * i;
-            const x: number = this.places[k];
-            const y: number = this.places[k + 1];
-            const z: number = this.places[k + 2];
             for (let d = 0; d < 3; d++) {
-                this.offsets[4 * i + d] = along(undone, d, x, y, z) - this.style[k + d];
+                const k = 3 * i + d;
+                this.offsets[4 * i + d] = this.earlier[k] + (this.places[k] - this.earlier[k]) * share - this.style[k];
             }
         }
     }
 
-    // A step of a line, whose first station is first: when it's done, as much as share of the frame has passed.
-    private step(first: int, dt: number, share: number, rate: number, breeze: number, undone: number[], hair: number[], chestBack: number[],
-        withChest: number[]) {
-        const p = this.places;
-        const end = first + STATIONS;
-        const free = first + PINNED;
-        for (let k = 0; k < STRIDE; k++) {
-            this.old[k] = p[3 * first + k];
+    // Adds how the head has moved in a frame.
+    private follow(hair: number[], seconds: number) {
+        const span = seconds < LONGEST_FRAME ? seconds : LONGEST_FRAME;
+        this.waited += span;
+        const way: number[] = [];
+        for (let d = 0; d < 3; d++) {
+            way.push(along(hair, d, 0.0, SCALP_Y, SCALP_Z) - along(this.hairWas, d, 0.0, SCALP_Y, SCALP_Z));
         }
-        for (let k = 3 * first; k < 3 * free; k++) {
-            p[k] = this.before[k] + (this.target[k] - this.before[k]) * share;
+        const turn = turnSince(this.hairWas, hair);
+        const far = Math.sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+        const wide = Math.sqrt(turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2]);
+        const jumped = far > FASTEST_HEAD * seconds || wide > FASTEST_TURN * seconds;
+        for (let d = 0; d < 3; d++) {
+            // After a jump the head goes on as fast as before.
+            this.moved[d] = this.moved[d] + (jumped ? this.speed[d] * span : way[d] * span / seconds);
+            this.spun[d] = this.spun[d] + (jumped ? this.spin[d] * span : turn[d] * span / seconds);
+        }
+    }
+
+    // A step of all the hair, on a head that has moved and turned by moved and spun times rate a second.
+    private step(undone: number[], rate: number, passed: number, breeze: number) {
+        const push: number[] = [0.0, 0.0, 0.0];
+        const twist: number[] = [0.0, 0.0, 0.0];
+        if (passed > 0.0) {
+            for (let d = 0; d < 3; d++) {
+                const faster = NEWEST * (this.moved[d] * rate - this.speed[d]);
+                const quicker = NEWEST * (this.spun[d] * rate - this.spin[d]);
+                this.speed[d] = this.speed[d] + faster;
+                this.spin[d] = this.spin[d] + quicker;
+                push[d] = -faster / STEP - AIR * this.speed[d];
+                twist[d] = -quicker / STEP - AIR * this.spin[d];
+            }
+        }
+        const pushed = limited(push, MOST_PUSH);
+        const local = turned(undone, pushed[0], pushed[1], pushed[2]);
+        const twisted = limited(twist, MOST_TWIST);
+        this.twist = turned(undone, twisted[0], twisted[1], twisted[2]);
+        const up = turned(undone, 0.0, 1.0, 0.0);
+        for (let d = 0; d < 3; d++) {
+            this.force[d] = local[d] + WEIGHT * (this.up[d] - up[d]);
         }
         const gust = breeze > 0.0 ? breeze * BREEZE * (0.55 + 0.45 * Math.sin(0.9 * this.time) * Math.sin(0.37 * this.time + 1.0)) : 0.0;
+        for (let k = 0; k < this.places.length; k++) {
+            this.earlier[k] = this.places[k];
+        }
+        for (let line = 0; line < this.count; line++) {
+            this.stepLine(line, gust);
+        }
+    }
+
+    private stepLine(line: int, gust: number) {
+        const p = this.places;
+        const first = line * STATIONS;
+        const end = first + STATIONS;
+        const free = first + PINNED;
+        const flex: number = this.flex[line];
         for (let i = free; i < end; i++) {
             const k = 3 * i;
-            const swing: number = this.swings[i];
-            const pull = swing * swing;
-            const drag = 2.0 * DAMPING * swing;
-            // Hair that lies on the body is held there.
-            const loose = (i - first) / (STATIONS - 1.0) * (1.0 - 0.7 * this.lying[i]);
-            const flutter = 2.6 * this.time + 7.0 * p[k + 1] + 5.0 * p[k];
-            const lies: number = this.lying[i];
-            let away = 0.0;
-            let fast = 0.0;
+            const t = (i - first) / (STATIONS - 1.0);
+            const spring = SPRING / flex + ROOT_SPRING * (1.0 - t);
+            const gives = flex * give(i - first);
+            const x: number = p[k];
+            const y = p[k + 1] - SCALP_Y;
+            const z = p[k + 2] - SCALP_Z;
+            const flutter = 2.6 * this.time + 7.0 * y + 5.0 * x;
+            const windX = gust * t * (0.7 + 0.5 * Math.sin(flutter));
+            const windZ = -0.5 * gust * t * Math.sin(0.8 * flutter + 1.3);
             for (let d = 0; d < 3; d++) {
-                const off = this.before[k + d] + (this.target[k + d] - this.before[k + d]) * share - p[k + d];
-                away += off * off;
-                fast += this.speeds[k + d] * this.speeds[k + d];
-            }
-            const held = 1.0 - smooth(HELD, FALLEN, Math.sqrt(away));
-            const slowed = AIR_DRAG * loose * Math.sqrt(fast);
-            const air = slowed * dt < 0.5 ? slowed : 0.5 / dt;
-            for (let d = 0; d < 3; d++) {
-                // Down, less the down the hairstyle hangs by where that holds it.
-                const weight = WEIGHT * (held * ((1.0 - lies) * this.headUp[d] + lies * this.chestUp[d]) - (d == 1 ? 1.0 : 0.0))
-                    - air * this.speeds[k + d];
-                const start: number = this.before[k + d];
-                const way = this.target[k + d] - start;
-                const wind = d == 0 ? gust * loose * (0.7 + 0.5 * Math.sin(flutter)) : d == 2 ? -0.5 * gust * loose * Math.sin(0.8 * flutter + 1.3) : 0.0;
-                const behind = AIR * way * rate;
-                const stays = behind > AIR_MOST ? AIR_MOST : behind < -AIR_MOST ? -AIR_MOST : behind;
-                const force = pull * (start + way * share - p[k + d]) - drag * (this.speeds[k + d] - way * rate + stays) + wind + weight;
-                p[k + d] = p[k + d] + (this.speeds[k + d] + force * dt) * dt;
+                const twist = d == 0 ? this.twist[1] * z - this.twist[2] * y : d == 1 ? this.twist[2] * x - this.twist[0] * z
+                    : this.twist[0] * y - this.twist[1] * x;
+                const force = gives * (this.force[d] + twist + windX * this.windX[d] + windZ * this.windZ[d])
+                    + spring * (this.style[k + d] - p[k + d]);
+                p[k + d] = p[k + d] + (KEPT * this.speeds[k + d] + force * STEP) * STEP;
             }
         }
 
         // What it's bent by, evened out along it.
         for (let i = free; i < end - 1; i++) {
-            const k = 3 * i;
-            for (let d = 0; d < 3; d++) {
-                const a = p[k + d - 3] - this.target[k + d - 3];
-                const b = p[k + d] - this.target[k + d];
-                const c = p[k + d + 3] - this.target[k + d + 3];
-                p[k + d] = p[k + d] + STIFFNESS * (0.5 * (a + c) - b);
+            for (let k = 3 * i; k < 3 * i + 3; k++) {
+                const a = p[k - 3] - this.style[k - 3];
+                const b = p[k] - this.style[k];
+                const c = p[k + 3] - this.style[k + 3];
+                p[k] = p[k] + STIFFNESS * (0.5 * (a + c) - b);
             }
         }
 
@@ -475,44 +485,48 @@ export class HairMotion {
                 p[k + 1] = p[k - 2] + y * scale;
                 p[k + 2] = p[k - 1] + z * scale;
             }
-            this.leaveBody(k, this.headGaps[i], this.bodyGaps[i], undone, hair, chestBack, withChest);
+            this.leaveBody(k, this.headGaps[i], this.bodyGaps[i]);
         }
 
-        // No faster than FASTEST past the hairstyle, however fast the character moves: it couldn't keep up with a quick one.
-        for (let k = 3 * free; k < 3 * end; k++) {
-            const carried = (this.target[k] - this.before[k]) * rate;
-            const speed = (p[k] - this.old[k - 3 * first]) / dt - carried;
-            this.speeds[k] = carried + (speed > FASTEST ? FASTEST : speed < -FASTEST ? -FASTEST : speed);
+        for (let k = 3 * free; k < 3 * end; k += 3) {
+            const x = (p[k] - this.earlier[k]) / STEP;
+            const y = (p[k + 1] - this.earlier[k + 1]) / STEP;
+            const z = (p[k + 2] - this.earlier[k + 2]) / STEP;
+            const speed = Math.sqrt(x * x + y * y + z * z);
+            const scale = speed > FASTEST ? FASTEST / speed : 1.0;
+            this.speeds[k] = x * scale;
+            this.speeds[k + 1] = y * scale;
+            this.speeds[k + 2] = z * scale;
         }
     }
 
     // Moves a point out of the head and the body.
-    private leaveBody(k: int, headGap: number, bodyGap: number, undone: number[], hair: number[], chestBack: number[], withChest: number[]) {
+    private leaveBody(k: int, headGap: number, bodyGap: number) {
         const p = this.places;
         const x: number = p[k];
-        const y: number = p[k + 1];
-        const z: number = p[k + 2];
-        const right = along(undone, 0, x, y, z);
-        const up = along(undone, 1, x, y, z) - SCALP_Y;
-        const ahead = along(undone, 2, x, y, z) - SCALP_Z;
-        const offHead = this.offScalp(right, up, ahead);
+        const up = p[k + 1] - SCALP_Y;
+        const ahead = p[k + 2] - SCALP_Z;
+        const offHead = this.offScalp(x, up, ahead);
         if (offHead < headGap) {
-            const scale = 1.0 + push(headGap - offHead) / Math.sqrt(right * right + up * up + ahead * ahead);
-            for (let d = 0; d < 3; d++) {
-                p[k + d] = along(hair, d, right * scale, up * scale + SCALP_Y, ahead * scale + SCALP_Z);
-            }
+            const scale = 1.0 + push(headGap - offHead) / Math.sqrt(x * x + up * up + ahead * ahead);
+            p[k] = x * scale;
+            p[k + 1] = SCALP_Y + up * scale;
+            p[k + 2] = SCALP_Z + ahead * scale;
             return;
         }
-        const a = along(chestBack, 0, x, y, z);
-        const b = along(chestBack, 1, x, y, z);
-        const c = along(chestBack, 2, x, y, z);
+        const y: number = p[k + 1];
+        const z: number = p[k + 2];
+        const a = along(this.toChest, 0, x, y, z);
+        const b = along(this.toChest, 1, x, y, z);
+        const c = along(this.toChest, 2, x, y, z);
         const off = this.offTorso(a, b, c);
         if (off < bodyGap) {
             const u = a - this.torsoX;
             const v = c - this.torsoZ;
-            const scale = 1.0 + push(bodyGap - off) / (Math.sqrt(u * u + v * v) + 1.0e-6);
+            const out = push(bodyGap - off);
+            const scale = 1.0 + (out < MOST_OUT ? out : MOST_OUT) / (Math.sqrt(u * u + v * v) + 1.0e-6);
             for (let d = 0; d < 3; d++) {
-                p[k + d] = along(withChest, d, this.torsoX + u * scale, b, this.torsoZ + v * scale);
+                p[k + d] = along(this.fromChest, d, this.torsoX + u * scale, b, this.torsoZ + v * scale);
             }
         }
     }
