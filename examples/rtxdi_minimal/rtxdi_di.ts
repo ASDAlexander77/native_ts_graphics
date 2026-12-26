@@ -1,6 +1,6 @@
 // RTXDI's ReSTIR DI (github.com/NVIDIA-RTX/RTXDI) on Donut, the parts its samples share: the ReSTIR DI
-// context and resources with the light preparation (examples/rtxdi_minimal/rtxdi.cpp and examples/rtxdi_minimal/rtxdi_minimal.cpp, over RTXDI's
-// runtime library), the G-buffer render targets of the current and the previous frame, and the PrepareLights
+// context (examples/rtxdi_minimal/rtxdi.cpp and examples/rtxdi_minimal/rtxdi_minimal.cpp, over RTXDI's runtime library), its buffers
+// and the light preparation, the G-buffer render targets of the current and the previous frame, and the PrepareLights
 // pass, which turns the scene's emissive triangles into RTXDI's light buffer; and the Minimal Sample's fused
 // Render pass with its settings.
 // Written from the Minimal Sample's RtxdiResources, RenderTargets, PrepareLightsPass and RenderPass; the
@@ -14,7 +14,7 @@
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Scene } from "../../core/donut";
+import { App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Program, Scene, SceneGraph } from "../../core/donut";
 
 // PrepareLights.hlsl's [numthreads(256, 1, 1)]: a thread per light (emissive triangle).
 const PREPARE_LIGHTS_GROUP_SIZE = 256;
@@ -24,34 +24,105 @@ const PREPARE_LIGHTS_CONSTANTS_SIZE = 4;
 // Shaders/ShaderParameters.h; RTXDI's library headers (Libraries/Rtxdi/Include) don't define it.
 const RTXDI_SCREEN_SPACE_GROUP_SIZE = 8;
 
-// RTXDI's ReSTIR DI context for a render size and the resources sized for a scene (the sample's
-// ReSTIRDIContext and RtxdiResources): the light buffers PrepareLightsPass fills, the neighbor offsets, the
-// reservoirs and the resampling constant buffer. Made again on resize (dispose, then a new one), as the
-// sample drops both in BackBufferResized. isNull() when the resources couldn't be made (logged).
+// The bytes of the shaders' elements (ShaderParameters.h's; examples/rtxdi_minimal/rtxdi_minimal.cpp asserts them):
+// PrepareLightsTask (the mesh instance, the geometry in its mesh, its triangles, its first light) and RAB_LightInfo.
+const TASK_INTS: int = 4;
+const LIGHT_INFO_SIZE: int = 32;
+// RTXDI_INVALID_LIGHT_INDEX: a geometry instance without lights.
+const INVALID_LIGHT_INDEX: int = -1;
+
+// The geometries of an emissive material, in instance then geometry order, before their lights' places in the light
+// buffer are decided: TASK_INTS ints each, the mesh instance, the geometry in its mesh, its triangles and the geometry
+// instance (the index of the geometry instance to light map).
+function findEmissiveGeometries(graph: SceneGraph, intensityCounts: boolean): int[] {
+    const found: int[] = [];
+    const emissive: f32[] = [0.0, 0.0, 0.0, 0.0];
+    const instances = graph.getMeshInstanceCount();
+    for (let i = 0; i < instances; i++) {
+        const geometries = graph.getMeshInstanceGeometryCount(i);
+        for (let k = 0; k < geometries; k++) {
+            graph.getMeshInstanceGeometryEmissive(i, k, Ref(emissive[0]));
+            const colored = emissive[0] != 0.0 || emissive[1] != 0.0 || emissive[2] != 0.0;
+            if (!colored || (intensityCounts && emissive[3] <= 0.0)) {
+                continue;
+            }
+            found.push(graph.getMeshInstanceIndex(i));
+            found.push(k);
+            found.push(graph.getMeshInstanceGeometryIndexCount(i, k) / 3);
+            found.push(graph.getMeshInstanceFirstGeometryInstance(i) + k);
+        }
+    }
+    return found;
+}
+
+// RTXDI's ReSTIR DI context for a render size and the shaders' buffers sized for a scene (the sample's ReSTIRDIContext
+// and RtxdiResources), with the CPU part of the light preparation. Made again on resize (dispose, then a new one), as
+// the sample drops both in BackBufferResized. isNull() when a buffer couldn't be made (logged).
 @final
 export class RtxdiDI {
     readonly context: RtxdiDIContextHandle;
-    readonly resources: RtxdiResourcesHandle;
+    // PrepareLights' tasks, one per emissive geometry, and the lights it writes, one per emissive triangle.
+    readonly tasks: BufferHandle;
+    readonly lightData: BufferHandle;
+    // A geometry instance's first light.
+    readonly geometryInstanceToLight: BufferHandle;
+    // Two signed normalized bytes each, read as float2.
+    readonly neighborOffsets: BufferHandle;
+    readonly lightReservoirs: BufferHandle;
+    // ResamplingConstants, rewritten every frame.
+    readonly resamplingConstants: BufferHandle;
+    // The last prepareLights: its tasks (the PrepareLights push constant) and its lights.
+    taskCount: int = 0;
+    lightCount: int = 0;
+
+    // How many tasks, lights and geometry instances the buffers have room for (at least one: NVRHI has no empty
+    // buffers).
+    private maxTasks: int = 1;
+    private maxLights: int = 1;
+    private maxGeometryInstances: int = 1;
+    // A scene grown past them is logged once, not every frame.
+    private overflowLogged: boolean = false;
     // The neighbor offsets are written once (they don't change with the frame).
     private neighborOffsetsWritten: boolean = false;
 
-    // public readonly: tslang makes no parameter property of `readonly` alone.
-    constructor(app: App, private scene: Scene, public readonly width: int, public readonly height: int) {
+    constructor(private app: App, scene: Scene, readonly width: int, readonly height: int) {
         this.context = Rtxdi_CreateDIContext(width, height);
-        this.resources = Rtxdi_CreateResources(app.handle, this.context, scene.handle) as RtxdiResourcesHandle;
-        if (this.resources) {
-            Rtxdi_CreateConstantBuffers(app.handle, this.resources);
+
+        // Room for every geometry with an emissive color: the intensity is looked at when the lights are laid out.
+        const graph = scene.getSceneGraph();
+        const emissive = findEmissiveGeometries(graph, false);
+        let triangles = 0;
+        for (let k = 0; k < emissive.length; k += TASK_INTS) {
+            triangles += emissive[k + 2];
+        }
+        this.maxTasks = Math.max(emissive.length / TASK_INTS, 1);
+        this.maxLights = Math.max(triangles, 1);
+        this.maxGeometryInstances = Math.max(graph.getGeometryInstanceCount(), 1);
+
+        this.tasks = app.createRWStructuredBuffer(TASK_INTS * 4, this.maxTasks, "RTXDI PrepareLights tasks");
+        this.lightData = app.createRWStructuredBuffer(LIGHT_INFO_SIZE, this.maxLights, "RTXDI lights");
+        this.geometryInstanceToLight = app.createStructuredBuffer(4, this.maxGeometryInstances, "RTXDI geometry instance lights");
+        this.neighborOffsets = app.createTypedBuffer(Format.RG8_SNORM, Rtxdi_GetNeighborOffsetCount(this.context) * 2,
+            "RTXDI neighbor offsets");
+        this.lightReservoirs = app.createRWStructuredBuffer(Rtxdi_GetLightReservoirSize(), Rtxdi_GetLightReservoirCount(this.context),
+            "RTXDI light reservoirs");
+        // (16 versions a frame, as the sample has)
+        this.resamplingConstants = app.createVolatileConstantBufferWithVersions(Rtxdi_GetResamplingConstantsSize(),
+            "RTXDI resampling constants", 16);
+        if (this.isNull()) {
+            console.log("Cannot create RTXDI's buffers");
         }
     }
 
     isNull(): boolean {
-        return !this.resources;
+        return !this.tasks || !this.lightData || !this.geometryInstanceToLight || !this.neighborOffsets || !this.lightReservoirs
+            || !this.resamplingConstants;
     }
 
     // The neighbor offsets of the spatial resampling, written on the command list the first time.
     initializeNeighborOffsets(commandList: CommandList): void {
         if (!this.neighborOffsetsWritten) {
-            Rtxdi_InitializeNeighborOffsets(this.context, commandList.handle, this.buffer(RtxdiBuffer.NeighborOffsets));
+            Rtxdi_InitializeNeighborOffsets(this.context, commandList.handle, this.neighborOffsets);
             this.neighborOffsetsWritten = true;
         }
     }
@@ -62,31 +133,55 @@ export class RtxdiDI {
         Rtxdi_SetFrameIndex(this.context, frameIndex);
     }
 
-    // The CPU part of the light preparation, on the command list: the tasks (one per emissive geometry) and the
-    // geometry instance to light map. Returns the number of lights, the threads of the PrepareLights dispatch.
-    prepareLights(commandList: CommandList): int {
-        return Rtxdi_PrepareLights(this.resources, this.scene.handle, commandList.handle);
-    }
-
-    // The task count of the last prepareLights: PrepareLights' push constant.
-    taskCount(): int {
-        return Rtxdi_GetPrepareLightsTaskCount(this.resources);
-    }
-
-    // One of the resources' buffers (theirs: don't release it).
-    buffer(which: RtxdiBuffer): BufferHandle {
-        return Rtxdi_GetBuffer(this.resources, which);
-    }
-
-    resamplingConstantBuffer(): BufferHandle {
-        return Rtxdi_GetResamplingConstantBuffer(this.resources);
-    }
-
-    // Frees the resources and the context; NVRHI keeps the buffers alive while the GPU uses them. Before the app.
-    dispose(): void {
-        if (this.resources) {
-            Rtxdi_DestroyResources(this.resources);
+    // The CPU part of the light preparation: the emissive geometries' triangles laid out one after the other in the
+    // light buffer, their tasks and the geometry instance to light map written on the command list. Geometries past
+    // the buffers' room are left out (and unlit).
+    prepareLights(commandList: CommandList, scene: Scene): void {
+        const graph = scene.getSceneGraph();
+        const firstLights: int[] = [];
+        const geometryInstances = Math.min(graph.getGeometryInstanceCount(), this.maxGeometryInstances);
+        for (let i = 0; i < geometryInstances; i++) {
+            firstLights.push(INVALID_LIGHT_INDEX);
         }
+
+        const emissive = findEmissiveGeometries(graph, true);
+        const tasks: int[] = [];
+        let taskCount = 0;
+        let lightCount = 0;
+        for (let k = 0; k < emissive.length; k += TASK_INTS) {
+            const triangles = emissive[k + 2];
+            const geometryInstance = emissive[k + 3];
+            if (geometryInstance >= geometryInstances || taskCount >= this.maxTasks || lightCount + triangles > this.maxLights) {
+                if (!this.overflowLogged) {
+                    console.log("The scene has more emissive geometries than RTXDI's buffers were made for; they are not lit");
+                    this.overflowLogged = true;
+                }
+                continue;
+            }
+            firstLights[geometryInstance] = lightCount;
+            tasks.push(emissive[k]);
+            tasks.push(emissive[k + 1]);
+            tasks.push(triangles);
+            tasks.push(lightCount);
+            taskCount++;
+            lightCount += triangles;
+        }
+
+        // NVRHI has no empty writes: with no tasks the map is all invalid and the shaders see no lights.
+        if (firstLights.length > 0) {
+            commandList.writeBuffer(this.geometryInstanceToLight, Ref(firstLights[0]), firstLights.length * 4);
+        }
+        if (tasks.length > 0) {
+            commandList.writeBuffer(this.tasks, Ref(tasks[0]), tasks.length * 4);
+        }
+        this.taskCount = taskCount;
+        this.lightCount = lightCount;
+    }
+
+    // Frees the buffers and the context; NVRHI keeps the buffers alive while the GPU uses them. Before the app.
+    dispose(): void {
+        this.app.releaseResources([this.tasks, this.lightData, this.geometryInstanceToLight, this.neighborOffsets, this.lightReservoirs,
+            this.resamplingConstants]);
         Rtxdi_DestroyDIContext(this.context);
     }
 }
@@ -193,8 +288,8 @@ export class PrepareLightsPass {
         this.releaseBindingSet();
         const setDesc = BindingSetDesc.create();
         setDesc.bindPushConstants(0, PREPARE_LIGHTS_CONSTANTS_SIZE);
-        setDesc.bindStructuredBufferUAV(0, di.buffer(RtxdiBuffer.LightData));
-        setDesc.bindStructuredBufferSRV(0, di.buffer(RtxdiBuffer.Tasks));
+        setDesc.bindStructuredBufferUAV(0, di.lightData);
+        setDesc.bindStructuredBufferSRV(0, di.tasks);
         setDesc.bindStructuredBufferSRV(2, this.scene.getBuffer(SceneBuffer.Instances));
         setDesc.bindStructuredBufferSRV(3, this.scene.getBuffer(SceneBuffer.Geometries));
         setDesc.bindStructuredBufferSRV(4, this.scene.getBuffer(SceneBuffer.Materials));
@@ -214,10 +309,11 @@ export class PrepareLightsPass {
     // a thread each (no dispatch without lights). Returns the number of lights.
     dispatch(commandList: CommandList, di: RtxdiDI): int {
         commandList.beginMarker("PrepareLights");
-        const lightCount = di.prepareLights(commandList);
+        di.prepareLights(commandList, this.scene);
+        const lightCount = di.lightCount;
         const pipeline = this.pipeline;
         if (lightCount > 0 && pipeline) {
-            this.constants[0] = di.taskCount();
+            this.constants[0] = di.taskCount;
             const groups: int = Math.floor((lightCount + PREPARE_LIGHTS_GROUP_SIZE - 1) / PREPARE_LIGHTS_GROUP_SIZE);
             commandList.dispatchWithDescriptorTableAndPushConstants(pipeline, this.bindingSet, this.descriptorTable,
                 Ref(this.constants[0]), PREPARE_LIGHTS_CONSTANTS_SIZE, groups, 1, 1);
@@ -229,25 +325,25 @@ export class PrepareLightsPass {
 
 // The Minimal Sample's RenderPass::Settings, which its UI changes: resampling on or off, unbiased mode (ray traced
 // bias correction in the spatio-temporal resampling, else basic), the initial local light and BRDF samples, the
-// BRDF cutoff and the spatial samples. The four numbers default to the sample's (Rtxdi_GetDefaultSettings).
+// BRDF cutoff and the spatial samples; they start as the sample's.
 @final
 export class RtxdiMinimalSettings {
     enableResampling: boolean = true;
     unbiasedMode: boolean = false;
-    numLocalLightSamples: int = 0;
-    numBrdfSamples: int = 0;
+    numLocalLightSamples: int = 8;
+    numBrdfSamples: int = 1;
     brdfCutoff: number = 0.0;
-    numSpatialSamples: int = 0;
-
-    constructor() {
-        const defaults: f32[] = [0.0, 0.0, 0.0, 0.0];
-        Rtxdi_GetDefaultSettings(Ref(defaults[0]));
-        this.numLocalLightSamples = Math.round(defaults[0]);
-        this.numBrdfSamples = Math.round(defaults[1]);
-        this.brdfCutoff = defaults[2];
-        this.numSpatialSamples = Math.round(defaults[3]);
-    }
+    numSpatialSamples: int = 2;
 }
+
+// What the sample doesn't let its UI change: the spatio-temporal reuse's history (frames), neighborhood (pixels), how
+// different a neighbor's normal and depth may be, its temporal samples permuted, and no visibility rays for reused samples.
+const HISTORY_FRAMES: int = 20;
+const NEIGHBOR_RADIUS = 32.0;
+const NORMAL_THRESHOLD = 0.5;
+const DEPTH_THRESHOLD = 0.1;
+const PERMUTE_TEMPORAL_SAMPLES = true;
+const VISIBILITY_SHORTCUT = true;
 
 // The Minimal Sample's RenderPass: Render.hlsl (rtxdi_minimal's), a thread per pixel tracing the primary ray,
 // writing the G-buffer, sampling the lights, resampling with the last frame's reservoirs and G-buffer (fused
@@ -325,11 +421,11 @@ export class RenderPass {
         setDesc.bindStructuredBufferSRV(33, this.scene.getBuffer(SceneBuffer.Geometries));
         setDesc.bindStructuredBufferSRV(34, this.scene.getBuffer(SceneBuffer.Materials));
 
-        setDesc.bindStructuredBufferSRV(20, di.buffer(RtxdiBuffer.LightData));
-        setDesc.bindTypedBufferSRV(21, di.buffer(RtxdiBuffer.NeighborOffsets));
-        setDesc.bindStructuredBufferSRV(22, di.buffer(RtxdiBuffer.GeometryInstanceToLight));
+        setDesc.bindStructuredBufferSRV(20, di.lightData);
+        setDesc.bindTypedBufferSRV(21, di.neighborOffsets);
+        setDesc.bindStructuredBufferSRV(22, di.geometryInstanceToLight);
 
-        setDesc.bindStructuredBufferUAV(0, di.buffer(RtxdiBuffer.LightReservoirs));
+        setDesc.bindStructuredBufferUAV(0, di.lightReservoirs);
         setDesc.bindTextureUAV(1, targets.hdrColor);
         setDesc.bindTextureUAV(2, write.depth);
         setDesc.bindTextureUAV(3, write.normals);
@@ -337,7 +433,7 @@ export class RenderPass {
         setDesc.bindTextureUAV(5, write.diffuseAlbedo);
         setDesc.bindTextureUAV(6, write.specularRough);
 
-        setDesc.bindEntireConstantBuffer(0, di.resamplingConstantBuffer());
+        setDesc.bindEntireConstantBuffer(0, di.resamplingConstants);
         const sampler = this.app.getCommonSampler(CommonSampler.LinearWrap);
         setDesc.bindSampler(0, sampler);
         setDesc.bindSampler(1, sampler);
@@ -362,9 +458,10 @@ export class RenderPass {
     // RtxdiDI.setFrameIndex and PrepareLightsPass.dispatch), then a thread per pixel of width x height.
     render(commandList: CommandList, di: RtxdiDI, view: ViewHandle, prevView: ViewHandle, s: RtxdiMinimalSettings,
         width: int, height: int): void {
-        Rtxdi_WriteResamplingConstants(di.resources, di.context, commandList.handle, view, prevView,
-            s.enableResampling ? 1 : 0, s.unbiasedMode ? 1 : 0, s.numLocalLightSamples, s.numBrdfSamples,
-            s.brdfCutoff, s.numSpatialSamples);
+        // (unbiased: the reused samples' visibility is ray traced)
+        Rtxdi_WriteResamplingConstants(di.context, commandList.handle, di.resamplingConstants, view, prevView, di.lightCount,
+            s.enableResampling, s.unbiasedMode, s.numLocalLightSamples, s.numBrdfSamples, s.brdfCutoff, s.numSpatialSamples,
+            HISTORY_FRAMES, NEIGHBOR_RADIUS, NORMAL_THRESHOLD, DEPTH_THRESHOLD, PERMUTE_TEMPORAL_SAMPLES, VISIBILITY_SHORTCUT);
 
         commandList.beginMarker("Render");
         const pipeline = this.pipeline;
@@ -382,4 +479,49 @@ export class RenderPass {
         this.bindingSet = this.prevBindingSet;
         this.prevBindingSet = bindingSet;
     }
+}
+
+// The bits of a half (IEEE 754 binary16) as a float's: subnormals, infinities and NaNs included.
+function halfToFloatBits(half: int): int {
+    const sign: int = (half & 0x8000) << 16;
+    let exponent: int = (half >> 10) & 0x1f;
+    let mantissa: int = half & 0x3ff;
+    if (exponent == 31) {
+        return sign | 0x7f800000 | (mantissa << 13);
+    }
+    if (exponent == 0) {
+        if (mantissa == 0) {
+            return sign;
+        }
+        // Subnormal: normalized.
+        exponent = 1;
+        while ((mantissa & 0x400) == 0) {
+            mantissa <<= 1;
+            exponent--;
+        }
+        mantissa &= 0x3ff;
+    }
+    return sign | ((exponent + 127 - 15) << 23) | (mantissa << 13);
+}
+
+// Writes an RGBA16_FLOAT texture of width x height pixels to a file, for comparing frames: width and height (int32), then
+// RGBA float32 pixels, little-endian, top row first. It waits for the GPU: call it while no other immediate command list
+// is open. False (after logging why) if it can't.
+export function saveTextureAsFloats(app: App, texture: TextureHandle, width: int, height: int, path: string): boolean {
+    // (two halves an int)
+    const halves: int[] = [];
+    const count: int = width * height * 2;
+    for (let i = 0; i < count; i++) {
+        halves.push(0);
+    }
+    if (app.readTextureLevel(texture, 0, Ref(halves[0]), count * 4) != count * 4) {
+        console.log("Cannot read the texture back");
+        return false;
+    }
+    const file: int[] = [width, height];
+    for (let i = 0; i < count; i++) {
+        file.push(halfToFloatBits(halves[i] & 0xffff));
+        file.push(halfToFloatBits((halves[i] >> 16) & 0xffff));
+    }
+    return Program.writeBinaryFile(path, Ref(file[0]), file.length * 4) != 0;
 }

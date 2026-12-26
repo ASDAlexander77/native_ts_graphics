@@ -174,8 +174,8 @@ D3D12 and Vulkan): the Arcade scene lit only by its emissive triangles, with ReS
 the NVIDIA RTX SDKs License, so (as with RTXPT) nothing of it is copied here: `-DRTXDI_DIR=<checkout>` (with its assets
 pulled) builds the RTXDI runtime library from the checkout (`rtxdi_runtime`), compiles the sample's shaders in place
 (`shaders/rtxdi_minimal.cfg` names them), `examples/rtxdi_minimal/rtxdi.cpp` drives the library, `examples/rtxdi_minimal/rtxdi_minimal.cpp` lays out the
-buffers the sample's shaders read, and `examples/rtxdi_minimal/rtxdi_di.ts` and `examples/rtxdi_minimal/rtxdi_minimal.ts` are the sample's host (the
-light preparation pass, the render pass, the settings window), written in this repository with the sample's values and
+constants the sample's shaders read, and `examples/rtxdi_minimal/rtxdi_di.ts` and `examples/rtxdi_minimal/rtxdi_minimal.ts` are the sample's host (the buffers, the
+light preparation, the render pass, the settings window), written in this repository with the sample's values and
 behaviour. The scene loads from the checkout's `Assets` (linked next to `bin/`) before the first frame, where the
 sample loads it asynchronously behind a splash screen. A build directory takes either `RTXDI_DIR` or `RTXPT_DIR`, not
 both (RTXPT bundles its own RTXDI library). The `default-rtxdi` and `release-rtxdi` presets build into `build-rtxdi`

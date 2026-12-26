@@ -3,7 +3,7 @@ import { Args } from "../../core/args";
 import { TestCheck, isFinite32, unsupported } from "../../core/test_check";
 import { perspProjD3DStyleReverse } from "../../core/matrix";
 import { formatFixed } from "../../core/text_format";
-import { PrepareLightsPass, RenderPass, RtxdiDI, RtxdiMinimalSettings, RtxdiRenderTargets } from "./rtxdi_di";
+import { PrepareLightsPass, RenderPass, RtxdiDI, RtxdiMinimalSettings, RtxdiRenderTargets, saveTextureAsFloats } from "./rtxdi_di";
 import {
     App, BindlessLayoutDesc, Camera, CommandLine, Frame, ImGui, ImGuiFont, ImGuiPass, Program, Scene,
     View
@@ -417,26 +417,25 @@ namespace RtxdiMinimal {
             const prepareLightsPass = this.prepareLightsPass as PrepareLightsPass;
             const renderPass = this.renderPass as RenderPass;
             let created = false;
-            let di = this.di;
-            if (!di) {
-                di = new RtxdiDI(this.app, this.scene, width, height);
-                if (di.isNull()) {
-                    // Logged by the glue; not tried again every frame.
-                    di.dispose();
+            if (!this.di) {
+                const made = new RtxdiDI(this.app, this.scene, width, height);
+                if (made.isNull()) {
+                    // Logged; not tried again every frame.
+                    made.dispose();
                     this.failed = true;
                     this.app.closeWindow();
                     return;
                 }
-                prepareLightsPass.createBindingSet(di);
-                this.di = di;
+                prepareLightsPass.createBindingSet(made);
+                this.di = made;
                 created = true;
             }
-            let targets = this.targets;
-            if (!targets) {
-                targets = new RtxdiRenderTargets(this.app, width, height);
-                this.targets = targets;
+            if (!this.targets) {
+                this.targets = new RtxdiRenderTargets(this.app, width, height);
                 created = true;
             }
+            const di = this.di as RtxdiDI;
+            const targets = this.targets as RtxdiRenderTargets;
             if (created) {
                 renderPass.createBindingSets(Rtxdi_GetTopLevelAS(this.accelStructs as RtxdiSceneAccelStructsHandle),
                     targets, di);
@@ -552,7 +551,7 @@ namespace RtxdiMinimal {
             return "PrepareLights found no lights";
         }
         const check = new TestCheck(app);
-        const lightData = di.buffer(RtxdiBuffer.LightData);
+        const lightData = di.lightData;
         const floats = check.readFloats(lightData, count * LIGHT_INFO_SIZE);
         const ints = readInts(app, lightData, count * LIGHT_INFO_SIZE);
         if (floats.length == 0 || ints.length == 0) {
@@ -619,7 +618,7 @@ namespace RtxdiMinimal {
         // -resizeAt: the back buffer and the render targets have the new size.
         if (renderer.expectsResize) {
             if (renderer.resizeError != "") {
-                return renderer.resizeError;
+                return `${renderer.resizeError}`;
             }
             if (renderer.resizedWidth < 0) {
                 return `the back buffers were not resized (no frame index reached -resizeAt)`;
@@ -728,14 +727,14 @@ namespace RtxdiMinimal {
             if (!renderer.dumpRendered || !targets) {
                 console.log(`Frame index ${args.dumpFrame} was not rendered: nothing dumped`);
                 result = 1;
-            } else if (Rtxdi_SaveTextureRGBA32F(app.handle, targets.hdrColor, args.dumpPath) == 0) {
+            } else if (!saveTextureAsFloats(app, targets.hdrColor, targets.width, targets.height, args.dumpPath)) {
                 result = 1;
             } else {
                 console.log(`Dumped frame index ${args.dumpFrame} (${targets.width} x ${targets.height}) to ${args.dumpPath}`);
             }
         }
         if (renderer.failed) {
-            // Logged by the glue.
+            // Logged.
             result = 1;
         }
         if (args.test) {

@@ -2683,7 +2683,7 @@ static_assert(int(nvrhi::Feature::RayTracingPositionFetch) == 15);
 static_assert(int(nvrhi::VariableShadingRate::e1x1) == 0 && int(nvrhi::VariableShadingRate::e4x4) == 6
     && int(nvrhi::ShadingRateCombiner::Passthrough) == 0 && int(nvrhi::ShadingRateCombiner::Override) == 1
     && int(nvrhi::ShadingRateCombiner::ApplyRelative) == 4);
-static_assert(int(nvrhi::Format::R8_UINT) == 1 && int(nvrhi::Format::RG8_UINT) == 5);
+static_assert(int(nvrhi::Format::R8_UINT) == 1 && int(nvrhi::Format::RG8_UINT) == 5 && int(nvrhi::Format::RG8_SNORM) == 8);
 static_assert(int(nvrhi::Format::BC3_UNORM_SRGB) == 61 && int(nvrhi::Format::BC7_UNORM_SRGB) == 69);
 static_assert(int(nvrhi::Format::RG32_UINT) == 41 && int(nvrhi::Format::RGBA32_UINT) == 47
     && int(nvrhi::Format::BC1_UNORM) == 56 && int(nvrhi::Format::BC3_UNORM) == 60
@@ -4767,6 +4767,20 @@ extern "C"
     DONUT_API void Donut_ReleaseResource(App* app, nvrhi::IResource* resource)
     {
         app->resources.erase(resource);
+    }
+
+    // Typed buffer (Buffer<...>) of byteSize bytes in `format`, filled with Donut_WriteBuffer. Null on failure.
+    DONUT_API nvrhi::IBuffer* Donut_CreateTypedBuffer(App* app, int format, int byteSize, const char* debugName)
+    {
+        auto desc = nvrhi::BufferDesc()
+            .setByteSize(static_cast<uint64_t>(byteSize))
+            .setFormat(static_cast<nvrhi::Format>(format))
+            .setCanHaveTypedViews(true)
+            .setDebugName(debugName)
+            .setInitialState(nvrhi::ResourceStates::ShaderResource)
+            .setKeepInitialState(true);
+        App* a = app;
+        return a->Own(a->device()->createBuffer(desc));
     }
 
     // Typed buffer of elementCount R32_UINT values. writable != 0: a UAV the GPU writes to;
@@ -11655,6 +11669,28 @@ extern "C"
     DONUT_API int Donut_GetMeshInstanceGeometryIndexCount(donut::engine::SceneGraph* sceneGraph, int index, int geometry)
     {
         return static_cast<int>(sceneGraph->GetMeshInstances()[index]->GetMesh()->geometries[geometry]->numIndices);
+    }
+
+    // The emissive color (red, green, blue) and intensity of that geometry's material: 4 floats into dst.
+    DONUT_API void Donut_GetMeshInstanceGeometryEmissive(donut::engine::SceneGraph* sceneGraph, int index, int geometry, float* dst)
+    {
+        const donut::engine::Material& material = *sceneGraph->GetMeshInstances()[index]->GetMesh()->geometries[geometry]->material;
+        dst[0] = material.emissiveColor.x;
+        dst[1] = material.emissiveColor.y;
+        dst[2] = material.emissiveColor.z;
+        dst[3] = material.emissiveIntensity;
+    }
+
+    // The geometry instances (each mesh instance's geometries, one mesh instance after the other), and the first of
+    // the index-th mesh instance's.
+    DONUT_API int Donut_GetSceneGraphGeometryInstanceCount(donut::engine::SceneGraph* sceneGraph)
+    {
+        return static_cast<int>(sceneGraph->GetGeometryInstancesCount());
+    }
+
+    DONUT_API int Donut_GetMeshInstanceFirstGeometryInstance(donut::engine::SceneGraph* sceneGraph, int index)
+    {
+        return sceneGraph->GetMeshInstances()[index]->GetGeometryInstanceIndex();
     }
 
     // --- Views ----------------------------------------------------------------------------------

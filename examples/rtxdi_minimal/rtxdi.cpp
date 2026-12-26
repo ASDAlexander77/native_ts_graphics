@@ -1,8 +1,8 @@
 // C++ glue of the RTXDI examples (NVIDIA's RTXDI, github.com/NVIDIA-RTX/RTXDI), the part that doesn't depend on
 // a sample's shaders: the ReSTIR DI context of RTXDI's runtime library (rtxdi_runtime in CMakeLists.txt,
-// compiled from RTXDI_DIR in place) with its neighbor offsets, the scene's ray tracing acceleration structures
-// and a float dump of a render target. What depends on the Minimal Sample's ShaderParameters.h (its resources,
-// light preparation and constants) is examples/rtxdi_minimal/rtxdi_minimal.cpp's. The values and the behaviour follow the
+// compiled from RTXDI_DIR in place) with its neighbor offsets, and the scene's ray tracing acceleration
+// structures. What depends on the Minimal Sample's ShaderParameters.h (its constants) is
+// examples/rtxdi_minimal/rtxdi_minimal.cpp's; the buffers and the light preparation are rtxdi_di.ts's. The values and the behaviour follow the
 // sample's host; the code is this repository's. Built only with RTXDI_DIR.
 //
 // This software contains source code provided by NVIDIA Corporation.
@@ -17,8 +17,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
-#include <fstream>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -34,12 +32,11 @@
 
 #include "../../core/donut_api.h"
 
-// core/donut_interop.cpp's app, its NVRHI device and its texture readback.
+// core/donut_interop.cpp's app and its NVRHI device.
 struct App;
 extern "C"
 {
     void* Donut_GetNvrhiDevice(App* app);
-    int Donut_ReadTextureLevel(App* app, nvrhi::ITexture* texture, int mipLevel, void* dst, int byteSize);
 }
 
 // A scene's acceleration structures: a BLAS per mesh that has one and the TLAS over their instances.
@@ -52,44 +49,6 @@ struct RtxdiSceneAccelStructs
 
 namespace
 {
-    // A float from the bits of a half (IEEE 754 binary16): subnormals, infinities and NaNs included.
-    float HalfToFloat(uint16_t half)
-    {
-        const uint32_t sign = uint32_t(half & 0x8000u) << 16;
-        uint32_t exponent = (half >> 10) & 0x1fu;
-        uint32_t mantissa = half & 0x3ffu;
-        uint32_t bits;
-        if (exponent == 0)
-        {
-            if (mantissa == 0)
-            {
-                bits = sign;
-            }
-            else
-            {
-                // Subnormal: normalized.
-                exponent = 127 - 15 + 1;
-                while (!(mantissa & 0x400u))
-                {
-                    mantissa <<= 1;
-                    exponent--;
-                }
-                bits = sign | (exponent << 23) | ((mantissa & 0x3ffu) << 13);
-            }
-        }
-        else if (exponent == 31)
-        {
-            bits = sign | 0x7f800000u | (mantissa << 13);
-        }
-        else
-        {
-            bits = sign | ((exponent + 127 - 15) << 23) | (mantissa << 13);
-        }
-        float result;
-        std::memcpy(&result, &bits, sizeof(result));
-        return result;
-    }
-
     // --- Acceleration structures ---------------------------------------------------------------
 
     // The instance mask bit of each kind of content (the shaders' ray masks), by SceneContentFlags.
@@ -206,6 +165,23 @@ extern "C"
         context->SetFrameIndex(uint32_t(frameIndex));
     }
 
+    // How many neighbor offsets the context has (two bytes each), and the light reservoirs of its buffers: how many
+    // in all, and the bytes of one.
+    DONUT_API int Rtxdi_GetNeighborOffsetCount(rtxdi::ReSTIRDIContext* context)
+    {
+        return int(context->GetStaticParameters().NeighborOffsetCount);
+    }
+
+    DONUT_API int Rtxdi_GetLightReservoirCount(rtxdi::ReSTIRDIContext* context)
+    {
+        return int(context->GetReservoirBufferParameters().reservoirArrayPitch * rtxdi::c_NumReSTIRDIReservoirBuffers);
+    }
+
+    DONUT_API int Rtxdi_GetLightReservoirSize()
+    {
+        return int(sizeof(RTXDI_PackedDIReservoir));
+    }
+
     // The context's neighbor offsets (RTXDI's FillNeighborOffsetBuffer: two signed normalized bytes each) written
     // into the buffer on the command list.
     DONUT_API void Rtxdi_InitializeNeighborOffsets(rtxdi::ReSTIRDIContext* context, nvrhi::ICommandList* commandList, nvrhi::IBuffer* buffer)
@@ -303,55 +279,5 @@ extern "C"
     DONUT_API nvrhi::rt::IAccelStruct* Rtxdi_GetTopLevelAS(RtxdiSceneAccelStructs* accelStructs)
     {
         return accelStructs ? accelStructs->topLevel.Get() : nullptr;
-    }
-
-    // The texture as width, height (int32) and width x height RGBA float32 pixels, top row first.
-    DONUT_API int Rtxdi_SaveTextureRGBA32F(App* app, nvrhi::ITexture* texture, const char* path)
-    {
-        if (!app || !texture || !path)
-        {
-            donut::log::error("Rtxdi_SaveTextureRGBA32F: needs an app, a texture and a path");
-            return 0;
-        }
-        const nvrhi::TextureDesc& desc = texture->getDesc();
-        const bool half = desc.format == nvrhi::Format::RGBA16_FLOAT;
-        if (!half && desc.format != nvrhi::Format::RGBA32_FLOAT)
-        {
-            donut::log::error("Rtxdi_SaveTextureRGBA32F: %s is not RGBA16_FLOAT or RGBA32_FLOAT", path);
-            return 0;
-        }
-
-        const size_t pixelCount = size_t(desc.width) * desc.height;
-        const size_t bytesPerPixel = half ? 8 : 16;
-        std::vector<uint8_t> raw(pixelCount * bytesPerPixel);
-        if (Donut_ReadTextureLevel(app, texture, 0, raw.data(), int(raw.size())) != int(raw.size()))
-        {
-            donut::log::error("Rtxdi_SaveTextureRGBA32F: couldn't read the texture back");
-            return 0;
-        }
-
-        std::vector<float> pixels(pixelCount * 4);
-        if (half)
-        {
-            const uint16_t* source = reinterpret_cast<const uint16_t*>(raw.data());
-            for (size_t i = 0; i < pixels.size(); ++i)
-                pixels[i] = HalfToFloat(source[i]);
-        }
-        else
-        {
-            std::memcpy(pixels.data(), raw.data(), raw.size());
-        }
-
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        const int32_t size[2] = { int32_t(desc.width), int32_t(desc.height) };
-        file.write(reinterpret_cast<const char*>(size), sizeof(size));
-        file.write(reinterpret_cast<const char*>(pixels.data()), std::streamsize(pixels.size() * sizeof(float)));
-        file.close();
-        if (!file)
-        {
-            donut::log::error("Rtxdi_SaveTextureRGBA32F: couldn't write %s", path);
-            return 0;
-        }
-        return 1;
     }
 }

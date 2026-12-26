@@ -29,6 +29,7 @@ enum Format {
     R8_UINT = 1,
     R8_UNORM = 3,
     RG8_UINT = 5,
+    RG8_SNORM = 8,
     R16_UINT = 9,
     R16_UNORM = 11,
     R16_FLOAT = 13,
@@ -86,6 +87,8 @@ enum CommonSampler {
 // A pipeline keeps its own reference to its shaders, so they can be released once it exists.
 @nodrops declare function Donut_ReleaseResource(app: AppHandle, resource: ResourceHandle): void;
 
+// Typed buffer (Buffer<...>) of byteSize bytes in `format`, filled with Donut_WriteBuffer. Null on failure.
+@nodrops declare function Donut_CreateTypedBuffer(app: AppHandle, format: Format, byteSize: int, debugName: string): BufferHandle;
 // Typed buffer of elementCount R32_UINT values. writable != 0: a UAV the GPU writes to;
 // otherwise shader-readable only, filled with Donut_WriteBuffer.
 @nodrops declare function Donut_CreateUIntBuffer(app: AppHandle, elementCount: int, writable: int, debugName: string): BufferHandle;
