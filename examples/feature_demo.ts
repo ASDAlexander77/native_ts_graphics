@@ -15,10 +15,10 @@ import {
 namespace FeatureDemoExample {
     // Test mode: the frames rendered once the scene has loaded. The scene loads on a thread, slower
     // under a parallel ctest: the test renders splash screens until then, up to TEST_FRAMES_MAX
-    // frames in all, each waiting TEST_LOADING_WAIT_MS for the thread.
+    // frames in all, each waiting TEST_LOADING_WAIT_MS for the thread: 150 seconds, within ctest's 300.
     const TEST_FRAMES = 120;
-    const TEST_FRAMES_MAX = 20000;
-    const TEST_LOADING_WAIT_MS = 1;
+    const TEST_FRAMES_MAX = 15000;
+    const TEST_LOADING_WAIT_MS = 10;
 
     // -test: checks the last frame: Donut's renderer draws Sponza and its character all over it,
     // about 11% colored, the blue banners about 4%.
@@ -1481,6 +1481,11 @@ namespace FeatureDemoExample {
             game.tickCamera(elapsedSeconds, this.firstPersonCamera);
         }
 
+        // Whether the scene has loaded and been drawn.
+        isReady(): boolean {
+            return this.readyFrames > 0;
+        }
+
         // ApplicationBase::Render: a splash screen until the scene and its textures have loaded.
         onRender(frameHandle: FrameHandle) {
             const frame = new Frame(frameHandle);
@@ -1520,7 +1525,7 @@ namespace FeatureDemoExample {
     class UserInterface {
         private app: App;
         // Owned: main gives it up; its ui is the settings this UI edits.
-        private demo: FeatureDemo;
+        demo: FeatureDemo;
         private imguiPass: ImGuiPass;
         private fontOpenSans: ImGuiFont;
         private fontDroidMono: ImGuiFont;
@@ -1968,7 +1973,7 @@ namespace FeatureDemoExample {
         app.run();
         let result = 0;
         if (args.test) {
-            result = app.finishTest(checkFrame(app));
+            result = app.finishTest(gui.demo.isReady() ? checkFrame(app) : "the scene was still loading");
         }
         app.destroy();
         return result;

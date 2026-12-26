@@ -35,10 +35,10 @@ namespace Rtxpt {
 
     // Test mode: the frames rendered (and accumulated, after the warm-up). The scene loads on a thread, slower under
     // a parallel ctest: the test renders splash screens until then, up to TEST_LOADING_FRAMES_MAX more frames, each
-    // waiting TEST_LOADING_WAIT_MS for the thread (as feature_demo's).
+    // waiting TEST_LOADING_WAIT_MS for the thread (as feature_demo's): 150 seconds at least, within ctest's 300.
     const TEST_FRAMES = 64;
-    const TEST_LOADING_FRAMES_MAX = 20000;
-    const TEST_LOADING_WAIT_MS = 1;
+    const TEST_LOADING_FRAMES_MAX = 15000;
+    const TEST_LOADING_WAIT_MS = 10;
 
     // The start in frames, each step after a splash screen naming it (the sample's progress bars): "Initializing..."
     // while the renderer is made; Donut's asynchronous scene loading (feature_demo's), the scene file loading on a
@@ -1589,7 +1589,7 @@ namespace Rtxpt {
         if (ui.renderer.loadingFailed) {
             result = 1;
         } else if (args.test) {
-            result = app.finishTest(checkFrame(app));
+            result = app.finishTest(ui.renderer.isReady() ? checkFrame(app) : "the scene was still loading");
         }
         ui.renderer.shutdown();
         app.destroy();
