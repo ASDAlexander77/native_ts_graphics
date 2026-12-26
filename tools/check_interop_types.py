@@ -159,7 +159,6 @@ HANDLES = {
     "Fsr": "FsrHandle",
     "Nrd": "NrdHandle",
     "rtxdi::ReSTIRDIContext": "RtxdiDIContextHandle",
-    "RtxdiMinimalResources": "RtxdiResourcesHandle",
     "RtxdiSceneAccelStructs": "RtxdiSceneAccelStructsHandle",
     "OcclusionPredication": "OcclusionPredicationHandle",
     "PredicationBuffer": "PredicationBufferHandle",

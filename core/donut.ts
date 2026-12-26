@@ -77,6 +77,11 @@ export class App {
         Donut_ReleaseResource(this.handle, resource);
     }
 
+    // Typed buffer (Buffer<...>) of byteSize bytes in `format`, filled with Donut_WriteBuffer. Null on failure.
+    createTypedBuffer(format: Format, byteSize: int, debugName: string): BufferHandle {
+        return Donut_CreateTypedBuffer(this.handle, format, byteSize, debugName);
+    }
+
     // Typed buffer of elementCount R32_UINT values. writable != 0: a UAV the GPU writes to;
     // otherwise shader-readable only, filled with Donut_WriteBuffer.
     createUIntBuffer(elementCount: int, writable: int, debugName: string): BufferHandle {
@@ -3630,6 +3635,21 @@ export class SceneGraph {
 
     getMeshInstanceGeometryIndexCount(index: int, geometry: int): int {
         return Donut_GetMeshInstanceGeometryIndexCount(this.handle, index, geometry);
+    }
+
+    // The emissive color (red, green, blue) and intensity of that geometry's material: 4 floats into dst.
+    getMeshInstanceGeometryEmissive(index: int, geometry: int, dst: Ref<f32>): void {
+        Donut_GetMeshInstanceGeometryEmissive(this.handle, index, geometry, dst);
+    }
+
+    // The geometry instances (each mesh instance's geometries, one mesh instance after the other), and the first of the
+    // index-th mesh instance's.
+    getGeometryInstanceCount(): int {
+        return Donut_GetSceneGraphGeometryInstanceCount(this.handle);
+    }
+
+    getMeshInstanceFirstGeometryInstance(index: int): int {
+        return Donut_GetMeshInstanceFirstGeometryInstance(this.handle, index);
     }
 }
 

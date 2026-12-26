@@ -264,6 +264,12 @@ enum LightType {
 // The geometries of the index-th mesh instance's mesh, and how many indices one of them has.
 @nodrops declare function Donut_GetMeshInstanceGeometryCount(sceneGraph: SceneGraphHandle, index: int): int;
 @nodrops declare function Donut_GetMeshInstanceGeometryIndexCount(sceneGraph: SceneGraphHandle, index: int, geometry: int): int;
+// The emissive color (red, green, blue) and intensity of that geometry's material: 4 floats into dst.
+@nodrops declare function Donut_GetMeshInstanceGeometryEmissive(sceneGraph: SceneGraphHandle, index: int, geometry: int, dst: Ref<f32>): void;
+// The geometry instances (each mesh instance's geometries, one mesh instance after the other), and the first of the
+// index-th mesh instance's.
+@nodrops declare function Donut_GetSceneGraphGeometryInstanceCount(sceneGraph: SceneGraphHandle): int;
+@nodrops declare function Donut_GetMeshInstanceFirstGeometryInstance(sceneGraph: SceneGraphHandle, index: int): int;
 
 // Views.
 @nodrops declare function Donut_CreateStereoView(app: AppHandle): ViewHandle;
