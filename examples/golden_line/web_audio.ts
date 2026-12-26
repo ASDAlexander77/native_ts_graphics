@@ -3,11 +3,11 @@
 // delays (in a cycle too), a dynamics compressor, a wave shaper, a convolver, buffer sources, oscillators
 // (with a periodic wave) and constant sources; their audio parameters, with automation events and
 // audio-rate inputs (web_audio_graph.ts, web_audio_param.ts, web_audio_convolver.ts,
-// web_audio_compressor.ts). Realtime (on a thread of its own, played by audio_output.cpp: miniaudio) or
+// web_audio_compressor.ts). Realtime (on a thread of its own, played by core/audio_output.cpp: miniaudio) or
 // offline (rendered on the caller's thread, as an OfflineAudioContext). The caller's calls are queued and
 // taken at the start of the next quantum, as Web Audio's control thread hands them to its rendering
 // thread.
-import { AudioOutput } from "./audio_output";
+import { AudioOutput } from "../../core/audio_output";
 import { AudioGraph, AudioLoad } from "./web_audio_graph";
 import { QUANTUM, silence } from "./web_audio_param";
 

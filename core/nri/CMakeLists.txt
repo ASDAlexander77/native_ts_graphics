@@ -244,8 +244,9 @@ else()
     target_compile_options(nri_interop PRIVATE $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU>>:-Wno-template-body>)
 endif()
 target_link_libraries(nri_interop PRIVATE NRIFramework)
-# miniaudio (one header, public domain or MIT-0): sound (nri_audio.cpp: a playback device, WASAPI on
-# Windows, AAudio or OpenSL ES on Android, loaded at run time, and its synthesized sounds). Its own
+# miniaudio (one header, public domain or MIT-0): sound (../audio_output.cpp: a playback device, WASAPI on
+# Windows, AAudio or OpenSL ES on Android, loaded at run time; its Donut_*AudioOutput* functions exported as
+# donut_interop_shared exports them, for core/sound_synth.ts and golden_line's soundtrack). Its own
 # CMake project isn't used (SOURCE_SUBDIR names no folder of it).
 FetchContent_Declare(miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
@@ -253,12 +254,13 @@ FetchContent_Declare(miniaudio
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR header-only)
 FetchContent_MakeAvailable(miniaudio)
-target_sources(nri_interop PRIVATE nri_audio.cpp)
+target_sources(nri_interop PRIVATE ../audio_output.cpp)
+set_source_files_properties(../audio_output.cpp PROPERTIES COMPILE_DEFINITIONS DONUT_INTEROP_SHARED)
 target_include_directories(nri_interop PRIVATE "${miniaudio_SOURCE_DIR}")
 if (MSVC)
-    set_source_files_properties(nri_audio.cpp PROPERTIES COMPILE_OPTIONS /W0)
+    set_source_files_properties(../audio_output.cpp PROPERTIES COMPILE_OPTIONS /W0)
 else()
-    set_source_files_properties(nri_audio.cpp PROPERTIES COMPILE_OPTIONS -w)
+    set_source_files_properties(../audio_output.cpp PROPERTIES COMPILE_OPTIONS -w)
 endif()
 # OpenXR (nri_openxr.cpp: golden_line_nri_vr's -vr, openxr_nri): Khronos OpenXR-SDK release-1.1.65 (Apache-2.0),
 # its headers for nri_interop and its loader built as a shared library beside it (openxr_loader.dll,

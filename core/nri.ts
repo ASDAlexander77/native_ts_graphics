@@ -61,6 +61,13 @@ export class Nri {
         return Nri_HasShaderPrintf();
     }
 
+    // 1 while the app is in the background (its Android activity stopped, the app's thread waiting for it), from any thread; 0 on
+    // desktop.
+    // (Nri_IsInBackground)
+    static isInBackground(): int {
+        return Nri_IsInBackground();
+    }
+
     // 1 on a phone or tablet (an Android build), else 0: for an example's lighter defaults there.
     // (Nri_IsMobile)
     static isMobile(): int {
@@ -525,32 +532,6 @@ export class NriAsyncComputeLoop {
     // (Nri_StartAsyncComputeLoop)
     start() {
         Nri_StartAsyncComputeLoop(this.handle);
-    }
-}
-
-// An NriAudioHandle.
-@final
-export class NriAudio {
-    constructor(public readonly handle: NriAudioHandle) {
-    }
-
-    // Sound (miniaudio): a playback device on the default output, started, or null if there's none or it
-    // won't start. Nri_PlaySound starts a synthesized sound: 0 splash, 1 fizz, 2 crackle, 3 boom, at
-    // volume (0 .. 1) and pitch (1 its own); dropped when 24 are already starting.
-    // (Nri_CreateAudio)
-    static create(): NriAudio | null {
-        const result = Nri_CreateAudio();
-        return result ? new NriAudio(result) : null;
-    }
-
-    // (Nri_DestroyAudio)
-    destroy() {
-        Nri_DestroyAudio(this.handle);
-    }
-
-    // (Nri_PlaySound)
-    playSound(sound: int, volume: number, pitch: number) {
-        Nri_PlaySound(this.handle, sound, volume, pitch);
     }
 }
 

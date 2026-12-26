@@ -1,7 +1,8 @@
-// The sound's way out for examples/golden_line/web_audio.ts, over miniaudio: a playback device (WASAPI,
-// PulseAudio/ALSA, AAudio, ...) that plays what is written to a queue ahead of it, miniaudio's ring
-// buffer. The device's callback, on a thread of the system's, only copies from the queue.
-// Donut_*AudioOutput* (core/interop/audio_output.d.ts; audio_output.ts wraps them as AudioOutput).
+// The sound's way out for the modules that make it (examples/golden_line/web_audio.ts, core/sound_synth.ts), over
+// miniaudio: a playback device (WASAPI, PulseAudio/ALSA, AAudio, ...) that plays what is written to a queue ahead
+// of it, miniaudio's ring buffer. The device's callback, on a thread of the system's, only copies from the queue.
+// Donut_*AudioOutput* (core/interop/audio_output.d.ts; audio_output.ts wraps them as AudioOutput). Functions of no
+// Donut object: nri_interop exports them too, for the NRI examples.
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -23,7 +24,7 @@
 #include <sys/resource.h>
 #endif
 
-#include "../../core/donut_api.h"
+#include "donut_api.h"
 
 struct AudioOutput
 {
@@ -172,6 +173,13 @@ extern "C"
     DONUT_API void Donut_SuspendAudioOutput(AudioOutput* audioOutput, int suspended)
     {
         audioOutput->suspended.store(suspended != 0);
+    }
+
+    // Stops the device (non-zero: an app in the background, which should cost nothing), what is queued kept, or
+    // starts it again: non-zero if it did.
+    DONUT_API int Donut_StopAudioOutput(AudioOutput* audioOutput, int stopped)
+    {
+        return (stopped ? ma_device_stop(&audioOutput->device) : ma_device_start(&audioOutput->device)) == MA_SUCCESS ? 1 : 0;
     }
 
     // The frames played silent since the first was written because nothing was queued.

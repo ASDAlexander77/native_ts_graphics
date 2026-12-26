@@ -1,6 +1,7 @@
 /// <reference path="../donut_handles.d.ts" />
-// The sound's way out: a playback device and the queue it plays from (examples/golden_line/audio_output.cpp, on
-// miniaudio; the golden_line examples link it, and make the sound in examples/golden_line/web_audio.ts).
+// The sound's way out: a playback device and the queue it plays from (core/audio_output.cpp, on miniaudio),
+// for the sound examples/golden_line/web_audio.ts and core/sound_synth.ts make. nri_interop has it for the NRI
+// examples; golden_line links it.
 
 // Handles of the module's objects (see donut_handles.d.ts).
 @cpp declare class AudioOutputHandle { private readonly __audioOutput: index; }
@@ -16,6 +17,9 @@
 @nodrops declare function Donut_WriteAudioOutput(audioOutput: AudioOutputHandle, frames: Ref<f32>, count: int): void;
 // Plays silence (non-zero), what is queued kept, or goes on.
 @nodrops declare function Donut_SuspendAudioOutput(audioOutput: AudioOutputHandle, suspended: int): void;
+// Stops the device (non-zero: an app in the background, which should cost nothing), what is queued kept, or
+// starts it again: non-zero if it did.
+@nodrops declare function Donut_StopAudioOutput(audioOutput: AudioOutputHandle, stopped: int): int;
 // The frames played silent since the first was written because nothing was queued.
 @nodrops declare function Donut_GetAudioOutputMissedFrames(audioOutput: AudioOutputHandle): number;
 // The calling thread makes the sound: Android's and Linux's priority for it (ignored where not allowed).
