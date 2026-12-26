@@ -6834,9 +6834,9 @@ if (RTXPT_DIR)
 
     # The path tracer is shader model 6.9 on D3D12 (DXR 1.2's hit objects): the Agility SDK runtime.
     if (NVRHI_WITH_DX12)
-        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts core/rtxpt_game.ts examples/rtxpt/rtxpt.cpp core/d3d12_agility_sdk.cpp MEDIA fonts)
+        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts examples/rtxpt/rtxpt_view.ts core/rtxpt_game.ts examples/rtxpt/rtxpt.cpp core/d3d12_agility_sdk.cpp MEDIA fonts)
     else()
-        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts core/rtxpt_game.ts examples/rtxpt/rtxpt.cpp MEDIA fonts)
+        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts examples/rtxpt/rtxpt_view.ts core/rtxpt_game.ts examples/rtxpt/rtxpt.cpp MEDIA fonts)
     endif()
     add_dependencies(rtxpt rtxpt_shaders rtxpt_nrd_shaders rtxpt_dynamic_shaders)
     target_link_libraries(rtxpt PRIVATE rtxpt_core)
