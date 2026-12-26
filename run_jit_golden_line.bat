@@ -4,7 +4,8 @@
 @rem core/input_pass.ts for its declarations.
 @pushd %~dp0
 rem set D=build-release/bin
-set D=build-release-own/bin
+rem set D=build-release-own/bin
+set D=build-release-rtx-own/bin
 @rem nri_interop.dll: the NRI examples' (examples/nri/*.ts).
 "tslang.exe" --shared-libs=%D%/donut_interop_shared.dll --shared-libs=%D%/nri_interop.dll examples/golden_line/golden_line.ts -- -dx12 %*
 @popd
