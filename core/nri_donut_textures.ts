@@ -10,6 +10,7 @@
 /// <reference path="nri/nri_interop.d.ts" />
 import { NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriTexture } from "./nri";
 import { DonutScene } from "./nri_donut_scene";
+import { loadImageWithMipChain } from "./nri_mip_chain";
 
 // Donut's blit (CommonRenderPasses::BlitTexture) of a level into the next: struct BlitConstants
 // { float2 sourceOrigin, sourceSize, targetOrigin, targetSize; float sharpenFactor; }.
@@ -47,7 +48,7 @@ export class DonutSceneTextures {
         for (let i = 0; i < count; i++) {
             const path = scene.textures[i];
             const srgb = scene.textureSrgb[i];
-            const texture = device.loadImageTextureWithMipChain(queue, path, srgb ? 1 : 0);
+            const texture = loadImageWithMipChain(device, queue, path, srgb);
             if (!texture) {
                 console.log(`Cannot load the texture ${path}`);
                 return false;

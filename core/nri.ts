@@ -2028,16 +2028,6 @@ export class NriDevice {
         return result ? new NriTexture(result) : null;
     }
 
-    // An image file (RGB or RGBA, as Nri_LoadImageTexture reads it) in a texture with the mip chain
-    // Donut's TextureCache gives the images it loads (1 + floor(log2(min(width, height))) levels), the
-    // levels below the first zeroed, to be rendered into from the level above (Donut blits each);
-    // RGBA8 (sRGB: 1, RGBA8_SRGB), left in NriTextureState.ShaderResource; null on failure.
-    // (Nri_LoadImageTextureWithMipChain)
-    loadImageTextureWithMipChain(queue: NriQueue, path: string, sRGB: int): NriTexture | null {
-        const result = Nri_LoadImageTextureWithMipChain(this.handle, queue.handle, path, sRGB);
-        return result ? new NriTexture(result) : null;
-    }
-
     // An image file's texture (PNG, JPEG, ... through stb_image): mip 0, RGBA8 (sRGB 1: RGBA8_SRGB, as
     // Donut's sRGB loads), uploaded on the queue (which this waits for), in NriTextureState.ShaderResource;
     // null if it can't be read. Destroyed with Nri_DestroyTexture.
@@ -2259,6 +2249,15 @@ export class NriFile {
     // (Nri_LoadFile)
     static load(path: string): NriFile | null {
         const result = Nri_LoadFile(path);
+        return result ? new NriFile(result) : null;
+    }
+
+    // The texels of an image file (as Nri_LoadImageTexture reads it), RGBA8, its rows packed, as a file of nothing else, for
+    // Nri_CreateTextureFromFileLevels; its width, height and channels (3: opaque) in size (Ref of the first of three ints).
+    // Null (after printing why) if it can't be read.
+    // (Nri_LoadImageTexels)
+    static loadImageTexels(path: string, size: Ref<int>): NriFile | null {
+        const result = Nri_LoadImageTexels(path, size);
         return result ? new NriFile(result) : null;
     }
 }

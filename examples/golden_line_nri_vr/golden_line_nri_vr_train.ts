@@ -12,6 +12,7 @@ import {
     Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc,
     NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriTexture, NriTextureLevels,
 } from "../../core/nri";
+import { loadImageWithMipChain } from "../../core/nri_mip_chain";
 import { DonutBlit } from "../../core/nri_donut_blit";
 import { World, TerrainMesh } from "../golden_line/golden_line_world";
 import {
@@ -134,7 +135,7 @@ export class NriTrain {
         this.textures.push(contact);
         const mediaViews: NriDescriptor[] = [];
         for (const name of TRAIN_MEDIA) {
-            const texture = device.loadImageTextureWithMipChain(queue, mediaDir + name, 1);
+            const texture = loadImageWithMipChain(device, queue, mediaDir + name, true);
             if (!texture) {
                 console.log(`Cannot load ${mediaDir}${name}`);
                 return false;

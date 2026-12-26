@@ -15,14 +15,6 @@ enum AccelStructBuildFlags {
     // Feature.RayTracingPositionFetch).
     AllowDataAccess = 0x40
 }
-// The usage counts of an opacity micromap array by a geometry's triangles
-// (Donut_SetTriangleBlasGeometryOpacityMicromap) from the file's data: indexCount OMM indices
-// (indexFormat R16_UINT or R32_UINT) at indexOffset, indexing descCount per-OMM descs at descOffset
-// (as Donut_CreateOpacityMicromap takes them). Writes up to maxEntries entries of three ints (count,
-// subdivision level, format) into dst (Ref of a `let` int array); returns how many there are.
-@nodrops declare function Donut_CountOpacityMicromapUsage(binaryFile: BinaryFileHandle, indexOffset: int, indexCount: int, indexFormat: Format,
-    descOffset: int, descCount: int, dst: Ref<int>, maxEntries: int): int;
-
 // A buffer of maxInstances top-level instances, 64 bytes each (D3D12_RAYTRACING_INSTANCE_DESC,
 // VkAccelerationStructureInstanceKHR: a row-major 3x4 transform, instance ID | mask << 24, hit group
 // offset | flags << 24, the BLAS's device address), that shaders write (a RWByteAddressBuffer,
@@ -81,7 +73,7 @@ enum AccelStructBuildFlags {
 // values at ommIndexOffset of ommIndexBuffer (an acceleration structure input buffer; negative
 // ones the special fully transparent / opaque indices); usageCounts (Ref of a `let` int array)
 // holds numUsageCounts entries of three ints, how many triangles use OMMs of a subdivision level
-// and format (Donut_CountOpacityMicromapUsage; Vulkan's builds need them). The BLAS keeps the array.
+// and format (Vulkan's builds need them; examples/opacity_micromaps counts them). The BLAS keeps the array.
 @nodrops declare function Donut_SetTriangleBlasGeometryOpacityMicromap(triangleBlas: TriangleBlasHandle, geometryIndex: int, opacityMicromap: OpacityMicromapHandle,
     ommIndexBuffer: BufferHandle, ommIndexOffset: int, ommIndexFormat: Format, usageCounts: Ref<int>, numUsageCounts: int): void;
 // An opacity micromap array (requires Feature.RayTracingOpacityMicromap), built into an open

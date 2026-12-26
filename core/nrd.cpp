@@ -136,11 +136,6 @@ struct Nrd
     nrd::CommonSettings common;
     nrd::SigmaSettings sigma;
     nrd::ReblurSettings reblur;
-    // the previous frame's view (Donut's row-vector matrices) and jitter, for NRD's "previous" settings
-    float worldToViewPrev[16] = {};
-    float viewToClipPrev[16] = {};
-    float jitterPrev[2] = {};
-    bool hasPrevious = false;
     // IN_MV's z: the view Z's change (previous minus current) scaled by this (2.5D motion), 0 for 2D motion
     float motionViewZ = 0.0f;
 
@@ -335,29 +330,27 @@ extern "C"
     DONUT_API int Donut_ResizeNrd(Nrd* n, int width, int height)
     {
         n->device->waitForIdle();
-        n->hasPrevious = false;
         return createNrdTextures(*n, uint32_t(width), uint32_t(height)) ? 1 : 0;
     }
 
     // The frame's view: worldToView and viewToClip (Donut's row-vector matrices, 16 floats; the projection without
-    // the jitter), the jitter (render pixels) the scene was drawn with, the render size, the frame's index (one more every
-    // frame), reset (no history), the distance past which nothing is denoised and the scene's milliseconds since the
-    // last frame (NRD weighs the motion by them; 0: the wall clock's). The previous frame's are kept here. The motion
-    // NRD reads (IN_MV) is in render pixels, previous minus current.
-    DONUT_API void Donut_SetNrdCommon(Nrd* n, float* worldToView, float* viewToClip, double jitterX, double jitterY,
+    // the jitter) and the jitter (x, y in render pixels) the scene was drawn with, this frame's and the previous one's, the
+    // render size, the frame's index (one more every frame), reset (no history), the distance past which nothing is
+    // denoised and the scene's milliseconds since the last frame (NRD weighs the motion by them; 0: the wall clock's). The
+    // caller keeps the previous frame's (core/nrd_view.ts). The motion NRD reads (IN_MV) is in render pixels, previous
+    // minus current.
+    DONUT_API void Donut_SetNrdCommon(Nrd* n, const float* worldToView, const float* viewToClip, const float* jitter,
+        const float* worldToViewPrev, const float* viewToClipPrev, const float* jitterPrev,
         int width, int height, int frameIndex, int reset, double denoisingRange, double frameMilliseconds)
     {
         nrd::CommonSettings& c = n->common;
         // (NRD's matrices are column-major with column vectors, which is Donut's row-major with row vectors)
-        const bool previous = n->hasPrevious && !reset;
         memcpy(c.worldToViewMatrix, worldToView, sizeof(float) * 16);
         memcpy(c.viewToClipMatrix, viewToClip, sizeof(float) * 16);
-        memcpy(c.worldToViewMatrixPrev, previous ? n->worldToViewPrev : worldToView, sizeof(float) * 16);
-        memcpy(c.viewToClipMatrixPrev, previous ? n->viewToClipPrev : viewToClip, sizeof(float) * 16);
-        c.cameraJitter[0] = float(jitterX);
-        c.cameraJitter[1] = float(jitterY);
-        c.cameraJitterPrev[0] = previous ? n->jitterPrev[0] : float(jitterX);
-        c.cameraJitterPrev[1] = previous ? n->jitterPrev[1] : float(jitterY);
+        memcpy(c.worldToViewMatrixPrev, worldToViewPrev, sizeof(float) * 16);
+        memcpy(c.viewToClipMatrixPrev, viewToClipPrev, sizeof(float) * 16);
+        memcpy(c.cameraJitter, jitter, sizeof(float) * 2);
+        memcpy(c.cameraJitterPrev, jitterPrev, sizeof(float) * 2);
         c.motionVectorScale[0] = 1.0f / float(width);
         c.motionVectorScale[1] = 1.0f / float(height);
         c.motionVectorScale[2] = n->motionViewZ;
@@ -372,11 +365,6 @@ extern "C"
         c.isMotionVectorInWorldSpace = false;
         c.isHistoryConfidenceAvailable = false;
         c.isDisocclusionThresholdMixAvailable = false;
-        memcpy(n->worldToViewPrev, worldToView, sizeof(float) * 16);
-        memcpy(n->viewToClipPrev, viewToClip, sizeof(float) * 16);
-        n->jitterPrev[0] = float(jitterX);
-        n->jitterPrev[1] = float(jitterY);
-        n->hasPrevious = true;
     }
 
     // SIGMA's light: the direction to the sun (world).
@@ -412,17 +400,6 @@ extern "C"
     DONUT_API void Donut_SetNrdMotionViewZ(Nrd* n, int on)
     {
         n->motionViewZ = on ? 1.0f : 0.0f;
-    }
-
-    // The world's origin moved by (x, y, z) since the last Donut_SetNrdCommon (a floating origin's step): the previous
-    // view is put in the new coordinates (a point's new coordinates are its old ones minus the step), so the history
-    // carries on.
-    DONUT_API void Donut_ShiftNrdOrigin(Nrd* n, double x, double y, double z)
-    {
-        // (row vectors: [p + step, 1] M = [p, 1] M + step's rows 0..2 into row 3)
-        float* m = n->worldToViewPrev;
-        for (int j = 0; j < 4; ++j)
-            m[12 + j] += float(x) * m[j] + float(y) * m[4 + j] + float(z) * m[8 + j];
     }
 
     // The texture of one of NRD's slots (an nrd::ResourceType: IN_MV, IN_NORMAL_ROUGHNESS, IN_VIEWZ, IN_PENUMBRA,
@@ -525,10 +502,11 @@ extern "C"
     DONUT_API void Donut_DestroyNrd(Nrd* n) {}
     DONUT_API const char* Donut_GetNrdVersion(Nrd* n) { return ""; }
     DONUT_API int Donut_ResizeNrd(Nrd* n, int width, int height) { return 0; }
-    DONUT_API void Donut_SetNrdCommon(Nrd* n, float* worldToView, float* viewToClip, double jitterX, double jitterY, int width, int height, int frameIndex, int reset, double denoisingRange, double frameMilliseconds) {}
+    DONUT_API void Donut_SetNrdCommon(Nrd* n, const float* worldToView, const float* viewToClip, const float* jitter,
+        const float* worldToViewPrev, const float* viewToClipPrev, const float* jitterPrev,
+        int width, int height, int frameIndex, int reset, double denoisingRange, double frameMilliseconds) {}
     DONUT_API void Donut_SetNrdSigma(Nrd* n, double lightX, double lightY, double lightZ) {}
     DONUT_API void Donut_SetNrdReblur(Nrd* n, double hitA, double hitB, double hitC) {}
-    DONUT_API void Donut_ShiftNrdOrigin(Nrd* n, double x, double y, double z) {}
     DONUT_API void Donut_SetNrdMotionViewZ(Nrd* n, int on) {}
     DONUT_API void Donut_SetNrdReblurBudget(Nrd* n, int maxFrames, int prepass) {}
     DONUT_API void Donut_SetNrdResource(Nrd* n, int resourceType, nvrhi::ITexture* texture) {}

@@ -5255,12 +5255,10 @@ extern "C"
         return texture;
     }
 
-    // An image file (as Nri_LoadImageTexture reads it, RGB or RGBA) in a texture with the mip chain
-    // Donut's TextureCache gives the images it loads (1 + floor(log2(min(width, height))) levels:
-    // GetMipLevelsNum), the levels below the first zeroed, to be rendered into from the level above
-    // (Donut blits each: Nri_CreateColorAttachmentMipView, Nri_CreateTextureMipView); RGBA8 (sRGB: 1,
-    // RGBA8_SRGB), left in NriTextureState.ShaderResource. Null (after printing why) on failure.
-    NRI_INTEROP_API nri::Texture* Nri_LoadImageTextureWithMipChain(nri::Device* device, nri::Queue* queue, const char* path, int sRGB)
+    // The texels of an image file (as Nri_LoadImageTexture reads it), RGBA8, its rows packed, as a file of nothing else
+    // (Nri_CreateTextureFromFileLevels); its width, height and channels (3: opaque) in size, three ints. Null (after
+    // printing why) if it can't be read.
+    NRI_INTEROP_API std::vector<uint8_t>* Nri_LoadImageTexels(const char* path, int* size)
     {
         std::vector<uint8_t> data;
         if (!ReadFile(LibraryDirectory() + path, data))
@@ -5268,48 +5266,17 @@ extern "C"
             printf("ERROR: cannot read %s\n", path);
             return nullptr;
         }
-        // Donut keeps one- and two-channel images as R8 and RG8 textures: not these.
-        int width = 0, height = 0, channels = 0;
-        if (!stbi_info_from_memory(data.data(), (int)data.size(), &width, &height, &channels) || channels < 3)
-        {
-            printf("ERROR: %s isn't an RGB or RGBA image\n", path);
-            return nullptr;
-        }
         utils::Texture image;
-        if (!utils::LoadTextureFromMemory(path, data.data(), (int)data.size(), image, false))
-            return nullptr;
-        const uint32_t mipNum = (uint32_t)(logf((float)std::min(width, height)) / logf(2.0f)) + 1;
-
-        nri::Format format = sRGB ? nri::Format::RGBA8_SRGB : nri::Format::RGBA8_UNORM;
-        nri::TextureDesc desc = ShaderResourceTextureDesc(width, height, (int)format);
-        desc.usage = nri::TextureUsageBits::SHADER_RESOURCE | nri::TextureUsageBits::COLOR_ATTACHMENT;
-        desc.mipNum = (nri::Dim_t)mipNum;
-        nri::Texture* texture = nullptr;
-        if (NRI.CreateCommittedTexture(*device, nri::MemoryLocation::DEVICE, 0.0f, desc, texture) != nri::Result::SUCCESS)
-            return nullptr;
-
-        // The first level from the file; the others zeros (which also initializes them, as D3D12
-        // wants of render targets before they're read).
-        std::vector<uint8_t> zeros((size_t)width * height * 4, 0);
-        std::vector<nri::TextureSubresourceUploadDesc> subresources(mipNum);
-        image.GetSubresource(subresources[0], 0);
-        for (uint32_t mip = 1; mip < mipNum; mip++)
+        if (!stbi_info_from_memory(data.data(), (int)data.size(), &size[0], &size[1], &size[2])
+            || !utils::LoadTextureFromMemory(path, data.data(), (int)data.size(), image, false))
         {
-            const uint32_t mipRowPitch = std::max((uint32_t)width >> mip, 1u) * 4;
-            const uint32_t mipSlicePitch = mipRowPitch * std::max((uint32_t)height >> mip, 1u);
-            subresources[mip] = { zeros.data(), 1, mipRowPitch, mipSlicePitch };
-        }
-        nri::TextureUploadDesc upload = {};
-        upload.subresources = subresources.data();
-        upload.texture = texture;
-        upload.after = TextureState(5);
-        upload.planes = nri::PlaneBits::ALL;
-        if (NRI.UploadData(*queue, &upload, 1, nullptr, 0) != nri::Result::SUCCESS)
-        {
-            NRI.DestroyTexture(texture);
+            printf("ERROR: %s isn't an image\n", path);
             return nullptr;
         }
-        return texture;
+        nri::TextureSubresourceUploadDesc texels = {};
+        image.GetSubresource(texels, 0);
+        const auto* bytes = (const uint8_t*)texels.slices;
+        return new std::vector<uint8_t>(bytes, bytes + texels.slicePitch);
     }
 
     // A texture of layerNum layers of mipNum mips each from the file: layer by layer, each with its mips,
