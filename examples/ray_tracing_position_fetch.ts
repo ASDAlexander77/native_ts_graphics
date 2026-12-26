@@ -1,10 +1,11 @@
+import { loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
 import { identity, multiply, rotate, inverseRigid, radians } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, ImGui, Program, RawMemory,
-    SceneAccelStructs, ShaderTable, TriangleBlas
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, ImGui, Program,
+    RawMemory, SceneAccelStructs, ShaderTable, TriangleBlas
 } from "../core/donut";
 
 namespace RayTracingPositionFetch {
@@ -34,7 +35,7 @@ namespace RayTracingPositionFetch {
     // VULKAN_SAMPLES_ASSETS_DIR in CMakeLists.txt): the Pica Pica robot, its meshes' positions only.
     const SCENE_PATH = "media/ray_tracing_position_fetch/pica_pica_robot/scene.gltf";
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
 
@@ -307,8 +308,8 @@ namespace RayTracingPositionFetch {
         // in one BLAS, its vertex positions readable by hit shaders. Recorded into an open command
         // list.
         createBottomLevelAccelerationStructure(commandList: CommandList) {
-            const scene = this.app.loadGltfModel(SCENE_PATH);
-            if (scene.isNull()) {
+            const scene = loadGltfModel(SCENE_PATH);
+            if (!scene) {
                 return false;
             }
             const primitiveCount = scene.getPrimitiveCount();
@@ -319,16 +320,8 @@ namespace RayTracingPositionFetch {
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                scene.copyVertices(p, Ref(primitiveVertices[0]));
-                scene.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = scene.makeVertices(p);
+                const primitiveIndices = scene.copyIndices(p);
                 firstVertex.push(vertices.length / VERTEX_FLOATS);
                 firstIndex.push(indices.length);
                 for (const primitiveVertex of primitiveVertices) {

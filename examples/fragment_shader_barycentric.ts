@@ -1,9 +1,10 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
 import { multiply, rotation, translation, radians, samplePerspective } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GltfMesh, GraphicsPipelineDesc, ImGui,
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc, ImGui,
     InputLayoutDesc, Program
 } from "../core/donut";
 
@@ -41,7 +42,7 @@ namespace FragmentShaderBarycentric {
     const ENVMAP_PATH = "media/fragment_shader_barycentric/uffizi_rgba16f_cube.dds";
     const CUBE_TEXTURE_PATH = "media/fragment_shader_barycentric/checkerboard_rgba.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct UBO { float4x4 projection, modelview; }, as f32 offsets.
@@ -156,8 +157,8 @@ namespace FragmentShaderBarycentric {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            const skybox = this.app.loadGltfMesh(commandList, SKYBOX_PATH);
-            const mesh = this.app.loadGltfMesh(commandList, OBJECT_PATH);
+            const skybox = GltfMesh.load(this.app, commandList, SKYBOX_PATH);
+            const mesh = GltfMesh.load(this.app, commandList, OBJECT_PATH);
             const envmap = this.app.loadTexture(commandList, ENVMAP_PATH, 0);
             // KTX 1 files have no color space: the framework takes color textures as sRGB.
             const cubeTexture = this.app.loadTexture(commandList, CUBE_TEXTURE_PATH, 1);

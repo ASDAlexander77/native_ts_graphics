@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { inverseRigid, radians, perspective } from "../core/matrix";
 import { LookAtCamera } from "../core/vulkan_samples_camera";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GltfMesh, GraphicsPipelineDesc,
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Frame, GraphicsPipelineDesc,
     InputLayoutDesc, Program
 } from "../core/donut";
 
@@ -37,7 +38,7 @@ namespace DynamicRendering {
     const OBJECT_PATH = "media/hdr/geosphere.gltf";
     const ENVMAP_PATH = "media/hdr/uffizi_rgba16f_cube.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
     const NORMAL_OFFSET = 12;
 
@@ -130,8 +131,8 @@ namespace DynamicRendering {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            this.skybox = this.app.loadGltfMesh(commandList, CUBE_PATH);
-            this.object = this.app.loadGltfMesh(commandList, OBJECT_PATH);
+            this.skybox = GltfMesh.load(this.app, commandList, CUBE_PATH);
+            this.object = GltfMesh.load(this.app, commandList, OBJECT_PATH);
             const envmap = this.app.loadTexture(commandList, ENVMAP_PATH, 0);
             commandList.close();
             this.app.executeCommandList(commandList);

@@ -1,13 +1,14 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radiansF32 } from "../../core/matrix";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace HdrNri {
     // hdr, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut and NVRHI:
-    // the same shaders (hdr.hlsl's), models (read as Donut's loadGltfMesh reads them) and cube map,
+    // the same shaders (hdr.hlsl's), models (read as Donut's example reads them) and cube map,
     // through the NRI calls core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the
     // sample's overlay. This example creates everything it runs, and does the rendering.
 
@@ -23,7 +24,7 @@ namespace HdrNri {
     const OBJECT_NAMES = "Sphere|Teapot|Torusknot";
     const ENVMAP_PATH = "media/hdr/uffizi_rgba16f_cube.dds";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
     const NORMAL_OFFSET = 12;
 
@@ -348,13 +349,13 @@ namespace HdrNri {
             const viewFormat = this.viewFormat;
 
             // The models and the HDR cube map (as is).
-            this.skybox = device.loadGltfMesh(this.queue, SKYBOX_PATH);
+            this.skybox = NriGltfMesh.load(device, this.queue, SKYBOX_PATH);
             let objectsLoaded = true;
             if (!this.skybox) {
                 objectsLoaded = false;
             }
             for (const objectPath of OBJECT_PATHS) {
-                const mesh = device.loadGltfMesh(this.queue, objectPath);
+                const mesh = NriGltfMesh.load(device, this.queue, objectPath);
                 if (!mesh) {
                     objectsLoaded = false;
                 } else {

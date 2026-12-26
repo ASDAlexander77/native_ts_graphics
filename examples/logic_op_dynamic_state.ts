@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { multiply, rotation, translation, radians, samplePerspective } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GltfMesh,
-    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program
 } from "../core/donut";
 
 namespace LogicOpDynamicState {
@@ -35,7 +36,7 @@ namespace LogicOpDynamicState {
     const BACKGROUND_PATH = "media/logic_op_dynamic_state/cube.gltf";
     const ENVMAP_PATH = "media/logic_op_dynamic_state/uffizi_rgba16f_cube.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct UBOCOMM { float4x4 projection, view; } and struct UBOBAS, as f32 offsets.
@@ -203,7 +204,7 @@ namespace LogicOpDynamicState {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            const background = this.app.loadGltfMesh(commandList, BACKGROUND_PATH);
+            const background = GltfMesh.load(this.app, commandList, BACKGROUND_PATH);
             // Load HDR cube map
             const envmap = this.app.loadTexture(commandList, ENVMAP_PATH, 0);
             this.createCube(commandList);

@@ -1,14 +1,15 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, rotation, translation, radians, samplePerspective } from "../../core/matrix";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace FragmentShaderBarycentricNri {
     // fragment_shader_barycentric, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
     // instead of Donut and NVRHI: the same shaders (fragment_shader_barycentric.hlsl's), models (read
-    // as Donut's loadGltfMesh reads them) and textures, through the NRI calls
+    // as Donut's example reads them) and textures, through the NRI calls
     // core/nri/nri_interop.d.ts binds, with NRIFramework's ImGui for the sample's overlay. This
     // example creates everything it runs, and does the rendering.
 
@@ -28,7 +29,7 @@ namespace FragmentShaderBarycentricNri {
     const ENVMAP_PATH = "media/fragment_shader_barycentric/uffizi_rgba16f_cube.dds";
     const CUBE_TEXTURE_PATH = "media/fragment_shader_barycentric/checkerboard_rgba.dds";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // struct UBO { float4x4 projection, modelview; }, as f32 offsets; a queued frame's in a 256-byte
@@ -227,8 +228,8 @@ namespace FragmentShaderBarycentricNri {
 
             // The models and textures: the environment map as is, the checkerboard as sRGB (KTX 1
             // files have no color space: the framework takes color textures as sRGB).
-            this.skybox = device.loadGltfMesh(this.queue, SKYBOX_PATH);
-            this.object = device.loadGltfMesh(this.queue, OBJECT_PATH);
+            this.skybox = NriGltfMesh.load(device, this.queue, SKYBOX_PATH);
+            this.object = NriGltfMesh.load(device, this.queue, OBJECT_PATH);
             const envmap = DdsTexture.load(device, this.queue, ENVMAP_PATH, false);
             const cubeTexture = DdsTexture.load(device, this.queue, CUBE_TEXTURE_PATH, true);
             this.envmap = envmap;

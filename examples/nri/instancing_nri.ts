@@ -1,15 +1,16 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { perspProjReverse, radiansF32 } from "../../core/matrix";
 import { randomFloat } from "../../core/random";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace InstancingNri {
     // instancing, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
     // and NVRHI: the same shaders (instancing.hlsl's, and Donut's blit shaders), models (read as
-    // Donut's loadGltfMesh reads them) and textures, through the NRI calls core/nri/nri_interop.d.ts
+    // Donut's example reads them) and textures, through the NRI calls core/nri/nri_interop.d.ts
     // binds, with NRIFramework's ImGui for the sample's overlay. This example creates everything it
     // runs, and does the rendering.
 
@@ -29,7 +30,7 @@ namespace InstancingNri {
 
     const INSTANCE_COUNT = 8192;
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
     // struct InstanceData { float3 pos; float3 rot; float scale; uint texIndex; }
     const INSTANCE_FLOATS = 8;
@@ -326,8 +327,8 @@ namespace InstancingNri {
 
             // The models and textures, the textures as sRGB (as the sample, vkb, loads KTX 1 color
             // textures); the rock instances.
-            this.rock = device.loadGltfMesh(this.queue, ROCK_PATH);
-            this.planet = device.loadGltfMesh(this.queue, PLANET_PATH);
+            this.rock = NriGltfMesh.load(device, this.queue, ROCK_PATH);
+            this.planet = NriGltfMesh.load(device, this.queue, PLANET_PATH);
             const rockTextures = DdsTexture.load(device, this.queue, ROCK_TEXTURES_PATH, true);
             const planetTexture = DdsTexture.load(device, this.queue, PLANET_TEXTURE_PATH, true);
             this.rockTextures = rockTextures;

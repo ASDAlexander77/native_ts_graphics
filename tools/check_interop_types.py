@@ -135,8 +135,6 @@ HANDLES = {
     "RtxcrNrd": "RtxcrNrdHandle",
     "AudioOutput": "AudioOutputHandle",
     "RtxptRenderer": "RtxptRendererHandle",
-    "GltfModel": "GltfModelHandle",
-    "GltfMesh": "GltfMeshHandle",
     "BinaryFile": "BinaryFileHandle",
     "TranscodedTexture": "TranscodedTextureHandle",
     "FbcTexture": "FbcTextureHandle",

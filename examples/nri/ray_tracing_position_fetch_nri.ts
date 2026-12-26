@@ -1,8 +1,9 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { loadGltfModel } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, multiply, rotate, inverseRigid, radians } from "../../core/matrix";
-import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriShaderTable, NriTexture, NriTopLevelAS } from "../../core/nri";
+import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriShaderTable, NriTexture, NriTopLevelAS } from "../../core/nri";
 
 namespace RayTracingPositionFetchNri {
     // ray_tracing_position_fetch, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework
@@ -23,7 +24,7 @@ namespace RayTracingPositionFetchNri {
     // VULKAN_SAMPLES_ASSETS_DIR in CMakeLists.txt): the Pica Pica robot, its meshes' positions only.
     const SCENE_PATH = "media/ray_tracing_position_fetch/pica_pica_robot/scene.gltf";
 
-    // NriGltfModel.load's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
 
     // The BLAS geometries' transform (a VkTransformMatrixKHR: 3 rows of 4): the robot mirrored in y
@@ -440,7 +441,7 @@ namespace RayTracingPositionFetchNri {
         // space: the scene's node transforms aren't applied), each a geometry with the transform, in
         // one BLAS, its vertex positions readable by hit shaders. False on failure.
         createBottomLevelAccelerationStructure(device: NriDevice): boolean {
-            const scene = NriGltfModel.load(SCENE_PATH);
+            const scene = loadGltfModel(SCENE_PATH);
             if (!scene) {
                 return false;
             }
@@ -449,16 +450,8 @@ namespace RayTracingPositionFetchNri {
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const vertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    vertices.push(0.0);
-                }
-                const indices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    indices.push(0);
-                }
-                scene.copyVertices(p, Ref(vertices[0]));
-                scene.copyIndices(p, Ref(indices[0]));
+                const vertices = scene.makeVertices(p);
+                const indices = scene.copyIndices(p);
                 // The positions, the first 3 of each vertex's floats (the Donut example's BLAS reads
                 // them VERTEX_SIZE bytes apart).
                 const positions: f32[] = [];
@@ -470,7 +463,6 @@ namespace RayTracingPositionFetchNri {
                 desc.addTriangles(Ref(positions[0]), vertexCount, Ref(indices[0]), indexCount);
                 desc.setTransform(Ref(GEOMETRY_TRANSFORM[0]));
             }
-            scene.destroy();
             const blas = device.buildBlasFromDesc(this.queue, desc,
                 NriAccelerationStructureFlags.AllowDataAccess | NriAccelerationStructureFlags.PreferFastTrace);
             desc.destroy();

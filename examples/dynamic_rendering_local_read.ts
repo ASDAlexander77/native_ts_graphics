@@ -1,11 +1,12 @@
+import { loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { identity, radians, perspective } from "../core/matrix";
 import { FirstPersonCamera } from "../core/vulkan_samples_camera";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
-    InputLayoutDesc, Program
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program
 } from "../core/donut";
 
 namespace DynamicRenderingLocalRead {
@@ -44,7 +45,7 @@ namespace DynamicRenderingLocalRead {
     const TRANSPARENT_SCENE_PATH = MEDIA_DIR + "subpass_scene_transparent.gltf";
     const GLASS_TEXTURE_PATH = MEDIA_DIR + "transparent_glass_rgba.dds";
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
     const VERTEX_SIZE = VERTEX_FLOATS * 4;
 
@@ -89,8 +90,8 @@ namespace DynamicRenderingLocalRead {
         }
 
         load(app: App, commandList: CommandList, path: string) {
-            const model = app.loadGltfModel(path);
-            if (model.isNull()) {
+            const model = loadGltfModel(path);
+            if (!model) {
                 return false;
             }
             const primitiveCount = model.getPrimitiveCount();
@@ -102,16 +103,8 @@ namespace DynamicRenderingLocalRead {
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = model.getVertexCount(p);
                 const indexCount = model.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                model.copyVertices(p, Ref(primitiveVertices[0]));
-                model.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = model.makeVertices(p);
+                const primitiveIndices = model.copyIndices(p);
                 baseVertex.push(vertices.length / VERTEX_FLOATS);
                 firstIndex.push(indices.length);
                 for (let v = 0; v < vertexCount * VERTEX_FLOATS; v++) {
@@ -123,18 +116,13 @@ namespace DynamicRenderingLocalRead {
                 meshCount = Math.max(meshCount, model.getPrimitiveMesh(p) + 1);
             }
 
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
-            const color: f32[] = [0.0, 0.0, 0.0, 0.0];
             const nodeCount = model.getNodeCount();
             for (let mesh = 0; mesh < meshCount; mesh++) {
                 for (let node = 0; node < nodeCount; node++) {
                     if (model.getNodeMesh(node) != mesh) {
                         continue;
                     }
-                    model.copyNodeTransform(node, Ref(transform[0]));
+                    const transform = model.getNodeTransform(node);
                     for (let p = 0; p < primitiveCount; p++) {
                         if (model.getPrimitiveMesh(p) != mesh) {
                             continue;
@@ -142,7 +130,7 @@ namespace DynamicRenderingLocalRead {
                         this.firstIndex.push(firstIndex[p]);
                         this.indexCount.push(model.getIndexCount(p));
                         this.baseVertex.push(baseVertex[p]);
-                        model.copyBaseColorFactor(p, Ref(color[0]));
+                        const color = model.getBaseColorFactor(p);
                         for (let i = 0; i < 16; i++) {
                             this.push.push(transform[i]);
                         }
@@ -152,7 +140,6 @@ namespace DynamicRenderingLocalRead {
                     }
                 }
             }
-            app.releaseObject(model.handle);
 
             this.vertexBuffer = app.createStaticVertexBuffer(commandList, Ref(vertices[0]), vertices.length * 4, "Vertices");
             this.indexBuffer = app.createStaticIndexBuffer(commandList, Ref(indices[0]), indices.length * 4, "Indices");

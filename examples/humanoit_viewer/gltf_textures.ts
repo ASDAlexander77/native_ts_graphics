@@ -5,7 +5,8 @@
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-import { GltfFile, GltfTools } from "./gltf_file";
+import { GltfFile } from "../../core/donut";
+import { GltfTools } from "./gltf_file";
 
 // The C library's, in single precision.
 @nodrops declare function powf(x: f32, y: f32): f32;
@@ -42,7 +43,7 @@ function toByte(x: f32): int {
 // An image's texels, none if it can't be decoded.
 function decodeImage(file: GltfFile, image: int, size: int[]): int[] {
     const texels: int[] = [];
-    const decoded = file.decodeImage(image, Ref(size[0]));
+    const decoded = GltfTools.decodeGltfFileImage(image, file.handle, Ref(size[0]));
     const count = size[0] * size[1];
     if (count > 0) {
         texels.length = count;

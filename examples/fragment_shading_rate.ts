@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
 import { identity, multiply, rotate, radians, perspective } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GltfMesh,
-    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program, RawMemory
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program, RawMemory
 } from "../core/donut";
 
 namespace FragmentShadingRate {
@@ -42,7 +43,7 @@ namespace FragmentShadingRate {
     const SKYSPHERE_TEXTURE_PATH = MEDIA_DIR + "skysphere_rgba.dds";
     const SCENE_TEXTURE_PATH = MEDIA_DIR + "metalplate01_rgba.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 8 * 4;
 
     // struct UBOScene { float4x4 projection, modelview, skysphere_modelview; int color_shading_rate; },
@@ -238,8 +239,8 @@ namespace FragmentShadingRate {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            this.skysphereMesh = this.app.loadGltfMesh(commandList, SKYSPHERE_PATH);
-            this.sceneMesh = this.app.loadGltfMesh(commandList, SCENE_PATH);
+            this.skysphereMesh = GltfMesh.load(this.app, commandList, SKYSPHERE_PATH);
+            this.sceneMesh = GltfMesh.load(this.app, commandList, SCENE_PATH);
             // As the framework loads KTX 1 color textures: as sRGB.
             const skysphereTexture = this.app.loadTexture(commandList, SKYSPHERE_TEXTURE_PATH, 1);
             const sceneTexture = this.app.loadTexture(commandList, SCENE_TEXTURE_PATH, 1);

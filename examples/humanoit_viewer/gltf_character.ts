@@ -3,12 +3,12 @@
 // drops and Humanoit's exports need: vertex colors (the brows', lashes' and teeth's pigment), KHR_texture_transform (the
 // fabrics' tiling, each map its own) and KHR_materials_anisotropy (the hair cards' strand direction).
 //
-// gltf_file.ts reads the file (cgltf, stb_image). Imported with `import { GltfCharacter } from "./gltf_character";` and listed
+// core/donut.ts' GltfFile reads the file (cgltf), gltf_file.ts its images (stb_image). Imported with `import { GltfCharacter } from "./gltf_character";` and listed
 // in humanoit_viewer's sources.
 
 /// <reference path="../../core/donut_interop.d.ts" />
 
-import { GltfFile } from "./gltf_file";
+import { GltfFile } from "../../core/donut";
 import { TextureLevels, TextureSource, decodeTexture } from "./gltf_textures";
 import { JsonTree } from "../../core/json_tree";
 import { ExpressionTrack, Expressions } from "./gltf_expressions";
@@ -205,6 +205,11 @@ export class GltfCharacter {
     static load(path: string): Shared<GltfCharacter> | null {
         const file = GltfFile.open(path);
         if (file.isNull()) {
+            return null;
+        }
+        if (!file.isValid()) {
+            console.error(`GltfCharacter: invalid glTF: ${path}`);
+            file.close();
             return null;
         }
         const character = new GltfCharacter(file);

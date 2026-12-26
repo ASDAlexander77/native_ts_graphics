@@ -301,8 +301,8 @@ if (ANDROID)
     # implements): Nri_GetGravity reads the app's current activity from it.
     target_include_directories(nri_interop PRIVATE "${ANDROID_NDK}/sources/android/native_app_glue")
 endif()
-# cgltf, which NRIFramework compiles (and keeps its include directory to itself): Nri_LoadGltfMesh
-# and nri_gltf.cpp read glTF files with it, as core/vulkan_samples_gltf.h does for Donut's interop.
+# cgltf, which NRIFramework compiles (and keeps its include directory to itself): nri_gltf.cpp
+# reads glTF files with it.
 FetchContent_GetProperties(cgltf)
 target_include_directories(nri_interop PRIVATE "${cgltf_SOURCE_DIR}")
 if (WIN32)

@@ -82,8 +82,6 @@ CLASSES = {
     "lightProbeSet": "LightProbeSet",
     "lightProbeCapture": "LightProbeCapture",
     "lightProbeProcessingPass": "LightProbeProcessingPass",
-    "gltfMesh": "GltfMesh",
-    "gltfModel": "GltfModel",
     "triangleBlas": "TriangleBlas",
     "tileMappings": "TileMappings",
     "libraryRtPipeline": "D3D12LibraryRtPipeline",
@@ -124,7 +122,6 @@ MODULES = {
     "RtxcrNrd": ("rtxcr_scene", "core/rtxcr.cpp"),
     "RtxmgDemo": ("rtxmg", "examples/rtxmg_demo/rtxmg.cpp"),
     "RtxptRenderer": ("rtxpt_renderer", "examples/rtxpt/rtxpt.cpp"),
-    "GltfFile": ("gltf_file", "examples/humanoit_viewer/gltf_file.cpp"),
     "GltfTools": ("gltf_file", "examples/humanoit_viewer/gltf_file.cpp"),
     "PagingDevice": ("paging_device", "examples/memory_management/paging_device.cpp"),
     "OmmBaker": ("omm_bake", "examples/opacity_micromaps/omm_bake.cpp"),
@@ -173,7 +170,7 @@ STATIC_ONLY = {
     "DirectXCollision": ("Donut_Collision",),
     "Rotation": ("Donut_QuaternionRotation", "Donut_MatrixRotation"),
     "Images": ("Donut_DecodeWicImage",),
-    "GltfTools": ("Donut_FreeGltfImage", "Donut_FindGltfPath", "Donut_InflateGltfData", "Donut_HasRtxcrHair"),
+    "GltfTools": ("Donut_DecodeGltfFileImage", "Donut_FreeGltfImage", "Donut_FindGltfPath", "Donut_InflateGltfData", "Donut_HasRtxcrHair"),
 }
 
 # Words dropped from a function's name to make its method's name, besides the class name itself

@@ -1,3 +1,4 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
@@ -5,8 +6,8 @@ import { identity, rotate, radians, perspective } from "../core/matrix";
 import { comboItems } from "../core/text_format";
 import { LookAtCamera } from "../core/vulkan_samples_camera";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GltfMesh,
-    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program, RawMemory
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program, RawMemory
 } from "../core/donut";
 
 namespace DynamicPrimitiveClipping {
@@ -36,7 +37,7 @@ namespace DynamicPrimitiveClipping {
         "Half-space in clip space coordinates", "Clip space X", "Clip space Y", "Euclidean distance to center",
         "Manhattan distance to center", "Chebyshev distance to center"];
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // The sample's camera: a look-at camera at (0, 0, -50) turned by (0, 180, 0) degrees, a 60
@@ -139,7 +140,7 @@ namespace DynamicPrimitiveClipping {
             commandList.open();
             let loaded = true;
             for (const modelPath of MODEL_PATHS) {
-                const model = this.app.loadGltfMesh(commandList, modelPath);
+                const model = GltfMesh.load(this.app, commandList, modelPath);
                 loaded = loaded && !model.isNull();
                 this.models.push(model);
             }

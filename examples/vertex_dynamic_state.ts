@@ -1,11 +1,12 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { inverseRigid, radians, perspective } from "../core/matrix";
 import { LookAtCamera } from "../core/vulkan_samples_camera";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GltfMesh,
-    GraphicsPipelineDesc, InputLayoutDesc, Program
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    InputLayoutDesc, Program
 } from "../core/donut";
 
 namespace VertexDynamicState {
@@ -36,7 +37,7 @@ namespace VertexDynamicState {
     const CUBE_PATH = "media/hdr/cube.gltf";
     const ENVMAP_PATH = "media/hdr/uffizi_rgba16f_cube.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
     const NORMAL_OFFSET = 12;
     // The sample's SampleVertex: float3 pos, float3 shaderUnusableData, float3 normal.
@@ -142,8 +143,8 @@ namespace VertexDynamicState {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            this.skybox = this.app.loadGltfMesh(commandList, CUBE_PATH);
-            this.object = this.app.loadGltfMesh(commandList, CUBE_PATH);
+            this.skybox = GltfMesh.load(this.app, commandList, CUBE_PATH);
+            this.object = GltfMesh.load(this.app, commandList, CUBE_PATH);
             const envmap = this.app.loadTexture(commandList, ENVMAP_PATH, 0);
             this.createCube(commandList);
             commandList.close();

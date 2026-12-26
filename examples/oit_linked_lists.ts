@@ -1,11 +1,12 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { multiply, rotation, translation, radians, samplePerspective } from "../core/matrix";
 import { MsvcRandom } from "../core/random";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
-    InputLayoutDesc, Program, RawMemory
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program, RawMemory
 } from "../core/donut";
 
 namespace OitLinkedLists {
@@ -31,7 +32,7 @@ namespace OitLinkedLists {
     const MODEL_PATH = "media/oit_linked_lists/geosphere.gltf";
     const BACKGROUND_PATH = "media/oit_linked_lists/vulkan_logo_full.dds";
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
 
     // The sample's grid of transparent spheres: rows (x) by columns (y) by layers (z), one unit
@@ -230,7 +231,7 @@ namespace OitLinkedLists {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            const mesh = this.app.loadGltfMesh(commandList, MODEL_PATH);
+            const mesh = GltfMesh.load(this.app, commandList, MODEL_PATH);
             const background = this.app.loadTexture(commandList, BACKGROUND_PATH, 1);
             this.fillInstanceData(commandList);
             commandList.close();

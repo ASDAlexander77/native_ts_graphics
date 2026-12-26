@@ -1,11 +1,10 @@
-// The libraries humanoit_viewer reads its characters with (gltf_character.ts makes them of what's here): glTF files through
-// cgltf, their JSON and their accessors' numbers; their images through stb_image, and its zlib for fbx_file.ts.
-// Donut_* functions (core/interop/gltf_file.d.ts; gltf_file.ts wraps them as GltfFile).
+// The libraries humanoit_viewer reads its characters' images with (gltf_character.ts makes them of what's here): stb_image for
+// those of the glTF files Donut_OpenGltfFile opens, and its zlib for fbx_file.ts.
+// Donut_* functions (core/interop/gltf_file.d.ts; gltf_file.ts wraps them as GltfTools).
 
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <memory>
 #include <string>
 
 #ifdef _WIN32
@@ -18,18 +17,10 @@
 #include <dlfcn.h>
 #endif
 
-#include <cgltf.h>
 #include <stb_image.h>
-#include <donut/core/log.h>
 
 #include "../../core/donut_api.h"
-
-struct GltfFile
-{
-    std::filesystem::path folder;
-    std::unique_ptr<cgltf_data, decltype(&cgltf_free)> data{ nullptr, cgltf_free };
-    std::string json;
-};
+#include "../../core/gltf_file.h"
 
 namespace
 {
@@ -50,60 +41,12 @@ namespace
         return std::filesystem::current_path();
 #endif
     }
-
-    GltfFile* Fail(const char* what, const std::filesystem::path& file)
-    {
-        donut::log::error("Donut_OpenGltfFile: %s %s", what, file.string().c_str());
-        return nullptr;
-    }
 }
 
 extern "C"
 {
-    // A .glb or .gltf file with its buffers, its path relative to the executable's directory or absolute. Null (after
-    // logging why) if it can't be read or isn't valid.
-    DONUT_API GltfFile* Donut_OpenGltfFile(const char* path)
-    {
-        std::filesystem::path file = std::filesystem::u8path(path);
-        if (file.is_relative())
-            file = ModuleDirectory() / file;
-        auto opened = std::make_unique<GltfFile>();
-        cgltf_options options{};
-        cgltf_data* data = nullptr;
-        if (cgltf_parse_file(&options, file.string().c_str(), &data) != cgltf_result_success)
-            return Fail("cannot read", file);
-        opened->data.reset(data);
-        if (cgltf_load_buffers(&options, data, file.string().c_str()) != cgltf_result_success)
-            return Fail("cannot read the buffers of", file);
-        if (cgltf_validate(data) != cgltf_result_success)
-            return Fail("invalid glTF:", file);
-        opened->folder = file.parent_path();
-        opened->json.assign(data->json, data->json_size);
-        return opened.release();
-    }
-
-    DONUT_API void Donut_CloseGltfFile(GltfFile* gltfFile)
-    {
-        delete gltfFile;
-    }
-
-    DONUT_API const char* Donut_GetGltfFileJson(GltfFile* gltfFile)
-    {
-        return gltfFile->json.c_str();
-    }
-
-    DONUT_API bool Donut_ReadGltfFileFloats(GltfFile* gltfFile, int accessor, float* dst, int count)
-    {
-        return cgltf_accessor_unpack_floats(&gltfFile->data->accessors[accessor], dst, cgltf_size(count)) == cgltf_size(count);
-    }
-
-    DONUT_API bool Donut_ReadGltfFileIndices(GltfFile* gltfFile, int accessor, int* dst, int count)
-    {
-        return cgltf_accessor_unpack_indices(&gltfFile->data->accessors[accessor], dst, sizeof(int), cgltf_size(count)) == cgltf_size(count);
-    }
-
     // (Any number of threads can at once.)
-    DONUT_API int* Donut_DecodeGltfFileImage(GltfFile* gltfFile, int image, int* size)
+    DONUT_API int* Donut_DecodeGltfFileImage(int image, GltfFile* gltfFile, int* size)
     {
         const cgltf_image& source = gltfFile->data->images[image];
         int channels = 0;

@@ -1,11 +1,10 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { unsupported } from "../core/test_check";
 import { rotate, radians, perspective, translation } from "../core/matrix";
 import { LookAtCamera } from "../core/vulkan_samples_camera";
-import {
-    App, CommandList, Frame, GltfMesh, ImGui, InputLayoutDesc, Program, PushDescriptorPipeline
-} from "../core/donut";
+import { App, CommandList, Frame, ImGui, InputLayoutDesc, Program, PushDescriptorPipeline } from "../core/donut";
 
 namespace PushDescriptors {
     const WINDOW_TITLE = "Donut Example: Push Descriptors";
@@ -19,7 +18,7 @@ namespace PushDescriptors {
         "media/push_descriptors/crate02_color_height_rgba.dds",
     ];
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 uv.
+    // GltfModel's vertices: float3 position, float3 normal, float2 uv.
     const VERTEX_SIZE = 32;
 
     // The set's bindings: the scene's matrices, the cube's, its texture.
@@ -133,7 +132,7 @@ namespace PushDescriptors {
             // load_assets.
             const commandList = this.app.createCommandList();
             commandList.open();
-            this.cube = this.app.loadGltfMesh(commandList, CUBE_PATH);
+            this.cube = GltfMesh.load(this.app, commandList, CUBE_PATH);
             for (let i = 0; i < 2; i++) {
                 this.textures.push(this.app.loadTexture(commandList, TEXTURE_PATHS[i], 1));
             }

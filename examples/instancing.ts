@@ -1,10 +1,11 @@
+import { GltfMesh } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { perspProjReverse, radiansF32 } from "../core/matrix";
 import { randomFloat } from "../core/random";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, CommandList, Frame, GltfMesh,
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, Camera, CommandList, Frame,
     GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program, RawMemory, View
 } from "../core/donut";
 
@@ -41,7 +42,7 @@ namespace Instancing {
 
     const INSTANCE_COUNT = 8192;
 
-    // Donut_LoadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
     // struct InstanceData { float3 pos; float3 rot; float scale; uint texIndex; }
     const INSTANCE_FLOATS = 8;
@@ -156,8 +157,8 @@ namespace Instancing {
 
             const commandList = this.app.createCommandList();
             commandList.open();
-            const rock = this.app.loadGltfMesh(commandList, ROCK_PATH);
-            const planet = this.app.loadGltfMesh(commandList, PLANET_PATH);
+            const rock = GltfMesh.load(this.app, commandList, ROCK_PATH);
+            const planet = GltfMesh.load(this.app, commandList, PLANET_PATH);
             // As the sample (vkb) loads KTX 1 color textures: as sRGB.
             const rockTextures = this.app.loadTexture(commandList, ROCK_TEXTURES_PATH, 1);
             const planetTexture = this.app.loadTexture(commandList, PLANET_TEXTURE_PATH, 1);

@@ -1,14 +1,15 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { multiply, rotation, translation, scale, radians, samplePerspective } from "../../core/matrix";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 import { DdsTexture } from "../../core/nri_dds";
 
 namespace OitDepthPeelingNri {
     // oit_depth_peeling, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
     // Donut and NVRHI: the same shaders (oit_depth_peeling.hlsl's), model (read as Donut's
-    // loadGltfMesh reads it) and background, through the NRI calls core/nri/nri_interop.d.ts binds,
+    // example reads it) and background, through the NRI calls core/nri/nri_interop.d.ts binds,
     // with NRIFramework's ImGui for the sample's overlay. This example creates everything it runs,
     // and does the rendering.
 
@@ -22,7 +23,7 @@ namespace OitDepthPeelingNri {
     const OBJECT_PATH = "media/oit_depth_peeling/torusknot.gltf";
     const BACKGROUND_PATH = "media/oit_depth_peeling/vulkan_logo_full.dds";
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
     const TEXCOORD_OFFSET = 24;
 
@@ -226,7 +227,7 @@ namespace OitDepthPeelingNri {
 
             // The model and the background (KTX 1 files have no color space: the framework takes
             // color textures as sRGB).
-            this.object = device.loadGltfMesh(this.queue, OBJECT_PATH);
+            this.object = NriGltfMesh.load(device, this.queue, OBJECT_PATH);
             const background = DdsTexture.load(device, this.queue, BACKGROUND_PATH, true);
             this.background = background;
             if (!this.object || !background) {

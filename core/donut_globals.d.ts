@@ -105,10 +105,6 @@ declare global {
     var LightProbeCapture: typeof Donut.LightProbeCapture;
     type LightProbeProcessingPass = Donut.LightProbeProcessingPass;
     var LightProbeProcessingPass: typeof Donut.LightProbeProcessingPass;
-    type GltfMesh = Donut.GltfMesh;
-    var GltfMesh: typeof Donut.GltfMesh;
-    type GltfModel = Donut.GltfModel;
-    var GltfModel: typeof Donut.GltfModel;
     type TriangleBlas = Donut.TriangleBlas;
     var TriangleBlas: typeof Donut.TriangleBlas;
     type TileMappings = Donut.TileMappings;
@@ -129,6 +125,8 @@ declare global {
     var PredicationBuffer: typeof Donut.PredicationBuffer;
     type BinaryFile = Donut.BinaryFile;
     var BinaryFile: typeof Donut.BinaryFile;
+    type GltfFile = Donut.GltfFile;
+    var GltfFile: typeof Donut.GltfFile;
     type SharedTexture = Donut.SharedTexture;
     var SharedTexture: typeof Donut.SharedTexture;
     type StagingTexture = Donut.StagingTexture;

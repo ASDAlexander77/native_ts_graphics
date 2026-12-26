@@ -1,3 +1,4 @@
+import { loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
@@ -509,8 +510,8 @@ namespace RayTracingInvocationReorder {
         // The sample's RaytracingScene: every Sponza submesh, its positions scaled to meters and
         // its axes turned (the vase moved too), with its base color texture.
         loadScene(descriptorTableManager: DescriptorTableManager) {
-            const scene = this.app.loadGltfModel(SCENE_PATH);
-            if (scene.isNull()) {
+            const scene = loadGltfModel(SCENE_PATH);
+            if (!scene) {
                 return false;
             }
 
@@ -530,16 +531,8 @@ namespace RayTracingInvocationReorder {
 
                 const vertexCount = scene.getVertexCount(p);
                 const indexCount = scene.getIndexCount(p);
-                const vertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    vertices.push(0.0);
-                }
-                const triangles: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    triangles.push(0);
-                }
-                scene.copyVertices(p, Ref(vertices[0]));
-                scene.copyIndices(p, Ref(triangles[0]));
+                const vertices = scene.makeVertices(p);
+                const triangles = scene.copyIndices(p);
 
                 // pt = vec3(mat4(transform) * vec4(pt, 1)) + translation, with the sample's
                 // column-major transform (0, 0, s, tx | s, 0, 0, 0 | 0, s, 0, tz): (s y + tx, s z, s x + tz),

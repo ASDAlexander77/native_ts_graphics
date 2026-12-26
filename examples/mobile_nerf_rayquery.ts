@@ -1,3 +1,4 @@
+import { loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
@@ -53,7 +54,7 @@ namespace MobileNerfRayQuery {
     // ApiVulkanSample's default_clear_color.
     const CLEAR_COLOR = 0.002;
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const GLTF_VERTEX_FLOATS = 8;
     // The sample's Vertex: float3 position, float2 texture coordinates.
     const VERTEX_FLOATS = 5;
@@ -399,8 +400,8 @@ namespace MobileNerfRayQuery {
             const counts: int[] = [];
             for (const modelName of MODELS) {
                 const path = MEDIA_DIR + modelName + "/shape0.gltf";
-                const scene = this.app.loadGltfModel(path);
-                if (scene.isNull()) {
+                const scene = loadGltfModel(path);
+                if (!scene) {
                     return false;
                 }
                 const firstVertex = vertices.length / VERTEX_FLOATS;
@@ -409,16 +410,8 @@ namespace MobileNerfRayQuery {
                     const vertexStart = vertices.length / VERTEX_FLOATS - firstVertex;
                     const vertexCount = scene.getVertexCount(p);
                     const indexCount = scene.getIndexCount(p);
-                    const gltfVertices: f32[] = [];
-                    for (let i = 0; i < vertexCount * GLTF_VERTEX_FLOATS; i++) {
-                        gltfVertices.push(0.0);
-                    }
-                    const gltfIndices: int[] = [];
-                    for (let i = 0; i < indexCount; i++) {
-                        gltfIndices.push(0);
-                    }
-                    scene.copyVertices(p, Ref(gltfVertices[0]));
-                    scene.copyIndices(p, Ref(gltfIndices[0]));
+                    const gltfVertices = scene.makeVertices(p);
+                    const gltfIndices = scene.copyIndices(p);
                     for (let v = 0; v < vertexCount; v++) {
                         const g = v * GLTF_VERTEX_FLOATS;
                         vertices.push(gltfVertices[g]);
@@ -431,7 +424,6 @@ namespace MobileNerfRayQuery {
                         indices.push(vertexStart + gltfIndices[i]);
                     }
                 }
-                this.app.releaseObject(scene.handle);
                 firstVertices.push(firstVertex);
                 firstIndices.push(firstIndex);
                 counts.push(vertices.length / VERTEX_FLOATS - firstVertex);

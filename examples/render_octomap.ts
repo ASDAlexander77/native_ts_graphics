@@ -1,11 +1,13 @@
+import { loadGltfModel } from "../core/donut_gltf";
+import { GltfModel } from "../core/gltf_model";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck } from "../core/test_check";
 import { multiply, rotation, translation, scale, radians, samplePerspective } from "../core/matrix";
 import { OctomapReader, hsvToRgb, sortDescending } from "../core/octomap_common";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GltfModel,
-    GraphicsPipelineDesc, ImGui, InputLayoutDesc, Program
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, Program
 } from "../core/donut";
 
 namespace RenderOctomap {
@@ -660,8 +662,8 @@ namespace RenderOctomap {
         // transform mirrored in y (the octomap's convention) and its material's color.
         loadGltf() {
             this.gltfLoaded = true;
-            const model = this.app.loadGltfModel(GLTF_PATH);
-            if (model.isNull()) {
+            const model = loadGltfModel(GLTF_PATH);
+            if (!model) {
                 console.log("Cannot load the glTF map: set VULKAN_SAMPLES_ASSETS_DIR when configuring");
                 return;
             }
@@ -673,7 +675,6 @@ namespace RenderOctomap {
             const primitiveIndexCount: int[] = [];
             const primitiveBaseVertex: int[] = [];
             const primitiveColor: f32[] = [];
-            const color: f32[] = [1.0, 1.0, 1.0, 1.0];
             for (let p = 0; p < primitiveCount; p++) {
                 const vertexCount = model.getAttributeCount(p, "POSITION");
                 const indexCount = model.getIndexCount(p);
@@ -687,24 +688,21 @@ namespace RenderOctomap {
                     continue;
                 }
                 const firstVertex = positions.length / 3;
-                for (let i = 0; i < vertexCount * 3; i++) {
-                    positions.push(0.0);
+                for (const value of model.copyAttribute(p, "POSITION")) {
+                    positions.push(value);
                 }
-                for (let i = 0; i < vertexCount * 4; i++) {
-                    colors.push(0.0);
+                for (const value of model.copyAttribute(p, "COLOR_0")) {
+                    colors.push(value);
                 }
-                model.copyAttribute(p, "POSITION", Ref(positions[firstVertex * 3]));
-                model.copyAttribute(p, "COLOR_0", Ref(colors[firstVertex * 4]));
                 const firstIndex = indices.length;
-                for (let i = 0; i < indexCount; i++) {
-                    indices.push(0);
+                for (const index of model.copyIndices(p)) {
+                    indices.push(index);
                 }
-                model.copyIndices(p, Ref(indices[firstIndex]));
                 primitiveFirstIndex.push(firstIndex);
                 primitiveIndexCount.push(indexCount);
                 primitiveBaseVertex.push(firstVertex);
                 // Try to get color from material, otherwise use white
-                model.copyBaseColorFactor(p, Ref(color[0]));
+                const color = model.getBaseColorFactor(p);
                 for (let i = 0; i < 4; i++) {
                     primitiveColor.push(color[i]);
                 }
@@ -714,14 +712,10 @@ namespace RenderOctomap {
             }
 
             const flipY = scale(1.0, -1.0, 1.0);
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
             const nodeCount = model.getNodeCount();
             for (let node = 0; node < nodeCount; node++) {
                 const mesh = model.getNodeMesh(node);
-                model.copyNodeTransform(node, Ref(transform[0]));
+                const transform = model.getNodeTransform(node);
                 const world: number[] = [];
                 for (let i = 0; i < 16; i++) {
                     world.push(transform[i]);
@@ -761,11 +755,7 @@ namespace RenderOctomap {
                 return false;
             }
             const stride = model.getAttributeComponents(0, name);
-            const values: f32[] = [];
-            for (let i = 0; i < count * stride; i++) {
-                values.push(0.0);
-            }
-            model.copyAttribute(0, name, Ref(values[0]));
+            const values = model.copyAttribute(0, name);
             for (let i = 0; i < count; i++) {
                 for (let k = 0; k < components; k++) {
                     this.splatData[(first + i) * SPLAT_FLOATS + offset + k] = values[i * stride + k];
@@ -780,8 +770,8 @@ namespace RenderOctomap {
         loadSplats() {
             this.splatsLoaded = true;
             for (const splatCell of SPLAT_CELLS) {
-                const model = this.app.loadGltfModel(MEDIA + splatCell);
-                if (model.isNull() || model.getPrimitiveCount() == 0) {
+                const model = loadGltfModel(MEDIA + splatCell);
+                if (!model || model.getPrimitiveCount() == 0) {
                     console.log(`Cannot load the splats of ${splatCell}`);
                     continue;
                 }

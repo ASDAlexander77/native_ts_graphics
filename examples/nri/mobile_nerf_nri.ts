@@ -1,13 +1,14 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
+import { NriGltfMesh } from "../../core/nri_gltf";
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, perspective, radians } from "../../core/matrix";
 import { MlpReader, MobileNerfCamera } from "../../core/mobile_nerf_common";
-import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriGltfMesh, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
 
 namespace MobileNerfNri {
     // mobile_nerf, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
-    // and NVRHI: the same shaders (mobile_nerf.hlsl's), NeRF meshes (read as Donut's loadGltfMesh
+    // and NVRHI: the same shaders (mobile_nerf.hlsl's), NeRF meshes (read as Donut's example
     // reads them), feature textures and MLPs, through the NRI calls core/nri/nri_interop.d.ts binds.
     // This example creates everything it runs, and does the rendering.
 
@@ -38,7 +39,7 @@ namespace MobileNerfNri {
     const Z_NEAR = 0.01;
     const Z_FAR = 256.0;
 
-    // NriDevice.loadGltfMesh's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_SIZE = 32;
     const TEXCOORD_OFFSET = 24;
 
@@ -178,7 +179,7 @@ namespace MobileNerfNri {
         }
     }
 
-    // One NeRF: its mesh (NriDevice.loadGltfMesh: like the framework's loader, it ignores the nodes), its
+    // One NeRF: its mesh (NriGltfMesh: like the framework's loader, it ignores the nodes), its
     // feature textures and their views, and its MLP's constant buffer view.
     class NerfModel {
         constructor(public mesh: NriGltfMesh, public feature0: NriTexture, public feature1: NriTexture,
@@ -303,7 +304,7 @@ namespace MobileNerfNri {
             }
             for (let m = 0; m < MODELS.length; m++) {
                 const dir = MEDIA_DIR + MODELS[m] + "/";
-                const mesh = device.loadGltfMesh(this.queue, dir + "shape0.gltf");
+                const mesh = NriGltfMesh.load(device, this.queue, dir + "shape0.gltf");
                 const feature0 = device.loadImageTexture(this.queue, dir + "shape0.pngfeat0.png", 0);
                 const feature1 = device.loadImageTexture(this.queue, dir + "shape0.pngfeat1.png", 0);
                 const loaded = loadMlp(dir + "mlp.json", mlp, m * MLP_VIEW_FLOATS);

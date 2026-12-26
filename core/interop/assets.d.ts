@@ -1,26 +1,20 @@
 /// <reference path="../donut_handles.d.ts" />
-// Files: glTF meshes and models, binary files, JSON, image loading, file listing
+// Files: glTF, binary files, JSON, image loading, file listing
 
-// glTF material alpha modes (Donut_GetGltfModelPrimitiveAlphaMode).
-enum AlphaMode {
-    Opaque = 0,
-    Mask = 1,
-    Blend = 2
-}
-// The first primitive of a glTF file's first mesh (path relative to the executable's directory), as
-// the Vulkan-Samples framework loads it: float3 position, float3 normal and float2 texture
-// coordinates interleaved (32 bytes), R32_UINT indices, the nodes' transforms ignored. Uploaded by
-// an open command list. Null (after logging why) on failure.
-@nodrops declare function Donut_LoadGltfMesh(app: AppHandle, commandList: CommandListHandle, path: string): GltfMeshHandle;
-// Valid as long as the mesh.
-@nodrops declare function Donut_GetGltfMeshVertexBuffer(gltfMesh: GltfMeshHandle): BufferHandle;
-@nodrops declare function Donut_GetGltfMeshIndexBuffer(gltfMesh: GltfMeshHandle): BufferHandle;
-@nodrops declare function Donut_GetGltfMeshIndexCount(gltfMesh: GltfMeshHandle): int;
-// Every primitive of a glTF file's meshes (path relative to the executable's directory), in mesh
-// and primitive order, as the Vulkan-Samples framework's scene loader reads them into submeshes:
-// vertices as Donut_LoadGltfMesh's (in mesh space, the nodes' transforms ignored), int indices,
-// and the base color image's URI ("" if none). Kept on the CPU. Null (after logging why) on failure.
-@nodrops declare function Donut_LoadGltfModel(app: AppHandle, path: string): GltfModelHandle;
+// A .glb or .gltf file with its buffers, read by cgltf, its path relative to the executable's directory or absolute. Null
+// (after logging why) if it can't be read; free it with Donut_CloseGltfFile. (core/donut_gltf.ts makes models and
+// meshes of it.)
+@nodrops declare function Donut_OpenGltfFile(path: string): GltfFileHandle;
+@nodrops declare function Donut_CloseGltfFile(gltfFile: GltfFileHandle): void;
+// Whether it keeps glTF's rules, its accessors within their buffers, as cgltf checks it. (Not every file worth reading does:
+// render_octomap's splats have an accessor, which nothing uses, that runs past its buffer view.)
+@nodrops declare function Donut_IsGltfFileValid(gltfFile: GltfFileHandle): boolean;
+// Its JSON, valid as long as it is.
+@nodrops declare function Donut_GetGltfFileJson(gltfFile: GltfFileHandle): string;
+// count of an accessor's numbers, its components one after the other, as floats (a normalized integer's from 0 or -1 to 1; a
+// sparse accessor's too), or as indices. False if it doesn't have as many.
+@nodrops declare function Donut_ReadGltfFileFloats(gltfFile: GltfFileHandle, accessor: int, dst: Ref<f32>, count: int): boolean;
+@nodrops declare function Donut_ReadGltfFileIndices(gltfFile: GltfFileHandle, accessor: int, dst: Ref<int>, count: int): boolean;
 // A file read whole (path relative to the executable's directory), for TypeScript to parse: its
 // size, and bytes [offset, offset + count) into dst, an int (0..255) each (0 past the end).
 @nodrops declare function Donut_LoadBinaryFile(app: AppHandle, path: string): BinaryFileHandle;
@@ -51,38 +45,6 @@ enum AlphaMode {
 // Writes byteSize bytes of data (Ref of a `let` array element, or a Donut data pointer) to a file
 // (path as given: absolute, or relative to the current directory). 1 on success.
 @nodrops declare function Donut_WriteBinaryFile(path: string, data: Opaque, byteSize: int): int;
-@nodrops declare function Donut_GetGltfModelPrimitiveCount(gltfModel: GltfModelHandle): int;
-@nodrops declare function Donut_GetGltfModelVertexCount(gltfModel: GltfModelHandle, primitive: int): int;
-@nodrops declare function Donut_GetGltfModelIndexCount(gltfModel: GltfModelHandle, primitive: int): int;
-// Into dst: Ref(arr[0]) of a `let` f32 array of 8 x the vertex count / int array of the index count.
-@nodrops declare function Donut_CopyGltfModelVertices(gltfModel: GltfModelHandle, primitive: int, dst: Ref<f32>): void;
-// A primitive's vertex attribute by its name in the file ("COLOR_0",
-// "KHR_gaussian_splatting:ROTATION"...): its elements (0 if none), floats per element, and the
-// floats themselves (normalized integers converted; count * components into dst).
-@nodrops declare function Donut_GetGltfModelAttributeCount(gltfModel: GltfModelHandle, primitive: int, name: string): int;
-@nodrops declare function Donut_GetGltfModelAttributeComponents(gltfModel: GltfModelHandle, primitive: int, name: string): int;
-@nodrops declare function Donut_CopyGltfModelAttribute(gltfModel: GltfModelHandle, primitive: int, name: string, dst: Ref<f32>): void;
-@nodrops declare function Donut_CopyGltfModelIndices(gltfModel: GltfModelHandle, primitive: int, dst: Ref<int>): void;
-@nodrops declare function Donut_GetGltfModelBaseColorImage(gltfModel: GltfModelHandle, primitive: int): string;
-// The name of the primitive's mesh ("" if none).
-// A primitive's material's base color factor (RGBA) into dst (Ref of a `let` f32 array of 4).
-@nodrops declare function Donut_CopyGltfModelBaseColorFactor(gltfModel: GltfModelHandle, primitive: int, dst: Ref<f32>): void;
-@nodrops declare function Donut_GetGltfModelMeshName(gltfModel: GltfModelHandle, primitive: int): string;
-// The index of the primitive's mesh, and its material's alpha mode.
-@nodrops declare function Donut_GetGltfModelPrimitiveMesh(gltfModel: GltfModelHandle, primitive: int): int;
-@nodrops declare function Donut_GetGltfModelPrimitiveAlphaMode(gltfModel: GltfModelHandle, primitive: int): AlphaMode;
-// The nodes that instantiate meshes, in node order: their mesh, and their world transform (16
-// floats, column-major as glm) into dst (Ref of a `let` f32 array element).
-// A primitive's material's texture (0 base color, 1 normal, 2 metallic-roughness) as an index into
-// the file's textures (-1 if none), and its metallic (0) or roughness (1) factor.
-@nodrops declare function Donut_GetGltfModelMaterialTexture(gltfModel: GltfModelHandle, primitive: int, which: int): int;
-@nodrops declare function Donut_GetGltfModelMaterialFactor(gltfModel: GltfModelHandle, primitive: int, which: int): number;
-// The file's textures, and a texture's image URI ("" if none).
-@nodrops declare function Donut_GetGltfModelTextureCount(gltfModel: GltfModelHandle): int;
-@nodrops declare function Donut_GetGltfModelTextureImage(gltfModel: GltfModelHandle, texture: int): string;
-@nodrops declare function Donut_GetGltfModelNodeCount(gltfModel: GltfModelHandle): int;
-@nodrops declare function Donut_GetGltfModelNodeMesh(gltfModel: GltfModelHandle, node: int): int;
-@nodrops declare function Donut_CopyGltfModelNodeTransform(gltfModel: GltfModelHandle, node: int, dst: Ref<f32>): void;
 // An image file (path relative to the executable's directory) decoded with WIC into an RGBA8
 // texture as DirectXTK's CreateWICTextureFromFile loads it: one level, sRGB when the file says so
 // (a PNG's sRGB chunk, a JPEG's EXIF color space). Its upload recorded into an open command list.

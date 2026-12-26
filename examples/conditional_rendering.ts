@@ -1,10 +1,11 @@
+import { loadGltfModel } from "../core/donut_gltf";
 import { InputPass } from "../core/input_pass";
 import { Args } from "../core/args";
 import { TestCheck, unsupported } from "../core/test_check";
 import { multiply, rotation, translation, scale, radians, samplePerspective } from "../core/matrix";
 import {
-    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc, ImGui,
-    InputLayoutDesc, PredicationBuffer, Program
+    App, BindingLayoutDesc, BindingSet, BindingSetDesc, CommandList, Frame, GraphicsPipelineDesc,
+    ImGui, InputLayoutDesc, PredicationBuffer, Program
 } from "../core/donut";
 
 namespace ConditionalRendering {
@@ -36,7 +37,7 @@ namespace ConditionalRendering {
     // in CMakeLists.txt).
     const MODEL_PATH = "media/conditional_rendering/Buggy.gltf";
 
-    // Donut_LoadGltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
+    // GltfModel's vertices: float3 position, float3 normal, float2 texture coordinates.
     const VERTEX_FLOATS = 8;
 
     // struct SceneConstants { float4x4 projection, view; }, as f32 offsets.
@@ -339,8 +340,8 @@ namespace ConditionalRendering {
         // the nodes to draw, in the framework's order (meshes, the nodes instancing each, their
         // primitives).
         loadModel(commandList: CommandList) {
-            const model = this.app.loadGltfModel(MODEL_PATH);
-            if (model.isNull()) {
+            const model = loadGltfModel(MODEL_PATH);
+            if (!model) {
                 return false;
             }
             const primitiveCount = model.getPrimitiveCount();
@@ -352,7 +353,6 @@ namespace ConditionalRendering {
             const primitiveBaseVertex: int[] = [];
             const primitiveColor: f32[] = [];
             const meshFirstPrimitive: int[] = [];
-            const color: f32[] = [0.0, 0.0, 0.0, 0.0];
             for (let p = 0; p < primitiveCount; p++) {
                 const mesh = model.getPrimitiveMesh(p);
                 while (meshFirstPrimitive.length <= mesh) {
@@ -361,16 +361,8 @@ namespace ConditionalRendering {
 
                 const vertexCount = model.getVertexCount(p);
                 const indexCount = model.getIndexCount(p);
-                const primitiveVertices: f32[] = [];
-                for (let i = 0; i < vertexCount * VERTEX_FLOATS; i++) {
-                    primitiveVertices.push(0.0);
-                }
-                const primitiveIndices: int[] = [];
-                for (let i = 0; i < indexCount; i++) {
-                    primitiveIndices.push(0);
-                }
-                model.copyVertices(p, Ref(primitiveVertices[0]));
-                model.copyIndices(p, Ref(primitiveIndices[0]));
+                const primitiveVertices = model.makeVertices(p);
+                const primitiveIndices = model.copyIndices(p);
 
                 primitiveBaseVertex.push(vertices.length / VERTEX_FLOATS);
                 primitiveFirstIndex.push(indices.length);
@@ -383,7 +375,7 @@ namespace ConditionalRendering {
                 }
 
                 // The sample's color: the base color factor, opaque.
-                model.copyBaseColorFactor(p, Ref(color[0]));
+                const color = model.getBaseColorFactor(p);
                 primitiveColor.push(color[0]);
                 primitiveColor.push(color[1]);
                 primitiveColor.push(color[2]);
@@ -393,16 +385,12 @@ namespace ConditionalRendering {
             meshFirstPrimitive.push(primitiveCount);
 
             const nodeCount = model.getNodeCount();
-            const transform: f32[] = [];
-            for (let i = 0; i < 16; i++) {
-                transform.push(0.0);
-            }
             for (let mesh = 0; mesh < meshCount; mesh++) {
                 for (let node = 0; node < nodeCount; node++) {
                     if (model.getNodeMesh(node) != mesh) {
                         continue;
                     }
-                    model.copyNodeTransform(node, Ref(transform[0]));
+                    const transform = model.getNodeTransform(node);
                     for (let p = meshFirstPrimitive[mesh]; p < meshFirstPrimitive[mesh + 1]; p++) {
                         this.names.push(model.getMeshName(p));
                         this.visible.push(true);
