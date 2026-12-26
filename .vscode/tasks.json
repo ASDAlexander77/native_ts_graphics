@@ -33,6 +33,16 @@
             "problemMatcher": ["$msCompile"]
         },
         {
+            // The humanoit_viewer example in build-rtxcr, which the task above doesn't build.
+            "label": "CMake: build humanoit_viewer (rtxcr)",
+            "type": "cmake",
+            "command": "build",
+            "preset": "default-rtxcr",
+            "targets": ["humanoit_viewer"],
+            "group": "build",
+            "problemMatcher": ["$msCompile"]
+        },
+        {
             // The rtxpt example in build-rtxpt (RTXPT_DIR: see CMakePresets.json's default-rtxpt).
             "label": "CMake: build rtxpt",
             "type": "cmake",

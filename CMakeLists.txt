@@ -6261,17 +6261,17 @@ add_tslang_example_test(humanoit_viewer SUFFIX own_head ARGS --scene ${HUMANOIT_
 # Its hair as solid locks, which are wider than the cards they're made from, and as the cards.
 set(HUMANOIT_DRAWN_HAIR ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/drawn_hair.gltf)
 add_tslang_example_test(humanoit_viewer SUFFIX solid_hair ARGS --scene ${HUMANOIT_DRAWN_HAIR} -view anime -face -time 0.5
-    -litMin 38.3 -litMax 39.3)
+    -litMin 39.3 -litMax 40.3)
 add_tslang_example_test(humanoit_viewer SUFFIX hair_cards ARGS --scene ${HUMANOIT_DRAWN_HAIR} -view anime -face -time 0.5
     -hairCards -litMin 36.4 -litMax 37.3)
 # In the realistic look, its hair as fine strands, which let less light through than its cards.
 add_tslang_example_test(humanoit_viewer SUFFIX fine_hair ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
-    -litMin 43.2 -litMax 45.3)
+    -litMin 45.4 -litMax 47.5)
 add_tslang_example_test(humanoit_viewer SUFFIX lit_cards ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
     -hairCards -litMin 52.5 -litMax 54.5)
 # Red hair, by how much of the frame is red, as strands, locks and cards, and with black roots, which leave less of it.
 foreach (look IN ITEMS "fine_red 25.9 27.9" "fine_roots 22.8 24.8 -rootColor 101010 -rootLength 60 -rootBlend 20"
-    "solid_red 23.4 24.2 -view anime" "solid_roots 22.45 23.35 -view anime -rootColor 101010 -rootLength 60 -rootBlend 20"
+    "solid_red 24.8 25.6 -view anime" "solid_roots 23.8 24.7 -view anime -rootColor 101010 -rootLength 60 -rootBlend 20"
     "cards_red 31.5 34 -hairCards")
     string(REPLACE " " ";" look "${look}")
     list(POP_FRONT look name least most)
@@ -6280,8 +6280,8 @@ foreach (look IN ITEMS "fine_red 25.9 27.9" "fine_roots 22.8 24.8 -rootColor 101
 endforeach()
 # Red locks among the export's hair or colored hair, by how much of the frame is red: all of them, and half.
 # The solid locks of this regular hair hang on the last digits of its strands, and which are colored on them: 6.9 or 7.6.
-foreach (look IN ITEMS "accent_all 27 29 -accentShare 1" "accent_half 11.9 13.9 -accentShare 0.5"
-    "accent_solid 6 7.8 -accentShare 0.5 -hairColor 7 -view anime")
+foreach (look IN ITEMS "accent_all 30.1 32.1 -accentShare 1" "accent_half 13.7 15.7 -accentShare 0.5"
+    "accent_solid 7.3 9.1 -accentShare 0.5 -hairColor 7 -view anime")
     string(REPLACE " " ";" look "${look}")
     list(POP_FRONT look name least most)
     add_tslang_example_test(humanoit_viewer SUFFIX ${name} ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
@@ -6289,7 +6289,7 @@ foreach (look IN ITEMS "accent_all 27 29 -accentShare 1" "accent_half 11.9 13.9 
 endforeach()
 # What the editor's "Game hair" and "Game brows and lashes" choices export: its own strands, and a closed shell with solid
 # brows and lashes. By how much is red: the hair, the brows, or the lashes.
-foreach (look IN ITEMS "own_strands strand 7.3 9.3" "own_strands_solid strand 20.6 22.6 -view anime"
+foreach (look IN ITEMS "own_strands strand 7.3 9.3" "own_strands_solid strand 21.9 23.9 -view anime"
     "hair_shell shell 19.3 20.4" "hair_shell_anime shell 8.1 9.1 -view anime"
     "solid_brows shell 0.55 0.8 -hairColor 7 -browColor c01010"
     "solid_lashes shell 0.24 0.37 -hairColor 7 -lashColor c01010")
@@ -6300,12 +6300,12 @@ foreach (look IN ITEMS "own_strands strand 7.3 9.3" "own_strands_solid strand 20
 endforeach()
 # Hair in a breeze, which blows it into view from the side.
 add_tslang_example_test(humanoit_viewer SUFFIX fine_hair_sways ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -yaw 60 -pitch 0
-    -warmUp 1 -breeze 1 -swingMin 60 -swingMax 150 -litMin 32.3 -litMax 35.8)
+    -warmUp 1 -breeze 1 -swingMin 60 -swingMax 230 -litMin 32.3 -litMax 35.8)
 add_tslang_example_test(humanoit_viewer SUFFIX own_strands_sway ARGS
     --scene ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/strand_hair.gltf -face -yaw 60 -pitch 0
-    -warmUp 1 -breeze 1 -swingMin 60 -swingMax 150 -litMin 32 -litMax 35)
+    -warmUp 1 -breeze 1 -swingMin 60 -swingMax 230 -litMin 32 -litMax 35)
 add_tslang_example_test(humanoit_viewer SUFFIX solid_hair_sways ARGS --scene ${HUMANOIT_DRAWN_HAIR} -view anime -face -yaw 60
-    -pitch 0 -warmUp 1 -breeze 1 -swingMin 60 -swingMax 150 -litMin 37.4 -litMax 40.6)
+    -pitch 0 -warmUp 1 -breeze 1 -swingMin 60 -swingMax 230 -litMin 37.4 -litMax 40.6)
 # A head that shakes quickly takes its hair along, which only trails it by some centimetres.
 foreach (look IN ITEMS "fine_hair_follows full" "solid_hair_follows anime")
     string(REPLACE " " ";" look "${look}")
@@ -6314,10 +6314,18 @@ foreach (look IN ITEMS "fine_hair_follows full" "solid_hair_follows anime")
         --scene ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/shaken_hair.gltf
         -swingMin 15 -swingMax 90 -litMin 20 -litMax 60)
 endforeach()
+# From a head that's upside down it hangs down.
+foreach (look IN ITEMS "fine_hair_hangs full" "solid_hair_hangs anime")
+    string(REPLACE " " ";" look "${look}")
+    list(POP_FRONT look name view)
+    add_tslang_example_test(humanoit_viewer SUFFIX ${name} ARGS -face -view ${view} -clip "Upside down" -warmUp 1 -breeze 0
+        --scene ${CMAKE_CURRENT_SOURCE_DIR}/examples/humanoit_viewer/test_data/shaken_hair.gltf
+        -swingMin 500 -swingMax 1000 -litMin 4 -litMax 25)
+endforeach()
 if (HUMANOIT_RTXCR)
     # Lit from behind, where RTXCR's formula lets more light through the hair (30% without it).
     add_tslang_example_test(humanoit_viewer SUFFIX rtxcr_hair ARGS --scene ${HUMANOIT_DRAWN_HAIR} -face -time 0.5
-        -lightAngle 180 -rtxcrHair -litMin 39 -litMax 41.5)
+        -lightAngle 180 -rtxcrHair -litMin 42.5 -litMax 45)
 endif()
 # The idle motion, on a figure of boxes (tools/generate_idle_body.py): its bright arms hang, seen from the side, and stay
 # out to the sides, a third as large from there, without it.

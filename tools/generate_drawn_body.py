@@ -2,7 +2,7 @@
 the names Humanoit gives a character's skin and joints (Character surface, neck_01, head), for the viewer to cut its
 top off and join the drawn head to it, a "jawOpen" expression, and a clip that holds the head turned. And drawn_hair.gltf,
 the test of the hair's solid locks: the same with hair cards as Humanoit exports them (Fitted cards), a fringe and long
-hair behind. shaken_hair.gltf has a clip that shakes its head, too. And two with what the editor's "Game hair" and "Game brows and lashes" choices export: strand_hair.gltf, that
+hair behind. shaken_hair.gltf has clips that shake its head and hold it upside down, too. And two with what the editor's "Game hair" and "Game brows and lashes" choices export: strand_hair.gltf, that
 hair as strands (Hair strands), and shell_hair.gltf, a cap for a closed shell (Hair shell) with solid brows and lashes.
 
     python tools/generate_drawn_body.py
@@ -176,6 +176,10 @@ shaken = [(0.8 * i / 32, turned(60 * math.sin(2 * math.pi * i / 32), 0)) for i i
 gltf["animations"].append({
     "name": "Shaken",
     "samplers": [{"input": accessor([(t,) for t, _ in shaken], "SCALAR", bounds=True), "output": accessor([q for _, q in shaken], "VEC4")}],
+    "channels": [{"sampler": 0, "target": {"node": 2, "path": "rotation"}}]})
+# And one that holds it upside down, for the hair to hang.
+gltf["animations"].append({
+    "name": "Upside down", "samplers": [{"input": times, "output": accessor([turned(0, 180)] * 2, "VEC4")}],
     "channels": [{"sampler": 0, "target": {"node": 2, "path": "rotation"}}]})
 write("shaken_hair.gltf", len(positions))
 
