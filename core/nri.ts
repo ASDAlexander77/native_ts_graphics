@@ -61,6 +61,12 @@ export class Nri {
         return Nri_HasShaderPrintf();
     }
 
+    // 1 if the command line has a -testOutput.
+    // (Nri_HasTestOutput)
+    static hasTestOutput(): int {
+        return Nri_HasTestOutput();
+    }
+
     // 1 while the app is in the background (its Android activity stopped, the app's thread waiting for it), from any thread; 0 on
     // desktop.
     // (Nri_IsInBackground)
@@ -79,6 +85,13 @@ export class Nri {
     // (Nri_SaveIntsToFile)
     static saveIntsToFile(ints: Ref<int>, count: int, path: string): int {
         return Nri_SaveIntsToFile(ints, count, path);
+    }
+
+    // Saves width x height RGBA8 pixels (Ref of an int array element, one int each, red in the low byte) where
+    // -testOutput says, as PNG; 1, or 0 if it can't be written. 1 without -testOutput, saving nothing.
+    // (Nri_SaveTestOutput)
+    static saveTestOutput(pixels: Ref<int>, width: int, height: int): int {
+        return Nri_SaveTestOutput(pixels, width, height);
     }
 
     // Sleeps this thread for ms milliseconds (a loop with nothing to do: an OpenXR session not running yet).
@@ -647,7 +660,8 @@ export class NriBuffer {
     // The pixels of an 8-bit RGBA or BGRA texture, or an R10G10B10A2 one (each channel's top 8 bits, as
     // Donut reads its HDR back buffers), read back into the buffer (rowPitch bytes a row), one int each
     // with red in the low byte (0xAABBGGRR; BGRA swapped), row by row into dst (pixelCount ints; Ref of an
-    // int array element). 0 if the buffer can't be mapped or the format isn't one of those.
+    // int array element). 0 if the buffer can't be mapped or the format isn't one of those. An 8-bit one is saved
+    // where -testOutput says (an R10G10B10A2 one: core/nri_hdr_test_image.ts).
     // (Nri_ReadBufferRGBA8)
     readRGBA8(rowPitch: int, width: int, height: int, format: NriFormat, dst: Ref<int>, pixelCount: int): int {
         return Nri_ReadBufferRGBA8(this.handle, rowPitch, width, height, format, dst, pixelCount);
@@ -671,13 +685,6 @@ export class NriBuffer {
     // (Nri_WriteBufferBytes)
     writeBytes(offset: int, data: Opaque, byteSize: int): int {
         return Nri_WriteBufferBytes(this.handle, offset, data, byteSize);
-    }
-
-    // -testOutput (if given) for an RGBA16_SFLOAT texture read back into the buffer (rowPitch bytes a row),
-    // as Donut saves a float back buffer: clamped to [0, 1], sRGB-encoded. 1, or 0 on failure.
-    // (Nri_WriteTestOutputRGBA16F)
-    writeTestOutputRGBA16F(rowPitch: int, width: int, height: int): int {
-        return Nri_WriteTestOutputRGBA16F(this.handle, rowPitch, width, height);
     }
 }
 
@@ -1726,6 +1733,17 @@ export class NriDevice {
         return result ? new NriPipeline(result) : null;
     }
 
+    // A width x height texture of layerNum layers of mipNum mips each from the file: levels (Ref of an int array
+    // element) has two ints a level, layer by layer, each with its mips: where its texels start (-1: zeros) and how
+    // many bytes apart its rows (of blocks, for a block-compressed format) are. renderTarget 1: rendered into too
+    // (Nri_CreateColorAttachmentMipView). Uploaded on the queue (which this waits for) and left in
+    // NriTextureState.ShaderResource; null on failure, or if a level runs past the file's end.
+    // (Nri_CreateTextureFromFileLevels)
+    createTextureFromFileLevels(queue: NriQueue, file: NriFile, width: int, height: int, mipNum: int, layerNum: int, format: NriFormat, renderTarget: int, levels: Ref<int>): NriTexture | null {
+        const result = Nri_CreateTextureFromFileLevels(this.handle, queue.handle, file.handle, width, height, mipNum, layerNum, format, renderTarget, levels);
+        return result ? new NriTexture(result) : null;
+    }
+
     // A texture of the levels (all set), uploaded on the queue (which this waits for) and left in
     // NriTextureState.ShaderResource, as Donut's createTextureWithLevels and writeTextureLevel make it; null on
     // failure.
@@ -2002,26 +2020,6 @@ export class NriDevice {
     // (Nri_IsFeatureSupported)
     isFeatureSupported(feature: NriFeature): int {
         return Nri_IsFeatureSupported(this.handle, feature);
-    }
-
-    // A DDS file as tools/ktx_to_dds.py writes them (DX10 header; 2D textures, texture arrays, cubemaps), or a
-    // FourCC DXT1 / BC5U / R16F one, with all its layers and mips (sRGB: 1, RGBA8 and BC1/BC7 as sRGB, as Donut's sRGB
-    // loads), R16_UNORM, R16F, RGBA16F, BC1, BC5 and BC7 too,
-    // left in NriTextureState.ShaderResource; null if it can't be read. (Nri_LoadTexture reads one layer.)
-    // (Nri_LoadDdsTexture)
-    loadDdsTexture(queue: NriQueue, path: string, sRGB: int): NriTexture | null {
-        const result = Nri_LoadDdsTexture(this.handle, queue.handle, path, sRGB);
-        return result ? new NriTexture(result) : null;
-    }
-
-    // The first level of an RGBA8 2D DDS file in a texture with the whole mip chain below it (1 +
-    // floor(log2(max(width, height))) levels; sRGB: 1, RGBA8_SRGB), the other levels zeroed, to be
-    // rendered into (Nri_CreateColorAttachmentMipView), left in NriTextureState.ShaderResource; null on
-    // failure. Its levels: Nri_GetTextureMipNum.
-    // (Nri_LoadDdsTextureWithMipChain)
-    loadDdsTextureWithMipChain(queue: NriQueue, path: string, sRGB: int): NriTexture | null {
-        const result = Nri_LoadDdsTextureWithMipChain(this.handle, queue.handle, path, sRGB);
-        return result ? new NriTexture(result) : null;
     }
 
     // The first primitive of a glTF file's first mesh, as Donut's loadGltfMesh reads it (the
@@ -3379,7 +3377,7 @@ export class NriTexture {
         return new NriDescriptor(Nri_CreateTextureCubeArrayView(this.handle, format));
     }
 
-    // A view of a cubemap's six faces and all its mips for shaders to read (TextureCube; Nri_LoadDdsTexture
+    // A view of a cubemap's six faces and all its mips for shaders to read (TextureCube; DdsTexture.load
     // loads cubemaps).
     // (Nri_CreateTextureCubeView)
     createCubeView(format: NriFormat): NriDescriptor {

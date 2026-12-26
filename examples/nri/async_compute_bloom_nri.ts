@@ -3,6 +3,7 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, multiply, reversedPerspective, vulkanStyleProjection, toDonutClip } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
 import { Nri, NriBuffer, NriCommandAllocator, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFence, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace AsyncComputeBloomNri {
     // async_compute_bloom, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
@@ -805,7 +806,7 @@ namespace AsyncComputeBloomNri {
             for (const name of imageNames) {
                 const dot = name.lastIndexOf(".");
                 const path = SCENE_DIR + (dot >= 0 ? name.substring(0, dot) : name) + ".dds";
-                const texture = device.loadDdsTexture(this.queue, path, 1);
+                const texture = DdsTexture.load(device, this.queue, path, true);
                 if (!texture) {
                     return false;
                 }

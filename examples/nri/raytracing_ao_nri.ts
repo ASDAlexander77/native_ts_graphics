@@ -5,6 +5,7 @@ import { SdkMesh } from "../../core/sdk_mesh";
 import { transpose, inverse, cross3, dot3, normalize3, multiplyF32 } from "../../core/matrix";
 import { formatFixed } from "../../core/text_format";
 import { Nri, NriAccelerationStructure, NriBlasDesc, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriImgui, NriImguiFont, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriRandomEngine, NriRayTracingPipelineDesc, NriSample, NriShaderTable, NriTexture, NriTopLevelAS } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace RaytracingAoNri {
     // raytracing_ao, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
@@ -305,7 +306,7 @@ namespace RaytracingAoNri {
             if (name == "") {
                 return new NriDescriptor(placeholder.handle);
             }
-            const texture = device.loadDdsTexture(queue, MEDIA_DIR + name, 0);
+            const texture = DdsTexture.load(device, queue, MEDIA_DIR + name, false);
             if (!texture) {
                 console.log(`Cannot load the material's texture ${name}`);
                 return null;

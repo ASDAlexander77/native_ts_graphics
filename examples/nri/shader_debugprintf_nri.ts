@@ -3,6 +3,7 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { identity, multiply, rotate, radians, perspective } from "../../core/matrix";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace ShaderDebugPrintfNri {
     // shader_debugprintf, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
@@ -282,7 +283,7 @@ namespace ShaderDebugPrintfNri {
 
             // The model and the texture, as sRGB (as the framework loads KTX 1 color textures).
             this.geosphere = device.loadGltfMesh(this.queue, GEOSPHERE_PATH);
-            const texture = device.loadDdsTexture(this.queue, SKYSPHERE_TEXTURE_PATH, 1);
+            const texture = DdsTexture.load(device, this.queue, SKYSPHERE_TEXTURE_PATH, true);
             this.texture = texture;
             if (!this.geosphere || !texture) {
                 console.log("Cannot load the model and texture: set VULKAN_SAMPLES_ASSETS_DIR when configuring");

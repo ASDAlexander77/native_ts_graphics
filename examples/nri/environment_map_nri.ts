@@ -6,6 +6,7 @@ import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
 import { DonutScene } from "../../core/nri_donut_scene";
 import { DonutSceneTextures } from "../../core/nri_donut_textures";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 import { DEPTH_PASS_SIZE, FORWARD_LIGHT_SIZE, PLANAR_VIEW_SIZE, SHADOW_SIZE, SKY_SIZE, TONE_MAPPING_SIZE, fillExposureConstants,
     fillForwardSunLightConstants, fillHistogramConstants, fillPlanarViewConstants, fillSkyConstants, fillToneMappingConstants,
     setupPlanarShadowMap } from "../../core/nri_donut_constants";
@@ -397,7 +398,7 @@ namespace EnvironmentMapNri {
                 }
             }
 
-            const environmentMap = device.loadDdsTexture(this.queue, ENVIRONMENT_MAP, 0);
+            const environmentMap = DdsTexture.load(device, this.queue, ENVIRONMENT_MAP, false);
             this.environmentMap = environmentMap;
             if (!environmentMap) {
                 console.log(`Cannot load the environment map ${ENVIRONMENT_MAP}`);

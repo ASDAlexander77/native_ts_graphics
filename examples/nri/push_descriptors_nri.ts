@@ -4,6 +4,7 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { rotate, radians, perspective, translation } from "../../core/matrix";
 import { LookAtCamera } from "../../core/vulkan_samples_camera";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfMesh, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace PushDescriptorsNri {
     // push_descriptors, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
@@ -232,7 +233,7 @@ namespace PushDescriptorsNri {
             // filtering.
             this.cube = device.loadGltfMesh(this.queue, CUBE_PATH);
             for (let i = 0; i < 2; i++) {
-                const texture = device.loadDdsTexture(this.queue, TEXTURE_PATHS[i], 1);
+                const texture = DdsTexture.load(device, this.queue, TEXTURE_PATHS[i], true);
                 if (texture) {
                     const view = texture.createView(NriFormat.RGBA8_SRGB);
                     this.cubeTextures.push(new CubeTexture(texture, view, null));

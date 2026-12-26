@@ -3,6 +3,7 @@ import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { formatFixed } from "../../core/text_format";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriImguiFont, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { saveHdrTestImage } from "../../core/nri_hdr_test_image";
 
 namespace SimpleHdrNri {
     // simple_hdr, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
@@ -953,6 +954,7 @@ namespace SimpleHdrNri {
                 Ref(pixels[0]), pixels.length) == 0) {
                 return [];
             }
+            saveHdrTestImage(readbackBuffer, this.rowPitch, this.width, this.height, this.swapChainFormat);
             return pixels;
         }
 

@@ -4,6 +4,8 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { SdkMesh } from "../../core/sdk_mesh";
 import { rotationY, transpose, inverse, cross3, dot3, multiplyF32 } from "../../core/matrix";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriFile, NriImgui, NriImguiFont, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
+import { saveHdrTestImage } from "../../core/nri_hdr_test_image";
 
 namespace SimplePbrNri {
     // simple_pbr, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
@@ -278,9 +280,9 @@ namespace SimplePbrNri {
 
             // DDS files: the albedo (BC1) as sRGB, as Donut's loadTexture(..., sRGB) loads it; the
             // normals (BC5) and RMA (BC7) as they are; all their mips.
-            const albedo = device.loadDdsTexture(queue, MEDIA_DIR + name + "_BaseColor.dds", 1);
-            const normal = device.loadDdsTexture(queue, MEDIA_DIR + name + "_Normal.dds", 0);
-            const rma = device.loadDdsTexture(queue, MEDIA_DIR + name + "_RMA.dds", 0);
+            const albedo = DdsTexture.load(device, queue, MEDIA_DIR + name + "_BaseColor.dds", true);
+            const normal = DdsTexture.load(device, queue, MEDIA_DIR + name + "_Normal.dds", false);
+            const rma = DdsTexture.load(device, queue, MEDIA_DIR + name + "_RMA.dds", false);
             this.albedo = albedo;
             this.normal = normal;
             this.rma = rma;
@@ -751,8 +753,8 @@ namespace SimplePbrNri {
                 }
                 this.models.push(model);
             }
-            const radiance = device.loadDdsTexture(this.queue, MEDIA_DIR + "Stonewall_Ref_radiance.dds", 0);
-            const irradiance = device.loadDdsTexture(this.queue, MEDIA_DIR + "Stonewall_Ref_irradiance.dds", 0);
+            const radiance = DdsTexture.load(device, this.queue, MEDIA_DIR + "Stonewall_Ref_radiance.dds", false);
+            const irradiance = DdsTexture.load(device, this.queue, MEDIA_DIR + "Stonewall_Ref_irradiance.dds", false);
             this.radianceTexture = radiance;
             this.irradianceTexture = irradiance;
             if (!loaded || !radiance || !irradiance) {
@@ -1338,6 +1340,7 @@ namespace SimplePbrNri {
                 Ref(pixels[0]), pixels.length) == 0) {
                 return [];
             }
+            saveHdrTestImage(readbackBuffer, this.rowPitch, this.width, this.height, this.swapChainFormat);
             return pixels;
         }
 

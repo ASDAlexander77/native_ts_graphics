@@ -110,7 +110,8 @@ namespace
     static_assert((int)nri::Format::R32_UINT == 31);
     static_assert((int)nri::Format::R32_SFLOAT == 33 && (int)nri::Format::RG32_SFLOAT == 36);
     static_assert((int)nri::Format::RGB32_SFLOAT == 39 && (int)nri::Format::RGBA32_SFLOAT == 42);
-    static_assert((int)nri::Format::D32_SFLOAT == 66 && (int)nri::Format::BC1_RGBA_UNORM == 50);
+    static_assert((int)nri::Format::D32_SFLOAT == 66 && (int)nri::Format::BC1_RGBA_UNORM == 50
+        && (int)nri::Format::BC1_RGBA_SRGB == 51 && (int)nri::Format::BC5_RG_UNORM == 58 && (int)nri::Format::BC7_RGBA_UNORM == 62);
     static_assert((int)nri::Format::BC3_RGBA_SRGB == 55 && (int)nri::Format::BC7_RGBA_SRGB == 63);
     static_assert((int)nri::Format::RGBA16_SNORM == 27 && (int)nri::Format::D24_UNORM_S8_UINT == 65
         && (int)nri::Format::R24_UNORM_X8 == 68);
@@ -217,7 +218,7 @@ namespace
     // Where the shaders are instead of next to this library, if Nri_SetDataDirectory was called.
     std::string g_DataDirectory;
 
-    // -testOutput <file>: where Nri_ReadBufferRGBA8 saves the frame it reads (the test's), as PNG.
+    // -testOutput <file>: where Nri_ReadBufferRGBA8 saves the frame it reads (the test's), as PNG (Nri_SaveTestOutput).
     std::string g_TestOutput;
 
 #if defined(__ANDROID__)
@@ -3215,6 +3216,24 @@ extern "C"
         return double(calibratedTimestamps->maxDeviation);
     }
 
+    // 1 if the command line has a -testOutput.
+    NRI_INTEROP_API int Nri_HasTestOutput()
+    {
+        return g_TestOutput.empty() ? 0 : 1;
+    }
+
+    // Saves width x height RGBA8 pixels, one int each, where -testOutput says, as PNG; 1, or 0 (after
+    // printing why) if it can't be written. 1 without -testOutput, saving nothing.
+    NRI_INTEROP_API int Nri_SaveTestOutput(const int* pixels, int width, int height)
+    {
+        if (g_TestOutput.empty())
+            return 1;
+        if (stbi_write_png(g_TestOutput.c_str(), width, height, 4, pixels, width * 4) != 0)
+            return 1;
+        printf("ERROR: cannot write %s\n", g_TestOutput.c_str());
+        return 0;
+    }
+
     NRI_INTEROP_API int Nri_ReadBufferRGBA8(nri::Buffer* buffer, int rowPitch, int width, int height, int format, int* dst, int pixelCount)
     {
         const nri::FormatProps* props = nri::nriGetFormatProps((nri::Format)format);
@@ -3224,19 +3243,6 @@ extern "C"
         const uint8_t* data = (const uint8_t*)NRI.MapBuffer(*buffer, 0, nri::WHOLE_SIZE);
         if (!data)
             return 0;
-        // The PNG's pixels, for -testOutput: dst's, or (10-bit) the values sRGB-encoded.
-        std::vector<uint32_t> png;
-        uint8_t srgb[1024] = {};
-        if (rgb10 && !g_TestOutput.empty())
-        {
-            png.resize((size_t)width * height);
-            for (int v = 0; v < 1024; v++)
-            {
-                const float c = float(v) / 1023.0f;
-                const float s = c <= 0.0031308f ? c * 12.92f : 1.055f * powf(c, 1.0f / 2.4f) - 0.055f;
-                srgb[v] = (uint8_t)std::min(255.0f, std::max(0.0f, s * 255.0f + 0.5f));
-            }
-        }
         for (int y = 0; y < height; y++)
         {
             const uint32_t* row = (const uint32_t*)(data + (size_t)y * rowPitch);
@@ -3244,83 +3250,21 @@ extern "C"
             {
                 uint32_t p = row[x];
                 if (rgb10)
-                {
-                    if (!png.empty())
-                        png[(size_t)y * width + x] = srgb[p & 0x3FF] | ((uint32_t)srgb[(p >> 10) & 0x3FF] << 8)
-                            | ((uint32_t)srgb[(p >> 20) & 0x3FF] << 16) | 0xFF000000u;
                     p = ((p >> 2) & 0xFFu) | (((p >> 12) & 0xFFu) << 8) | (((p >> 22) & 0xFFu) << 16) | ((p >> 30) * 85u << 24);
-                }
                 else if (props->isBgr)
                     p = (p & 0xFF00FF00) | ((p & 0xFF) << 16) | ((p >> 16) & 0xFF);
                 dst[y * width + x] = (int)p;
             }
         }
         NRI.UnmapBuffer(*buffer);
-        if (!g_TestOutput.empty())
+        // Opaque, as Donut's -testOutput saves the back buffer. (A 10-bit one's isn't these texels, but them
+        // sRGB-encoded: core/nri_hdr_test_image.ts.)
+        if (!rgb10 && !g_TestOutput.empty())
         {
-            // RGBA bytes, opaque, as Donut's -testOutput saves the back buffer.
-            if (png.empty())
-            {
-                png.assign(dst, dst + (size_t)width * height);
-                for (uint32_t& p : png)
-                    p |= 0xFF000000;
-            }
-            if (stbi_write_png(g_TestOutput.c_str(), width, height, 4, png.data(), width * 4) == 0)
-                printf("ERROR: cannot write %s\n", g_TestOutput.c_str());
-        }
-        return 1;
-    }
-
-    // -testOutput (if given) for an RGBA16_SFLOAT texture read back into the buffer (rowPitch bytes a
-    // row): saved as Donut's SaveTextureToFile saves a float back buffer, blitted into an SRGBA8
-    // texture (each channel clamped to [0, 1], sRGB-encoded), opaque. 1, or 0 if the buffer can't be
-    // mapped or the PNG written; 1 without -testOutput.
-    NRI_INTEROP_API int Nri_WriteTestOutputRGBA16F(nri::Buffer* buffer, int rowPitch, int width, int height)
-    {
-        if (g_TestOutput.empty())
-            return 1;
-        const uint8_t* data = (const uint8_t*)NRI.MapBuffer(*buffer, 0, nri::WHOLE_SIZE);
-        if (!data)
-            return 0;
-        auto halfToFloat = [](uint16_t h) -> float {
-            const uint32_t sign = (uint32_t)(h & 0x8000) << 16;
-            const uint32_t exponent = (h >> 10) & 0x1F;
-            const uint32_t mantissa = h & 0x3FF;
-            float f;
-            if (exponent == 0)
-                f = (float)mantissa * (1.0f / 16777216.0f);
-            else if (exponent == 31)
-                f = mantissa ? NAN : INFINITY;
-            else
-            {
-                const uint32_t bits = ((exponent + 112) << 23) | (mantissa << 13);
-                memcpy(&f, &bits, 4);
-            }
-            if (sign)
-                f = -f;
-            return f;
-        };
-        auto encode = [](float c) -> uint32_t {
-            c = std::min(1.0f, std::max(0.0f, c));
-            const float s = c <= 0.0031308f ? c * 12.92f : 1.055f * powf(c, 1.0f / 2.4f) - 0.055f;
-            return (uint32_t)(s * 255.0f + 0.5f);
-        };
-        std::vector<uint32_t> png((size_t)width * height);
-        for (int y = 0; y < height; y++)
-        {
-            const uint16_t* row = (const uint16_t*)(data + (size_t)y * rowPitch);
-            for (int x = 0; x < width; x++)
-            {
-                const uint16_t* p = row + 4 * x;
-                png[(size_t)y * width + x] = encode(halfToFloat(p[0])) | (encode(halfToFloat(p[1])) << 8)
-                    | (encode(halfToFloat(p[2])) << 16) | 0xFF000000u;
-            }
-        }
-        NRI.UnmapBuffer(*buffer);
-        if (stbi_write_png(g_TestOutput.c_str(), width, height, 4, png.data(), width * 4) == 0)
-        {
-            printf("ERROR: cannot write %s\n", g_TestOutput.c_str());
-            return 0;
+            std::vector<int> png(dst, dst + (size_t)width * height);
+            for (int& p : png)
+                p |= 0xFF000000;
+            Nri_SaveTestOutput(png.data(), width, height);
         }
         return 1;
     }
@@ -5370,237 +5314,46 @@ extern "C"
         return texture;
     }
 
-    // A DDS file with a DX10 header (as tools/ktx_to_dds.py writes them), or a FourCC one (DXT1,
-    // BC5U, R16F), read whole: its header's and DX10 header's fields, the texels after them.
-    struct DdsFile
+    // A texture of layerNum layers of mipNum mips each from the file: layer by layer, each with its mips,
+    // levels says where a level's texels start and how many bytes apart its rows (of blocks, for a
+    // block-compressed format) are; a level that starts at -1 is zeros (which also initializes it, as D3D12
+    // wants of render targets before they're read). Rendered into too, level by level
+    // (Nri_CreateColorAttachmentMipView), with renderTarget 1. In device memory, uploaded on the queue
+    // (which this waits for) and left in NriTextureState.ShaderResource; null on failure, or if a level
+    // runs past the file's end.
+    NRI_INTEROP_API nri::Texture* Nri_CreateTextureFromFileLevels(nri::Device* device, nri::Queue* queue, const std::vector<uint8_t>* file,
+        int width, int height, int mipNum, int layerNum, int format, int renderTarget, const int* levels)
     {
-        // "DDS ", the 124-byte header, the 20-byte DX10 header.
-        static constexpr size_t headerSize = 4 + 124 + 20;
-        std::vector<uint8_t> data;
-        uint32_t header[31] = {};
-        uint32_t dx10[5] = {};
-        // Where the texels start: after the DX10 header, or after the header alone (FourCC files).
-        size_t dataOffset = headerSize;
-
-        // path relative to this library's folder; false (after printing why) on failure.
-        bool Read(const char* path)
-        {
-            if (!ReadFile(LibraryDirectory() + path, data))
-                return false;
-            if (data.size() < 128 || memcmp(data.data(), "DDS ", 4) != 0)
-            {
-                printf("ERROR: %s isn't a DDS file\n", path);
-                return false;
-            }
-            memcpy(header, data.data() + 4, sizeof(header));
-            if (memcmp(data.data() + 84, "DX10", 4) == 0)
-            {
-                if (data.size() < headerSize)
-                {
-                    printf("ERROR: %s is shorter than its header says\n", path);
-                    return false;
-                }
-                memcpy(dx10, data.data() + 128, sizeof(dx10));
-                return true;
-            }
-            // A FourCC (legacy header) file, as its DX10 header would say: a 2D texture (a cubemap
-            // with DDSCAPS2_CUBEMAP), one layer.
-            uint32_t dxgiFormat = 0;
-            if (memcmp(data.data() + 84, "DXT1", 4) == 0)
-                dxgiFormat = 71; // DXGI_FORMAT_BC1_UNORM
-            else if (memcmp(data.data() + 84, "BC5U", 4) == 0 || memcmp(data.data() + 84, "ATI2", 4) == 0)
-                dxgiFormat = 83; // DXGI_FORMAT_BC5_UNORM
-            else if (memcmp(data.data() + 84, "o\0\0\0", 4) == 0)
-                dxgiFormat = 54; // D3DFMT_R16F (FourCC 111): DXGI_FORMAT_R16_FLOAT
-            else
-            {
-                printf("ERROR: %s has an unsupported FourCC\n", path);
-                return false;
-            }
-            dx10[0] = dxgiFormat;
-            dx10[1] = 3;
-            dx10[2] = (header[27] & 0x200) != 0 ? 0x4 : 0;
-            dx10[3] = 1;
-            dataOffset = 128;
-            return true;
-        }
-    };
-
-    // A DDS file as tools/ktx_to_dds.py writes them (a DX10 header; 2D textures and 2D texture
-    // arrays, each layer with all its mips, rows packed) in device memory with all its layers and
-    // mips, uploaded on the queue (which this waits for) and left in NriTextureState.ShaderResource;
-    // null if it can't be read. RGBA8 (sRGB: 1, its sRGB variant, as Donut's sRGB loads), R16_UNORM
-    // and RGBA16F, which NRIFramework's loader (detex) reads one layer of at most.
-    NRI_INTEROP_API nri::Texture* Nri_LoadDdsTexture(nri::Device* device, nri::Queue* queue, const char* path, int sRGB)
-    {
-        DdsFile file;
-        if (!file.Read(path))
-            return nullptr;
-        const std::vector<uint8_t>& data = file.data;
-        const uint32_t* header = file.header;
-        const uint32_t* dx10 = file.dx10;
-        const size_t headerSize = file.dataOffset;
-        const uint32_t height = header[2];
-        const uint32_t width = header[3];
-        const uint32_t mipNum = std::max(header[6], 1u);
-        const uint32_t layerNum = std::max(dx10[3], 1u);
-        nri::Format format = nri::Format::UNKNOWN;
-        // Bytes per texel, or per 4 x 4 block (blockSize 4).
-        uint32_t texelSize = 0;
-        uint32_t blockSize = 1;
-        switch (dx10[0])
-        {
-        case 71: // DXGI_FORMAT_BC1_UNORM
-            format = sRGB ? nri::Format::BC1_RGBA_SRGB : nri::Format::BC1_RGBA_UNORM;
-            texelSize = 8;
-            blockSize = 4;
-            break;
-        case 72: // DXGI_FORMAT_BC1_UNORM_SRGB
-            format = nri::Format::BC1_RGBA_SRGB;
-            texelSize = 8;
-            blockSize = 4;
-            break;
-        case 83: // DXGI_FORMAT_BC5_UNORM
-            format = nri::Format::BC5_RG_UNORM;
-            texelSize = 16;
-            blockSize = 4;
-            break;
-        case 98: // DXGI_FORMAT_BC7_UNORM
-            format = sRGB ? nri::Format::BC7_RGBA_SRGB : nri::Format::BC7_RGBA_UNORM;
-            texelSize = 16;
-            blockSize = 4;
-            break;
-        case 99: // DXGI_FORMAT_BC7_UNORM_SRGB
-            format = nri::Format::BC7_RGBA_SRGB;
-            texelSize = 16;
-            blockSize = 4;
-            break;
-        case 28: // DXGI_FORMAT_R8G8B8A8_UNORM
-            format = sRGB ? nri::Format::RGBA8_SRGB : nri::Format::RGBA8_UNORM;
-            texelSize = 4;
-            break;
-        case 29: // DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
-            format = nri::Format::RGBA8_SRGB;
-            texelSize = 4;
-            break;
-        case 56: // DXGI_FORMAT_R16_UNORM
-            format = nri::Format::R16_UNORM;
-            texelSize = 2;
-            break;
-        case 54: // DXGI_FORMAT_R16_FLOAT
-            format = nri::Format::R16_SFLOAT;
-            texelSize = 2;
-            break;
-        case 10: // DXGI_FORMAT_R16G16B16A16_FLOAT
-            format = nri::Format::RGBA16_SFLOAT;
-            texelSize = 8;
-            break;
-        default:
-            printf("ERROR: %s has an unsupported format (DXGI %u)\n", path, dx10[0]);
-            return nullptr;
-        }
-        if (dx10[1] != 3)
-        {
-            printf("ERROR: %s isn't a 2D texture, texture array or cubemap\n", path);
-            return nullptr;
-        }
-        // A cubemap (DDS_RESOURCE_MISC_TEXTURECUBE): six faces per array element, +X, -X, +Y, -Y,
-        // +Z, -Z, as NRI's layers.
-        const uint32_t layers = (dx10[2] & 0x4) != 0 ? layerNum * 6 : layerNum;
-
-        // The subresources, layer by layer, each with its mips (NRI's order too).
+        const uint32_t blockHeight = nri::nriGetFormatProps((nri::Format)format)->blockHeight;
         std::vector<nri::TextureSubresourceUploadDesc> subresources;
-        size_t offset = headerSize;
-        for (uint32_t layer = 0; layer < layers; layer++)
+        std::vector<uint8_t> zeros;
+        for (int i = 0; i < layerNum * mipNum; i++)
         {
-            for (uint32_t mip = 0; mip < mipNum; mip++)
-            {
-                const uint32_t mipWidth = std::max(width >> mip, 1u);
-                const uint32_t mipHeight = std::max(height >> mip, 1u);
-                const uint32_t rowPitch = (mipWidth + blockSize - 1) / blockSize * texelSize;
-                const uint32_t slicePitch = rowPitch * ((mipHeight + blockSize - 1) / blockSize);
-                if (offset + slicePitch > data.size())
-                {
-                    printf("ERROR: %s is shorter than its header says\n", path);
-                    return nullptr;
-                }
-                subresources.push_back({ data.data() + offset, 1, rowPitch, slicePitch });
-                offset += slicePitch;
-            }
+            const int offset = levels[i * 2];
+            const uint32_t rowPitch = (uint32_t)levels[i * 2 + 1];
+            const uint32_t mipHeight = std::max((uint32_t)height >> (i % mipNum), 1u);
+            const uint32_t slicePitch = rowPitch * ((mipHeight + blockHeight - 1) / blockHeight);
+            if (offset >= 0 && (size_t)offset + slicePitch > file->size())
+                return nullptr;
+            if (offset < 0 && zeros.size() < slicePitch)
+                zeros.resize(slicePitch);
+            subresources.push_back({ offset < 0 ? nullptr : file->data() + offset, 1, rowPitch, slicePitch });
+        }
+        for (nri::TextureSubresourceUploadDesc& subresource : subresources)
+        {
+            if (!subresource.slices)
+                subresource.slices = zeros.data();
         }
 
-        nri::TextureDesc desc = ShaderResourceTextureDesc((int)width, (int)height, (int)format);
+        nri::TextureDesc desc = ShaderResourceTextureDesc(width, height, format);
+        if (renderTarget)
+            desc.usage = nri::TextureUsageBits::SHADER_RESOURCE | nri::TextureUsageBits::COLOR_ATTACHMENT;
         desc.mipNum = (nri::Dim_t)mipNum;
-        desc.layerNum = (nri::Dim_t)layers;
+        desc.layerNum = (nri::Dim_t)layerNum;
         nri::Texture* texture = nullptr;
         if (NRI.CreateCommittedTexture(*device, nri::MemoryLocation::DEVICE, 0.0f, desc, texture) != nri::Result::SUCCESS)
             return nullptr;
 
-        nri::TextureUploadDesc upload = {};
-        upload.subresources = subresources.data();
-        upload.texture = texture;
-        upload.after = TextureState(5);
-        upload.planes = nri::PlaneBits::ALL;
-        if (NRI.UploadData(*queue, &upload, 1, nullptr, 0) != nri::Result::SUCCESS)
-        {
-            Nri_DestroyTexture(texture);
-            return nullptr;
-        }
-        return texture;
-    }
-
-    // The first level of an RGBA8 2D DDS file (as tools/ktx_to_dds.py writes them: a DX10 header,
-    // rows packed) in a texture with the whole mip chain below it (1 + floor(log2(max(width,
-    // height))) levels; sRGB: 1, RGBA8_SRGB), the other levels zeroed, rendered into later (a color
-    // attachment of each level: Nri_CreateColorAttachmentMipView); in device memory, uploaded on the
-    // queue (which this waits for) and left in NriTextureState.ShaderResource. As Donut's
-    // loadStagingTexture and createMipmappedRenderTarget with the first level copied in. Null (after
-    // printing why) on failure.
-    NRI_INTEROP_API nri::Texture* Nri_LoadDdsTextureWithMipChain(nri::Device* device, nri::Queue* queue, const char* path, int sRGB)
-    {
-        DdsFile file;
-        if (!file.Read(path))
-            return nullptr;
-        const std::vector<uint8_t>& data = file.data;
-        const uint32_t* header = file.header;
-        const uint32_t* dx10 = file.dx10;
-        const size_t headerSize = file.dataOffset;
-        const uint32_t height = header[2];
-        const uint32_t width = header[3];
-        // DXGI_FORMAT_R8G8B8A8_UNORM (28) or _SRGB (29), a 2D texture.
-        if ((dx10[0] != 28 && dx10[0] != 29) || dx10[1] != 3 || width == 0 || height == 0)
-        {
-            printf("ERROR: %s isn't an RGBA8 2D texture\n", path);
-            return nullptr;
-        }
-        const uint32_t rowPitch = width * 4;
-        if (headerSize + (size_t)rowPitch * height > data.size())
-        {
-            printf("ERROR: %s is shorter than its header says\n", path);
-            return nullptr;
-        }
-        uint32_t mipNum = 1;
-        while ((std::max(width, height) >> mipNum) > 0)
-            mipNum++;
-
-        nri::Format format = sRGB || dx10[0] == 29 ? nri::Format::RGBA8_SRGB : nri::Format::RGBA8_UNORM;
-        nri::TextureDesc desc = ShaderResourceTextureDesc((int)width, (int)height, (int)format);
-        desc.usage = nri::TextureUsageBits::SHADER_RESOURCE | nri::TextureUsageBits::COLOR_ATTACHMENT;
-        desc.mipNum = (nri::Dim_t)mipNum;
-        nri::Texture* texture = nullptr;
-        if (NRI.CreateCommittedTexture(*device, nri::MemoryLocation::DEVICE, 0.0f, desc, texture) != nri::Result::SUCCESS)
-            return nullptr;
-
-        // The first level from the file; the others zeros (which also initializes them, as D3D12
-        // wants of render targets before they're read).
-        std::vector<uint8_t> zeros((size_t)rowPitch * height, 0);
-        std::vector<nri::TextureSubresourceUploadDesc> subresources(mipNum);
-        for (uint32_t mip = 0; mip < mipNum; mip++)
-        {
-            const uint32_t mipRowPitch = std::max(width >> mip, 1u) * 4;
-            const uint32_t mipSlicePitch = mipRowPitch * std::max(height >> mip, 1u);
-            subresources[mip] = { mip == 0 ? data.data() + headerSize : zeros.data(), 1, mipRowPitch, mipSlicePitch };
-        }
         nri::TextureUploadDesc upload = {};
         upload.subresources = subresources.data();
         upload.texture = texture;

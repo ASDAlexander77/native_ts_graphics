@@ -4,6 +4,7 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { radians, samplePerspective } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriGltfModel, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace MultiDrawIndirectNri {
     // multi_draw_indirect, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of
@@ -389,7 +390,7 @@ namespace MultiDrawIndirectNri {
             let loaded = true;
             for (let p = 0; p < this.modelCount; p++) {
                 // As the sample (vkb) loads KTX 1 color textures: as sRGB. One mip level, as the sample's.
-                const texture = device.loadDdsTexture(this.queue, SCENE_DIR + scene.getMeshName(p) + ".dds", 1);
+                const texture = DdsTexture.load(device, this.queue, SCENE_DIR + scene.getMeshName(p) + ".dds", true);
                 if (!texture) {
                     loaded = false;
                     break;

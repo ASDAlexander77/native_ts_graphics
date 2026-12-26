@@ -4,6 +4,7 @@ import { NriSwapChain } from "../../core/nri_swap_chain";
 import { perspProjReverse, radiansF32 } from "../../core/matrix";
 import { DonutFirstPersonCamera } from "../../core/donut_first_person_camera";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { DdsTexture } from "../../core/nri_dds";
 
 namespace TerrainTessellationNri {
     // terrain_tessellation, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead
@@ -200,9 +201,9 @@ namespace TerrainTessellationNri {
             const viewFormat = this.viewFormat;
 
             // The textures, as the sample (vkb) loads KTX 1 files: color as sRGB, the heightmap as is.
-            this.heightmap = device.loadDdsTexture(this.queue, HEIGHTMAP_PATH, 0);
-            this.terrainLayers = device.loadDdsTexture(this.queue, TERRAIN_LAYERS_PATH, 1);
-            this.sky = device.loadDdsTexture(this.queue, SKY_PATH, 1);
+            this.heightmap = DdsTexture.load(device, this.queue, HEIGHTMAP_PATH, false);
+            this.terrainLayers = DdsTexture.load(device, this.queue, TERRAIN_LAYERS_PATH, true);
+            this.sky = DdsTexture.load(device, this.queue, SKY_PATH, true);
             const heightmap = this.heightmap;
             const terrainLayers = this.terrainLayers;
             const sky = this.sky;

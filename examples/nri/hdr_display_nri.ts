@@ -2,6 +2,7 @@
 import { NriFrameRing } from "../../core/nri_frame_ring";
 import { NriSwapChain } from "../../core/nri_swap_chain";
 import { Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriImgui, NriImguiFont, NriPipeline, NriPipelineDesc, NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture } from "../../core/nri";
+import { halfToFloat, saveHdrTestImage } from "../../core/nri_hdr_test_image";
 
 namespace HdrDisplayNri {
     // hdr_display, rendered with NRI (NVIDIA Rendering Interface) and NRIFramework instead of Donut
@@ -66,17 +67,6 @@ namespace HdrDisplayNri {
     // The callbacks given to C++, kept for as long as it may call them.
     let retainedInitializeCallbacks: NriInitializeCallback[] = [];
     let retainedFrameCallbacks: NriFrameCallback[] = [];
-
-    // A half float's value.
-    function halfToFloat(h: int) {
-        const sign = (h & 0x8000) != 0 ? -1.0 : 1.0;
-        const exponent = (h >> 10) & 0x1F;
-        const mantissa = h & 0x3FF;
-        if (exponent == 0) {
-            return sign * mantissa * Math.pow(2.0, -24.0);
-        }
-        return sign * (1.0 + mantissa / 1024.0) * Math.pow(2.0, exponent - 15);
-    }
 
     // The back buffer read back (raw texels, rows rowPitch bytes apart), as the Donut example's
     // readTextureLevel gives it.
@@ -816,8 +806,8 @@ namespace HdrDisplayNri {
             if (readbackBuffer.readInts(Ref(pixels[0]), count) == 0) {
                 return null;
             }
-            if (this.swapChainFormat == NriFormat.RGBA16_SFLOAT) {
-                readbackBuffer.writeTestOutputRGBA16F(this.rowPitch, this.width, this.height);
+            if (this.swapChainFormat == NriFormat.RGBA16_SFLOAT || this.swapChainFormat == NriFormat.R10_G10_B10_A2_UNORM) {
+                saveHdrTestImage(readbackBuffer, this.rowPitch, this.width, this.height, this.swapChainFormat);
             } else {
                 const rgba: int[] = [];
                 for (let i = 0; i < this.width * this.height; i++) {
