@@ -944,7 +944,7 @@ add_custom_command(
 add_custom_target(check_interop_types DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/check_interop_types.stamp")
 add_dependencies(donut_interop_static check_interop_types)
 
-# miniaudio (one header, public domain or MIT-0): the playback device of examples/golden_line/audio_output.cpp (the
+# miniaudio (one header, public domain or MIT-0): the playback device of core/audio_output.cpp (the
 # golden_line example's sound), as core/nri's (the same tag). Its own CMake project isn't used.
 include(FetchContent)
 FetchContent_Declare(miniaudio
@@ -953,7 +953,7 @@ FetchContent_Declare(miniaudio
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR header-only)
 FetchContent_MakeAvailable(miniaudio)
-set_source_files_properties(examples/golden_line/audio_output.cpp PROPERTIES INCLUDE_DIRECTORIES "${miniaudio_SOURCE_DIR}")
+set_source_files_properties(core/audio_output.cpp PROPERTIES INCLUDE_DIRECTORIES "${miniaudio_SOURCE_DIR}")
 if (NOT WIN32)
     # miniaudio loads the audio backends at run time (dlopen) and renders on a thread of its own
     find_package(Threads REQUIRED)
@@ -986,7 +986,7 @@ set(JIT_MODULE_SOURCES
     core/fsr_vk.cpp
     core/nrd.cpp
     examples/raytracing_mini_engine/msvc_fast_math.cpp
-    examples/golden_line/audio_output.cpp)
+    core/audio_output.cpp)
 if (WIN32)
     # denoised_rtao is Windows only (its PBRT parser includes windows.h, it decodes with WIC).
     list(APPEND JIT_MODULE_SOURCES examples/denoised_rtao/denoised_rtao.cpp examples/denoised_rtao/pbrt/PBRTParser.cpp examples/denoised_rtao/pbrt/PlyParser.cpp
@@ -1845,16 +1845,10 @@ endif()
 # golden_line with NRI instead of Donut and NVRHI (a staged port; the Donut-free generators of
 # examples/golden_line are shared).
 # (Donut's blit, shaders/framework, fills the train's textures' mip chains as Donut's TextureCache does.)
-# (the soundtrack: the Donut example's, played by examples/golden_line/audio_output.cpp on miniaudio)
+# (the soundtrack: the Donut example's, played by core/audio_output.cpp on miniaudio, in nri_interop)
 add_tslang_nri_example(golden_line_nri SOURCE examples/golden_line_nri/golden_line_nri.ts SHADERS golden_line_shaders DONUT_SHADERS
     core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts core/nri_gpu_profiler.ts core/text_format.ts
-    examples/golden_line/audio_output.cpp MEDIA golden_line fonts/OpenSans)
-if (ANDROID)
-    # (bionic has the threads built in; Threads::Threads would add -pthread to the TypeScript sources too)
-    target_link_libraries(golden_line_nri_app PRIVATE ${CMAKE_DL_LIBS})
-else()
-    target_link_libraries(golden_line_nri PRIVATE ${WEB_AUDIO_LIBRARIES})
-endif()
+    MEDIA golden_line fonts/OpenSans)
 add_tslang_example_test(golden_line_nri)
 # (the lake by the opening, from above: the water and its mirror)
 add_tslang_example_test(golden_line_nri SUFFIX lake ARGS -eye 200 30 1500 -target 260 -5 1800)
@@ -1871,8 +1865,7 @@ add_tslang_example_test(golden_line_nri SUFFIX hud ARGS -clock 0 -hud)
 
 # The ride's sound alone, rendered offline: no window, no graphics, no sound card.
 if (NOT ANDROID)
-    add_tslang_nri_example(golden_line_sound_test SOURCE examples/golden_line/golden_line_sound_test.ts examples/golden_line/audio_output.cpp)
-    target_link_libraries(golden_line_sound_test PRIVATE ${WEB_AUDIO_LIBRARIES})
+    add_tslang_nri_example(golden_line_sound_test SOURCE examples/golden_line/golden_line_sound_test.ts)
     # (its loudness second by second, every node wired by hand, and the ride played in real time on no output)
     add_test(NAME golden_line_sound_test.ride COMMAND golden_line_sound_test -test)
     add_test(NAME golden_line_sound_test.nodes COMMAND golden_line_sound_test -nodes -test)
@@ -1881,15 +1874,18 @@ if (NOT ANDROID)
         PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 180)
 endif()
 
+# core/sound_synth.ts's sounds: their loudness, and played in real time on no output.
+if (NOT ANDROID)
+    add_tslang_nri_example(sound_synth_test)
+    add_test(NAME sound_synth_test.levels COMMAND sound_synth_test)
+    add_test(NAME sound_synth_test.realtime COMMAND sound_synth_test -realtime)
+    set_tests_properties(sound_synth_test.levels sound_synth_test.realtime PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 60)
+endif()
+
 # golden_line_nri_vr: a copy of golden_line_nri, to become the ride on a standalone Meta Quest (OpenXR).
 add_tslang_nri_example(golden_line_nri_vr SOURCE examples/golden_line_nri_vr/golden_line_nri_vr.ts SHADERS golden_line_shaders DONUT_SHADERS OPENXR
     core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts core/nri_gpu_profiler.ts core/text_format.ts
-    examples/golden_line/audio_output.cpp MEDIA golden_line fonts/OpenSans)
-if (ANDROID)
-    target_link_libraries(golden_line_nri_vr_app PRIVATE ${CMAKE_DL_LIBS})
-else()
-    target_link_libraries(golden_line_nri_vr PRIVATE ${WEB_AUDIO_LIBRARIES})
-endif()
+    MEDIA golden_line fonts/OpenSans)
 add_tslang_example_test(golden_line_nri_vr)
 # -vrSim: both eyes in one multiview pass, side by side (Vulkan): the ride; the lake view with the eyes
 # together (-ipd 0: the halves identical); each eye against the plain render from its position (within 3% of
@@ -4238,7 +4234,7 @@ add_tslang_example(golden_line examples/golden_line/golden_line_world.ts example
     examples/golden_line/golden_line_shadowfit.ts examples/golden_line/golden_line_shadows.ts examples/golden_line/golden_line_puffs.ts
     examples/golden_line/golden_line_plume.ts examples/golden_line/golden_line_steam.ts examples/golden_line/golden_line_birdscore.ts examples/golden_line/golden_line_birds.ts examples/golden_line/golden_line_motescore.ts examples/golden_line/golden_line_motes.ts examples/golden_line/golden_line_bloom.ts examples/golden_line/golden_line_shots.ts examples/golden_line/golden_line_ride.ts
     examples/golden_line/golden_line_hudcore.ts examples/golden_line/golden_line_hud.ts examples/golden_line/golden_line_soundbank.ts examples/golden_line/golden_line_sound.ts examples/golden_line/golden_line_dlss5.ts examples/golden_line/golden_line_rtx.ts examples/golden_line/golden_line_rtxterrain.ts examples/golden_line/golden_line_rtxtrees.ts examples/golden_line/golden_line_rtxgrass.ts examples/golden_line/golden_line_rtxstructures.ts examples/golden_line/golden_line_profile.ts examples/golden_line/golden_line_rtxshader.ts examples/golden_line/golden_line_rtxframe.ts examples/golden_line/golden_line_guides.ts examples/golden_line/web_audio.ts examples/golden_line/web_audio_graph.ts examples/golden_line/web_audio_param.ts
-    examples/golden_line/web_audio_convolver.ts examples/golden_line/web_audio_compressor.ts examples/golden_line/audio_output.ts examples/golden_line/audio_output.cpp
+    examples/golden_line/web_audio_convolver.ts examples/golden_line/web_audio_compressor.ts core/audio_output.ts core/audio_output.cpp
     examples/opacity_micromaps/omm_bake.ts examples/opacity_micromaps/omm_bake.cpp core/clas.ts core/clas.cpp core/fsr.ts core/fsr.cpp core/fsr_vk.cpp core/nrd.ts core/nrd.cpp core/ptlas.cpp ${GOLDEN_LINE_AGILITY_SDK})
 target_link_libraries(golden_line PRIVATE ${WEB_AUDIO_LIBRARIES} ${OMM_SDK_LIBRARIES} ${NRD_SDK_LIBRARIES})
 if (NRD_SDK_FOUND)

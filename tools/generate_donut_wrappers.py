@@ -129,7 +129,7 @@ MODULES = {
     "PagingDevice": ("paging_device", "examples/memory_management/paging_device.cpp"),
     "OmmBaker": ("omm_bake", "examples/opacity_micromaps/omm_bake.cpp"),
     "Ptlas": ("ptlas", "core/ptlas.cpp"),
-    "AudioOutput": ("audio_output", "examples/golden_line/audio_output.cpp"),
+    "AudioOutput": ("audio_output", "core/audio_output.cpp"),
     "Clas": ("clas", "core/clas.cpp"),
     "Fsr": ("fsr", "core/fsr.cpp"),
     "Nrd": ("nrd", "core/nrd.cpp"),
@@ -590,7 +590,6 @@ MODULE_DIRS = {
     "gltf_file": "examples/humanoit_viewer",
     "paging_device": "examples/memory_management",
     "omm_bake": "examples/opacity_micromaps",
-    "audio_output": "examples/golden_line",
     "fbc_texture": "examples/fast_block_compress",
     "video_player": "examples/video_texture",
 }

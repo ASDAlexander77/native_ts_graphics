@@ -4,11 +4,10 @@
 // are kept for a test to check.
 //
 // Imported with `import { SoundEvents } from "../core/sound_events";` (add_tslang_nri_example adds
-// it to the app's sources). add() each sound (in NriAudio.playSound's order), then update() each
+// it to the app's sources). add() each sound (in core/sound_synth.ts's order), then update() each
 // with a frame's events.
 
-/// <reference path="nri/nri_interop.d.ts" />
-import { NriAudio } from "./nri";
+import { SoundPlayer } from "./sound_synth";
 
 @final
 export class SoundEvents {
@@ -41,7 +40,7 @@ export class SoundEvents {
 
     // A frame (frameTime seconds) with events of sound k's events: counted, and the sound played
     // through audio when play and they're enough and its cooldown's over.
-    update(k: int, events: int, frameTime: number, audio: NriAudio | null, play: boolean) {
+    update(k: int, events: int, frameTime: number, audio: SoundPlayer | null, play: boolean) {
         this.totals[k] += events;
         this.cooldowns[k] -= frameTime;
         if (audio) {

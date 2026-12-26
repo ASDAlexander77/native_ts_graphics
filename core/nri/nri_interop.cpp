@@ -64,9 +64,6 @@ void ReportVulkanDevice();
 #define NRI_INTEROP_API __attribute__((visibility("default")))
 #endif
 
-// nri_audio.cpp: its devices stopped while the app is in the background, started again after.
-void NriAudio_SetBackground(bool background);
-
 namespace
 {
     template <typename Fn>
@@ -252,21 +249,23 @@ namespace
     // GLFW's handler of the activity's commands, which OnAppCommand runs first.
     void (*g_GlfwAppCommand)(struct android_app* app, int32_t cmd) = nullptr;
 
-    // The activity's commands, on the app's thread: GLFW's, then the sound stopped while the
-    // activity is (in the background: its window gone, the app's thread waiting for another)
-    // and started again with it.
+    // Whether the activity is stopped (Nri_IsInBackground).
+    std::atomic<bool> g_InBackground = false;
+
+    // The activity's commands, on the app's thread: GLFW's, then its stop (it's in the background: its
+    // window gone, the app's thread waiting for another) and its start.
     void OnAppCommand(struct android_app* app, int32_t cmd)
     {
         if (g_GlfwAppCommand)
             g_GlfwAppCommand(app, cmd);
         if (cmd == APP_CMD_STOP)
         {
-            NriAudio_SetBackground(true);
+            g_InBackground = true;
             SetSampleBackground(true);
         }
         else if (cmd == APP_CMD_START)
         {
-            NriAudio_SetBackground(false);
+            g_InBackground = false;
             SetSampleBackground(false);
         }
     }
@@ -991,7 +990,7 @@ public:
 
     static void OnWindowFocus(GLFWwindow* window, int focused)
     {
-        // (on Android the activity's start and stop say it, as for NriAudio: a lost focus, the notification
+        // (on Android the activity's start and stop say it, not the focus: a lost one, the notification
         // shade pulled down, still shows the frames)
 #if !defined(__ANDROID__)
         if (TsSample* sample = SampleOf(window))
@@ -1371,6 +1370,17 @@ extern "C"
     {
 #if defined(__ANDROID__)
         return 1;
+#else
+        return 0;
+#endif
+    }
+
+    // 1 while the app is in the background (its Android activity stopped, the app's thread waiting for it), from any
+    // thread (a mixing one, which stops its sound: core/sound_synth.ts); 0 on desktop.
+    NRI_INTEROP_API int Nri_IsInBackground()
+    {
+#if defined(__ANDROID__)
+        return g_InBackground ? 1 : 0;
 #else
         return 0;
 #endif
