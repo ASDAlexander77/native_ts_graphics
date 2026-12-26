@@ -270,13 +270,13 @@
             "name": "Humanoit Viewer (Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "preLaunchTask": "CMake: build",
-            "program": "${workspaceFolder}/build/bin/humanoit_viewer.exe",
+            "preLaunchTask": "CMake: build rtxcr (DLSS-NR)",
+            "program": "${workspaceFolder}/build-rtxcr/bin/humanoit_viewer.exe",
             "args": [
                 "--scene", "..\\..\\..\\ext_media\\Anime-01-game.glb",
                 "-motions", "..\\..\\..\\ext_media\\Capoeira Pack.zip"
             ],
-            "cwd": "${workspaceFolder}/build/bin",
+            "cwd": "${workspaceFolder}/build-rtxcr/bin",
             "environment": []
         },        
         {
