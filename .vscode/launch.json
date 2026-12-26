@@ -270,7 +270,7 @@
             "name": "Humanoit Viewer (Debug)",
             "type": "cppvsdbg",
             "request": "launch",
-            "preLaunchTask": "CMake: build rtxcr (DLSS-NR)",
+            "preLaunchTask": "CMake: build humanoit_viewer (rtxcr)",
             "program": "${workspaceFolder}/build-rtxcr/bin/humanoit_viewer.exe",
             "args": [
                 "--scene", "..\\..\\..\\ext_media\\Anime-01-game.glb",
