@@ -206,6 +206,48 @@
       }
     },
     {
+      "name": "default-rtxcr-rc",
+      "displayName": "Default with RTXCR",
+      "description": "Debug with DLSS-NR and the rtxcr_pathtracer and rtxcr_raster examples (RTXCR_DIR: a checkout of github.com/NVIDIA-RTX/RTXCR with submodules and assets). Override the path with -DRTXCR_DIR=<path>.",
+      "inherits": "default-dlss-nr",
+      "binaryDir": "${sourceDir}/build-rtxcr-rc",
+      "cacheVariables": {
+        "TSLANG_MEMORY_MODEL": "rc"
+      }
+    },
+    {
+      "name": "release-rtxcr-rc",
+      "displayName": "Release with RTXCR",
+      "description": "Release with the rtxcr_pathtracer example (RTXCR_DIR: a checkout of github.com/NVIDIA-RTX/RTXCR with submodules and assets). Override the path with -DRTXCR_DIR=<path>.",
+      "inherits": "release-dlss-nr",
+      "binaryDir": "${sourceDir}/build-release-rtxcr-rc",
+      "cacheVariables": {
+        "TSLANG_MEMORY_MODEL": "rc"
+      }
+    },    
+    {
+      "name": "default-rtxcr-own",
+      "displayName": "Default with RTXCR",
+      "description": "Debug with DLSS-NR and the rtxcr_pathtracer and rtxcr_raster examples (RTXCR_DIR: a checkout of github.com/NVIDIA-RTX/RTXCR with submodules and assets). Override the path with -DRTXCR_DIR=<path>.",
+      "inherits": "default-dlss-nr",
+      "binaryDir": "${sourceDir}/build-rtxcr-own",
+      "cacheVariables": {
+        "TSLANG_MEMORY_MODEL": "own",
+        "TSLANG_OWN_MEMORY_MODEL_FALLBACK": "count"
+      }
+    },
+    {
+      "name": "release-rtxcr-own",
+      "displayName": "Release with RTXCR",
+      "description": "Release with the rtxcr_pathtracer example (RTXCR_DIR: a checkout of github.com/NVIDIA-RTX/RTXCR with submodules and assets). Override the path with -DRTXCR_DIR=<path>.",
+      "inherits": "release-dlss-nr",
+      "binaryDir": "${sourceDir}/build-release-rtxcr-own",
+      "cacheVariables": {
+        "TSLANG_MEMORY_MODEL": "own",
+        "TSLANG_OWN_MEMORY_MODEL_FALLBACK": "count"
+      }
+    },
+    {
       "name": "default-rtxpt",
       "displayName": "Default with RTXPT",
       "description": "Debug with DLSS-NR and the rtxpt example (RTXPT_DIR: a checkout of github.com/NVIDIA-RTX/RTXPT with submodules and assets, configured once by its own CMake). Override the path with -DRTXPT_DIR=<path>.",
@@ -493,6 +535,22 @@
     {
       "name": "release-rtxcr",
       "configurePreset": "release-rtxcr"
+    },
+    {
+      "name": "default-rtxcr-rc",
+      "configurePreset": "default-rtxcr-rc"
+    },
+    {
+      "name": "release-rtxcr-rc",
+      "configurePreset": "release-rtxcr-rc"
+    },
+    {
+      "name": "default-rtxcr-own",
+      "configurePreset": "default-rtxcr-own"
+    },
+    {
+      "name": "release-rtxcr-own",
+      "configurePreset": "release-rtxcr-own"
     },
     {
       "name": "default-rtxpt",

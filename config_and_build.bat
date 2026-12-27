@@ -8,5 +8,6 @@ rem set p=release-rc
 rem set p=release-own
 rem set p=release-streamline-rc
 rem set p=release-rtx
-set p=release-rtx-own
+rem set p=release-rtx-own
+set p=release-rtxcr-own
 cmd /c "call %r% && cmake --preset %p% && cmake --build --preset %p%"
