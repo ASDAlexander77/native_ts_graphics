@@ -14,6 +14,8 @@ import { smooth } from "./drawn_surface";
 export const RING_FLOATS: int = 14;
 // How large the level of the base color is that the opening's color is read from, at most: a blurred one.
 const TONE_SIZE: int = 512;
+// How far under the cut what's no part of the head goes, in metres.
+const UNDER_HEAD = 0.2;
 
 @final
 export class NeckCut {
@@ -25,8 +27,8 @@ export class NeckCut {
     tone: number[] = [];
 
     // Cuts from a surface around the neck up: height above the ground at the back and drop lower ahead of zTo, that starting
-    // at zFrom. Only whole triangles go, and what isn't joined to the lowest vertex then. False if that doesn't leave a single
-    // opening.
+    // at zFrom. Only whole triangles go, and what then is in pieces that don't reach further down: legs under shorts are pieces of
+    // their own (under_skirt.ts). False if that doesn't leave a single opening up there.
     make(character: GltfCharacter, mesh: CharacterMesh, height: number, drop: number, zFrom: number, zTo: number): boolean {
         const f = mesh.floats;
         // The vertices at the same place are one: they are split where the texture coordinates are.
@@ -63,10 +65,22 @@ export class NeckCut {
         }
 
         const body = rootOf(roots, lowest);
+        const under = height - drop - UNDER_HEAD;
+        // 1 for the pieces that go on, by their roots.
+        const isBody: int[] = [];
+        for (let i = 0; i < vertices.length; i++) {
+            isBody.push(0);
+        }
+        isBody[body] = 1;
+        for (const i of kept) {
+            if (f[vertices[welded[i]] * FLOATS + 1] < under) {
+                isBody[rootOf(roots, welded[i])] = 1;
+            }
+        }
         const edges = new PlaceTable();
         const ends: int[] = [];
         for (const i of kept) {
-            if (rootOf(roots, welded[i]) != body) {
+            if (isBody[rootOf(roots, welded[i])] == 0) {
                 continue;
             }
             for (let k = 0; k < 3; k++) {
@@ -90,7 +104,7 @@ export class NeckCut {
         for (let e = 0; e < ends.length; e += 2) {
             const from = ends[e];
             const to = ends[e + 1];
-            if (edges.find(to, from, 0.0) >= 0) {
+            if (edges.find(to, from, 0.0) >= 0 || f[vertices[from] * FLOATS + 1] < under) {
                 continue;
             }
             if (next[to] >= 0) {

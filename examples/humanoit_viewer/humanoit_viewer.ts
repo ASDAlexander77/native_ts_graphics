@@ -31,7 +31,7 @@ import { HairSample } from "./hair_sample";
 import { scalpRadii } from "./scalp";
 import { EYE_FLOATS, FaceMeshes, LID_PLACES } from "./eyelids";
 import { placeMakeup } from "./face_chart";
-import { addShorts } from "./under_skirt";
+import { EDGE_SKIN, addShorts } from "./under_skirt";
 import { torsoRadii } from "./body_measures";
 import { HairMotion } from "./hair_motion";
 import { measureCharacter } from "./skin_measures";
@@ -339,7 +339,7 @@ namespace HumanoitViewer {
     }
 
     function classOf(name: string, realistic: boolean): MaterialClass {
-        if (name == "Character surface") {
+        if (name == "Character surface" || name == EDGE_SKIN) {
             return MaterialClass.Skin;
         }
         if (name == "Cornea and iris") {
@@ -928,6 +928,8 @@ namespace HumanoitViewer {
             return true;
         }
 
+        // The draw of the skin along the shorts' edges, -1 without any.
+        private edgeDraw: int = -1;
         // 1 if the viewer has put shorts under a skirt.
         shortsAdded: int = 0;
 
@@ -1625,6 +1627,9 @@ namespace HumanoitViewer {
                 character.copyDraw(d, Ref(draw[0]));
                 this.drawFirstMatrix.push(draw[1] >= 0 ? this.rig.skinFirstMatrix[draw[1]] : this.rig.nodesFirstMatrix + draw[0]);
                 this.drawMaterial.push(draw[2]);
+                if (character.getMaterialName(draw[2]) == EDGE_SKIN) {
+                    this.edgeDraw = d;
+                }
                 this.drawFirstIndex.push(draw[3]);
                 this.drawIndexCount.push(draw[4]);
                 this.drawBaseVertex.push(draw[5]);
@@ -2348,7 +2353,7 @@ namespace HumanoitViewer {
                 frame.drawAddVertexBuffer(this.vertexBuffer, 0, 0);
                 frame.drawAddVertexBuffer(this.morphBuffer, 1, 0);
                 push[0] = this.drawFirstMatrix[d];
-                const headless = drawn && materialClass == MaterialClass.Skin;
+                const headless = drawn && materialClass == MaterialClass.Skin && d != this.edgeDraw;
                 // The expressions would move the throat away from the drawn neck.
                 push[2] = headless ? 1 : 0;
                 frame.drawIndexedRangeWithPushConstants(headless ? this.drawnHead[0].bodyIndexCount : this.drawIndexCount[d],
