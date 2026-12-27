@@ -345,9 +345,6 @@ namespace GoldenLineNri {
         private soundFrame = new SoundFrame();
         private ui = false;
         private uiReady = false;
-        // (the faces are loaded on the HUD's first frame, not in initialize: after that call -mm=own takes the
-        // borrow of this.device there as ended, TSLANG_ISSUES 259)
-        private facesLoaded = false;
         private mirrorConstants: f32[] = [];
         private tod: TimeOfDay;
         private originZ: number = 0.0;
@@ -481,7 +478,6 @@ namespace GoldenLineNri {
         // -profile: timestamps after each pass (PROFILE_*), and the CPU's frame times summed alongside
         private profiler: NriGpuProfiler = new NriGpuProfiler();
         private profiling = false;
-        private profilerReady = false;
         private profileCpu = 0.0;
         private profileFrames: int = 0;
         private wallFrames: int = 0;
@@ -681,7 +677,16 @@ namespace GoldenLineNri {
                 HDR_FORMAT, DEPTH_FORMAT)) {
                 return 0;
             }
+            // (a wrapper of its own: TypeScriptCompiler#2603)
+            if (this.profiling && !this.profiler.init(new NriDevice(device.handle), PROFILE_NAMES, 16, 4, 30)) {
+                console.log("No GPU timestamps: -profile off");
+                this.profiling = false;
+            }
             this.queuedFrameNum = queuedFrameNum;
+            // (last: -mm=own takes the borrow of this.device as ended by a call that may reach an overridden method)
+            if (this.uiReady) {
+                this.hud.loadFaces();
+            }
             return 1;
         }
 
@@ -1951,17 +1956,6 @@ namespace GoldenLineNri {
                 this.record(frameIndex, index);
             }
             this.frames.signal(frameIndex);
-            // (started here, after the frame: in initialize, between the uses of this.device, -mm=own takes the call
-            // into another module's class as ending its borrow, TSLANG_ISSUES 259)
-            if (this.profiling && !this.profilerReady) {
-                this.profilerReady = true;
-                const device = this.device;
-                const profiled = device ? new NriDevice(device.handle) : null;
-                if (!profiled || !this.profiler.init(profiled, PROFILE_NAMES, 16, 4, 30)) {
-                    console.log("No GPU timestamps: -profile off");
-                    this.profiling = false;
-                }
-            }
         }
 
         // The original's keys (controls.js, the Donut example's onKey): 1-5 the cameras, C into the driver's cab
@@ -2074,10 +2068,6 @@ namespace GoldenLineNri {
             hud.update(world, this.test ? 1.0 / 60.0 : this.sample.getFrameTime());
             if (!this.uiReady) {
                 return;
-            }
-            if (!this.facesLoaded) {
-                this.facesLoaded = true;
-                hud.loadFaces();
             }
             hud.width = this.width;
             hud.height = this.height;
