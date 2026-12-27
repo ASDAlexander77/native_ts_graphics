@@ -545,12 +545,7 @@ export class StructuresRenderer {
     }
 
     releasePipelines() {
-        // (one at a time: an array of pipelines isn't taken for an array of resources, TSLANG_ISSUES 261)
-        for (const pipeline of this.mirrorPipelines) {
-            if (pipeline) {
-                this.app.releaseResource(pipeline);
-            }
-        }
+        this.app.releaseResources(this.mirrorPipelines);
         this.mirrorPipelines = [];
         this.app.releaseResources([this.builtShadowPipeline, this.twoShadowPipeline, this.trackShadowPipeline,
             this.mergedShadowPipeline, this.liningShadowPipeline, this.ivyShadowPipeline]);

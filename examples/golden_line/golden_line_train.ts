@@ -458,12 +458,7 @@ export class TrainRenderer {
     }
 
     releasePipelines() {
-        // (one at a time: an array of pipelines isn't taken for an array of resources, TSLANG_ISSUES 261)
-        for (const pipeline of this.mirrorPipelines) {
-            if (pipeline) {
-                this.app.releaseResource(pipeline);
-            }
-        }
+        this.app.releaseResources(this.mirrorPipelines);
         this.mirrorPipelines = [];
         this.app.releaseResources([this.paintShadowPipeline, this.cabShadowPipeline, this.proxyShadowPipeline]);
         this.proxyShadowPipeline = null;
@@ -720,12 +715,7 @@ export class TrainRenderer {
     }
 
     releaseMotionTarget(target: TrainMotionTarget) {
-        // (one at a time: TSLANG_ISSUES 261)
-        for (const pipeline of target.pipelines) {
-            if (pipeline) {
-                this.app.releaseResource(pipeline);
-            }
-        }
+        this.app.releaseResources(target.pipelines);
         this.app.releaseBindingSets([target.set]);
         target.pipelines = [];
         target.set = new BindingSet(null);
