@@ -2374,12 +2374,17 @@ namespace HumanoitViewer {
                 if (head.isOpen(DrawnPart.RightEye)) {
                     this.drawHeadGuides(frame, dlss5, GuidePart.DrawnEyes, 6, DrawnPart.RightEye);
                 }
+                this.drawHeadGuides(frame, dlss5, GuidePart.DrawnInk, 5, DrawnPart.LeftEye);
+                this.drawHeadGuides(frame, dlss5, GuidePart.DrawnInk, 7, DrawnPart.RightEye);
+                this.drawHeadGuides(frame, dlss5, GuidePart.DrawnInk, 8, DrawnPart.Mouth);
             }
             if (this.drawsLocks()) {
-                dlss5.beginDraw(frame, GuidePart.Locks, this.hairSet, MovedBy.Locks);
-                frame.drawSetIndexBuffer(this.hairIndices);
-                frame.drawAddVertexBuffer(this.hairVertices, 0, 0);
-                frame.drawIndexed(this.hairIndexCount);
+                for (let i = 0; i < 2; i++) {
+                    dlss5.beginDraw(frame, i == 0 ? GuidePart.Locks : GuidePart.LockContour, this.hairSet, MovedBy.Locks);
+                    frame.drawSetIndexBuffer(this.hairIndices);
+                    frame.drawAddVertexBuffer(this.hairVertices, 0, 0);
+                    frame.drawIndexed(this.hairIndexCount);
+                }
             }
             if (this.drawsStrands()) {
                 dlss5.beginDraw(frame, GuidePart.Strands, this.strandSet, MovedBy.Cards);

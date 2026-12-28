@@ -26,7 +26,10 @@ export enum GuidePart {
     Strands = 4,
     // The drawn head's skin, then its eyes.
     DrawnSkin = 5,
-    DrawnEyes = 6
+    DrawnEyes = 6,
+    // The locks' contour, and the drawn head's lashes, brows and mouth.
+    LockContour = 7,
+    DrawnInk = 8
 }
 
 // The buffers that move vertices.
@@ -136,10 +139,12 @@ export class Dlss5 {
         const drawnPS = app.createShader(drawn, "drawn_guides_ps", ShaderType.Pixel);
         // By GuidePart.
         this.vertexShaders = [vertexShader, characterVS, characterVS, app.createShader(hair, "hair_guides_vs", ShaderType.Vertex),
-            app.createShader(strands, "strand_guides_vs", ShaderType.Vertex), drawnVS, drawnVS];
+            app.createShader(strands, "strand_guides_vs", ShaderType.Vertex), drawnVS, drawnVS,
+            app.createShader(hair, "hair_ink_guides_vs", ShaderType.Vertex), app.createShader(drawn, "drawn_ink_guides_vs", ShaderType.Vertex)];
+        const hairPS = app.createShader(hair, "hair_guides_ps", ShaderType.Pixel);
         this.pixelShaders = [app.createShader(guides, "backdrop_guides_ps", ShaderType.Pixel), characterPS, characterPS,
-            app.createShader(hair, "hair_guides_ps", ShaderType.Pixel), app.createShader(strands, "strand_guides_ps", ShaderType.Pixel),
-            drawnPS, drawnPS];
+            hairPS, app.createShader(strands, "strand_guides_ps", ShaderType.Pixel),
+            drawnPS, drawnPS, hairPS, app.createShader(drawn, "drawn_ink_guides_ps", ShaderType.Pixel)];
         for (let i = 0; i < this.vertexShaders.length; i++) {
             if (!this.vertexShaders[i] || !this.pixelShaders[i]) {
                 throw new Error("-dlss5: the guides' shaders are missing");
@@ -163,6 +168,17 @@ export class Dlss5 {
         head.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, VERTEX_FLOATS * 4);
         head.addVertexAttribute("PREVIOUSPOSITION", Format.RGB32_FLOAT, 0, 1, VERTEX_FLOATS * 4);
         this.inputLayouts.push(app.createInputLayout(head, drawnVS));
+        const contour = InputLayoutDesc.create();
+        contour.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, HAIR_VERTEX_FLOATS * 4);
+        contour.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, HAIR_VERTEX_FLOATS * 4);
+        contour.addVertexAttribute("VALUES", Format.RGBA32_FLOAT, 48, 0, HAIR_VERTEX_FLOATS * 4);
+        this.inputLayouts.push(app.createInputLayout(contour, this.vertexShaders[GuidePart.LockContour]));
+        const ink = InputLayoutDesc.create();
+        ink.addVertexAttribute("POSITION", Format.RGB32_FLOAT, 0, 0, VERTEX_FLOATS * 4);
+        ink.addVertexAttribute("NORMAL", Format.RGB32_FLOAT, 12, 0, VERTEX_FLOATS * 4);
+        ink.addVertexAttribute("VALUES", Format.RGBA32_FLOAT, 24, 0, VERTEX_FLOATS * 4);
+        ink.addVertexAttribute("PREVIOUSPOSITION", Format.RGB32_FLOAT, 0, 1, VERTEX_FLOATS * 4);
+        this.inputLayouts.push(app.createInputLayout(ink, this.vertexShaders[GuidePart.DrawnInk]));
 
         const layout = BindingLayoutDesc.create();
         layout.layoutVolatileConstantBuffer(3);
@@ -209,7 +225,8 @@ export class Dlss5 {
         this.imageFramebuffer = app.createFramebuffer(this.image, null);
         this.framebuffer = app.createFramebufferWithTwoTargets(this.depth, this.motion, this.depthBuffer);
 
-        const layouts = [backdropLayout, characterLayout, characterLayout, lockLayout, strandLayout, headLayout, headLayout];
+        const layouts = [backdropLayout, characterLayout, characterLayout, lockLayout, strandLayout, headLayout, headLayout,
+            lockLayout, headLayout];
         for (let part = 0; part < layouts.length; part++) {
             const desc = GraphicsPipelineDesc.create(this.vertexShaders[part], this.pixelShaders[part]);
             if (part == GuidePart.Character || part == GuidePart.DoubleSided) {
@@ -218,17 +235,22 @@ export class Dlss5 {
                 desc.setInputLayout(this.inputLayouts[1]);
             } else if (part == GuidePart.DrawnSkin || part == GuidePart.DrawnEyes) {
                 desc.setInputLayout(this.inputLayouts[2]);
+            } else if (part == GuidePart.LockContour) {
+                desc.setInputLayout(this.inputLayouts[3]);
+            } else if (part == GuidePart.DrawnInk) {
+                desc.setInputLayout(this.inputLayouts[4]);
             }
             desc.addBindingLayout(layouts[part]);
             desc.addBindingLayout(this.layout);
             if (part == GuidePart.Backdrop) {
                 desc.setDepthState(0, 0, ComparisonFunc.Always);
             } else {
-                desc.setDepthState(1, 1, ComparisonFunc.Greater);
+                // (The lines are drawn over each other, as in the image.)
+                desc.setDepthState(1, part == GuidePart.DrawnInk ? 0 : 1, ComparisonFunc.Greater);
                 desc.setDepthClip(true);
             }
             const oneSided = part == GuidePart.Character || part == GuidePart.Locks || part == GuidePart.DrawnSkin;
-            desc.setRasterState(oneSided ? CullMode.Back : CullMode.None, FillMode.Solid, 0);
+            desc.setRasterState(oneSided ? CullMode.Back : part == GuidePart.LockContour ? CullMode.Front : CullMode.None, FillMode.Solid, 0);
             this.pipelines.push(app.createGraphicsPipelineFromDesc(desc, this.framebuffer));
         }
 

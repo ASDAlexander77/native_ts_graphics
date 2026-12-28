@@ -267,12 +267,10 @@ struct InkPSInput
     float4 color : COLOR;
 };
 
-// Lashes, brows and the mouth. Values: color.
-InkPSInput drawn_ink_vs(DrawnVSInput input)
+// Lashes, brows and the mouth. Values: color. How opaque a vertex is:
+float InkOpacity(DrawnVSInput input)
 {
-    InkPSInput output;
-    output.clip = mul(mul(float4(input.position, 1), g_HeadToWorld), g_ViewProj);
-    output.color = input.values;
+    float opacity = input.values.a;
     if (input.normal.x > 0)
     {
         // The mouth: from the side, a closed one is a stroke at the near corner, and the far corner goes behind the cheek.
@@ -283,10 +281,39 @@ InkPSInput drawn_ink_vs(DrawnVSInput input)
         const float x = abs(input.position.x);
         const float start = lerp(-halfWidth - 0.092, 0.118, neutral * turn);
         const float end = halfWidth + lerp(0.008, 0.096 * turn - 0.006, neutral);
-        output.color.a *= smoothstep(start - 0.007, start + 0.007, input.position.x * sign(axis.x))
+        opacity *= smoothstep(start - 0.007, start + 0.007, input.position.x * sign(axis.x))
             * (1 - smoothstep(end - 0.008, end + 0.008, x));
     }
+    return opacity;
+}
+
+InkPSInput drawn_ink_vs(DrawnVSInput input)
+{
+    InkPSInput output;
+    output.clip = mul(mul(float4(input.position, 1), g_HeadToWorld), g_ViewProj);
+    output.color = float4(input.values.rgb, InkOpacity(input));
     return output;
+}
+
+// DLSS 5's guides of the lines, where they are most of what's seen.
+struct InkGuidePSInput
+{
+    GuidePSInput guide;
+    float opacity : OPACITY;
+};
+
+InkGuidePSInput drawn_ink_guides_vs(DrawnVSInput input, float3 previousPosition : PREVIOUSPOSITION)
+{
+    InkGuidePSInput output;
+    output.guide = drawn_guides_vs(input.position, previousPosition);
+    output.opacity = InkOpacity(input);
+    return output;
+}
+
+GuideOutput drawn_ink_guides_ps(InkGuidePSInput input)
+{
+    clip(input.opacity - 0.5);
+    return Guide(input.guide.clip, input.guide.clip.z, input.guide.previous);
 }
 
 DrawnPSOutput drawn_ink_ps(InkPSInput input)
