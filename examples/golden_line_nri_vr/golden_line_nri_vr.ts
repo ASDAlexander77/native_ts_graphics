@@ -1034,8 +1034,7 @@ namespace GoldenLineNri {
                 HDR_FORMAT, DEPTH_FORMAT)) {
                 return 0;
             }
-            // (a wrapper of its own: TypeScriptCompiler#2603)
-            if (this.profiling && !this.profiler.init(new NriDevice(device.handle), PROFILE_NAMES, 16, 4, 30)) {
+            if (this.profiling && !this.profiler.init(device, PROFILE_NAMES, 16, 4, 30)) {
                 console.log("No GPU timestamps: -profile off");
                 this.profiling = false;
             }
