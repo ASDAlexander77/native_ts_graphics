@@ -2531,9 +2531,9 @@ namespace HumanoitViewer {
             if (this.targetWidth != width || this.targetHeight != height) {
                 this.createTargets(frame, width, height);
             }
-            const dlss5 = this.dlss5;
-            if (dlss5) {
-                dlss5.remember(commandList);
+            const remembering = this.dlss5;
+            if (remembering) {
+                remembering.remember(commandList);
             }
 
             const idles = settings.idle && settings.animation < 0;
@@ -2676,6 +2676,7 @@ namespace HumanoitViewer {
             const format = this.app.getBackBufferFormat();
             post[0] = 0.0;
             post[1] = 0.0;
+            const dlss5 = this.dlss5;
             if (dlss5 && dlss5.enabled) {
                 frame.beginDrawToFramebuffer(this.enhancedPipeline, dlss5.imageFramebuffer);
                 frame.drawAddBindingSet(this.compositeSet);
