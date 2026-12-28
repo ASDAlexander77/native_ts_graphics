@@ -1082,6 +1082,36 @@ struct RtxptRenderer
             instance = nullptr;
     }
 
+    void BuildDenoisingLayers(nvrhi::ICommandList* cl, nvrhi::rt::State& state, const nvrhi::rt::DispatchRaysArguments& args)
+    {
+        cl->setTextureState(renderTargets->Depth, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
+        cl->setTextureState(renderTargets->ScreenMotionVectors, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
+        cl->setTextureState(renderTargets->Throughput, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
+        cl->setTextureState(renderTargets->SpecularHitT, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
+        state.shaderTable = ptPipelineBuildDenoisingLayers->GetShaderTable();
+        cl->setRayTracingState(state);
+        SampleMiniConstants miniConstants = {};
+        cl->setPushConstants(&miniConstants, sizeof(miniConstants));
+        cl->dispatchRays(args);
+        cl->setBufferState(renderTargets->DenoisingLayersBuffer, nvrhi::ResourceStates::UnorderedAccess);
+        cl->setTextureState(renderTargets->Depth, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
+        cl->setTextureState(renderTargets->ScreenMotionVectors, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
+        cl->setTextureState(renderTargets->Throughput, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
+    }
+
+    // The denoising layers and DLSS-RR's guides of them in reference mode, which has no use for either itself: for a
+    // denoiser of the accumulated image. After the accumulation, as the guides' pass writes OutputColor too.
+    void RenderGuides(nvrhi::ICommandList* cl)
+    {
+        nvrhi::rt::State state;
+        state.bindings = { bindingSet, descriptorTable->GetDescriptorTable(), heapDescriptorTable->GetDescriptorTable() };
+        nvrhi::rt::DispatchRaysArguments args;
+        args.width = renderSize.x;
+        args.height = renderSize.y;
+        BuildDenoisingLayers(cl, state, args);
+        denoisingGuidesBaker->PrepareDLSSRRGuides(cl, bindingSet);
+    }
+
     // AdvancedPathTracer::PathTrace: in real-time mode the denoising layers' build pass first; then the lights
     // baker's end, the path tracer (the reference raygen, or the denoising layers' fill) samplesPerPixel times and
     // the specular hit distance guide; then (SampleRenderCode) the denoiser.
@@ -1095,21 +1125,7 @@ struct RtxptRenderer
         args.height = renderSize.y;
 
         if (useDenoisingLayers)
-        {
-            cl->setTextureState(renderTargets->Depth, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
-            cl->setTextureState(renderTargets->ScreenMotionVectors, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
-            cl->setTextureState(renderTargets->Throughput, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
-            cl->setTextureState(renderTargets->SpecularHitT, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
-            state.shaderTable = ptPipelineBuildDenoisingLayers->GetShaderTable();
-            cl->setRayTracingState(state);
-            SampleMiniConstants miniConstants = {};
-            cl->setPushConstants(&miniConstants, sizeof(miniConstants));
-            cl->dispatchRays(args);
-            cl->setBufferState(renderTargets->DenoisingLayersBuffer, nvrhi::ResourceStates::UnorderedAccess);
-            cl->setTextureState(renderTargets->Depth, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
-            cl->setTextureState(renderTargets->ScreenMotionVectors, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
-            cl->setTextureState(renderTargets->Throughput, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
-        }
+            BuildDenoisingLayers(cl, state, args);
 
         lightsBaker->UpdateEnd(cl, *bindingCache, scene, materialsBaker, nullptr, subInstanceBuffer, renderTargets->Depth, renderTargets->ScreenMotionVectors);
 
@@ -1242,11 +1258,9 @@ struct RtxptRenderer
         }
     }
 
-    // PostProcessAA, PostProcessPreToneMapping's bloom and the tone mapping into LdrColor.
-    void Resolve(nvrhi::ICommandList* cl, float accumulationWeight)
+    // PostProcessPreToneMapping's bloom and the tone mapping into LdrColor.
+    void Resolve(nvrhi::ICommandList* cl)
     {
-        PostProcessAA(cl, accumulationWeight);
-
         PlanarView fullscreenView = *view;
         fullscreenView.SetViewport(nvrhi::Viewport(float(displaySize.x), float(displaySize.y)));
         fullscreenView.UpdateCache();
@@ -1473,11 +1487,22 @@ extern "C"
         r->PathTrace(commandList);
     }
 
-    // Accumulates the frame's samples with accumulationWeight (1 / (n + 1); 0 keeps the accumulated image), or in
-    // real-time mode TAA, DLSS (or a copy), then bloom and tone mapping into the LDR color (Donut_RtxptRendererGetLdrColor).
-    DONUT_API void Donut_RtxptRendererResolve(RtxptRenderer* r, nvrhi::ICommandList* commandList, double accumulationWeight)
+    // Accumulates in reference mode with accumulationWeight (1 / (n + 1), 0 to keep the accumulated image), or in
+    // real-time mode TAA, DLSS (or a copy).
+    DONUT_API void Donut_RtxptRendererAccumulate(RtxptRenderer* r, nvrhi::ICommandList* commandList, double accumulationWeight)
     {
-        r->Resolve(commandList, (float)accumulationWeight);
+        r->PostProcessAA(commandList, float(accumulationWeight));
+    }
+
+    DONUT_API void Donut_RtxptRendererRenderGuides(RtxptRenderer* r, nvrhi::ICommandList* commandList)
+    {
+        r->RenderGuides(commandList);
+    }
+
+    // Bloom and tone mapping into the LDR color (Donut_RtxptRendererGetLdrColor).
+    DONUT_API void Donut_RtxptRendererResolve(RtxptRenderer* r, nvrhi::ICommandList* commandList)
+    {
+        r->Resolve(commandList);
     }
 
     DONUT_API void Donut_RtxptRendererEndFrame(RtxptRenderer* r)
@@ -1530,5 +1555,25 @@ extern "C"
     DONUT_API nvrhi::ITexture* Donut_RtxptRendererGetAccumulatedRadiance(RtxptRenderer* r)
     {
         return r->renderTargets->AccumulatedRadiance;
+    }
+
+    DONUT_API nvrhi::ITexture* Donut_RtxptRendererGetProcessedColor(RtxptRenderer* r)
+    {
+        return r->renderTargets->ProcessedOutputColor;
+    }
+
+    DONUT_API nvrhi::ITexture* Donut_RtxptRendererGetDiffuseAlbedo(RtxptRenderer* r)
+    {
+        return r->renderTargets->RRDiffuseAlbedo;
+    }
+
+    DONUT_API nvrhi::ITexture* Donut_RtxptRendererGetSpecularAlbedo(RtxptRenderer* r)
+    {
+        return r->renderTargets->RRSpecAlbedo;
+    }
+
+    DONUT_API nvrhi::ITexture* Donut_RtxptRendererGetNormals(RtxptRenderer* r)
+    {
+        return r->renderTargets->RRNormalsAndRoughness;
     }
 }

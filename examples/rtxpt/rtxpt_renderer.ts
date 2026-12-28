@@ -133,9 +133,20 @@ export class RtxptRenderer {
     }
 
     // Accumulates with accumulationWeight (1 / (n + 1); 0 keeps the accumulated image), or in real-time mode TAA, DLSS (or
-    // a copy), then bloom and tone mapping into the LDR color.
-    resolve(commandList: CommandListHandle, accumulationWeight: number): void {
-        Donut_RtxptRendererResolve(this.handle, commandList, accumulationWeight);
+    // a copy), into the processed color.
+    accumulate(commandList: CommandListHandle, accumulationWeight: number): void {
+        Donut_RtxptRendererAccumulate(this.handle, commandList, accumulationWeight);
+    }
+
+    // Reference mode, after Accumulate: a denoiser's guides for the frame, with its jitter (Donut_RtxptRendererGetDiffuseAlbedo,
+    // ...GetSpecularAlbedo, ...GetNormals), as the real-time mode makes DLSS-RR's.
+    renderGuides(commandList: CommandListHandle): void {
+        Donut_RtxptRendererRenderGuides(this.handle, commandList);
+    }
+
+    // Bloom and tone mapping of the processed color into the LDR color.
+    resolve(commandList: CommandListHandle): void {
+        Donut_RtxptRendererResolve(this.handle, commandList);
     }
 
     endFrame(): void {
@@ -180,5 +191,23 @@ export class RtxptRenderer {
     // The accumulated radiance (RGBA32_FLOAT, linear).
     getAccumulatedRadiance(): TextureHandle {
         return Donut_RtxptRendererGetAccumulatedRadiance(this.handle);
+    }
+
+    // The processed color (linear, the image bloom and tone mapping take), which shaders can write.
+    getProcessedColor(): TextureHandle {
+        return Donut_RtxptRendererGetProcessedColor(this.handle);
+    }
+
+    // Donut_RtxptRendererRenderGuides' albedos and world space normals (roughness in w).
+    getDiffuseAlbedo(): TextureHandle {
+        return Donut_RtxptRendererGetDiffuseAlbedo(this.handle);
+    }
+
+    getSpecularAlbedo(): TextureHandle {
+        return Donut_RtxptRendererGetSpecularAlbedo(this.handle);
+    }
+
+    getNormals(): TextureHandle {
+        return Donut_RtxptRendererGetNormals(this.handle);
     }
 }

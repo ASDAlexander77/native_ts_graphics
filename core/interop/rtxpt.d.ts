@@ -57,8 +57,13 @@
 // layers' build and fill passes, then the denoiser (NRD) if it's on.
 @nodrops declare function Donut_RtxptRendererPathTrace(rtxptRenderer: RtxptRendererHandle, commandList: CommandListHandle): void;
 // Accumulates with accumulationWeight (1 / (n + 1); 0 keeps the accumulated image), or in real-time mode TAA, DLSS (or
-// a copy), then bloom and tone mapping into the LDR color.
-@nodrops declare function Donut_RtxptRendererResolve(rtxptRenderer: RtxptRendererHandle, commandList: CommandListHandle, accumulationWeight: number): void;
+// a copy), into the processed color.
+@nodrops declare function Donut_RtxptRendererAccumulate(rtxptRenderer: RtxptRendererHandle, commandList: CommandListHandle, accumulationWeight: number): void;
+// Reference mode, after Accumulate: a denoiser's guides for the frame, with its jitter (Donut_RtxptRendererGetDiffuseAlbedo,
+// ...GetSpecularAlbedo, ...GetNormals), as the real-time mode makes DLSS-RR's.
+@nodrops declare function Donut_RtxptRendererRenderGuides(rtxptRenderer: RtxptRendererHandle, commandList: CommandListHandle): void;
+// Bloom and tone mapping of the processed color into the LDR color.
+@nodrops declare function Donut_RtxptRendererResolve(rtxptRenderer: RtxptRendererHandle, commandList: CommandListHandle): void;
 @nodrops declare function Donut_RtxptRendererEndFrame(rtxptRenderer: RtxptRendererHandle): void;
 // The tone-mapped frame (RGBA8), to blit to the back buffer.
 @nodrops declare function Donut_RtxptRendererGetLdrColor(rtxptRenderer: RtxptRendererHandle): TextureHandle;
@@ -76,3 +81,9 @@
 @nodrops declare function Donut_RtxptRendererGetJitterY(rtxptRenderer: RtxptRendererHandle): number;
 // The accumulated radiance (RGBA32_FLOAT, linear).
 @nodrops declare function Donut_RtxptRendererGetAccumulatedRadiance(rtxptRenderer: RtxptRendererHandle): TextureHandle;
+// The processed color (linear, the image bloom and tone mapping take), which shaders can write.
+@nodrops declare function Donut_RtxptRendererGetProcessedColor(rtxptRenderer: RtxptRendererHandle): TextureHandle;
+// Donut_RtxptRendererRenderGuides' albedos and world space normals (roughness in w).
+@nodrops declare function Donut_RtxptRendererGetDiffuseAlbedo(rtxptRenderer: RtxptRendererHandle): TextureHandle;
+@nodrops declare function Donut_RtxptRendererGetSpecularAlbedo(rtxptRenderer: RtxptRendererHandle): TextureHandle;
+@nodrops declare function Donut_RtxptRendererGetNormals(rtxptRenderer: RtxptRendererHandle): TextureHandle;

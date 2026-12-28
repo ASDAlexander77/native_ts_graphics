@@ -95,6 +95,35 @@ roughness, specular motion vectors and the view's matrices). `-dlss5` adds DLSS 
 the sample's NEE-AT (`-NEEType 0` uniform, `1` power, `2` NEE-AT). SHaRC, ReSTIR DI/GI, sub-sampling and opacity
 micromaps are not ported.
 
+### Open Image Denoise
+
+`-oidn` (or "Denoise" in the window) denoises the reference mode's image with Intel's
+[Open Image Denoise](https://github.com/RenderKit/oidn), which the sample doesn't have: for a clean still image from
+few samples. It takes the accumulated linear image before bloom and tone mapping, with the albedo and normals the
+sample gives DLSS Ray Reconstruction (through mirrors and glass) as guides, averaged over the first 64 frames. The
+denoised image is renewed each time the samples have doubled and at the target (`-referenceSamplesPerPixel`);
+the accumulation goes on under it, and unticking "Denoise" shows it. With auto exposure, the exposure is measured on
+the denoised image, and the firefly filter's threshold follows it, so later samples may be clipped slightly differently.
+
+```
+build-release-rtxpt/bin/rtxpt.exe -overrideToReferenceMode -referenceSamplesPerPixel 256 -oidn --scene E:/RTXPT/Assets/kitchen.scene.json
+```
+
+The difference (root mean square, of 255) to 16,384 samples, at 960x540 on DirectX 12:
+
+| Scene | Samples | Not denoised | Denoised |
+| --- | --- | --- | --- |
+| `kitchen` | 8 / 32 / 256 | 34.9 / 28.1 / 16.8 | 8.3 / 6.8 / 5.0 |
+| `transparent-machines` | 8 / 32 / 256 | 27.9 / 15.6 / 6.4 | 11.0 / 8.2 / 4.8 |
+| `programmer-art` | 8 / 32 / 256 | 25.3 / 11.0 / 4.9 | 8.2 / 5.5 / 3.4 |
+
+It is a guess where there are few samples, so compare renderers on the image without it. It is for still images:
+every image is denoised on its own, so in motion they would flicker (the real-time mode has NRD and DLSS-RR). It runs
+on the GPU through CUDA (NVIDIA), HIP (AMD) or SYCL (Intel), else on the CPU, not through D3D12 or Vulkan, so the
+images are copied through the CPU's memory; the log names the device. The configure step fetches its release (Apache
+2.0, ~53 MB, Windows; `-DWITH_OIDN=OFF` leaves it out) and copies its DLLs to `bin/oidn/`. Where it isn't available,
+`-oidn` is an error.
+
 ### SampleGame
 
 The sample's game (SampleGame, `core/rtxpt_game.ts`) runs in scenes with game settings, such as
