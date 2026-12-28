@@ -812,6 +812,20 @@ export class GltfCharacter {
         return first;
     }
 
+    // Before the uploads: has a vertex go with two joints of its draw's skin, the first by a share.
+    setVertexJoints(vertex: int, first: int, second: int, share: number) {
+        this.setVertexJoint(vertex, first);
+        this.joints[vertex * 4 + 1] = second;
+        this.floats[vertex * FLOATS + WEIGHTS] = share;
+        this.floats[vertex * FLOATS + WEIGHTS + 1] = 1.0 - share;
+    }
+
+    // Before the uploads: leaves out the triangle whose first index is there.
+    hideTriangle(first: int) {
+        this.indices[first + 1] = this.indices[first];
+        this.indices[first + 2] = this.indices[first];
+    }
+
     // Before the uploads: sets size of copyVertices' 25 floats, from part on, of count vertices from first on.
     setVertexValues(first: int, count: int, part: int, size: int, values: Ref<f32>) {
         for (let i = 0; i < count; i++) {

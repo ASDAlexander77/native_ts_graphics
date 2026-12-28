@@ -88,34 +88,6 @@ export class CharacterMesh {
         }
         return places;
     }
-
-    // How large a texture is on it: the length of its coordinates a metre, by the triangles' areas.
-    textureScale(): number {
-        const f = this.floats;
-        let across = 0.0;
-        let area = 0.0;
-        for (let i = 0; i + 2 < this.indices.length; i += 3) {
-            const p = this.indices[i] * FLOATS;
-            const q = this.indices[i + 1] * FLOATS;
-            const r = this.indices[i + 2] * FLOATS;
-            const ax: number = f[q] - f[p];
-            const ay: number = f[q + 1] - f[p + 1];
-            const az: number = f[q + 2] - f[p + 2];
-            const bx: number = f[r] - f[p];
-            const by: number = f[r + 1] - f[p + 1];
-            const bz: number = f[r + 2] - f[p + 2];
-            const x = ay * bz - az * by;
-            const y = az * bx - ax * bz;
-            const z = ax * by - ay * bx;
-            area += Math.sqrt(x * x + y * y + z * z);
-            const au: number = f[q + TEX_COORD] - f[p + TEX_COORD];
-            const av: number = f[q + TEX_COORD + 1] - f[p + TEX_COORD + 1];
-            const bu: number = f[r + TEX_COORD] - f[p + TEX_COORD];
-            const bv: number = f[r + TEX_COORD + 1] - f[p + TEX_COORD + 1];
-            across += Math.abs(au * bv - av * bu);
-        }
-        return area > 0.0 ? Math.sqrt(across / area) : 0.0;
-    }
 }
 
 // Different places, or other threes of numbers, numbered in the order they come.
