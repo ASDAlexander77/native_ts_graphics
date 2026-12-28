@@ -5,6 +5,7 @@
 
 #include "humanoit_viewer_frame.hlsli"
 #include "humanoit_viewer_anime.hlsli"
+#include "humanoit_viewer_guides.hlsli"
 
 struct DrawConstants
 {
@@ -51,6 +52,20 @@ DrawnPSInput drawn_vs(DrawnVSInput input)
     output.normal = mul(input.normal, (float3x3)g_HeadToWorld);
     output.values = input.values;
     return output;
+}
+
+// DLSS 5's guides of the head: its vertices are in its own frame, and its expressions move them there.
+GuidePSInput drawn_guides_vs(float3 position : POSITION, float3 previousPosition : PREVIOUSPOSITION)
+{
+    GuidePSInput output;
+    output.clip = mul(mul(float4(position, 1), g_HeadToWorld), g_ViewProj);
+    output.previous = PreviousScreen(mul(float4(previousPosition, 1), g_PreviousHeadToWorld).xyz);
+    return output;
+}
+
+GuideOutput drawn_guides_ps(GuidePSInput input)
+{
+    return Guide(input.clip, input.clip.z, input.previous);
 }
 
 float4 OutlineSpan(float t)

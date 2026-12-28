@@ -10,6 +10,7 @@ import { GltfCharacter, GltfCharacterCount } from "./gltf_character";
 import { GltfTools } from "./gltf_file";
 import { CharacterRig } from "./character_rig";
 import { CharacterFace, EXPRESSION_PRESETS } from "./character_face";
+import { Dlss5, GuidePart, MovedBy } from "./character_dlss5";
 import { ROUTINES, Routine, findRoutine } from "./idle_routines";
 import {
     BACKDROP_STOPS, LIGHTS, Lamp, MOODS, Mood, backdropCenter, backdropColor, backdropPlace, findMood, lampColor,
@@ -72,6 +73,8 @@ import { levelCount, writeLevels } from "./texel_levels";
 // humanoit_viewer_folds.hlsli). Its tone, freckles, oil and wear can be other than the export's (-skin, -skinTone;
 // skin_looks.ts, humanoit_viewer_looks.hlsli), and so can its irises (-eyeColor; eye_colors.ts), hair and
 // brows (-hairColor, -browColor, -accentShare, -lashColor; hair_colors.ts). Materials are told apart by the names Humanoit gives them.
+//
+// On an RTX GPU, in builds with it, DLSS 5 enhances the finished image (-dlss5; character_dlss5.ts).
 namespace HumanoitViewer {
     const WINDOW_TITLE = "Humanoit Character Viewer";
     const DEFAULT_SCENE = "media/glTF-Sample-Assets/Models/BrainStem/glTF/BrainStem.gltf";
@@ -603,7 +606,9 @@ namespace HumanoitViewer {
         // Their soft edges over everything.
         Blend = 2,
         // The realistic look's brows and lashes, over the finished skin.
-        Fibers = 3
+        Fibers = 3,
+        // DLSS 5's guides: everything with depth.
+        Guides = 4
     }
 
     @final
@@ -763,6 +768,11 @@ namespace HumanoitViewer {
         private scatterPipeline: GraphicsPipelineHandle;
         private compositePipeline: GraphicsPipelineHandle;
 
+        // -dlss5: DLSS 5 over the finished image, and what draws that for it.
+        dlss5: Dlss5 | null = null;
+        private shadowLayout: BindingLayoutHandle;
+        private enhancedPipeline: GraphicsPipelineHandle;
+
         // The character's box in the file's pose, and the middle of the eyes (or where the face would be).
         private boundsMin: number[] = [1.0e30, 1.0e30, 1.0e30];
         private boundsMax: number[] = [-1.0e30, -1.0e30, -1.0e30];
@@ -794,6 +804,9 @@ namespace HumanoitViewer {
                 this.frameConstants.push(0.0);
             }
         }
+
+        // Before init: whether DLSS 5 is asked for.
+        wantsDlss5 = false;
 
         // Before init: an FBX file, or a folder or an archive of them, with movements for the character; or none.
         motionPath = "";
@@ -866,6 +879,7 @@ namespace HumanoitViewer {
             this.inputLayout = this.createCharacterInputLayout(this.characterVS, true);
 
             const shadowLayout = this.createCharacterLayout(false);
+            this.shadowLayout = shadowLayout;
             this.characterLayout = this.createCharacterLayout(true);
             const postLayoutDesc = BindingLayoutDesc.create();
             postLayoutDesc.layoutPushConstants(0, 16);
@@ -912,6 +926,9 @@ namespace HumanoitViewer {
             this.app.waitForIdle();
             this.app.releaseResource(commandList.handle);
 
+            if (this.wantsDlss5) {
+                this.createDlss5(morphBytes);
+            }
             this.addDraws(character);
             console.log(`${scenePath}: ${character.getCount(GltfCharacterCount.Vertices)} vertices, ${this.drawIndexCount.length} draws, ${this.rig.nodesFirstMatrix} joints, ${this.rig.animationNames.length} clips, ${this.face.names.length} expressions`);
             character.releaseUploads();
@@ -926,6 +943,27 @@ namespace HumanoitViewer {
             pass.setBackBufferResizingCallback(this.onBackBufferResizing);
             pass.setRenderCallback(this.onRender);
             return true;
+        }
+
+        // DLSS 5, and the buffers that move what's drawn. Throws if it isn't to be had.
+        private createDlss5(morphBytes: int) {
+            const dlss5 = new Dlss5(this.app);
+            dlss5.init(this.backdropVS, VERTEX_SIZE, MORPH_SIZE);
+            dlss5.keep(MovedBy.Palette, this.paletteBuffer, this.rig.matrixCount * MATRIX_SIZE, false);
+            dlss5.keep(MovedBy.Morphs, this.morphBuffer, morphBytes, true);
+            if (this.seat.length > 0) {
+                dlss5.keep(MovedBy.Seat, this.seatPalette, MATRIX_SIZE, false);
+            }
+            if (this.lockMotion.length > 0) {
+                dlss5.keep(MovedBy.Locks, this.lockOffsets, this.lockMotion[0].offsets.length * 4, false);
+            }
+            if (this.cardMotion.length > 0) {
+                dlss5.keep(MovedBy.Cards, this.cardOffsets, this.cardMotion[0].offsets.length * 4, false);
+            }
+            if (this.drawnHead.length > 0) {
+                dlss5.keep(MovedBy.DrawnHead, this.drawnVertices, this.drawnHead[0].vertexCount * VERTEX_FLOATS * 4, true);
+            }
+            this.dlss5 = dlss5;
         }
 
         // The draw of the skin along the shorts' edges, -1 without any.
@@ -1864,6 +1902,10 @@ namespace HumanoitViewer {
                 this.app.releaseResource(target);
             }
             this.targets = [];
+            const dlss5 = this.dlss5;
+            if (dlss5) {
+                dlss5.releaseTargets();
+            }
             this.characterPipelines = [];
             this.drawnPipelines = [];
             this.hairPipelines = [];
@@ -1959,6 +2001,13 @@ namespace HumanoitViewer {
                     this.scatterFramebuffers[1]));
             }
             this.compositePipeline = this.own(this.app.createGraphicsPipelineFromDescForFrame(this.postPipeline(this.compositePS), frame));
+            const dlss5 = this.dlss5;
+            if (dlss5) {
+                dlss5.createTargets(width, height, this.shadowLayout, this.characterLayout, this.hairLayout, this.strandLayout,
+                    this.drawnLayout, this.strandColor);
+                this.enhancedPipeline = this.own(this.app.createGraphicsPipelineFromDesc(this.postPipeline(this.compositePS),
+                    dlss5.imageFramebuffer));
+            }
         }
 
         // A look's (0 realistic, 1 anime) pipelines of a draw pass.
@@ -2298,6 +2347,64 @@ namespace HumanoitViewer {
             this.drawHeadPart(frame, 2, 8, DrawnPart.Mouth);
         }
 
+        // The guides of DLSS 5: all of the frame that has depth, the fine strands too.
+        private drawGuides(frame: Frame, dlss5: Dlss5, seated: boolean) {
+            const push: int[] = [0, 0, 0, 0];
+            dlss5.beginDraw(frame, GuidePart.Backdrop, this.characterSets[0], MovedBy.Palette);
+            frame.drawVerticesWithPushConstants(3, Ref(push[0]), 16);
+            this.drawCharacter(frame, DrawPass.Guides, this.characterFramebuffer, false);
+            if (seated) {
+                dlss5.beginDraw(frame, GuidePart.Character, this.seatShadowSet, MovedBy.Seat);
+                frame.drawSetIndexBuffer(this.seatIndices);
+                frame.drawAddVertexBuffer(this.seatVertices, 0, 0);
+                frame.drawAddVertexBuffer(this.seatMorphs, 1, 0);
+                frame.drawAddVertexBuffer(this.seatMorphs, 2, 0);
+                push[2] = 1;
+                frame.drawIndexedRangeWithPushConstants(this.seatIndexCount, 0, 0, Ref(push[0]), 16);
+            }
+            if (this.drawsHead()) {
+                const head = this.drawnHead[0];
+                this.drawHeadGuides(frame, dlss5, GuidePart.DrawnSkin, 0, DrawnPart.Face);
+                this.drawHeadGuides(frame, dlss5, GuidePart.DrawnSkin, 1, DrawnPart.RightEar);
+                this.drawHeadGuides(frame, dlss5, GuidePart.DrawnSkin, 2, DrawnPart.LeftEar);
+                this.drawHeadGuides(frame, dlss5, GuidePart.DrawnSkin, 3, DrawnPart.Neck);
+                if (head.isOpen(DrawnPart.LeftEye)) {
+                    this.drawHeadGuides(frame, dlss5, GuidePart.DrawnEyes, 4, DrawnPart.LeftEye);
+                }
+                if (head.isOpen(DrawnPart.RightEye)) {
+                    this.drawHeadGuides(frame, dlss5, GuidePart.DrawnEyes, 6, DrawnPart.RightEye);
+                }
+            }
+            if (this.drawsLocks()) {
+                dlss5.beginDraw(frame, GuidePart.Locks, this.hairSet, MovedBy.Locks);
+                frame.drawSetIndexBuffer(this.hairIndices);
+                frame.drawAddVertexBuffer(this.hairVertices, 0, 0);
+                frame.drawIndexed(this.hairIndexCount);
+            }
+            if (this.drawsStrands()) {
+                dlss5.beginDraw(frame, GuidePart.Strands, this.strandSet, MovedBy.Cards);
+                frame.drawSetIndexBuffer(this.strandIndices);
+                frame.drawIndexedInstanced(SPAN_INDICES, this.strands[0].spanCount);
+            }
+        }
+
+        private drawHeadGuides(frame: Frame, dlss5: Dlss5, guide: GuidePart, range: int, part: DrawnPart) {
+            const head = this.drawnHead[0];
+            const push: int[] = [0, 0, 0, 0];
+            dlss5.beginDraw(frame, guide, this.drawnSet, MovedBy.Palette);
+            frame.drawSetIndexBuffer(this.drawnIndices);
+            frame.drawAddVertexBuffer(this.drawnVertices, 0, 0);
+            dlss5.addVerticesBefore(frame, MovedBy.DrawnHead, 1);
+            frame.drawIndexedRangeWithPushConstants(head.indexCount[range], head.firstIndex[range], head.firstVertex[part],
+                Ref(push[0]), 16);
+        }
+
+        // What the frame shows, for DLSS 5: with another, nothing of the last one is where it was.
+        private lookName(seated: boolean): string {
+            const s = this.settings;
+            return `${s.viewMode} ${s.animation} ${seated} ${this.drawsHead()} ${this.drawsLocks()} ${this.drawsStrands()}`;
+        }
+
         private drawSolidHair(frame: Frame) {
             for (let i = 0; i < 2; i++) {
                 frame.beginDrawToFramebuffer(this.hairPipelines[i], this.characterFramebuffer);
@@ -2314,6 +2421,8 @@ namespace HumanoitViewer {
             const drawn = this.drawsHead();
             const locks = this.drawsLocks();
             const strands = this.drawsStrands();
+            const dlss5 = this.dlss5;
+            const guides = pass == DrawPass.Guides;
             for (let d = 0; d < this.drawIndexCount.length; d++) {
                 const material = this.drawMaterial[d];
                 const materialClass = this.materialClass[material];
@@ -2326,18 +2435,21 @@ namespace HumanoitViewer {
                     continue;
                 }
                 const blended = this.materialAlpha[material] == AlphaMode.Blend;
-                if (!shadow && blended != (pass != DrawPass.Opaque)) {
+                if (!shadow && !guides && blended != (pass != DrawPass.Opaque)) {
                     continue;
                 }
                 // Solid brows and lashes are drawn with the rest.
                 const fiber = blended && (materialClass == MaterialClass.Fiber || materialClass == MaterialClass.Lash);
-                if (pass == DrawPass.Fibers ? !fiber : fiber && !shadow && this.drawsFibersOver()) {
+                if (pass == DrawPass.Fibers ? !fiber : fiber && !shadow && (guides || this.drawsFibersOver())) {
                     continue;
                 }
                 const sides = this.materialDoubleSided[material];
                 if (shadow) {
                     frame.beginDrawToFramebuffer(this.shadowPipelines[sides], framebuffer);
                     frame.drawAddBindingSet(this.shadowSets[material]);
+                } else if (guides && dlss5) {
+                    dlss5.beginDraw(frame, sides == 0 ? GuidePart.Character : GuidePart.DoubleSided, this.shadowSets[material], MovedBy.Palette);
+                    dlss5.addVerticesBefore(frame, MovedBy.Morphs, 2);
                 } else if (pass == DrawPass.Fibers) {
                     frame.beginDrawToFramebuffer(this.fiberPipeline, framebuffer);
                     frame.drawAddBindingSet(this.characterSets[material]);
@@ -2413,6 +2525,10 @@ namespace HumanoitViewer {
             const settings = this.settings;
             if (this.targetWidth != width || this.targetHeight != height) {
                 this.createTargets(frame, width, height);
+            }
+            const dlss5 = this.dlss5;
+            if (dlss5) {
+                dlss5.remember(commandList);
             }
 
             const idles = settings.idle && settings.animation < 0;
@@ -2555,6 +2671,20 @@ namespace HumanoitViewer {
             const format = this.app.getBackBufferFormat();
             post[0] = 0.0;
             post[1] = 0.0;
+            if (dlss5 && dlss5.enabled) {
+                frame.beginDrawToFramebuffer(this.enhancedPipeline, dlss5.imageFramebuffer);
+                frame.drawAddBindingSet(this.compositeSet);
+                frame.drawVerticesWithPushConstants(3, Ref(post[0]), 16);
+                commandList.endMarker();
+
+                commandList.beginMarker("DLSS 5");
+                dlss5.begin(commandList, this.frameConstants, FRAME_VIEW_PROJ, FRAME_HAIR_TO_WORLD, FRAME_HEAD_TO_WORLD, FRAME_FOCUS,
+                    this.lookName(seated), width, height);
+                this.drawGuides(frame, dlss5, seated);
+                dlss5.finish(commandList, frame);
+                commandList.endMarker();
+                return;
+            }
             post[3] = format == Format.SRGBA8_UNORM || format == Format.SBGRA8_UNORM ? 0.0 : 1.0;
             frame.beginDraw(this.compositePipeline);
             frame.drawAddBindingSet(this.compositeSet);
@@ -2663,6 +2793,20 @@ namespace HumanoitViewer {
                     s.rimPower = ImGui.sliderFloat("Rim light", s.rimPower, 0.0, 2.0);
                     s.ambientPower = ImGui.sliderFloat("Ambient light", s.ambientPower, 0.0, 2.0);
                     this.buildLights();
+                }
+            }
+            const dlss5 = this.viewer.dlss5;
+            if (dlss5) {
+                dlss5.enabled = ImGui.checkbox("DLSS 5", dlss5.enabled);
+                if (dlss5.enabled && ImGui.collapsingHeader("DLSS 5 settings")) {
+                    dlss5.intensity = ImGui.sliderFloat("Intensity", dlss5.intensity, 0.0, 1.0);
+                    dlss5.toneStrength = ImGui.sliderFloat("Tone strength", dlss5.toneStrength, 0.0, 1.0);
+                    dlss5.structureStrength = ImGui.sliderFloat("Structure strength", dlss5.structureStrength, 0.0, 1.0);
+                    dlss5.model = ImGui.combo("Model", dlss5.model, "A|B|C");
+                    dlss5.useAutoMask = ImGui.checkbox("Automatic mask", dlss5.useAutoMask);
+                    if (dlss5.useAutoMask) {
+                        dlss5.skinStrength = ImGui.sliderFloat("Skin strength", dlss5.skinStrength, 0.0, 1.0);
+                    }
                 }
             }
             s.exposure = ImGui.sliderFloat("Exposure", s.exposure, 0.1, 4.0);
@@ -2982,6 +3126,8 @@ namespace HumanoitViewer {
         rtxcrHair = false;
         // -rtxcrSkin: light scattered under the skin by RTXCR's profile, in the same builds.
         rtxcrSkin = false;
+        // -dlss5: DLSS 5 over the finished image, in builds with DONUT_WITH_DLSS_NR, on an RTX GPU.
+        dlss5 = false;
         // -closeUp <height,size>: a part of the character: its middle's height and its size, in the character's heights.
         closeUp = "";
         // -plainCloth: the garments as their maps are, without yarns, leather, metal and the shade of their folds.
@@ -3076,6 +3222,7 @@ namespace HumanoitViewer {
             this.hairCards = this.hasFlag("-hairCards");
             this.rtxcrHair = this.hasFlag("-rtxcrHair");
             this.rtxcrSkin = this.hasFlag("-rtxcrSkin");
+            this.dlss5 = this.hasFlag("-dlss5");
             this.closeUp = this.optionValue("-closeUp", "");
             this.plainCloth = this.hasFlag("-plainCloth");
             this.skinnedSkirt = this.hasFlag("-skinnedSkirt");
@@ -3150,7 +3297,9 @@ namespace HumanoitViewer {
         const args = new HumanoitViewerArgs(argc, argv, TEST_FRAMES);
         args.parseArgs();
 
-        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 960, args.options);
+        // DLSS needs Vulkan extensions of its own.
+        const options = args.dlss5 ? args.options | AppOptions.Dlss : args.options;
+        const app = App.createWithOptions(args.api, WINDOW_TITLE, 1280, 960, options);
         if (app.isNull()) {
             console.log("Cannot initialize a graphics device with the requested parameters");
             return 1;
@@ -3324,6 +3473,7 @@ namespace HumanoitViewer {
         }
         const viewer = new Viewer(app, settings);
         viewer.motionPath = args.motions;
+        viewer.wantsDlss5 = args.dlss5;
         if (!viewer.init(args.scenePath != "" ? args.scenePath : DEFAULT_SCENE)) {
             app.destroy();
             return 1;
@@ -3394,6 +3544,15 @@ namespace HumanoitViewer {
                 console.log(`Swing: ${swing} mm`);
                 if (failure == "" && (swing < args.swingMin || swing > args.swingMax)) {
                     failure = `it has swung ${swing} mm, not ${args.swingMin} to ${args.swingMax}`;
+                }
+            }
+            const dlss5 = viewer.dlss5;
+            if (dlss5) {
+                console.log(`DLSS 5: ${dlss5.evaluations} frames, ${dlss5.resets} of them without one before`);
+                // The first frame has none, nor has the first of another size.
+                const resets = args.resizeAt >= 0 ? 2 : 1;
+                if (failure == "" && (dlss5.evaluations != TEST_FRAMES || dlss5.resets != resets)) {
+                    failure = `DLSS 5 ran in ${dlss5.evaluations} of ${TEST_FRAMES} frames, ${dlss5.resets} without one before, not ${resets}`;
                 }
             }
             if (failure == "" && args.shorts >= 0 && viewer.shortsAdded != args.shorts) {

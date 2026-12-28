@@ -56,6 +56,12 @@ program with a message.
 | `-closeUp <height,size>` | starts at a part of the character: its middle's height and its size, in the character's heights |
 | `-yaw <degrees>`, `-pitch <degrees>` | turns the camera around the character, from the front |
 | `-lens <15 to 300>` | the lens' focal length in millimetres, on Super 35 film |
+| `-dlss5` | [DLSS 5](#dlss-5) over the finished image |
+
+<a id="dlss-5"></a>
+`-dlss5` has NVIDIA's DLSS 5 enhance the finished image, in either look, before the settings window is drawn; "DLSS 5" there turns it
+off and on, with its strengths and model below. It needs a build with DLSS and DLSS-NR (the `release-dlss-nr` preset, or the
+RTXCR ones), an RTX GPU and driver 616.92 or newer, and DirectX 12 or Vulkan; elsewhere the program ends with an error. See [DLSS](dlss.md).
 
 ### Movement and expression
 

@@ -4,6 +4,7 @@
 // Avetis Zakharyan and Humanoit contributors, under the MIT License: humanoit_viewer_anime.hlsli has its text.
 
 #include "humanoit_viewer_frame.hlsli"
+#include "humanoit_viewer_guides.hlsli"
 
 #define STATIONS 24
 // Pieces a span between two stations is drawn in.
@@ -138,33 +139,61 @@ float3 ShadeStrand(float3 rest, float3 strand, float3 v, float3 dye, float shade
 float3 SHADE_STRAND(float3 rest, float3 strand, float3 v, float3 dye, float shade, float along, float arc);
 #endif
 
-StrandPSInput strand_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+// A strand between two of its stations, first and the next, t from 0 to 1.
+struct StrandPoint
 {
-    // Between two stations: a cubic whose tangents don't depend on the neighbors' lengths.
-    const uint first = t_Order[instance];
+    float3 place;
+    float3 rest; // where the hairstyle has it, which its light is for
+    float3 axis;
+    float arc;
+};
+
+StrandPoint StrandAt(uint first, float t, StructuredBuffer<float4> offsets)
+{
+    // A cubic whose tangents don't depend on the neighbors' lengths.
     const uint station = first % STATIONS;
-    const float t = float(vertex / 2) / PIECES;
     const float4 a = t_Paths[first];
     const float4 b = t_Paths[first + 1];
     const uint swung = t_Cards[first / STATIONS] * STATIONS + station;
-    const float3 swungA = t_Offsets[swung].xyz;
-    const float3 swungB = t_Offsets[swung + 1].xyz;
+    const float3 swungA = offsets[swung].xyz;
+    const float3 swungB = offsets[swung + 1].xyz;
     const uint previous = min(station, 1u);
     const uint next = min(2u, STATIONS - 1 - station);
     const float3 p = a.xyz + swungA;
     const float3 q = b.xyz + swungB;
-    const float3 before = t_Paths[first - previous].xyz + t_Offsets[swung - previous].xyz;
-    const float3 after = t_Paths[first + next].xyz + t_Offsets[swung + next].xyz;
+    const float3 before = t_Paths[first - previous].xyz + offsets[swung - previous].xyz;
+    const float3 after = t_Paths[first + next].xyz + offsets[swung + next].xyz;
     const float span = b.w - a.w;
     const float3 d = q - p;
     const float3 m = normalize(q - before + 1e-9) * span - d;
     const float3 n = d - normalize(after - p + 1e-9) * span;
     const float3 offset = lerp(m, n, t);
-    const float3 place = lerp(p, q, t) + t * (1 - t) * offset;
-    // Where the hairstyle has it, which its light is for.
-    const float3 rest = place - lerp(swungA, swungB, t);
-    const float3 axis = d + (1 - 2 * t) * offset + t * (1 - t) * (n - m);
-    const float arc = lerp(a.w, b.w, t);
+    StrandPoint output;
+    output.place = lerp(p, q, t) + t * (1 - t) * offset;
+    output.rest = output.place - lerp(swungA, swungB, t);
+    output.axis = d + (1 - 2 * t) * offset + t * (1 - t) * (n - m);
+    output.arc = lerp(a.w, b.w, t);
+    return output;
+}
+
+// A corner of the ribbon that's drawn there.
+struct RibbonCorner
+{
+    StrandPoint on;
+    float3 world;
+    float3 aside;   // from the strand to the corner
+    float3 tangent;
+    float3 v;       // towards the camera
+    float2 across;
+    float along;
+    float fade;
+};
+
+RibbonCorner RibbonAt(uint vertex, uint first)
+{
+    RibbonCorner output;
+    output.on = StrandAt(first, float(vertex / 2) / PIECES, t_Offsets);
+    const float arc = output.on.arc;
 
     // Every card's tips get thin somewhere else, and every strand's.
     const float4 strand = t_Strands[first / STATIONS];
@@ -172,27 +201,57 @@ StrandPSInput strand_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     const float remaining = total - arc;
     const float taper = total * (0.12 + 0.325 * sqrt(strand.z) + 0.07 * (strand.w - 0.5));
     const float radius = g_HairStyle.x * lerp(0.74, 1.26, frac(17.59 * strand.w)) * (0.05 + 0.95 * smoothstep(0, taper, remaining));
-    const float fade = smoothstep(0, min(0.021, 0.082 * total), remaining);
+    output.fade = smoothstep(0, min(0.021, 0.082 * total), remaining);
+    output.along = arc / total;
 
-    float3 world = mul(float4(place, 1), g_HairToWorld).xyz;
+    const float3 world = mul(float4(output.on.place, 1), g_HairToWorld).xyz;
     const float3 toEye = g_CameraPosition.xyz - world;
-    const float3 v = normalize(toEye);
-    const float3 tangent = HairDirection(axis);
+    output.v = normalize(toEye);
+    output.tangent = HairDirection(output.on.axis);
     const float pixels = g_HairStyle.z / max(0.001, dot(-toEye, g_CameraForward.xyz)); // a metre's, there
     const float side = vertex % 2 == 0 ? -1 : 1;
     const float edge = radius * pixels + 1.12;
-    world += normalize(cross(tangent, v) + 1e-8) * (side * edge / pixels);
+    output.aside = normalize(cross(output.tangent, output.v) + 1e-8) * (side * edge / pixels);
+    output.world = world + output.aside;
+    output.across = float2(side * edge, radius * pixels);
+    return output;
+}
 
+StrandPSInput strand_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    const uint first = t_Order[instance];
+    const float t = float(vertex / 2) / PIECES;
+    const RibbonCorner corner = RibbonAt(vertex, first);
+    const float4 strand = t_Strands[first / STATIONS];
+    const float arc = corner.on.arc;
     float3 dye = lerp(t_Colors[first].rgb, t_Colors[first + 1].rgb, t);
     const uint card = t_Cards[first / STATIONS];
-    dye = g_HairDye.w > 0 ? HairPigment(arc, card, strand.w, arc / total) : HairAccent(dye, card, arc / total);
+    dye = g_HairDye.w > 0 ? HairPigment(arc, card, strand.w, corner.along) : HairAccent(dye, card, corner.along);
     if (g_ViewMode == 1)
         dye = 0.4;
     StrandPSInput output;
-    output.clip = mul(float4(world, 1), g_ViewProj);
-    output.color = float4(SHADE_STRAND(rest, tangent, v, dye, strand.x, arc / total, arc) * g_HairStyle.w, fade);
-    output.across = float2(side * edge, radius * pixels);
+    output.clip = mul(float4(corner.world, 1), g_ViewProj);
+    output.color = float4(SHADE_STRAND(corner.on.rest, corner.tangent, corner.v, dye, strand.x, corner.along, arc) * g_HairStyle.w, corner.fade);
+    output.across = corner.across;
     return output;
+}
+
+// DLSS 5's guides: the nearest strand's, where strands are most of what a pixel shows.
+GuidePSInput strand_guides_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    const uint first = t_Order[instance];
+    const RibbonCorner corner = RibbonAt(vertex, first);
+    const float3 previous = StrandAt(first, float(vertex / 2) / PIECES, t_Previous).place;
+    GuidePSInput output;
+    output.clip = mul(float4(corner.world, 1), g_ViewProj);
+    output.previous = PreviousScreen(mul(float4(previous, 1), g_PreviousHairToWorld).xyz + corner.aside);
+    return output;
+}
+
+GuideOutput strand_guides_ps(GuidePSInput input)
+{
+    clip(t_StrandCover.Load(int3(input.clip.xy, 0)).a - 0.5);
+    return Guide(input.clip, input.clip.z, input.previous);
 }
 
 // The image's colors, as Humanoit blends them, times the strand's share of the pixel.
