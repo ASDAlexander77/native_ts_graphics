@@ -21,15 +21,17 @@ cbuffer Constants : register(b0)
 {
     EyeConstants g_eyes[2];
     // each ring of the ground: its first corner (x, z), and that corner's lattice point (modulo 4 HEIGHTS)
-    float4 g_rings[3];
+    float4 g_rings[4];
     // the lattice points of the ring where the one inside it covers it: between (x, y) and (z, w)
-    float4 g_holes[3];
+    float4 g_holes[4];
     // towards the sun; w: the vignette, 0 to 1
     float4 g_sun;
     // the camera: its height, and its x and z modulo RIPPLES; w: the slope under which there must be ground, for a
     // test to see its gaps (or 0)
     float4 g_camera;
-    float4 g_unused[8];
+    // the moved sand: the camera's x and z modulo SAND_REPEATS, and the middle of its windows
+    float4 g_sand;
+    float4 g_unused[5];
 };
 
 static const float3 SUN_LIGHT = float3(3.3, 2.65, 1.95);

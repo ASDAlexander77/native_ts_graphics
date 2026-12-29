@@ -1,0 +1,118 @@
+// erg's -sandCheck: whether the sand lies as the ride left it, after a -test's last frame.
+
+import { ErgSand, SAND_STEP, SAND_WINDOWS } from "./erg_sand";
+import { Footprint } from "./erg_tread";
+
+/** Where the head was at each of the sand's steps. */
+@final
+export class SandTrail {
+    /** Frames with the ride held, and the sand's steps in them. */
+    held: int = 0;
+    heldSteps: int = 0;
+
+    private readonly x: number[] = [];
+    private readonly z: number[] = [];
+    private readonly heading: number[] = [];
+
+    constructor(private readonly name: string) {
+        if (name != "straight" && name != "uturn" && name != "held") {
+            throw new Error(`There is no check of the sand ${name}: straight, uturn or held`);
+        }
+    }
+
+    add(head: Footprint) {
+        this.x.push(head.x);
+        this.z.push(head.z);
+        this.heading.push(head.heading);
+    }
+
+    /** What is wrong, or "". The sand was copied by readback(), and the GPU is idle. */
+    check(sand: ErgSand): string {
+        if (this.name == "held") {
+            console.log(`Sand: ${this.held} frames held, ${this.heldSteps} steps in them, ${this.x.length} in all`);
+            return this.held < 100 || this.x.length < 100 ? "the ride wasn't held, or not ridden"
+                : this.heldSteps > 0 ? `${this.heldSteps} steps of the sand while the ride was held` : "";
+        }
+        for (let w = 0; w < SAND_WINDOWS; w++) {
+            if (!sand.read(w)) {
+                return "the sand can't be read back";
+            }
+            const failure = this.name == "straight" ? this.checkStraight(sand, w) : this.checkUturn(sand, w);
+            if (failure != "") {
+                return `window ${w}: ${failure}`;
+            }
+        }
+        return "";
+    }
+
+    // The trail behind the tail: a trench ever shallower, between ridges, and nothing beside it.
+    private checkStraight(sand: ErgSand, w: int): string {
+        const last = this.x.length - 1;
+        // (a sample a second, from the oldest; the fine window reaches 128 m)
+        const second: int = 1.0 / SAND_STEP + 0.5;
+        const reach = w == 0 ? 120.0 : 1000.0;
+        let looked = 0;
+        let before = 0.0;
+        for (let i = last % second; i <= last; i += second) {
+            const dx = this.x[i] - this.x[last];
+            const dz = this.z[i] - this.z[last];
+            const away = Math.sqrt(dx * dx + dz * dz);
+            if (away < 100.0 || away > reach) {
+                continue;
+            }
+            looked++;
+            const age = (last - i) * SAND_STEP;
+            const rightX = Math.cos(this.heading[i]);
+            const rightZ = Math.sin(this.heading[i]);
+            const h = sand.heightAt(this.x[i], this.z[i]);
+            console.log(`Sand, window ${w}: ${h} m after ${age} s, ${away} m behind`);
+            if (h < -2.5 - 1e-6 || h > -0.1) {
+                return `the trench is ${h} m after ${age} s`;
+            }
+            // (the dunes under it and the texels' places make it uneven)
+            if (h > before + 0.2) {
+                return `the trench is ${h} m after ${age} s, and was ${before} a second before`;
+            }
+            // the wind: a third of it is left in 8 s
+            if (age > 30.0 && h < -1.0) {
+                return `the trench is still ${h} m after ${age} s`;
+            }
+            before = h;
+            for (const side of [-1.0, 1.0]) {
+                // (its height is of the nearest texel, up to 1 m off in the coarse window)
+                let ridge = 0.0;
+                for (const out of [8.0, 9.0]) {
+                    ridge = Math.max(ridge, sand.heightAt(this.x[i] + out * side * rightX, this.z[i] + out * side * rightZ));
+                }
+                // (lower than the trench is deep, it is gone before it)
+                if (age < 25.0 && ridge <= 0.0) {
+                    return `no ridge beside the trench after ${age} s: ${ridge}`;
+                }
+                const beside = sand.heightAt(this.x[i] + 60.0 * side * rightX, this.z[i] + 60.0 * side * rightZ);
+                if (beside != 0.0) {
+                    return `${beside} m of sand 60 m beside the trail`;
+                }
+            }
+        }
+        return looked >= (w == 0 ? 1 : 15) ? "" : `only ${looked} places of the trail were in reach`;
+    }
+
+    // Back beside the way out: its trench is still there.
+    private checkUturn(sand: ErgSand, w: int): string {
+        const last = this.x.length - 1;
+        let looked = 0;
+        let shallowest = -1e9;
+        for (let i = 0; i <= last; i++) {
+            const dx = this.x[i] - this.x[last];
+            const dz = this.z[i] - this.z[last];
+            const away = Math.sqrt(dx * dx + dz * dz);
+            if ((last - i) * SAND_STEP < 25.0 || away > 115.0) {
+                continue;
+            }
+            looked++;
+            shallowest = Math.max(shallowest, sand.heightAt(this.x[i], this.z[i]));
+        }
+        console.log(`Sand, window ${w}: the way out beside it, ${looked} places, ${shallowest} m at least`);
+        return looked < 30 ? `only ${looked} places of the way out were in reach` : shallowest > -0.1 ? `the way out is ${shallowest} m deep` : "";
+    }
+}

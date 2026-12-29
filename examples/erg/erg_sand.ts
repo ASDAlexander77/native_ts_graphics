@@ -56,7 +56,8 @@ export class ErgSand {
     private shownView: NriDescriptor | null = null;
     private showPipeline: NriPipeline | null = null;
     private readonly showSets: NriDescriptorSet[] = [];
-    private shownBefore: boolean = false;
+    // whether the ground may read it now (else it is written)
+    private shownReadable: boolean = false;
     /** The middle of the windows shown. */
     centreX: number = 0.0;
     centreZ: number = 0.0;
@@ -180,6 +181,7 @@ export class ErgSand {
         this.taken++;
         this.writeFeet(headX, headZ, feet);
         feetBuffer.write(index * FEET_BYTES, Ref(this.feet[0]), FEET_BYTES);
+        this.makeShownWritable(commandBuffer);
         commandBuffer.setDescriptorPool(pool);
         commandBuffer.setComputePipelineLayout(layout);
         // (the fine window first: its new texels come from the coarse one as it was)
@@ -225,10 +227,7 @@ export class ErgSand {
         const index = this.sets.length / SAND_WINDOWS + this.slot;
         this.writeFeet(headX, headZ, feet);
         feetBuffer.write(index * FEET_BYTES, Ref(this.feet[0]), FEET_BYTES);
-        if (this.shownBefore) {
-            commandBuffer.textureBarrier(shown, NriTextureState.VertexShaderResource, NriTextureState.Storage);
-        }
-        this.shownBefore = true;
+        this.makeShownWritable(commandBuffer);
         commandBuffer.setDescriptorPool(pool);
         commandBuffer.setComputePipelineLayout(layout);
         commandBuffer.setPipeline(pipeline);
@@ -259,9 +258,19 @@ export class ErgSand {
             commandBuffer.dispatch(GROUPS, GROUPS, 1);
         }
         commandBuffer.textureBarrier(shown, NriTextureState.Storage, NriTextureState.VertexShaderResource);
+        this.shownReadable = true;
         const fine = this.states[1];
         this.centreX = SAND_SPACING[0] * (this.firstX[fine] + SAND_WINDOW / 2);
         this.centreZ = SAND_SPACING[0] * (this.firstZ[fine] + SAND_WINDOW / 2);
+    }
+
+    // (the steps' descriptor sets hold it too, so it must be writable before them)
+    private makeShownWritable(commandBuffer: NriCommandBuffer) {
+        const shown = this.shown;
+        if (shown && this.shownReadable) {
+            commandBuffer.textureBarrier(shown, NriTextureState.VertexShaderResource, NriTextureState.Storage);
+            this.shownReadable = false;
+        }
     }
 
     /** What show() wrote, a layer a window: the height, its slopes along x and z, the freshness (0 to 1). */
