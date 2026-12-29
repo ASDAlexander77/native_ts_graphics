@@ -3,6 +3,10 @@
 import { ErgSand, SAND_STEP, SAND_WINDOWS } from "./erg_sand";
 import { Footprint } from "./erg_tread";
 
+// The frames held at which the sand is looked at.
+const LOOK_EARLY: int = 2;
+const LOOK_LATE: int = 98;
+
 /** Where the head was at each of the sand's steps. */
 @final
 export class SandTrail {
@@ -10,6 +14,8 @@ export class SandTrail {
     held: int = 0;
     heldSteps: int = 0;
 
+    private readonly sums: number[] = [];
+    private noted: int = 0;
     private readonly x: number[] = [];
     private readonly z: number[] = [];
     private readonly heading: number[] = [];
@@ -26,10 +32,39 @@ export class SandTrail {
         this.heading.push(head.heading);
     }
 
+    /** Whether the sand is to be copied in this frame: early while the ride is held, and late. */
+    wants(): boolean {
+        return this.name == "held" && (this.held == LOOK_EARLY || this.held == LOOK_LATE);
+    }
+
+    /** Whether it was, in the frame before. */
+    has(): boolean {
+        return this.name == "held" && (this.held == LOOK_EARLY + 1 || this.held == LOOK_LATE + 1);
+    }
+
+    /** What it was, for check(): the GPU is idle. */
+    note(sand: ErgSand) {
+        // (frames that aren't held may follow at once)
+        if (this.sums.length < 2 * SAND_WINDOWS && this.noted != this.held) {
+            this.noted = this.held;
+            for (let w = 0; w < SAND_WINDOWS; w++) {
+                this.sums.push(sand.read(w) ? sand.sum() : 0.0);
+            }
+        }
+    }
+
     /** What is wrong, or "". The sand was copied by readback(), and the GPU is idle. */
     check(sand: ErgSand): string {
         if (this.name == "held") {
             console.log(`Sand: ${this.held} frames held, ${this.heldSteps} steps in them, ${this.x.length} in all`);
+            if (this.sums.length < 2 * SAND_WINDOWS) {
+                return "the sand wasn't looked at while the ride was held";
+            }
+            for (let w = 0; w < SAND_WINDOWS; w++) {
+                if (this.sums[w] == 0.0 || this.sums[w] != this.sums[SAND_WINDOWS + w]) {
+                    return `window ${w} changed while the ride was held: ${this.sums[w]} became ${this.sums[SAND_WINDOWS + w]}`;
+                }
+            }
             return this.held < 100 || this.x.length < 100 ? "the ride wasn't held, or not ridden"
                 : this.heldSteps > 0 ? `${this.heldSteps} steps of the sand while the ride was held` : "";
         }
@@ -48,12 +83,12 @@ export class SandTrail {
     // The trail behind the tail: a trench ever shallower, between ridges, and nothing beside it.
     private checkStraight(sand: ErgSand, w: int): string {
         const last = this.x.length - 1;
-        // (a sample a second, from the oldest; the fine window reaches 128 m)
-        const second: int = 1.0 / SAND_STEP + 0.5;
+        // (from the oldest: a sample a second, in the fine window, which reaches 128 m, six)
+        const apart: int = (w == 0 ? 1.0 / 6.0 : 1.0) / SAND_STEP + 0.5;
         const reach = w == 0 ? 120.0 : 1000.0;
         let looked = 0;
         let before = 0.0;
-        for (let i = last % second; i <= last; i += second) {
+        for (let i = last % apart; i <= last; i += apart) {
             const dx = this.x[i] - this.x[last];
             const dz = this.z[i] - this.z[last];
             const away = Math.sqrt(dx * dx + dz * dz);
@@ -71,9 +106,9 @@ export class SandTrail {
             }
             // (the dunes under it and the texels' places make it uneven)
             if (h > before + 0.2) {
-                return `the trench is ${h} m after ${age} s, and was ${before} a second before`;
+                return `the trench is ${h} m after ${age} s, and was ${before} just before`;
             }
-            // the wind: a third of it is left in 8 s
+            // the wind: it falls by a third in 8 s
             if (age > 30.0 && h < -1.0) {
                 return `the trench is still ${h} m after ${age} s`;
             }
@@ -94,7 +129,7 @@ export class SandTrail {
                 }
             }
         }
-        return looked >= (w == 0 ? 1 : 15) ? "" : `only ${looked} places of the trail were in reach`;
+        return looked >= (w == 0 ? 6 : 15) ? "" : `only ${looked} places of the trail were in reach`;
     }
 
     // Back beside the way out: its trench is still there.

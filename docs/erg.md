@@ -51,7 +51,7 @@ full speed. It speeds up again once the turn has straightened.
 | `-eye <x> <y> <z>`, `-target <x> <y> <z>`, `-fov <degrees>` | a still camera, and its view's height |
 | `-vrSim`, `-ipd <m>`, `-vrSimFov <8 angles>` | both eyes side by side in a window, without a headset |
 | `-profile` | the GPU's time a pass, logged |
-| `-poseDump`, `-vignetteHold <0..1>`, `-frames <n>`, `-refill`, `-noSpray`, `-sandCheck <straight, uturn or held>` | for the tests |
+| `-poseDump`, `-vignetteHold <0..1>`, `-frames <n>`, `-refill`, `-noSpray`, `-rideSteps <n>`, `-sandCheck <straight, uturn or held>` | for the tests |
 
 ## The ride
 

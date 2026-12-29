@@ -8,12 +8,14 @@ import {
     NriPipelineLayoutDesc, NriQueue, NriTexture
 } from "../../core/nri";
 import { halfToFloat } from "../../core/nri_hdr_test_image";
-import { SEGMENTS } from "./erg_ride";
+import { MAX_STEPS, SEGMENTS } from "./erg_ride";
 import { Footprint } from "./erg_tread";
 
 export const SAND_STEP = 1.0 / 30.0;
-/** The most steps a frame takes. */
-export const SAND_STEPS: int = 2;
+/** A step of the sand is this many of the ride's. */
+export const RIDE_STEPS: int = 3;
+/** The most steps a frame takes: what the ride's most come to. */
+export const SAND_STEPS: int = Math.ceil(MAX_STEPS / RIDE_STEPS);
 
 /** The windows, SAND_WINDOW x SAND_WINDOW texels each, and a texel's size in metres. */
 export const SAND_WINDOWS: int = 2;
@@ -442,6 +444,15 @@ export class ErgSand {
     shownAt(x: number, z: number, what: int): number {
         const at = this.nearest(x, z);
         return at < 0 ? 0.0 : halfToFloat((this.halves[at + (what >> 1)] >>> (16 * (what & 1))) & 0xFFFF);
+    }
+
+    /** Tests: a number that changes with anything in the window read. */
+    sum(): number {
+        let sum = 0.0;
+        for (let i = 0; i < 2 * TEXELS; i++) {
+            sum += this.texels[i] * (1.0 + i % 8191);
+        }
+        return sum;
     }
 
     /** Tests: the sand's height over the dunes at the texel nearest to (x, z), in the window read; 0 outside it. */

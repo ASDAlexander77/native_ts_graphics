@@ -19,7 +19,7 @@ import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "../../core/nri_multiview"
 import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatPitchOf, quatRotate, quatYawOf } from "../../core/vr_eyes";
 import { BOX_FLOATS, ErgBoxes, MAX_BOXES } from "./erg_boxes";
 import { GroundTiles, RINGS, RING_REACH } from "./erg_ground";
-import { ErgSand } from "./erg_sand";
+import { ErgSand, RIDE_STEPS } from "./erg_sand";
 import { SandTrail } from "./erg_sand_check";
 import { ErgSpray, MAX_PUFFS, PUFF_FLOATS } from "./erg_spray";
 import { Footprint, footprints } from "./erg_tread";
@@ -57,8 +57,6 @@ namespace Erg {
     const HEIGHTS: int = 512;
     const RIPPLES = 512.0;
     const SAND_REPEATS = 2048.0;
-    // a step of the sand is this many of the ride's
-    const RIDE_STEPS: int = 3;
     // the time a frame may spend on ground that isn't needed yet
     const GROUND_BUDGET_MS = 2.0;
     // The steepest way down that can miss the ground: it reaches this far, and no lower than this.
@@ -111,6 +109,8 @@ namespace Erg {
         refill = false;
         // -sandCheck <name>: what a -test also checks (erg_sand_check.ts)
         sandCheck = "";
+        // -rideSteps <n>: a -test's frames take this many of the ride's steps, as slow frames do
+        rideSteps: int = 1;
         // -noSpray: without it, for a test to compare
         spray = true;
         // a run nobody watches: its frames are a step each, whatever time they take
@@ -146,6 +146,7 @@ namespace Erg {
             sample.addExampleOptionWithValues("-frames", 1);
             sample.addExampleOption("-refill");
             sample.addExampleOption("-noSpray");
+            sample.addExampleOptionWithValues("-rideSteps", 1);
             sample.addExampleOptionWithValues("-sandCheck", 1);
             sample.addExampleOptionWithValues("-msaa", 1);
             sample.addExampleOption("-profile");
@@ -173,6 +174,9 @@ namespace Erg {
                     this.stepped = true;
                 } else if (arg == "-frames" && i + 1 < argc) {
                     this.frames = parseInt(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                } else if (arg == "-rideSteps" && i + 1 < argc) {
+                    this.rideSteps = parseInt(Nri.getArg(argc, argv, i + 1));
                     i++;
                 } else if (arg == "-noSpray") {
                     this.spray = false;
@@ -897,7 +901,7 @@ namespace Erg {
                 Nri.xrViews(Ref(this.xrViews[0]));
                 const seconds = Math.max(0.0, Math.min(LONGEST_FRAME, this.pendingSeconds));
                 this.pendingSeconds = 0.0;
-                this.advanceRide(this.held ? 0.0 : this.args.stepped ? RIDE_STEP : seconds);
+                this.advanceRide(this.held ? 0.0 : this.args.stepped ? this.args.rideSteps * RIDE_STEP : seconds);
                 this.updateXrViews();
                 this.recordXr(frameIndex, index);
                 Nri.xrReleaseImage();
@@ -1126,6 +1130,11 @@ namespace Erg {
         moveSand(commandBuffer: NriCommandBuffer, slot: int) {
             const ride = this.ride;
             const trail = this.trail;
+            const device = this.device;
+            if (trail && device && trail.has()) {
+                device.waitIdle();
+                trail.note(this.sand);
+            }
             this.sand.begin(slot);
             const due: int = ride.stepCount - ride.stepCount % RIDE_STEPS;
             if (this.sandStep < 0) {
@@ -1149,7 +1158,7 @@ namespace Erg {
             }
             footprints(ride, -1, this.feet);
             this.sand.show(commandBuffer, this.feet[0].x, this.feet[0].z, (ride.stepCount - due + ride.shownFraction) / RIDE_STEPS, this.feet);
-            if (trail && this.args.test && this.frame == this.args.frames - 1) {
+            if (trail && this.args.test && (trail.wants() || this.frame == this.args.frames - 1)) {
                 this.sandReadback(commandBuffer);
             }
             const c = this.constants;
@@ -1227,7 +1236,7 @@ namespace Erg {
 
         // A frame of the window: `index` its back buffer.
         record(frameIndex: int, index: int) {
-            this.advanceRide(this.args.stepped ? RIDE_STEP : this.sample.getFrameTime());
+            this.advanceRide(this.args.stepped ? this.args.rideSteps * RIDE_STEP : this.sample.getFrameTime());
             this.updateViews();
             if (this.args.poseDump) {
                 this.dumpPose(false);

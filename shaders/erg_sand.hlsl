@@ -4,7 +4,6 @@
 // slide (sand_slide_cs). Each frame, sand_show_cs writes what is seen of it to a texture.
 
 static const int WINDOW = 1024;
-static const uint BODIES = 24;
 
 struct Footprint
 {
@@ -39,6 +38,7 @@ RWStructuredBuffer<float2> g_sand : register(u0);
 
 // What the body does to the sand, metres.
 static const float TRENCH = 2.5;
+// (as erg_ride.ts)
 static const float BODY_HEIGHT = 8.0;
 static const float RIDGE = 1.0;
 static const float RIDGE_TOP = 1.5;

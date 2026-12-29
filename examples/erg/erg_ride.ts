@@ -20,7 +20,7 @@ export const DECK_BEHIND = 12.0;
 export const EYE_ABOVE_DECK = 1.6;
 
 // The most steps a frame takes: after a longer one, the ride falls behind.
-const MAX_STEPS: int = 6;
+export const MAX_STEPS: int = 6;
 
 const MAX_SPEED = 15.0;
 const START_SPEED = 8.0;
@@ -44,7 +44,7 @@ const SAMPLE = 0.25;
 const SAMPLES: int = 512;
 
 // The steps segmentAt() knows: more than a frame takes (a power of 2).
-const KEPT: int = 8;
+export const KEPT: int = 8;
 
 // The path ahead of the deck is looked at in points this far apart, from one behind the deck to 120 m ahead.
 const LOOK = 2.0;

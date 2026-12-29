@@ -10,9 +10,10 @@
 import { Nri } from "../../core/nri";
 import { duneHeight } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
-import { BODY_LENGTH, DeckPose, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth } from "./erg_ride";
+import { BODY_LENGTH, DeckPose, KEPT, MAX_STEPS, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth } from "./erg_ride";
 import { ErgBoxes } from "./erg_boxes";
 import { ErgSpray, MAX_PUFFS, PUFF_FLOATS } from "./erg_spray";
+import { RIDE_STEPS, SAND_STEPS } from "./erg_sand";
 import { Footprint, footprints } from "./erg_tread";
 import { Vignette } from "./erg_vignette";
 import { Rider } from "./erg_rider";
@@ -510,6 +511,8 @@ function tread(rate: number, hitch: boolean, out: number[]) {
 
 /** Where the body presses the sand: the same places whatever the frame rate, and no gaps between them. */
 function testTread() {
+    // (the longest frame: the sand has room for its steps, and the ride still knows where the body was at each)
+    check(RIDE_STEPS * SAND_STEPS >= MAX_STEPS && KEPT >= MAX_STEPS, `${MAX_STEPS} steps of the ride in a frame are too many for the sand`);
     const first: number[] = [];
     tread(90.0, false, first);
     for (const rate of [60.0, 144.0]) {
