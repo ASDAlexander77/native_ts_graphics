@@ -1933,7 +1933,7 @@ endif()
 # without a window or graphics:
 if (NOT ANDROID)
     add_tslang_nri_example(erg_ride_test SOURCE examples/erg/erg_ride_test.ts)
-    foreach(case dunes surface cruise straight slalom wander auto circle stop rates hitch pause far script)
+    foreach(case dunes surface cruise straight slalom wander auto circle stop rates hitch pause far script vignette)
         add_test(NAME erg_ride_test.${case} COMMAND erg_ride_test ${case})
         set_tests_properties(erg_ride_test.${case} PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 120)
     endforeach()
@@ -1957,6 +1957,27 @@ add_tslang_example_test(erg SUFFIX far ARGS -start 400000 400000 0)
 # (from 120 m up, over all three rings of the ground)
 add_tslang_example_test(erg SUFFIX high ARGS -eye 0 120 0 -target 800 0 300 -fov 75)
 add_tslang_example_test(erg SUFFIX high_back ARGS -eye 0 120 0 -target -800 0 -300 -fov 75)
+# (-vrSim: both eyes in one pass)
+add_tslang_example_test(erg SUFFIX vrsim APIS vk ARGS -vrSim)
+# (the vignette held at its strongest: the corners black, the deck as it was)
+add_tslang_example_test(erg SUFFIX vignette APIS vk ARGS -vrSim -vignette 1 -vignetteHold 1 -fov 120)
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID AND Python3_FOUND)
+    # Each eye against the plain render from where it is: the same bytes with the eyes in one place, near enough apart,
+    # and with a headset's angles.
+    function(add_erg_eye_test name)
+        add_test(NAME erg.${name}.vk
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:erg> --api vk ${ARGN}
+                -- -script cruise -vignette 0
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.${name}.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 300)
+    endfunction()
+    # (beside the creature, its deck near)
+    set(erg_view --eye -14 9 6 --target 20 5 -8)
+    add_erg_eye_test(vrsim_ipd0 --ipd 0 --tolerance 0 --max-bad 0 ${erg_view})
+    add_erg_eye_test(vrsim_eyes --ipd 0.063 --max-bad 0.01 ${erg_view})
+    add_erg_eye_test(vrsim_fov --ipd 0 --size 1080 720 --fov -45 26.565051177 45 -45 -26.565051177 45 45 -45 --tolerance 2
+        --max-bad 0.001 --eye -14 9 6 --target 20 9 -8)
+endif()
 
 # golden_line_nri_vr: a copy of golden_line_nri, to become the ride on a standalone Meta Quest (OpenXR).
 add_tslang_nri_example(golden_line_nri_vr SOURCE examples/golden_line_nri_vr/golden_line_nri_vr.ts SHADERS golden_line_shaders DONUT_SHADERS OPENXR

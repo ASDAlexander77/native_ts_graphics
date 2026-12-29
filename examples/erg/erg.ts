@@ -13,11 +13,12 @@ import {
     Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc,
     NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture
 } from "../../core/nri";
-import { addSceneShader } from "../../core/nri_multiview";
+import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "../../core/nri_multiview";
 import { EyeView, quatFromBasis, quatMul, quatPitchOf, quatRotate, quatYawOf } from "../../core/vr_eyes";
 import { BOX_FLOATS, ErgBoxes, MAX_BOXES } from "./erg_boxes";
 import { GroundTiles, RINGS, RING_REACH } from "./erg_ground";
 import { DeckPose, EYE_ABOVE_DECK, RIDE_STEP, Ride, RideInput, RideScript } from "./erg_ride";
+import { Vignette } from "./erg_vignette";
 
 namespace Erg {
     const WINDOW_TITLE = "NRI Example: erg";
@@ -70,6 +71,9 @@ namespace Erg {
         return degrees * Math.PI / 180.0;
     }
 
+    // -vrSim: both eyes in one pass (Vulkan), side by side in the window; -ipd <m>: their distance; -vrSimFov L R U D
+    // L R U D: each eye's angles, degrees, left and down negative. -vignette <0..1>: how much of the vignette there is
+    // (1 with -vrSim, else 0); -vignetteHold <0..1>: held there (a test).
     // -script <name>: ridden by a script (erg_ride.ts's RideScript); -poseDump: an ERGPOSE line a frame; -msaa <1|2|4|8>;
     // -profile: the GPU's time per pass, logged; -start <x> <z> <heading>: where the ride begins (metres, degrees to the
     // right of -z); -eye, -target <x> <y> <z>: a still camera, metres; -fov <degrees>: the view's height.
@@ -89,6 +93,16 @@ namespace Erg {
         eye: number[] = [0.0, 0.0, 0.0];
         target: number[] = [0.0, 0.0, -1.0];
         fov = 60.0;
+        vrSim = false;
+        ipd = 0.063;
+        vrSimFov: number[] = [];
+        vignette = -1.0;
+        vignetteHold = -1.0;
+
+        /** The images a frame has. */
+        get eyes(): int {
+            return this.vrSim ? VR_EYES : 1;
+        }
 
         parse(sample: NriSample, argc: int, argv: Ref<string>) {
             sample.addExampleOptionWithValues("-script", 1);
@@ -99,6 +113,11 @@ namespace Erg {
             sample.addExampleOptionWithValues("-eye", 3);
             sample.addExampleOptionWithValues("-target", 3);
             sample.addExampleOptionWithValues("-fov", 1);
+            sample.addExampleOption("-vrSim");
+            sample.addExampleOptionWithValues("-ipd", 1);
+            sample.addExampleOptionWithValues("-vrSimFov", 8);
+            sample.addExampleOptionWithValues("-vignette", 1);
+            sample.addExampleOptionWithValues("-vignetteHold", 1);
             for (let i = 1; i < argc; i++) {
                 const arg = Nri.getArg(argc, argv, i);
                 if (arg == "-test") {
@@ -120,6 +139,23 @@ namespace Erg {
                 } else if (arg == "-fov" && i + 1 < argc) {
                     this.fov = parseFloat(Nri.getArg(argc, argv, i + 1));
                     i++;
+                } else if (arg == "-vrSim") {
+                    this.vrSim = true;
+                } else if (arg == "-ipd" && i + 1 < argc) {
+                    this.ipd = Math.max(0.0, parseFloat(Nri.getArg(argc, argv, i + 1)));
+                    i++;
+                } else if (arg == "-vrSimFov" && i + 8 < argc) {
+                    this.vrSimFov = [];
+                    for (let k = 1; k <= 8; k++) {
+                        this.vrSimFov.push(radians(parseFloat(Nri.getArg(argc, argv, i + k))));
+                    }
+                    i += 8;
+                } else if (arg == "-vignette" && i + 1 < argc) {
+                    this.vignette = Math.min(1.0, Math.max(0.0, parseFloat(Nri.getArg(argc, argv, i + 1))));
+                    i++;
+                } else if (arg == "-vignetteHold" && i + 1 < argc) {
+                    this.vignetteHold = Math.min(1.0, Math.max(0.0, parseFloat(Nri.getArg(argc, argv, i + 1))));
+                    i++;
                 } else if (arg == "-start" && i + 3 < argc) {
                     this.startX = parseFloat(Nri.getArg(argc, argv, i + 1));
                     this.startZ = parseFloat(Nri.getArg(argc, argv, i + 2));
@@ -136,6 +172,9 @@ namespace Erg {
             }
             if (this.test && this.script == "") {
                 this.script = "cruise";
+            }
+            if (this.vignette < 0.0) {
+                this.vignette = this.vrSim ? 1.0 : 0.0;
             }
         }
     }
@@ -185,6 +224,35 @@ namespace Erg {
         return "";
     }
 
+    // -test -vignetteHold 1, a wide view (-fov 120): beyond 50 degrees the sky and the sand are black, and the deck's rail
+    // is as it was. What is wrong, or "".
+    function checkVignette(pixels: int[], stride: int, x0: int, width: int, height: int, fov: number): string {
+        for (const side of [0.03, 0.97]) {
+            for (const down of [0.06, 0.53]) {
+                const x: int = x0 + side * width;
+                const y: int = down * height;
+                const p = pixels[y * stride + x] & 0xFFFFFF;
+                if (p != 0) {
+                    return `the vignette leaves ${p} at ${x}, ${y}`;
+                }
+            }
+        }
+        const tanY = Math.tan(0.5 * radians(fov));
+        const edge = Math.tan(radians(52.0));
+        let rail = 0;
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const p = pixels[y * stride + x0 + x];
+                const across = tanY * (2.0 * x - width) / height;
+                const up = tanY * (2.0 * y - height) / height;
+                if (across * across + up * up > edge * edge && ((p >> 16) & 255) > (p & 255) + 60) {
+                    rail++;
+                }
+            }
+        }
+        return rail > width * height / 1000 ? "" : `the vignette covers the deck: ${rail} pixels of its rail are left outside 52 degrees`;
+    }
+
     // What a queued frame binds: its constants and boxes, and the ground's heights.
     @final
     class QueuedFrame {
@@ -206,6 +274,9 @@ namespace Erg {
         private samples: int = 1;
         // the images rendered a frame, a layer each
         private readonly eyes: int = 1;
+        // the vignette, and how dark it is now
+        private readonly vignette: Vignette;
+        private darkness: number = 0.0;
 
         // the ride, and what is shown of it
         private readonly ride: Ride;
@@ -261,6 +332,8 @@ namespace Erg {
         constructor(sample: NriSample, args: ErgArgs) {
             this.sample = sample;
             this.args = args;
+            this.eyes = args.eyes;
+            this.vignette = new Vignette(args.vignette);
             this.ride = new Ride(args.startX, args.startZ, radians(args.startHeading));
             if (args.script != "") {
                 this.script = new RideScript(args.script);
@@ -305,8 +378,21 @@ namespace Erg {
                 return `${this.ground.late} tiles of the ground were late`;
             }
             const pixels = this.readBack();
-            const width = this.swapChain.width();
-            return checkImage(pixels, width, 0, width, this.swapChain.height(), !this.args.fixedCamera);
+            for (let k = 0; k < this.eyes; k++) {
+                const x0 = k * this.sceneWidth;
+                const failure = this.args.vignetteHold == 1.0
+                    ? checkVignette(pixels, this.outputWidth(), x0, this.sceneWidth, this.sceneHeight, this.args.fov)
+                    : checkImage(pixels, this.outputWidth(), x0, this.sceneWidth, this.sceneHeight, !this.args.fixedCamera);
+                if (failure != "") {
+                    return this.eyes > 1 ? `eye ${k}: ${failure}` : failure;
+                }
+            }
+            return "";
+        }
+
+        // The width of the image read back: the window's, the eyes side by side.
+        outputWidth(): int {
+            return this.swapChain.width();
         }
 
         initialize(graphicsAPI: NriGraphicsAPI): int {
@@ -322,6 +408,11 @@ namespace Erg {
                 return 0;
             }
             this.queue = device.getGraphicsQueue();
+            if (this.eyes > 1 && (graphicsAPI != NriGraphicsAPI.VK || device.supportsLayerMultiview() == 0)) {
+                this.unsupportedReason = graphicsAPI != NriGraphicsAPI.VK ? "Both eyes are rendered with Vulkan only"
+                    : "The graphics device has no layer-based multiview";
+                return 0;
+            }
             const samples = this.args.msaa;
             if (samples != 1 && ((samples != 2 && samples != 4 && samples != 8)
                 || (device.getSupportedSampleCounts(HDR_FORMAT, DEPTH_FORMAT) & samples) == 0)) {
@@ -467,7 +558,8 @@ namespace Erg {
         }
 
         createTargets(device: NriDevice): boolean {
-            const width = this.swapChain.width();
+            // (-vrSim: each eye half the window)
+            const width: int = Math.max(1, Math.floor(this.swapChain.width() / this.eyes));
             const height = this.swapChain.height();
             const layers = this.eyes;
             this.sceneWidth = width;
@@ -566,6 +658,8 @@ namespace Erg {
             }
             this.ride.advance(seconds, this.input);
             this.ride.deck(this.deck);
+            const darkness = this.vignette.step(this.deck, seconds);
+            this.darkness = this.args.vignetteHold >= 0.0 ? this.args.vignetteHold : darkness;
         }
 
         // The view from the window: over the deck's middle, or the still camera.
@@ -607,7 +701,30 @@ namespace Erg {
             this.cameraX = v.px;
             this.cameraY = v.py;
             this.cameraZ = v.pz;
-            this.views = [v];
+            if (this.eyes == 1) {
+                this.views = [v];
+                return;
+            }
+            const right = quatRotate(q, [1.0, 0.0, 0.0]);
+            this.views = [];
+            for (let k = 0; k < this.eyes; k++) {
+                const eye = new EyeView();
+                const aside = (k == 0 ? -0.5 : 0.5) * args.ipd;
+                eye.px = v.px + aside * right[0];
+                eye.py = v.py + aside * right[1];
+                eye.pz = v.pz + aside * right[2];
+                eye.qx = v.qx;
+                eye.qy = v.qy;
+                eye.qz = v.qz;
+                eye.qw = v.qw;
+                const f = args.vrSimFov;
+                const given = f.length == 8;
+                eye.angleLeft = given ? f[4 * k] : v.angleLeft;
+                eye.angleRight = given ? f[4 * k + 1] : v.angleRight;
+                eye.angleUp = given ? f[4 * k + 2] : v.angleUp;
+                eye.angleDown = given ? f[4 * k + 3] : v.angleDown;
+                this.views.push(eye);
+            }
         }
 
         // The frame's constants (shaders/erg_common.hlsli), for the views.
@@ -640,7 +757,7 @@ namespace Erg {
             c[SUN_AT] = <f32>SUN[0];
             c[SUN_AT + 1] = <f32>SUN[1];
             c[SUN_AT + 2] = <f32>SUN[2];
-            c[SUN_AT + 3] = 0.0;
+            c[SUN_AT + 3] = <f32>this.darkness;
             c[CAMERA_AT] = <f32>this.cameraY;
             c[CAMERA_AT + 1] = <f32>(this.cameraX - RIPPLES * Math.floor(this.cameraX / RIPPLES));
             c[CAMERA_AT + 2] = <f32>(this.cameraZ - RIPPLES * Math.floor(this.cameraZ / RIPPLES));
@@ -722,7 +839,9 @@ namespace Erg {
             const texture = this.swapChain.texture(index);
             commandBuffer.textureBarrier(texture, NriTextureState.Undefined, NriTextureState.ColorAttachment);
             commandBuffer.beginRendering(this.swapChain.colorAttachment(index));
-            this.drawOutput(commandBuffer, 0, 0, this.swapChain.width(), this.swapChain.height());
+            for (let k = 0; k < this.eyes; k++) {
+                this.drawOutput(commandBuffer, k, k * this.sceneWidth, this.sceneWidth, this.sceneHeight);
+            }
             commandBuffer.endRendering();
             this.endScene(commandBuffer);
             this.profiler.mark(commandBuffer, PROFILE_OUTPUT);
@@ -770,7 +889,7 @@ namespace Erg {
                 commandBuffer.textureBarrier(scene, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
             }
             if (this.eyes > 1) {
-                commandBuffer.setRenderingViewMask((1 << this.eyes) - 1);
+                commandBuffer.setRenderingViewMask(VR_VIEW_MASK);
             }
             commandBuffer.beginRenderingWithDepth(sceneAttachment, depthAttachment);
             commandBuffer.clearColor(0.0, 0.0, 0.0, 0.0);

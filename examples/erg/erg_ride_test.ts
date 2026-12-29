@@ -4,12 +4,13 @@
 //   dunes, surface: the ground's shape, and the smooth surface the creature's back follows over it.
 //   cruise, straight, slalom, wander, auto, circle, stop: scripted rides from eight headings, the rider's comfort limits held.
 //   rates: the same ride at 60, 90 and 144 frames a second. hitch: a frame of 3 seconds. pause: held, then on.
-//   far: a ride 400 km out. script: a script that doesn't exist.
+//   vignette: how it follows the ride. far: a ride 400 km out. script: a script that doesn't exist.
 
 import { Nri } from "../../core/nri";
 import { duneHeight } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
 import { BODY_LENGTH, DeckPose, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose } from "./erg_ride";
+import { Vignette } from "./erg_vignette";
 
 const RADIANS = Math.PI / 180.0;
 
@@ -396,6 +397,25 @@ function testUnknownScript() {
     check(refused, "a script that doesn't exist was accepted");
 }
 
+/** The vignette follows the acceleration, whichever way, over 0.3 s; none of it with strength 0. */
+function testVignette() {
+    const deck = new DeckPose();
+    const full = new Vignette(1.0);
+    const half = new Vignette(0.5);
+    const none = new Vignette(0.0);
+    check(full.step(deck, 1.0) == 0.0, "dark at rest");
+    deck.sideAcc = -1.5;
+    check(Math.abs(full.step(deck, 0.15) - 0.5) < 1e-9, "not half way after 0.15 s");
+    check(Math.abs(full.step(deck, 0.15) - 1.0) < 1e-9, "not all there after 0.3 s");
+    check(Math.abs(half.step(deck, 1.0) - 0.5) < 1e-9, "strength 0.5 isn't half as dark");
+    check(none.step(deck, 1.0) == 0.0, "strength 0 is dark");
+    deck.sideAcc = 0.0;
+    deck.forwardAcc = 0.75;
+    check(Math.abs(full.step(deck, 1.0) - 0.5) < 1e-9, "speeding up isn't followed");
+    deck.forwardAcc = 5.0;
+    check(full.step(deck, 1.0) == 1.0, "darker than 1");
+}
+
 function main(argc: int, argv: Ref<string>): int {
     const name = argc > 1 ? Nri.getArg(argc, argv, 1) : "";
     if (name == "dunes") {
@@ -408,6 +428,8 @@ function main(argc: int, argv: Ref<string>): int {
         testHitch();
     } else if (name == "pause") {
         testPause();
+    } else if (name == "vignette") {
+        testVignette();
     } else if (name == "script") {
         testUnknownScript();
     } else if (name == "far") {
