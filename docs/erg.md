@@ -54,7 +54,7 @@ full speed. It speeds up again once the turn has straightened.
 | `-vrSim`, `-ipd <m>`, `-vrSimFov <8 angles>` | both eyes side by side in a window, without a headset |
 | `-sun <up> <heading>` | where the sun is: degrees over the horizon (5 to 85; 11), and to the right of -z (233) |
 | `-profile` | the GPU's time a pass, logged |
-| `-poseDump`, `-vignetteHold <0..1>`, `-frames <n>`, `-refill`, `-noSpray`, `-noShadow`, `-lightCheck <dunes, still or trench>`, `-rideSteps <n>`, `-sandCheck <straight, uturn or held>` | for the tests |
+| `-poseDump`, `-vignetteHold <0..1>`, `-frames <n>`, `-refill`, `-noSpray`, `-noShadow`, `-lightCheck <dunes, steady, still or trench>`, `-rideSteps <n>`, `-sandCheck <straight, uturn or held>` | for the tests |
 
 ## The ride
 

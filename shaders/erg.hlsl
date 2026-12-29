@@ -19,9 +19,6 @@ ConstantBuffer<RingConstants> g_ring : register(b0, space1);
 #endif
 
 static const uint GRID = 320;
-// a ring's heights become the next one's between these distances from the camera, in its own points
-static const float BLEND_FROM = 140.0;
-static const float BLEND_TO = 156.0;
 // the ripples' pattern repeats after this, in metres
 static const float RIPPLES = 512.0;
 

@@ -1974,6 +1974,8 @@ add_tslang_example_test(erg SUFFIX sand_uturn APIS vk ARGS -script uturn -frames
 add_tslang_example_test(erg SUFFIX light ARGS -script straight -start 0 0 90 -frames 600 -rideSteps 6 -lightCheck dunes)
 add_tslang_example_test(erg SUFFIX light_far ARGS -script straight -start 400000 400000 90 -frames 30 -lightCheck dunes)
 add_tslang_example_test(erg SUFFIX light_still ARGS -script straight -start 0 0 90 -frames 400 -rideSteps 6 -lightCheck still)
+# (and from each frame to the next)
+add_tslang_example_test(erg SUFFIX light_steady ARGS -script straight -start 0 0 90 -frames 700 -rideSteps 6 -lightCheck steady)
 add_tslang_example_test(erg SUFFIX light_trench ARGS -script straight -start 0 0 90 -frames 400 -rideSteps 6 -lightCheck trench)
 add_tslang_example_test(erg SUFFIX far ARGS -start 400000 400000 0)
 # (from 120 m up, over all four rings of the ground)

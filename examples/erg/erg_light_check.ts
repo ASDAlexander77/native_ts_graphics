@@ -1,7 +1,7 @@
 // erg's -lightCheck: whether the dunes' shadows are where a walk over the dunes themselves, in 64-bit numbers, has them.
 
 import { duneHeight } from "./erg_dunes";
-import { ErgLight, SHADOW_LAYERS, SHADOW_SPACING } from "./erg_light";
+import { ErgLight, SHADOW_LAYERS, SHADOW_SIZE, SHADOW_SPACING } from "./erg_light";
 
 const PLACES: int = 500;
 // How far from the camera each layer is looked at, and how far off a place of it may be, metres: on average, and one in 20.
@@ -127,6 +127,67 @@ export class StillShadows {
         }
         console.log(`Light: ${changed} of ${count} places changed while the camera moved ${moved} m, by ${most} m at most`);
         return changed <= count / 100 ? "" : `${changed} of ${count} shadows changed while the camera moved ${moved} m, by up to ${most} m`;
+    }
+}
+
+// How far the shadows of the first two layers are looked at, metres, and the most a frame may change them.
+const STEADY_REACH: number[] = [118.0, 480.0];
+const STEADY = 0.08;
+
+/** -lightCheck steady: the shadows from one frame to the next, as the camera moves on. */
+@final
+export class SteadyShadows {
+    // of each layer looked at, every eighth texel of every sixteenth row
+    private readonly shown: number[] = [];
+    private x = 0.0;
+    private z = 0.0;
+    private frames: int = 0;
+    private readonly most: number[] = [0.0, 0.0];
+
+    /** The shadows of the frame before, its camera at (x, z); but those near the trail along z = trailZ. */
+    add(light: ErgLight, x: number, z: number, trailZ: number) {
+        let at: int = 0;
+        for (let layer = 0; layer < 2; layer++) {
+            if (!light.read(layer)) {
+                return;
+            }
+            const spacing = SHADOW_SPACING[layer];
+            const size: int = SHADOW_SIZE;
+            const firstI: int = Math.floor(x / spacing) - size / 2;
+            const firstK: int = Math.floor(z / spacing) - size / 2;
+            for (let b: int = 0; b < size; b += 16) {
+                for (let a: int = 0; a < size; a += 8) {
+                    // the texel of the world that is there now
+                    const i: int = firstI + ((a - firstI) & (size - 1));
+                    const k: int = firstK + ((b - firstK) & (size - 1));
+                    const height = light.shadowAt(i, k, 0);
+                    if (this.frames == 0) {
+                        this.shown.push(height);
+                    } else {
+                        const px = spacing * i;
+                        const pz = spacing * k;
+                        const away = Math.max(Math.max(Math.abs(px - x), Math.abs(px - this.x)), Math.max(Math.abs(pz - z), Math.abs(pz - this.z)));
+                        if (away < STEADY_REACH[layer] && Math.abs(pz - trailZ) > 40.0) {
+                            this.most[layer] = Math.max(this.most[layer], Math.abs(height - this.shown[at]));
+                        }
+                        this.shown[at] = height;
+                    }
+                    at++;
+                }
+            }
+        }
+        this.x = x;
+        this.z = z;
+        this.frames++;
+    }
+
+    /** What is wrong, or "". */
+    check(): string {
+        console.log(`Light: in ${this.frames} frames a shadow's height changed by ${this.most[0]} and ${this.most[1]} m at most from one to the next`);
+        if (this.frames < 300) {
+            return `only ${this.frames} frames were looked at`;
+        }
+        return this.most[0] <= STEADY && this.most[1] <= STEADY ? "" : `shadows jump by up to ${this.most[0]} and ${this.most[1]} m in a frame`;
     }
 }
 

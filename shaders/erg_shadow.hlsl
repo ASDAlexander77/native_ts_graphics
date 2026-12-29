@@ -16,18 +16,29 @@ static const int CLOSER = 5;
 static const float HIGHEST = 15.0;
 // (the last layer has the distant dunes)
 
-// The ground's height, metres, with the moved sand; no further out than there are heights.
-float groundAt(float2 xz)
+// The dunes' height between the points of a ring's heights.
+float ringAt(uint ring, float2 xz)
 {
-    xz = clamp(xz, -2590.0, 2590.0);
-    const float away = max(abs(xz.x), abs(xz.y));
-    const uint ring = away < 150.0 ? 0 : away < 620.0 ? 1 : 2;
     const float4 lattice = g_rings[ring + 1];
     const float2 p = (xz - lattice.xy) / float(1u << (2 * ring)) + lattice.zw;
     const int2 q = int2(floor(p));
     const float2 f = p - floor(p);
     return lerp(lerp(heightAt(ring, q), heightAt(ring, q + int2(1, 0)), f.x),
-        lerp(heightAt(ring, q + int2(0, 1)), heightAt(ring, q + 1), f.x), f.y) * distantAt(xz).x + movedAt(xz).x;
+        lerp(heightAt(ring, q + int2(0, 1)), heightAt(ring, q + 1), f.x), f.y);
+}
+
+// The ground's height, metres, with the moved sand; no further out than there are heights. A ring's become the next one's
+// where they do as the ground is drawn: coarser points cut crests lower, and a shadow must not jump when its crest is cut.
+float groundAt(float2 xz)
+{
+    xz = clamp(xz, -2590.0, 2590.0);
+    const float away = max(abs(xz.x), abs(xz.y));
+    const uint ring = away < BLEND_TO ? 0 : away < 4.0 * BLEND_TO ? 1 : 2;
+    float height = ringAt(ring, xz);
+    const float spacing = float(1u << (2 * ring));
+    if (ring < 2 && away > BLEND_FROM * spacing)
+        height = lerp(height, ringAt(ring + 1, xz), (away / spacing - BLEND_FROM) / (BLEND_TO - BLEND_FROM));
+    return height * distantAt(xz).x + movedAt(xz).x;
 }
 
 [numthreads(8, 8, 1)]

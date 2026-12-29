@@ -8,6 +8,9 @@ Texture2DArray<float4> g_moved : register(t2);
 SamplerState g_repeat : register(s0);
 
 static const uint HEIGHTS = 512;
+// a ring's heights become the next one's between these distances from the camera, in its own points
+static const float BLEND_FROM = 140.0;
+static const float BLEND_TO = 156.0;
 
 static const float SAND_WINDOW = 1024.0;
 static const float SAND_FINE = 0.25;

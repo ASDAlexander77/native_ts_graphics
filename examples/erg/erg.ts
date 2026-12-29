@@ -20,7 +20,7 @@ import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatPitchOf, qu
 import { BOX_FLOATS, ErgBoxes, MAX_BOXES } from "./erg_boxes";
 import { GroundTiles, RINGS, RING_REACH } from "./erg_ground";
 import { ErgLight, sunTowards } from "./erg_light";
-import { checkLight, checkTrenchLight, StillShadows } from "./erg_light_check";
+import { checkLight, checkTrenchLight, SteadyShadows, StillShadows } from "./erg_light_check";
 import { ErgSand, RIDE_STEPS } from "./erg_sand";
 import { SandTrail } from "./erg_sand_check";
 import { ErgSpray, MAX_PUFFS, PUFF_FLOATS } from "./erg_spray";
@@ -110,7 +110,7 @@ namespace Erg {
         refill = false;
         // -sandCheck <name>: what a -test also checks (erg_sand_check.ts)
         sandCheck = "";
-        // -lightCheck <dunes, still or trench>: and this (erg_light_check.ts)
+        // -lightCheck <dunes, steady, still or trench>: and this (erg_light_check.ts)
         lightCheck = "";
         // -sun <up> <heading>: degrees over the horizon, and to the right of -z
         sunUp = 11.0;
@@ -198,8 +198,8 @@ namespace Erg {
                 } else if (arg == "-lightCheck" && i + 1 < argc) {
                     this.lightCheck = Nri.getArg(argc, argv, i + 1);
                     i++;
-                    if (this.lightCheck != "dunes" && this.lightCheck != "still" && this.lightCheck != "trench") {
-                        throw new Error(`There is no check of the light ${this.lightCheck}: dunes, still or trench`);
+                    if (this.lightCheck != "dunes" && this.lightCheck != "steady" && this.lightCheck != "still" && this.lightCheck != "trench") {
+                        throw new Error(`There is no check of the light ${this.lightCheck}: dunes, steady, still or trench`);
                     }
                 } else if (arg == "-sun" && i + 2 < argc) {
                     this.sunUp = parseFloat(Nri.getArg(argc, argv, i + 1));
@@ -391,6 +391,7 @@ namespace Erg {
         private readonly light: ErgLight = new ErgLight();
         private readonly sun: number[] = [];
         private readonly still: StillShadows = new StillShadows();
+        private readonly steady: SteadyShadows = new SteadyShadows();
         // the camera of the last frame shaded
         private lightX = 0.0;
         private lightZ = 0.0;
@@ -549,6 +550,7 @@ namespace Erg {
                 device.waitIdle();
                 const failure = this.args.lightCheck == "dunes"
                     ? checkLight(this.light, this.sun, this.cameraX, this.cameraZ, this.args.startZ)
+                    : this.args.lightCheck == "steady" ? this.steady.check()
                     : this.args.lightCheck == "still" ? this.still.check(this.light, this.cameraX)
                     : !this.sand.read(0) ? "the sand can't be read back"
                     : checkTrenchLight(this.light, this.cameraX - 100.0, this.args.startZ, (x, z) => this.sand.heightAt(x, z));
@@ -1204,6 +1206,11 @@ namespace Erg {
                 device.waitIdle();
                 this.still.note(this.light, this.lightX, this.lightZ);
             }
+            // (the 360 frames before the last: at 0.8 m a frame, all of a dune and the next one's crest)
+            if (device && this.args.lightCheck == "steady" && this.frame > this.args.frames - 361) {
+                device.waitIdle();
+                this.steady.add(this.light, this.lightX, this.lightZ, this.args.startZ);
+            }
             if (trail && device && trail.has()) {
                 device.waitIdle();
                 trail.note(this.sand);
@@ -1384,7 +1391,7 @@ namespace Erg {
             this.profiler.mark(commandBuffer, PROFILE_SAND);
             const device = this.device;
             // (90 frames before the last, for -lightCheck still: 74 m, and half of a texel)
-            const early = this.args.lightCheck == "still" && this.frame == this.args.frames - 91;
+            const early = this.args.lightCheck == "steady" && this.frame >= this.args.frames - 361 || this.args.lightCheck == "still" && this.frame == this.args.frames - 91;
             this.light.shade(commandBuffer, slot);
             this.light.drawMap(commandBuffer, slot, this.args.noShadow ? 0 : this.boxes.count);
             this.lightX = this.cameraX;
