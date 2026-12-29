@@ -1929,6 +1929,16 @@ if (NOT ANDROID)
     set_tests_properties(sound_synth_test.levels sound_synth_test.realtime PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 60)
 endif()
 
+# erg: riding a giant burrower over dunes, in a window or a headset (docs/erg.md). Its ground and its ride, checked
+# without a window or graphics:
+if (NOT ANDROID)
+    add_tslang_nri_example(erg_ride_test SOURCE examples/erg/erg_ride_test.ts)
+    foreach(case dunes surface)
+        add_test(NAME erg_ride_test.${case} COMMAND erg_ride_test ${case})
+        set_tests_properties(erg_ride_test.${case} PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 120)
+    endforeach()
+endif()
+
 # golden_line_nri_vr: a copy of golden_line_nri, to become the ride on a standalone Meta Quest (OpenXR).
 add_tslang_nri_example(golden_line_nri_vr SOURCE examples/golden_line_nri_vr/golden_line_nri_vr.ts SHADERS golden_line_shaders DONUT_SHADERS OPENXR
     core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts core/nri_gpu_profiler.ts core/text_format.ts
