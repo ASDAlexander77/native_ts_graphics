@@ -24,11 +24,14 @@ In a headset: start SteamVR, connect the headset, then `run_erg_steamvr.bat`. Ar
 | Steer | A, D | left stick (or A, D) |
 | Faster, slower | W, S | left stick forward, back (or W, S) |
 | Look about | drag with the left button | your head; right stick: 30 degree turns |
+| Back over the deck's middle | | right button (A), or the space bar |
 | Leave | Escape | the headset's menu |
 
 In the headset, with no controller and no key for 5 seconds, the ride steers itself until you do. With the headset off or
-its menu open, the ride stops; it starts from rest when you are back. Recentring in the headset's menu puts you back over
-the middle of the deck.
+its menu open, the ride stops; it starts from rest when you are back.
+
+You begin over the middle of the deck, looking ahead, from wherever you stand when the headset is first on. The right
+button, the space bar and the headset menu's own recentring put you back there.
 
 A stick held hard to one side also slows the ride, to between 5 and 8 m/s: the tightest turns would push you sideways at
 full speed. It speeds up again once the turn has straightened.
@@ -47,7 +50,7 @@ full speed. It speeds up again once the turn has straightened.
 | `-eye <x> <y> <z>`, `-target <x> <y> <z>`, `-fov <degrees>` | a still camera, and its view's height |
 | `-vrSim`, `-ipd <m>`, `-vrSimFov <8 angles>` | both eyes side by side in a window, without a headset |
 | `-profile` | the GPU's time a pass, logged |
-| `-poseDump`, `-vignetteHold <0..1>` | for the tests |
+| `-poseDump`, `-vignetteHold <0..1>`, `-frames <n>`, `-refill` | for the tests |
 
 ## The ride
 
@@ -74,7 +77,7 @@ the next ring's near the edge. Everything is drawn relative to the camera, so a 
 
 - `erg_ride_test.*`: the limits, on every script, at different frame rates and far out.
 - `erg.*`: images on both APIs, with a check for gaps in the ground; each eye against a plain render from its place
-  (`tools/vr_eye_compare.py`); the mirror; the ride as the headset shows it (`tools/erg_pose_check.py`).
+  (`tools/vr_eye_compare.py`); ground built on the way against ground built afresh (`tools/erg_stream_check.py`); the mirror; the ride as the headset shows it (`tools/erg_pose_check.py`).
 
 ## Speed
 
@@ -83,7 +86,8 @@ GPU time a frame for both eyes, `-vr -profile -script circle` on the stub runtim
 
 ## The headset ride
 
-Not done yet. Ride for ten minutes, then answer:
+Not done yet. Stand where you'll ride, look straight ahead and press the right button once. Ride for ten minutes, then
+answer:
 
 1. Did you feel sick or uneasy at any point? When: turning, crests, speeding up, stopping?
 2. Do turns feel late, at full speed and when slow?

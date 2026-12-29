@@ -1971,6 +1971,14 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID AND Python3_FOUND)
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(erg.${name}.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 300)
     endfunction()
+    # A ride long enough to see ground built on the way (150 m), against the same with all of it built afresh.
+    foreach (api dx12 vk)
+        add_test(NAME erg.stream.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_stream_check.py" $<TARGET_FILE:erg> --api ${api}
+                --frames 1500 -- -script straight -start 90 0 90
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.stream.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+    endforeach()
     # (beside the creature, its deck near)
     set(erg_view --eye -14 9 6 --target 20 5 -8)
     add_erg_eye_test(vrsim_ipd0 --ipd 0 --tolerance 0 --max-bad 0 ${erg_view})
@@ -2018,6 +2026,10 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
         add_erg_pose_test(vr_stub_unfocus "ready_ms=200;unfocus_frame=400;refocus_frame=500;turn=450" "--paused;400;500" 900 -script circle)
         add_erg_pose_test(vr_stub_no_input "ready_ms=200;no_input=1" "--auto" 1000)
         add_erg_pose_test(vr_stub_recentre "ready_ms=200;recentre_frame=60" "" 500)
+        # (the headset put on after the session began: the head's place is the one it has then)
+        add_erg_pose_test(vr_stub_late "ready_ms=200;move_frame=30;focus_frame=60" "--away;30;--paused;0;60" 500)
+        # (the player walks off, and presses the button)
+        add_erg_pose_test(vr_stub_button "ready_ms=200;move_frame=60;press=120" "--away;60" 500)
     endif()
 endif()
 

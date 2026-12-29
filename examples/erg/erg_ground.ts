@@ -23,6 +23,8 @@ export class GroundTiles {
     /** The longest an update took, in ms (not the first), and the tiles that were built only when they were needed. */
     longest: number = 0.0;
     late: int = 0;
+    /** The tiles built so far. */
+    count: int = 0;
 
     private buffer: NriBuffer | null = null;
     private staging: NriBuffer | null = null;
@@ -116,6 +118,14 @@ export class GroundTiles {
         this.started = true;
     }
 
+    /** All the tiles are built again by the next update, as by the first (a test). */
+    refill() {
+        for (let i = 0; i < TILES; i++) {
+            this.built[i] = false;
+        }
+        this.started = false;
+    }
+
     /** Every tile around the camera was there after the last update. */
     ready(): boolean {
         return this.complete;
@@ -173,6 +183,7 @@ export class GroundTiles {
         staging.write((slot * TILES + this.uploads.length) * TILE_BYTES, Ref(this.heightsBuilt[0]), TILE_BYTES);
         const place = this.place(ring, x, z);
         this.uploads.push(place);
+        this.count++;
         this.tileX[place] = x;
         this.tileZ[place] = z;
         this.built[place] = true;

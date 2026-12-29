@@ -2,7 +2,7 @@
 """Checks erg's ride as the headset shows it: a level deck, the head fixed to it, and the comfort limits.
 
     python tools/erg_pose_check.py <exe> [--turns <deg,...>] [--auto] [--steered] [--faster <m/s>]
-        [--paused <from> <to>] -- <args for the run>
+        [--paused <from> <to>] [--away <frames>] -- <args for the run>
 
 Runs the example (its args should include -poseDump, which prints a line a frame: `ERGPOSE <frame> <the time shown, s>
 <deck x y z> <heading> <head x y z> <right 3> <up 3> <forward 3> <speed> <paused 0|1> <leg 4>`) and asserts:
@@ -13,6 +13,8 @@ Runs the example (its args should include -poseDump, which prints a line a frame
 - --auto: nobody steers: straight on for 4.9 s of the ride, then it turns by itself;
 - --steered: the heading goes right, then back left; --faster: the speed got there;
 - --paused: held from about one runtime's frame to another, and not a hair's movement meanwhile; else never held.
+  After it, the ride begins again from rest.
+- --away: for about that many frames in a row the head is somewhere else, turned another way; then, and before, in place.
 A run that skips (exit 77) makes this exit 77. Run from the folder the example runs in (its bin/).
 """
 
@@ -79,6 +81,7 @@ def main():
     parser.add_argument("--steered", action="store_true")
     parser.add_argument("--faster", type=float, default=0.0)
     parser.add_argument("--paused", type=int, nargs=2)
+    parser.add_argument("--away", type=int, default=0)
     options = parser.parse_args(sys.argv[1:split])
     expected = [float(t) for t in options.turns.split(",") if t]
     result = subprocess.run([options.exe] + sys.argv[split + 1:], capture_output=True, text=True)
@@ -94,7 +97,7 @@ def main():
         print(f"Test FAILED: exit {result.returncode}, {len(frames)} ERGPOSE lines, {len(bad)} complaints")
         return 1
 
-    failures, turns, worst, run, held = [], [], {}, [], []
+    failures, turns, worst, run, held, away = [], [], {}, [], [], []
     tilt = drift = 0.0
     legs = [1e9, -1e9]
     yaw = None
@@ -103,11 +106,18 @@ def main():
         unwrapped += (v[5] - unwrapped + math.pi) % (2 * math.pi) - math.pi
         v[5] = unwrapped
         tilt = max(tilt, math.degrees(math.hypot(v[12], v[14])))
-        drift = max(drift, math.dist(v[6:9], [v[2], v[3] + EYE, v[4]]))
+        off = math.dist(v[6:9], [v[2], v[3] + EYE, v[4]])
+        gone = options.away and off > 0.1
+        if gone:
+            away.append(number)
+        else:
+            drift = max(drift, off)
         legs = [min(legs[0], *v[20:24]), max(legs[1], *v[20:24])]
         # the view's turn on the deck, to the left
         now = math.degrees(math.atan2(-v[15], -v[17]) + v[5])
-        if yaw is not None:
+        if gone:
+            now = None
+        elif yaw is not None:
             step = (now - yaw + 180.0) % 360.0 - 180.0
             if abs(step) > 0.01:
                 turns.append(step)
@@ -157,12 +167,21 @@ def main():
         start, end = options.paused
         if not held or held != list(range(held[0], held[-1] + 1)) or abs(len(held) - (end - start)) > 5:
             failures.append(f"held for {len(held)} frames, not {end - start}")
-        elif any(frames[i][2:9] != frames[held[0]][2:9] for i in held):
+        elif any(frames[i][2:6] != frames[held[0]][2:6] for i in held):
             failures.append("it moved while held")
-        elif math.dist(frames[-1][2:5], frames[held[0]][2:5]) < 2.0:
-            failures.append("it didn't go on after")
+        else:
+            after = frames[held[-1] + 1:]
+            if math.dist(frames[-1][2:5], frames[held[0]][2:5]) < 2.0:
+                failures.append("it didn't go on after")
+            # (the speed is the last step's, a step or two after the time shown)
+            early = max(v[18] - LIMIT * (v[1] - after[0][1] + 0.05) for v in after)
+            if early > 0.0:
+                failures.append(f"it went on {early:.2f} m/s faster than from rest")
     elif held:
         failures.append(f"held for {len(held)} frames")
+    if options.away and (not away or away != list(range(away[0], away[-1] + 1)) or abs(len(away) - options.away) > 5
+                         or away[-1] == len(frames) - 1):
+        failures.append(f"the head was away for {len(away)} frames, not {options.away}")
     for failure in failures:
         print(f"  {failure}")
     print("Test FAILED" if failures else "Test PASSED")

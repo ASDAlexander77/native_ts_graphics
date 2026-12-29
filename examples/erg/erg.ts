@@ -94,6 +94,9 @@ namespace Erg {
     @final
     class ErgArgs {
         test = false;
+        // -frames <n>: a -test's; -refill: with all of the ground built again for the last one
+        frames: int = TEST_FRAMES;
+        refill = false;
         // a run nobody watches: its frames are a step each, whatever time they take
         stepped = false;
         script = "";
@@ -124,6 +127,8 @@ namespace Erg {
         parse(sample: NriSample, argc: int, argv: Ref<string>) {
             sample.addExampleOptionWithValues("-script", 1);
             sample.addExampleOption("-poseDump");
+            sample.addExampleOptionWithValues("-frames", 1);
+            sample.addExampleOption("-refill");
             sample.addExampleOptionWithValues("-msaa", 1);
             sample.addExampleOption("-profile");
             sample.addExampleOptionWithValues("-start", 3);
@@ -148,6 +153,11 @@ namespace Erg {
                 } else if (arg == "-poseDump") {
                     this.poseDump = true;
                     this.stepped = true;
+                } else if (arg == "-frames" && i + 1 < argc) {
+                    this.frames = parseInt(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                } else if (arg == "-refill") {
+                    this.refill = true;
                 } else if (arg == "-profile") {
                     this.profile = true;
                 } else if (arg == "-script" && i + 1 < argc) {
@@ -369,6 +379,8 @@ namespace Erg {
         private held: boolean = false;
         private readonly rider: Rider = new Rider();
         private readonly recentre: Recentre = new Recentre();
+        // the player has been there: the head's place on the deck is the one it had then, not before the headset was on
+        private begun: boolean = false;
         private readonly snapTurn: SnapTurn = new SnapTurn();
         private turnBy: number = 0.0;
         private readonly mirror: Mirror = new Mirror();
@@ -412,14 +424,14 @@ namespace Erg {
             if (vr) {
                 this.sample.setAlwaysActive(1);
             }
-            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, vr ? XR_TEST_TURNS : TEST_FRAMES);
+            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, vr ? XR_TEST_TURNS : this.args.frames);
             if (this.unsupportedReason != "") {
                 console.log(test ? `Test SKIPPED: ${this.unsupportedReason}` : this.unsupportedReason);
                 this.destroy();
                 return test ? TEST_SKIPPED : 1;
             }
             if (result == 0 && (test || this.args.profile)) {
-                console.log(`Ground: the longest update after the first took ${this.ground.longest} ms, ${this.ground.late} tiles were late`);
+                console.log(`Ground: the longest update after the first took ${this.ground.longest} ms, ${this.ground.late} tiles were late, ${this.ground.count} tiles built`);
             }
             if (result == 0 && vr) {
                 console.log(`Mirror: ${this.mirror.presented} frames presented`);
@@ -779,6 +791,10 @@ namespace Erg {
                 if (this.held) {
                     this.ride.pause();
                 }
+                if (focused && !this.begun) {
+                    this.begun = true;
+                    this.recentre.done = false;
+                }
             }
             if (Nri.xrExitRequested() != 0) {
                 if (!this.xrExitLogged) {
@@ -803,7 +819,10 @@ namespace Erg {
             }
             this.xrIdle = 0;
             this.pendingSeconds += Nri.xrFrameSeconds();
-            Nri.xrSyncInput();
+            // (the right hand's button, or the space bar: back over the deck's middle)
+            if (Nri.xrSyncInput() != 0 || this.sample.isKeyToggled(NriKey.Space) != 0) {
+                this.recentre.done = false;
+            }
             const turn = this.snapTurn.step(Nri.xrTurnAxis());
             this.turnBy += this.held ? 0.0 : turn;
             const index = begun == 1 ? Nri.xrAcquireImage() : -1;
@@ -821,7 +840,7 @@ namespace Erg {
                 this.mirror.present(frameIndex);
             }
             // (a -test's frames are the ones rendered: the session may begin late)
-            if (this.args.test && this.rendered >= TEST_FRAMES) {
+            if (this.args.test && this.rendered >= this.args.frames) {
                 this.sample.requestClose();
             }
         }
@@ -1119,7 +1138,7 @@ namespace Erg {
             this.profiler.end(commandBuffer, frameIndex);
             let presentFrom = NriTextureState.ColorAttachment;
             const readback = this.readbackBuffer;
-            if (readback && frameIndex == TEST_FRAMES - 1) {
+            if (readback && frameIndex == this.args.frames - 1) {
                 commandBuffer.textureBarrier(texture, NriTextureState.ColorAttachment, NriTextureState.CopySource);
                 commandBuffer.readbackTextureToBuffer(readback, this.rowPitch, texture, this.swapChain.width(), this.swapChain.height());
                 presentFrom = NriTextureState.CopySource;
@@ -1133,6 +1152,9 @@ namespace Erg {
 
         // The scene from the views, into its layers, which are left for drawOutput to read (endScene gives them back).
         recordScene(commandBuffer: NriCommandBuffer, slot: int) {
+            if (this.args.refill && this.frame == this.args.frames - 1) {
+                this.ground.refill();
+            }
             this.ground.update(slot, this.cameraX, this.cameraZ, GROUND_BUDGET_MS);
             this.boxes.fill(this.ride, this.cameraX, this.cameraY, this.cameraZ);
             this.updateConstants();

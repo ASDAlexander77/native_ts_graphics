@@ -11,6 +11,8 @@
 //   refocus_frame=<n>    after n frames ended, VISIBLE -> FOCUSED again
 //   recentre_frame=<n>   after n frames ended, LOCAL is recentred: REFERENCE_SPACE_CHANGE_PENDING, and the
 //                        head's pose in LOCAL jumps (moved 0.4 m right, 0.3 m forward, turned 40 degrees left)
+//   focus_frame=<n>      the session is FOCUSED only after n frames ended (else at once)
+//   move_frame=<n>       after n frames ended, the player has walked as far, and turned: no event
 //   exit_frame=<n>       after n frames ended, the runtime asks the app to exit: VISIBLE, SYNCHRONIZED,
 //                        STOPPING; then, after xrEndSession, IDLE and EXITING
 //   press=<n>[,<n>...]   the right hand's button is down for the 5 frames after n frames ended
@@ -65,6 +67,8 @@ namespace
         int unfocusFrame = -1;
         int refocusFrame = -1;
         int recentreFrame = -1;
+        int focusFrame = -1;
+        int moveFrame = -1;
         int exitFrame = -1;
         std::vector<int> presses;
         std::vector<int> turns;
@@ -120,6 +124,10 @@ namespace
                     s.refocusFrame = value;
                 else if (key == "recentre_frame")
                     s.recentreFrame = value;
+                else if (key == "focus_frame")
+                    s.focusFrame = value;
+                else if (key == "move_frame")
+                    s.moveFrame = value;
                 else if (key == "exit_frame")
                     s.exitFrame = value;
                 else if (key == "press")
@@ -171,6 +179,7 @@ namespace
     int g_FramesWithLayers = 0;
     int g_Misuse = 0;
     bool g_Recentred = false;
+    bool g_Moved = false;
     XrTime g_DisplayTime = 0;
     XrFovf g_LocatedFov[2] = {};
 
@@ -267,13 +276,15 @@ namespace
     {
         if (frames == g_Script.unfocusFrame)
             QueueState(XR_SESSION_STATE_VISIBLE);
-        if (frames == g_Script.refocusFrame)
+        if (frames == g_Script.refocusFrame || frames == g_Script.focusFrame)
             QueueState(XR_SESSION_STATE_FOCUSED);
         if (frames == g_Script.recentreFrame)
         {
             g_Recentred = true;
             QueueSpaceChange();
         }
+        if (frames == g_Script.moveFrame)
+            g_Moved = true;
         if (frames == g_Script.exitFrame)
         {
             QueueState(XR_SESSION_STATE_VISIBLE);
@@ -289,7 +300,7 @@ namespace
         centre[1] = 0.05f;
         centre[2] = -0.08f;
         *yaw = 25.0f * 3.14159265f / 180.0f;
-        if (g_Recentred)
+        if (g_Recentred || g_Moved)
         {
             centre[0] += 0.4f;
             centre[2] -= 0.3f;
@@ -661,7 +672,8 @@ namespace
         g_Running = true;
         QueueState(XR_SESSION_STATE_SYNCHRONIZED);
         QueueState(XR_SESSION_STATE_VISIBLE);
-        QueueState(XR_SESSION_STATE_FOCUSED);
+        if (g_Script.focusFrame < 0)
+            QueueState(XR_SESSION_STATE_FOCUSED);
         return XR_SUCCESS;
     }
 
