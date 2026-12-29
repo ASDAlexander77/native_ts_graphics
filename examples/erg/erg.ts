@@ -284,6 +284,7 @@ namespace Erg {
         if (pixels.length == 0) {
             return "no image was read back";
         }
+        let smooth = 0;
         for (const side of [0.06, 0.94]) {
             const x: int = x0 + side * width;
             const topRow: int = height / 16;
@@ -298,6 +299,18 @@ namespace Erg {
             if ((low & 255) <= ((low >> 16) & 255) + 8) {
                 return `no sand at ${x}, ${lowRow}: ${low & 0xFFFFFF}`;
             }
+            // (its grain and ripples: haze alone is smooth, but so is a slip face in the dark)
+            let least = 255;
+            let most = 0;
+            for (let k: int = -height / 40; k <= height / 40; k++) {
+                const green = (pixels[(lowRow + k) * stride + x] >> 8) & 255;
+                least = Math.min(least, green);
+                most = Math.max(most, green);
+            }
+            smooth += most - least < 4 ? 1 : 0;
+        }
+        if (ofDeck && smooth == 2) {
+            return "no sand but haze on both sides";
         }
         let gaps = 0;
         let rail = 0;

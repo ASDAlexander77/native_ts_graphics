@@ -58,17 +58,51 @@ struct Look
     float3 sand;
 };
 
-static const Look LOOKS[3] = {
-    // a late afternoon
-    { float3(3.9, 2.75, 1.6), float3(0.2, 0.2, 0.22), float3(0.16, 0.1, 0.055), float3(0.98, 0.68, 0.4), float3(0.3, 0.3, 0.3), 3.2,
-        float3(2.0, 1.2, 0.55), 1500.0, float3(0.5, 0.31, 0.155) },
-    // bleached: the sun behind dust
-    { float3(4.6, 4.0, 3.0), float3(0.5, 0.44, 0.34), float3(0.3, 0.23, 0.15), float3(2.0, 1.66, 1.15), float3(0.95, 0.82, 0.62), 2.2,
-        float3(4.5, 3.8, 2.6), 950.0, float3(0.56, 0.41, 0.26) },
-    // the last light
-    { float3(3.9, 1.9, 0.75), float3(0.1, 0.085, 0.1), float3(0.08, 0.04, 0.025), float3(0.78, 0.33, 0.12), float3(0.085, 0.07, 0.085), 3.6,
-        float3(2.2, 0.85, 0.22), 2000.0, float3(0.5, 0.3, 0.16) }
-};
+// (assigned one by one: a static array of these is read wrongly on Vulkan)
+Look lookNow()
+{
+    Look look;
+    if (g_look.x == 0.0)
+    {
+        // a late afternoon
+        look.sunLight = float3(3.9, 2.75, 1.6);
+        look.skyLight = float3(0.2, 0.2, 0.22);
+        look.groundLight = float3(0.16, 0.1, 0.055);
+        look.horizon = float3(0.98, 0.68, 0.4);
+        look.overhead = float3(0.3, 0.3, 0.3);
+        look.rising = 3.2;
+        look.glow = float3(2.0, 1.2, 0.55);
+        look.clear = 1500.0;
+        look.sand = float3(0.5, 0.31, 0.155);
+    }
+    else if (g_look.x == 1.0)
+    {
+        // bleached: the sun behind dust
+        look.sunLight = float3(4.6, 4.0, 3.0);
+        look.skyLight = float3(0.5, 0.44, 0.34);
+        look.groundLight = float3(0.3, 0.23, 0.15);
+        look.horizon = float3(2.0, 1.66, 1.15);
+        look.overhead = float3(0.95, 0.82, 0.62);
+        look.rising = 2.2;
+        look.glow = float3(4.5, 3.8, 2.6);
+        look.clear = 950.0;
+        look.sand = float3(0.56, 0.41, 0.26);
+    }
+    else
+    {
+        // the last light
+        look.sunLight = float3(3.9, 1.9, 0.75);
+        look.skyLight = float3(0.1, 0.085, 0.1);
+        look.groundLight = float3(0.08, 0.04, 0.025);
+        look.horizon = float3(0.78, 0.33, 0.12);
+        look.overhead = float3(0.085, 0.07, 0.085);
+        look.rising = 3.6;
+        look.glow = float3(2.2, 0.85, 0.22);
+        look.clear = 2000.0;
+        look.sand = float3(0.5, 0.3, 0.16);
+    }
+    return look;
+}
 
 // the haze is complete before the ground ends (2560 m)
 static const float HAZE_FULL = 2450.0;
@@ -91,7 +125,7 @@ float4 toClip(uint view, float3 position)
 // (seen: how much of the sun is)
 float3 sunlit(float3 colour, float3 normal, float seen)
 {
-    const Look look = LOOKS[uint(g_look.x)];
+    const Look look = lookNow();
     const float3 ambient = lerp(look.groundLight, look.skyLight, normal.y * 0.5 + 0.5);
     return colour * (look.sunLight * seen * saturate(dot(normal, g_sun.xyz)) + ambient);
 }
@@ -99,7 +133,7 @@ float3 sunlit(float3 colour, float3 normal, float seen)
 // The sky in a direction, without the sun itself: brighter towards it, most of all low over the ground.
 float3 skyColour(float3 direction)
 {
-    const Look look = LOOKS[uint(g_look.x)];
+    const Look look = lookNow();
     const float up = max(direction.y, 0.0);
     const float towards = saturate(dot(direction, g_sun.xyz) * 0.5 + 0.5);
     const float low = exp(-look.rising * up);
@@ -112,7 +146,8 @@ float3 skyColour(float3 direction)
 float3 hazed(float3 colour, float3 position)
 {
     const float d = length(position);
-    const float clear = exp(-pow(d / LOOKS[uint(g_look.x)].clear, 1.4)) * saturate((HAZE_FULL - d) / 400.0);
+    const Look look = lookNow();
+    const float clear = exp(-pow(d / look.clear, 1.4)) * saturate((HAZE_FULL - d) / 400.0);
     return lerp(skyColour(position / d), colour, clear);
 }
 
