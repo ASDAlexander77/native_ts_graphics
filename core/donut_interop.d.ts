@@ -27,6 +27,7 @@
 /// <reference path="interop/nrd.d.ts" />
 /// <reference path="interop/denoised_rtao.d.ts" />
 /// <reference path="interop/rtxpt.d.ts" />
+/// <reference path="interop/oidn.d.ts" />
 /// <reference path="interop/rtxmg.d.ts" />
 /// <reference path="interop/rtxcr.d.ts" />
 /// <reference path="interop/audio_output.d.ts" />

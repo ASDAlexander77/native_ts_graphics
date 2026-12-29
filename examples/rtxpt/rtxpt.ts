@@ -2,6 +2,7 @@ import { InputPass } from "../../core/input_pass";
 import { Args } from "../../core/args";
 import { TestCheck, unsupported } from "../../core/test_check";
 import { RtxptRenderer } from "./rtxpt_renderer";
+import { ReferenceDenoiser } from "./rtxpt_oidn";
 import { RtxptGame, GameWorld } from "../../core/rtxpt_game";
 import {
     App, Camera, CommandLine, Dlss, DlssNeuralRendering, DlssRayReconstruction, Frame, ImGui, ImGuiPass,
@@ -24,7 +25,8 @@ import { JitterSequence, RtxptView } from "./rtxpt_view";
 // default DLSS-RR (ray reconstruction: DLSS denoising as it upscales), DLSS, TAA or none; DLSS and DLSS-RR (with
 // DONUT_WITH_DLSS; the sample's run through Streamline, these over NGX) render at the DLSS mode's size and upscale
 // to the window's. DLSS 5 (DLSS 3D-Guided Neural Rendering, DONUT_WITH_DLSS_NR, not in the sample) enhances the
-// tone-mapped image in either mode, as in examples/rtxcr_pathtracer.ts.
+// tone-mapped image in either mode, as in examples/rtxcr_pathtracer.ts. Intel Open Image Denoise (-oidn, WITH_OIDN, not
+// in the sample either) denoises the reference mode's accumulated image (examples/rtxpt/rtxpt_oidn.ts).
 namespace Rtxpt {
     const WINDOW_TITLE = "RTX Path Tracing";
 
@@ -402,6 +404,7 @@ namespace Rtxpt {
         private dlssWidth: int = 0;
         private dlssHeight: int = 0;
         private dlssNeuralRenderingActive = false;
+        denoiser: ReferenceDenoiser;
         private renderWidth: int = 0;
         private renderHeight: int = 0;
         private optimalKey = "";
@@ -415,6 +418,8 @@ namespace Rtxpt {
         private loadingStats: int[] = [0, 0, 0, 0];
         // -test's frames (0 without -test): the window closes once they have rendered, the loading's frames aside.
         testFrames: int = 0;
+        // -resizeAt: the frame before which the window shrinks to 3/4, -1 for none.
+        resizeAt: int = -1;
 
         constructor(private app: App, public settings: Settings, private scenePath: string, private assetsPath: string,
             width: int, height: int) {
@@ -424,6 +429,7 @@ namespace Rtxpt {
             this.dlss = new Dlss(null);
             this.dlssRayReconstruction = new DlssRayReconstruction(null);
             this.dlssNeuralRendering = new DlssNeuralRendering(null);
+            this.denoiser = new ReferenceDenoiser(this.app);
             this.frameSettings = new ConstantBlock(FRAME_SETTINGS_SIZE);
             for (let i = 0; i < 16; i++) {
                 this.cameraValues.push(0.0);
@@ -500,6 +506,7 @@ namespace Rtxpt {
 
         shutdown() {
             this.app.waitForIdle();
+            this.denoiser.shutdown();
             if (!this.rtxpt.isNull()) {
                 this.rtxpt.destroy();
             }
@@ -740,6 +747,13 @@ namespace Rtxpt {
             }
             this.loadingState = LoadingState.Ready;
             const s = this.settings;
+            this.denoiser.update();
+            if (this.frameIndex == this.resizeAt) {
+                this.resizeAt = -1;
+                this.width = Math.floor(this.width * 3 / 4);
+                this.height = Math.floor(this.height * 3 / 4);
+                this.app.resizeBackBuffers(this.width, this.height);
+            }
             this.camera.setMoveSpeed(s.cameraMoveSpeed);
 
             // The scene's animations run in real-time mode; otherwise they only apply (at time 0) when the
@@ -824,6 +838,9 @@ namespace Rtxpt {
             // New passes reset the accumulation (Render's needNewPasses); new acceleration structures too.
             if ((prepared & 3) != 0) {
                 this.needNewPasses = true;
+            }
+            if ((prepared & 1) != 0) {
+                this.denoiser.targetsChanged();
             }
             if ((prepared & 4) != 0) {
                 s.resetAccumulation = true;
@@ -919,6 +936,7 @@ namespace Rtxpt {
             const s = this.settings;
             if (resetAccumulation || s.resetAccumulation || s.realtimeMode) {
                 this.accumulationSampleIndex = s.accumulationPreWarm ? -ACCUMULATION_WARM_UP_FRAMES : 0;
+                this.denoiser.restart();
             }
             // The warm-up's samples are far from the accumulated ones; past the target the last one repeats. In
             // real-time mode, the frame's.
@@ -928,6 +946,11 @@ namespace Rtxpt {
                 this.sampleIndex = this.accumulationSampleIndex + 4096;
             } else {
                 this.sampleIndex = this.accumulationSampleIndex < s.accumulationTarget - 1 ? this.accumulationSampleIndex : s.accumulationTarget - 1;
+                // Not accumulated any more: the denoiser's guides may still take other samples.
+                const guideSampleIndex = this.denoiser.guideSampleIndex();
+                if (this.accumulationSampleIndex >= s.accumulationTarget && guideSampleIndex >= 0) {
+                    this.sampleIndex = guideSampleIndex;
+                }
             }
         }
 
@@ -1058,7 +1081,12 @@ namespace Rtxpt {
             const index = this.accumulationSampleIndex;
             // (Not Math.max: the warm-up's index is negative.)
             const weight = index < s.accumulationTarget ? 1.0 / ((index > 0 ? index : 0) + 1) : 0.0;
-            this.rtxpt.resolve(commandList.handle, weight);
+            this.rtxpt.accumulate(commandList.handle, weight);
+            if (!s.realtimeMode) {
+                this.denoiser.render(commandList, this.rtxpt, width, height, index < s.accumulationTarget ? index + 1 : s.accumulationTarget,
+                    s.accumulationTarget);
+            }
+            this.rtxpt.resolve(commandList.handle);
 
             // DLSS 5 enhances the tone-mapped image, guided by the frame's depth (reverse-Z) and motion vectors.
             const neuralRenderingRuns = s.enableDlssNeuralRendering && !this.dlssNeuralRendering.isNull() &&
@@ -1143,6 +1171,24 @@ namespace Rtxpt {
             return result;
         }
 
+        // Open Image Denoise over the accumulated image, which goes on accumulating.
+        private denoiserSettings(denoiser: ReferenceDenoiser) {
+            if (denoiser.unavailable) {
+                ImGui.text("Open Image Denoise is not available (see the log)");
+                return;
+            }
+            const enabled = ImGui.checkbox("Denoise (Open Image Denoise)", denoiser.enabled);
+            if (enabled && !denoiser.enabled) {
+                denoiser.enable();
+            } else if (!enabled) {
+                denoiser.enabled = false;
+            }
+            if (denoiser.enabled) {
+                ImGui.text(denoiser.shownSamples > 0 ?
+                    `Denoised at ${denoiser.shownSamples} samples, ${Math.round(denoiser.lastMilliseconds)} ms` : "Not denoised yet");
+            }
+        }
+
         buildUI() {
             const s = this.renderer.settings;
             const r = this.renderer;
@@ -1172,6 +1218,7 @@ namespace Rtxpt {
                 if (ImGui.button("Reset accumulation")) {
                     s.resetAccumulation = true;
                 }
+                this.denoiserSettings(r.denoiser);
             }
 
             if (s.realtimeMode && ImGui.collapsingHeaderDefaultOpen("Real-time")) {
@@ -1408,6 +1455,8 @@ namespace Rtxpt {
         nrTone = 0.3;
         nrSkin = 0.5;
         noAutoMask = false;
+        // -oidn: Intel Open Image Denoise over the reference mode's accumulated image, an error where it isn't available.
+        oidn = false;
         // -useNEE <0|1>: next event estimation; -NEEType <0 uniform, 1 power, 2 NEE-AT> (the sample's options).
         useNEE = true;
         neeType: int = 2;
@@ -1437,6 +1486,8 @@ namespace Rtxpt {
                     this.dlss5 = true;
                 } else if (arg == "-noAutoMask") {
                     this.noAutoMask = true;
+                } else if (arg == "-oidn") {
+                    this.oidn = true;
                 } else if (i + 1 < this.argc) {
                     if (arg == "-width") {
                         this.width = parseInt(this[i + 1]);
@@ -1570,10 +1621,14 @@ namespace Rtxpt {
 
         const renderer = new Renderer(app, settings, args.scenePath, directoryOf(args.scenePath), args.width, args.height);
         renderer.testFrames = args.test ? testFrames : 0;
+        renderer.resizeAt = args.resizeAt;
         if (!renderer.init()) {
             renderer.shutdown();
             app.destroy();
             return 1;
+        }
+        if (args.oidn && !renderer.denoiser.enable()) {
+            throw new Error("-oidn: Open Image Denoise is not available (see the log)");
         }
         const input = new InputPass(app.handle);
         // Kept until the app has run: it calls the window's callback every frame.
@@ -1589,7 +1644,15 @@ namespace Rtxpt {
         if (ui.renderer.loadingFailed) {
             result = 1;
         } else if (args.test) {
-            result = app.finishTest(ui.renderer.isReady() ? checkFrame(app) : "the scene was still loading");
+            const denoiser = ui.renderer.denoiser;
+            let error = ui.renderer.isReady() ? checkFrame(app) : "the scene was still loading";
+            if (args.oidn) {
+                console.log(`Open Image Denoise: ${denoiser.runs} runs, the last at ${denoiser.shownSamples} samples took ${Math.round(denoiser.lastMilliseconds)} ms`);
+                if (error == "" && denoiser.shownSamples != args.referenceSamplesPerPixel) {
+                    error = `Open Image Denoise's image has ${denoiser.shownSamples} samples, not ${args.referenceSamplesPerPixel}`;
+                }
+            }
+            result = app.finishTest(error);
         }
         ui.renderer.shutdown();
         app.destroy();

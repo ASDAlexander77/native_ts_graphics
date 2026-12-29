@@ -791,6 +791,36 @@ if (WITH_OMM_SDK AND WIN32 AND NVRHI_WITH_DX12)
     set(OMM_SDK_LIBRARIES omm-lib omm-gpu-nvrhi)
 endif()
 
+# Intel Open Image Denoise (github.com/RenderKit/oidn, Apache 2.0), for rtxpt -oidn (examples/rtxpt/oidn.cpp, which loads
+# it at run time): its release's headers and DLLs, which are copied to bin/oidn/ with their licenses. Fetched at
+# configure time into the build folder (OIDN_FETCH_DIR to share one).
+option(WITH_OIDN "With RTXPT_DIR, fetch Intel Open Image Denoise for rtxpt -oidn (~53 MB)" ON)
+set(OIDN_FETCH_DIR "" CACHE STRING "Directory to fetch Open Image Denoise to, empty uses build directory default")
+set(OIDN_FOUND FALSE)
+if (WITH_OIDN AND WIN32 AND RTXPT_DIR)
+    if (OIDN_FETCH_DIR)
+        set(OIDN_SOURCE_DIR_OPTION SOURCE_DIR "${OIDN_FETCH_DIR}")
+    endif()
+    message(STATUS "Fetching Open Image Denoise (v2.5.1, ~53 MB the first time)")
+    include(FetchContent)
+    FetchContent_Declare(oidn
+        URL "https://github.com/RenderKit/oidn/releases/download/v2.5.1/oidn-2.5.1.x64.windows.zip"
+        URL_HASH SHA256=f11f91bc072a5e3a564515724cb72ab8fcfbc445c84a84c197ff9b16cc01396f
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        ${OIDN_SOURCE_DIR_OPTION})
+    FetchContent_MakeAvailable(oidn)
+    if (EXISTS "${oidn_SOURCE_DIR}/bin/OpenImageDenoise.dll")
+        file(GLOB OIDN_FILES "${oidn_SOURCE_DIR}/bin/*.dll" "${oidn_SOURCE_DIR}/doc/*.txt")
+        file(COPY ${OIDN_FILES} DESTINATION "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/oidn")
+        set_source_files_properties(examples/rtxpt/oidn.cpp PROPERTIES
+            COMPILE_DEFINITIONS DONUT_WITH_OIDN=1
+            INCLUDE_DIRECTORIES "${oidn_SOURCE_DIR}/include")
+        set(OIDN_FOUND TRUE)
+    else()
+        message(WARNING "Open Image Denoise isn't at ${oidn_SOURCE_DIR}: rtxpt -oidn left out")
+    endif()
+endif()
+
 # AMD's FSR SDK (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, formerly the FidelityFX SDK): the upscaler of
 # golden_line -rtx's portable path (core/fsr.cpp, which loads it at run time). Its ffx-api headers, and its prebuilt,
 # signed loader and upscaler DLLs, which are copied beside the executables (never committed). Fetched at configure
@@ -996,7 +1026,7 @@ if (OMM_SDK_LIBRARIES)
     set_source_files_properties(examples/opacity_micromaps/omm_bake.cpp PROPERTIES COMPILE_DEFINITIONS DONUT_WITH_OMM_SDK=1)
 endif()
 if (RTXPT_DIR)
-    list(APPEND JIT_MODULE_SOURCES examples/rtxpt/rtxpt.cpp)
+    list(APPEND JIT_MODULE_SOURCES examples/rtxpt/rtxpt.cpp examples/rtxpt/oidn.cpp)
 endif()
 if (RTXDI_DIR)
     if (RTXPT_DIR)
@@ -6866,16 +6896,28 @@ if (RTXPT_DIR)
 
     if (TARGET donut_interop_shared)
         target_link_libraries(donut_interop_shared PRIVATE rtxpt_core)
-        add_dependencies(donut_interop_shared rtxpt_shaders rtxpt_nrd_shaders rtxpt_dynamic_shaders)
+        add_dependencies(donut_interop_shared rtxpt_shaders rtxpt_nrd_shaders rtxpt_dynamic_shaders rtxpt_oidn_shaders)
     endif()
 
+    # This repository's own shaders, beside the sample's.
+    donut_compile_shaders(
+        TARGET rtxpt_oidn_shaders
+        PROJECT_NAME "RTXPT Open Image Denoise"
+        CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rtxpt_oidn.cfg
+        SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rtxpt_oidn.hlsl
+        DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rtxpt/dxil
+        SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/rtxpt/spirv
+    )
+
+    set(RTXPT_MODULES examples/rtxpt/rtxpt_renderer.ts examples/rtxpt/rtxpt_view.ts examples/rtxpt/rtxpt_oidn.ts examples/rtxpt/oidn.ts
+        core/rtxpt_game.ts examples/rtxpt/rtxpt.cpp examples/rtxpt/oidn.cpp)
     # The path tracer is shader model 6.9 on D3D12 (DXR 1.2's hit objects): the Agility SDK runtime.
     if (NVRHI_WITH_DX12)
-        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts examples/rtxpt/rtxpt_view.ts core/rtxpt_game.ts examples/rtxpt/rtxpt.cpp core/d3d12_agility_sdk.cpp MEDIA fonts)
+        add_tslang_example(rtxpt ${RTXPT_MODULES} core/d3d12_agility_sdk.cpp MEDIA fonts)
     else()
-        add_tslang_example(rtxpt examples/rtxpt/rtxpt_renderer.ts examples/rtxpt/rtxpt_view.ts core/rtxpt_game.ts examples/rtxpt/rtxpt.cpp MEDIA fonts)
+        add_tslang_example(rtxpt ${RTXPT_MODULES} MEDIA fonts)
     endif()
-    add_dependencies(rtxpt rtxpt_shaders rtxpt_nrd_shaders rtxpt_dynamic_shaders)
+    add_dependencies(rtxpt rtxpt_shaders rtxpt_nrd_shaders rtxpt_dynamic_shaders rtxpt_oidn_shaders)
     target_link_libraries(rtxpt PRIVATE rtxpt_core)
     copy_dlss_library(rtxpt)
     # 32 samples after the sample's capture warm-up (its --captureSimple): the frame Rtxpt.exe saves with
@@ -6888,6 +6930,13 @@ if (RTXPT_DIR)
         -referenceSamplesPerPixel 32 -captureWarmup 64 -overrideToReferenceMode --scene ${RTXPT_DIR}/Assets/transparent-machines.scene.json)
     add_tslang_example_test(rtxpt SUFFIX programmer_art ARGS -width 960 -height 540 -frames 127 -referenceSamplesPerPixel 32
         -captureWarmup 64 -overrideToReferenceMode --scene ${RTXPT_DIR}/Assets/programmer-art.scene.json)
+    if (OIDN_FOUND)
+        # Open Image Denoise over the 32 samples, once the guides have their 64 frames too, and in a window that shrinks.
+        add_tslang_example_test(rtxpt SUFFIX oidn ARGS -width 960 -height 540 -frames 170 -referenceSamplesPerPixel 32
+            -captureWarmup 64 -overrideToReferenceMode -oidn --scene ${RTXPT_DIR}/Assets/kitchen.scene.json)
+        add_tslang_example_test(rtxpt SUFFIX oidn_resize ARGS -width 960 -height 540 -frames 270 -referenceSamplesPerPixel 32
+            -captureWarmup 64 -overrideToReferenceMode -oidn -resizeAt 170 --scene ${RTXPT_DIR}/Assets/kitchen.scene.json)
+    endif()
     # The real-time mode with the denoiser (NRD) and TAA, as Rtxpt.exe --overrideToRealtimeMode --realtimeAA 1
     # --useReSTIRGI 0 --overrideRadianceCacheMode 0 --overrideSubSamplingMode 0 renders it (within ~1/255 mean).
     add_tslang_example_test(rtxpt SUFFIX realtime_reblur ARGS -width 960 -height 540 -frames 200 -overrideToRealtimeMode
