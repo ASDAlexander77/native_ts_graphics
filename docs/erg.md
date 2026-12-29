@@ -15,7 +15,9 @@ cmake --build --preset release --target erg
 build-release/bin/erg.exe -vk
 ```
 
-In a headset: start SteamVR, connect the headset, then `run_erg_steamvr.bat`. Arguments go to the example.
+In a headset: start SteamVR, connect the headset and see that SteamVR shows it as ready, then `run_erg_steamvr.bat`.
+Arguments go to the example. The script uses SteamVR for that run even if another OpenXR runtime (Meta's, say) is the
+system's active one; `erg.exe -vk -vr` by itself uses the active one. If it stops, the window stays open with the reason.
 
 ## Controls
 
