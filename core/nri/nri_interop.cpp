@@ -585,9 +585,9 @@ namespace
             return { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE,
                 nri::StageBits::GEOMETRY_SHADER | nri::StageBits::FRAGMENT_SHADER };
         case 17:
-            // read by vertex and pixel shaders (a height map)
+            // read by vertex, pixel and compute shaders (a height map)
             return { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE,
-                nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER };
+                nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER | nri::StageBits::COMPUTE_SHADER };
         default:
             return { nri::AccessBits::NONE, nri::Layout::UNDEFINED, nri::StageBits::NONE };
         }

@@ -1,17 +1,12 @@
 // erg: the ground in four rings of a height map, with the sand that was moved, the sky, boxes, and the image made of them. (No code or art of any
 // other work: written for this example.)
 
-#include "erg_common.hlsli"
+#include "erg_ground.hlsli"
 
 // --- The ground ------------------------------------------------------------------------------------------------------
 // Rings of a 320 x 320 grid, its points 0.25, 1, 4 and 16 m apart, each drawn where the one inside it isn't. The heights
 // of each but the first, which lies between the second's, are HEIGHTS x HEIGHTS, wrapped, in tiles of 64 x 64
 // (erg_ground.ts fills them as the camera moves). The sand the creature moved is added to them (erg_sand.ts).
-
-StructuredBuffer<float> g_heights : register(t0);
-// a fine and a coarse window around the creature, wrapped: height, its slopes along x and z, freshness
-Texture2DArray<float4> g_moved : register(t2);
-SamplerState g_repeat : register(s0);
 
 struct RingConstants
 {
@@ -23,48 +18,12 @@ struct RingConstants
 ConstantBuffer<RingConstants> g_ring : register(b0, space1);
 #endif
 
-static const uint HEIGHTS = 512;
 static const uint GRID = 320;
 // a ring's heights become the next one's between these distances from the camera, in its own points
 static const float BLEND_FROM = 140.0;
 static const float BLEND_TO = 156.0;
 // the ripples' pattern repeats after this, in metres
 static const float RIPPLES = 512.0;
-
-static const float SAND_WINDOW = 1024.0;
-static const float SAND_REPEATS = 2048.0;
-static const float SAND_FINE = 0.25;
-static const float SAND_COARSE = 2.0;
-// where the fine window gives way to the coarse one, and where that ends, from their middle
-static const float2 SAND_FINE_ENDS = float2(96.0, 120.0);
-static const float2 SAND_COARSE_ENDS = float2(880.0, 1000.0);
-// the mesh is too coarse for the moved sand from here on: only its slopes are seen, from the camera
-static const float2 SAND_MESH_ENDS = float2(480.0, 560.0);
-
-// The moved sand at a place.
-float4 movedAt(float2 xz)
-{
-    const float2 off = abs(xz - g_sand.zw);
-    const float away = max(off.x, off.y);
-    if (away >= SAND_COARSE_ENDS.y)
-        return 0.0;
-    const float2 at = xz + g_sand.xy;
-    float4 moved = 0.0;
-    if (away > SAND_FINE_ENDS.x)
-        moved = g_moved.SampleLevel(g_repeat, float3((at / SAND_COARSE + 0.5) / SAND_WINDOW, 1.0), 0.0)
-            * (1.0 - smoothstep(SAND_COARSE_ENDS.x, SAND_COARSE_ENDS.y, away));
-    if (away < SAND_FINE_ENDS.y)
-        moved = lerp(g_moved.SampleLevel(g_repeat, float3((at / SAND_FINE + 0.5) / SAND_WINDOW, 0.0), 0.0), moved,
-            smoothstep(SAND_FINE_ENDS.x, SAND_FINE_ENDS.y, away));
-    return moved;
-}
-
-float heightAt(uint ring, int2 p)
-{
-    const uint2 q = uint2(p) & (HEIGHTS - 1);
-    const uint tile = (q.y >> 6) * 8 + (q.x >> 6);
-    return g_heights[((ring * 64 + tile) * 64 + (q.y & 63)) * 64 + (q.x & 63)];
-}
 
 // The dunes' height at a point of a lattice of heights, and its slopes along x and z.
 float3 duneAt(uint ring, int2 p, float spacing)
@@ -170,7 +129,7 @@ float4 ground_ps(float4 clip : SV_Position, float3 position : POSITION, float3 n
     n = normalize(n);
     const float grain = noise(p, 4.0) * 0.5 + noise(p, 32.0) * 0.5;
     const float3 sand = float3(0.52, 0.33, 0.165) * (0.9 + 0.2 * grain) * lerp(1.0, 0.86, moved.w);
-    return float4(hazed(sunlit(sand, n), position) * vignette(view, position), 1.0);
+    return float4(hazed(sunlit(sand, n, sunSeen(position)), position) * vignette(view, position), 1.0);
 }
 
 // --- The sky ---------------------------------------------------------------------------------------------------------
@@ -228,5 +187,5 @@ float4 box_ps(float4 clip : SV_Position, float3 position : POSITION, nointerpola
     nointerpolation float4 colour : COLOR, nointerpolation uint view : EYE) : SV_Target0
 {
     const float seen = colour.w > 0.5 ? 1.0 : vignette(view, position);
-    return float4(hazed(sunlit(colour.rgb, normal), position) * seen, 1.0);
+    return float4(hazed(sunlit(colour.rgb, normal, sunSeen(position)), position) * seen, 1.0);
 }

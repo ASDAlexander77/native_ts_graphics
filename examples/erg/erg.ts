@@ -19,6 +19,8 @@ import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "../../core/nri_multiview"
 import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatPitchOf, quatRotate, quatYawOf } from "../../core/vr_eyes";
 import { BOX_FLOATS, ErgBoxes, MAX_BOXES } from "./erg_boxes";
 import { GroundTiles, RINGS, RING_REACH } from "./erg_ground";
+import { ErgLight, sunTowards } from "./erg_light";
+import { checkLight, checkTrenchLight, StillShadows } from "./erg_light_check";
 import { ErgSand, RIDE_STEPS } from "./erg_sand";
 import { SandTrail } from "./erg_sand_check";
 import { ErgSpray, MAX_PUFFS, PUFF_FLOATS } from "./erg_spray";
@@ -56,16 +58,13 @@ namespace Erg {
     const GRID: int = 2 * RING_REACH;
     const HEIGHTS: int = 512;
     const RIPPLES = 512.0;
-    const SAND_REPEATS = 2048.0;
+    const SAND_REPEATS = 4096.0;
     // the time a frame may spend on ground that isn't needed yet
     const GROUND_BUDGET_MS = 2.0;
     // The steepest way down that can miss the ground: it reaches this far, and no lower than this.
     const GROUND_REACH = 2400.0;
     const GROUND_LOWEST = -6.5;
 
-    // Towards the sun: 25 degrees up, behind and to the left of a ride along +x.
-    const SUN_UP = 25.0 * Math.PI / 180.0;
-    const SUN: number[] = [-0.8 * Math.cos(SUN_UP), Math.sin(SUN_UP), 0.6 * Math.cos(SUN_UP)];
 
     // Dragging turns the view by this much a pixel, and tips it no further than this.
     const LOOK_TURN = 0.0025;
@@ -82,9 +81,10 @@ namespace Erg {
 
     const PROFILE_GROUND: int = 0;
     const PROFILE_SAND: int = 1;
-    const PROFILE_SCENE: int = 2;
-    const PROFILE_OUTPUT: int = 3;
-    const PROFILE_NAMES: string[] = ["ground upload", "sand", "scene", "output"];
+    const PROFILE_LIGHT: int = 2;
+    const PROFILE_SCENE: int = 3;
+    const PROFILE_OUTPUT: int = 4;
+    const PROFILE_NAMES: string[] = ["ground upload", "sand", "shadows", "scene", "output"];
 
     let retainedInitializeCallbacks: NriInitializeCallback[] = [];
     let retainedFrameCallbacks: NriFrameCallback[] = [];
@@ -109,6 +109,11 @@ namespace Erg {
         refill = false;
         // -sandCheck <name>: what a -test also checks (erg_sand_check.ts)
         sandCheck = "";
+        // -lightCheck <dunes, still or trench>: and this (erg_light_check.ts)
+        lightCheck = "";
+        // -sun <up> <heading>: degrees over the horizon, and to the right of -z
+        sunUp = 11.0;
+        sunHeading = 233.0;
         // -rideSteps <n>: a -test's frames take this many of the ride's steps, as slow frames do
         rideSteps: int = 1;
         // -noSpray: without it, for a test to compare
@@ -148,6 +153,8 @@ namespace Erg {
             sample.addExampleOption("-noSpray");
             sample.addExampleOptionWithValues("-rideSteps", 1);
             sample.addExampleOptionWithValues("-sandCheck", 1);
+            sample.addExampleOptionWithValues("-lightCheck", 1);
+            sample.addExampleOptionWithValues("-sun", 2);
             sample.addExampleOptionWithValues("-msaa", 1);
             sample.addExampleOption("-profile");
             sample.addExampleOptionWithValues("-start", 3);
@@ -182,6 +189,19 @@ namespace Erg {
                     this.spray = false;
                 } else if (arg == "-refill") {
                     this.refill = true;
+                } else if (arg == "-lightCheck" && i + 1 < argc) {
+                    this.lightCheck = Nri.getArg(argc, argv, i + 1);
+                    i++;
+                    if (this.lightCheck != "dunes" && this.lightCheck != "still" && this.lightCheck != "trench") {
+                        throw new Error(`There is no check of the light ${this.lightCheck}: dunes, still or trench`);
+                    }
+                } else if (arg == "-sun" && i + 2 < argc) {
+                    this.sunUp = parseFloat(Nri.getArg(argc, argv, i + 1));
+                    this.sunHeading = parseFloat(Nri.getArg(argc, argv, i + 2));
+                    i += 2;
+                    if (!(this.sunUp >= 5.0 && this.sunUp <= 85.0)) {
+                        throw new Error("-sun: from 5 to 85 degrees up");
+                    }
                 } else if (arg == "-sandCheck" && i + 1 < argc) {
                     this.sandCheck = Nri.getArg(argc, argv, i + 1);
                     i++;
@@ -354,6 +374,12 @@ namespace Erg {
         // the moved sand, the ride's step it is at (-1: none yet), and the body's footprints
         private readonly sand: ErgSand = new ErgSand();
         private sandStep: int = -1;
+        private readonly light: ErgLight = new ErgLight();
+        private readonly sun: number[] = [];
+        private readonly still: StillShadows = new StillShadows();
+        // the camera of the last frame shaded
+        private lightX = 0.0;
+        private lightZ = 0.0;
         private readonly feet: Footprint[] = [];
         private readonly trail: SandTrail | null = null;
         private repeatSampler: NriDescriptor | null = null;
@@ -436,6 +462,9 @@ namespace Erg {
             if (args.script != "") {
                 this.script = new RideScript(args.script);
             }
+            for (const s of sunTowards(args.sunUp, args.sunHeading)) {
+                this.sun.push(s);
+            }
             if (args.sandCheck != "") {
                 this.trail = new SandTrail(args.sandCheck);
             }
@@ -499,6 +528,17 @@ namespace Erg {
                 const failure = trail.check(this.sand);
                 if (failure != "") {
                     return `the sand: ${failure}`;
+                }
+            }
+            if (device && this.args.lightCheck != "") {
+                device.waitIdle();
+                const failure = this.args.lightCheck == "dunes"
+                    ? checkLight(this.light, this.sun, this.cameraX, this.cameraZ, this.args.startZ)
+                    : this.args.lightCheck == "still" ? this.still.check(this.light, this.cameraX)
+                    : !this.sand.read(0) ? "the sand can't be read back"
+                    : checkTrenchLight(this.light, this.cameraX - 100.0, this.args.startZ, (x, z) => this.sand.heightAt(x, z));
+                if (failure != "") {
+                    return `the light: ${failure}`;
                 }
             }
             const pixels = this.args.vr ? this.readBackEyes() : this.readBack();
@@ -614,6 +654,7 @@ namespace Erg {
             }
             const folder = graphicsAPI == NriGraphicsAPI.D3D12 ? "dxil" : "spirv";
             if (!this.createPipelines(device, folder) || !this.sand.init(device, this.queue, folder, queuedFrameNum)
+                || !this.light.init(device, this.queue, folder, queuedFrameNum)
                 || !this.createQueuedFrames(device, queuedFrameNum)
                 || !this.createTargets(device)) {
                 console.log("Cannot create the resources (are the erg shaders built?)");
@@ -651,6 +692,7 @@ namespace Erg {
             sceneDesc.addRange(0, 2, 1, NriDescriptorType.Texture, both, NriRangeFlags.None);
             sceneDesc.addRange(0, 0, 1, NriDescriptorType.Sampler, both, NriRangeFlags.None);
             sceneDesc.addRange(0, 3, 1, NriDescriptorType.StructuredBuffer, NriStage.Vertex, NriRangeFlags.None);
+            sceneDesc.addRange(0, 4, 1, NriDescriptorType.Texture, both, NriRangeFlags.None);
             sceneDesc.addRootConstants(0, 4, NriStage.Vertex);
             const sceneLayout = device.createPipelineLayoutFromDesc(sceneDesc);
             sceneDesc.destroy();
@@ -712,11 +754,12 @@ namespace Erg {
             const constantBuffer = device.createHostBuffer(q * CONSTANTS_SIZE, NriBufferUsage.ConstantBuffer);
             const boxBuffer = device.createHostBufferWithStride(q * boxBytes, NriBufferUsage.StructuredBuffer, BOX_FLOATS * 4);
             const layerBuffer = device.createHostBuffer(this.eyes * LAYER_SIZE, NriBufferUsage.ConstantBuffer);
-            const pool = device.createDescriptorPoolWithBuffers(q + this.eyes, q, q + this.eyes, q + this.eyes, 0, 3 * q, 0, 0);
+            const pool = device.createDescriptorPoolWithBuffers(q + this.eyes, q, q + this.eyes, 2 * q + this.eyes, 0, 3 * q, 0, 0);
             const sprayBytes = MAX_PUFFS * PUFF_FLOATS * 4;
             const sprayBuffer = device.createHostBufferWithStride(q * sprayBytes, NriBufferUsage.StructuredBuffer, PUFF_FLOATS * 4);
             this.sprayBuffer = sprayBuffer;
             const moved = this.sand.view();
+            const shadows = this.light.view();
             const repeatSampler = device.createSampler(NriFilter.Linear, NriAddressMode.Repeat, 1);
             this.repeatSampler = repeatSampler;
             const sceneLayout = this.sceneLayout;
@@ -725,7 +768,7 @@ namespace Erg {
             this.boxBuffer = boxBuffer;
             this.layerBuffer = layerBuffer;
             this.pool = pool;
-            if (!heights || !moved || !repeatSampler || !constantBuffer || !boxBuffer || !sprayBuffer || !layerBuffer || !pool || !sceneLayout || !outputLayout) {
+            if (!heights || !moved || !shadows || !repeatSampler || !constantBuffer || !boxBuffer || !sprayBuffer || !layerBuffer || !pool || !sceneLayout || !outputLayout) {
                 return false;
             }
             for (let i = 0; i < q; i++) {
@@ -742,6 +785,10 @@ namespace Erg {
                 set.updateDescriptor(2, 0, moved);
                 set.updateDescriptor(3, 0, repeatSampler);
                 set.updateDescriptor(4, 0, puffs);
+                set.updateDescriptor(5, 0, shadows);
+                if (!this.light.addFrame(constants, heights, moved, repeatSampler)) {
+                    return false;
+                }
                 this.sprayViews.push(puffs);
                 this.queuedFrames.push(new QueuedFrame(set, constants, boxes));
             }
@@ -1115,9 +1162,9 @@ namespace Erg {
                 insideX = cornerX;
                 insideZ = cornerZ;
             }
-            c[SUN_AT] = <f32>SUN[0];
-            c[SUN_AT + 1] = <f32>SUN[1];
-            c[SUN_AT + 2] = <f32>SUN[2];
+            c[SUN_AT] = <f32>this.sun[0];
+            c[SUN_AT + 1] = <f32>this.sun[1];
+            c[SUN_AT + 2] = <f32>this.sun[2];
             c[SUN_AT + 3] = <f32>this.darkness;
             c[CAMERA_AT] = <f32>this.cameraY;
             c[CAMERA_AT + 1] = <f32>(this.cameraX - RIPPLES * Math.floor(this.cameraX / RIPPLES));
@@ -1131,6 +1178,10 @@ namespace Erg {
             const ride = this.ride;
             const trail = this.trail;
             const device = this.device;
+            if (device && this.args.lightCheck == "still" && this.frame == this.args.frames - 90) {
+                device.waitIdle();
+                this.still.note(this.light, this.lightX, this.lightZ);
+            }
             if (trail && device && trail.has()) {
                 device.waitIdle();
                 trail.note(this.sand);
@@ -1158,7 +1209,7 @@ namespace Erg {
             }
             footprints(ride, -1, this.feet);
             this.sand.show(commandBuffer, this.feet[0].x, this.feet[0].z, (ride.stepCount - due + ride.shownFraction) / RIDE_STEPS, this.feet);
-            if (trail && this.args.test && (trail.wants() || this.frame == this.args.frames - 1)) {
+            if (this.args.test && (this.frame == this.args.frames - 1 && (trail != null || this.args.lightCheck != "") || trail != null && trail.wants())) {
                 this.sandReadback(commandBuffer);
             }
             const c = this.constants;
@@ -1305,6 +1356,16 @@ namespace Erg {
             }
             constantBuffer.write(slot * CONSTANTS_SIZE, Ref(this.constants[0]), CONSTANTS_SIZE);
             this.profiler.mark(commandBuffer, PROFILE_SAND);
+            const device = this.device;
+            // (90 frames before the last, for -lightCheck still: 74 m, and half of a texel)
+            const early = this.args.lightCheck == "still" && this.frame == this.args.frames - 91;
+            this.light.shade(commandBuffer, slot);
+            this.lightX = this.cameraX;
+            this.lightZ = this.cameraZ;
+            if (device && this.args.lightCheck != "" && (early || this.frame == this.args.frames - 1)) {
+                this.light.readback(new NriDevice(device.handle), commandBuffer);
+            }
+            this.profiler.mark(commandBuffer, PROFILE_LIGHT);
 
             if (this.samples == 1) {
                 commandBuffer.textureBarrier(scene, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
@@ -1453,6 +1514,7 @@ namespace Erg {
                 }
                 this.ground.destroy();
                 this.sand.destroy();
+                this.light.destroy();
                 for (const view of this.sprayViews) {
                     view.destroy();
                 }

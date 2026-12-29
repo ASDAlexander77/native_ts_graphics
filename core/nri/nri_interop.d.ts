@@ -103,7 +103,7 @@ enum NriTextureState {
     // read by geometry and pixel shaders (a texture a geometry shader reads); D3D12 takes it as it
     // takes ShaderResource, so never barrier between the two
     GeometryShaderResource = 16,
-    // read by vertex and pixel shaders (a height map: its heights in the one, its slopes in the other); as
+    // read by vertex, pixel and compute shaders (a height map: its heights in the first, its slopes in the second); as
     // GeometryShaderResource on D3D12
     VertexShaderResource = 17
 }

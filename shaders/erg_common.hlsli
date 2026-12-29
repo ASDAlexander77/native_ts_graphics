@@ -34,6 +34,9 @@ cbuffer Constants : register(b0)
     float4 g_unused[5];
 };
 
+// how the camera's place in g_sand repeats: a whole number of every window's
+static const float SAND_REPEATS = 4096.0;
+
 static const float3 SUN_LIGHT = float3(3.3, 2.65, 1.95);
 static const float3 SKY_LIGHT = float3(0.17, 0.22, 0.31);
 static const float3 GROUND_LIGHT = float3(0.17, 0.11, 0.06);
@@ -57,10 +60,11 @@ float4 toClip(uint view, float3 position)
     return float4(dot(eye.clip[0], p), dot(eye.clip[1], p), dot(eye.clip[2], p), dot(eye.clip[3], p));
 }
 
-float3 sunlit(float3 colour, float3 normal)
+// (seen: how much of the sun is)
+float3 sunlit(float3 colour, float3 normal, float seen)
 {
     const float3 ambient = lerp(GROUND_LIGHT, SKY_LIGHT, normal.y * 0.5 + 0.5);
-    return colour * (SUN_LIGHT * saturate(dot(normal, g_sun.xyz)) + ambient);
+    return colour * (SUN_LIGHT * seen * saturate(dot(normal, g_sun.xyz)) + ambient);
 }
 
 float3 hazed(float3 colour, float3 position)
