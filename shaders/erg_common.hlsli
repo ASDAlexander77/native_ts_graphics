@@ -31,7 +31,9 @@ cbuffer Constants : register(b0)
     float4 g_camera;
     // the moved sand: the camera's x and z modulo SAND_REPEATS, and the middle of its windows
     float4 g_sand;
-    float4 g_unused[5];
+    // the creature's shadow map: rows, a position's place in it, -1..1, and how near to the sun it is, 0 to 1
+    float4 g_light[3];
+    float4 g_unused[2];
 };
 
 // how the camera's place in g_sand repeats: a whole number of every window's

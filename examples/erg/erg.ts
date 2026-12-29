@@ -46,6 +46,7 @@ namespace Erg {
     const SUN_AT: int = HOLES_AT + 16;
     const CAMERA_AT: int = SUN_AT + 4;
     const SAND_AT: int = CAMERA_AT + 4;
+    const LIGHT_AT: int = SAND_AT + 4;
     const CONSTANT_FLOATS: int = 192;
     const CONSTANTS_SIZE: int = CONSTANT_FLOATS * 4;
     // the output's constants: the layer it reads
@@ -116,6 +117,8 @@ namespace Erg {
         sunHeading = 233.0;
         // -rideSteps <n>: a -test's frames take this many of the ride's steps, as slow frames do
         rideSteps: int = 1;
+        // -noShadow: the creature throws none
+        noShadow: boolean = false;
         // -noSpray: without it, for a test to compare
         spray = true;
         // a run nobody watches: its frames are a step each, whatever time they take
@@ -151,6 +154,7 @@ namespace Erg {
             sample.addExampleOptionWithValues("-frames", 1);
             sample.addExampleOption("-refill");
             sample.addExampleOption("-noSpray");
+            sample.addExampleOption("-noShadow");
             sample.addExampleOptionWithValues("-rideSteps", 1);
             sample.addExampleOptionWithValues("-sandCheck", 1);
             sample.addExampleOptionWithValues("-lightCheck", 1);
@@ -185,6 +189,8 @@ namespace Erg {
                 } else if (arg == "-rideSteps" && i + 1 < argc) {
                     this.rideSteps = parseInt(Nri.getArg(argc, argv, i + 1));
                     i++;
+                } else if (arg == "-noShadow") {
+                    this.noShadow = true;
                 } else if (arg == "-noSpray") {
                     this.spray = false;
                 } else if (arg == "-refill") {
@@ -383,6 +389,7 @@ namespace Erg {
         private readonly feet: Footprint[] = [];
         private readonly trail: SandTrail | null = null;
         private repeatSampler: NriDescriptor | null = null;
+        private nearerSampler: NriDescriptor | null = null;
         private lookTurn: number = 0.0;
         private lookTip: number = 0.0;
         private dragging: boolean = false;
@@ -693,6 +700,8 @@ namespace Erg {
             sceneDesc.addRange(0, 0, 1, NriDescriptorType.Sampler, both, NriRangeFlags.None);
             sceneDesc.addRange(0, 3, 1, NriDescriptorType.StructuredBuffer, NriStage.Vertex, NriRangeFlags.None);
             sceneDesc.addRange(0, 4, 1, NriDescriptorType.Texture, both, NriRangeFlags.None);
+            sceneDesc.addRange(0, 5, 1, NriDescriptorType.Texture, NriStage.Pixel, NriRangeFlags.None);
+            sceneDesc.addRange(0, 1, 1, NriDescriptorType.Sampler, NriStage.Pixel, NriRangeFlags.None);
             sceneDesc.addRootConstants(0, 4, NriStage.Vertex);
             const sceneLayout = device.createPipelineLayoutFromDesc(sceneDesc);
             sceneDesc.destroy();
@@ -754,12 +763,15 @@ namespace Erg {
             const constantBuffer = device.createHostBuffer(q * CONSTANTS_SIZE, NriBufferUsage.ConstantBuffer);
             const boxBuffer = device.createHostBufferWithStride(q * boxBytes, NriBufferUsage.StructuredBuffer, BOX_FLOATS * 4);
             const layerBuffer = device.createHostBuffer(this.eyes * LAYER_SIZE, NriBufferUsage.ConstantBuffer);
-            const pool = device.createDescriptorPoolWithBuffers(q + this.eyes, q, q + this.eyes, 2 * q + this.eyes, 0, 3 * q, 0, 0);
+            const pool = device.createDescriptorPoolWithBuffers(q + this.eyes, 2 * q, q + this.eyes, 3 * q + this.eyes, 0, 3 * q, 0, 0);
             const sprayBytes = MAX_PUFFS * PUFF_FLOATS * 4;
             const sprayBuffer = device.createHostBufferWithStride(q * sprayBytes, NriBufferUsage.StructuredBuffer, PUFF_FLOATS * 4);
             this.sprayBuffer = sprayBuffer;
             const moved = this.sand.view();
             const shadows = this.light.view();
+            const creature = this.light.mapView();
+            const nearerSampler = device.createComparisonSampler(NriCompareOp.GreaterEqual);
+            this.nearerSampler = nearerSampler;
             const repeatSampler = device.createSampler(NriFilter.Linear, NriAddressMode.Repeat, 1);
             this.repeatSampler = repeatSampler;
             const sceneLayout = this.sceneLayout;
@@ -768,7 +780,7 @@ namespace Erg {
             this.boxBuffer = boxBuffer;
             this.layerBuffer = layerBuffer;
             this.pool = pool;
-            if (!heights || !moved || !shadows || !repeatSampler || !constantBuffer || !boxBuffer || !sprayBuffer || !layerBuffer || !pool || !sceneLayout || !outputLayout) {
+            if (!heights || !moved || !shadows || !creature || !nearerSampler || !repeatSampler || !constantBuffer || !boxBuffer || !sprayBuffer || !layerBuffer || !pool || !sceneLayout || !outputLayout) {
                 return false;
             }
             for (let i = 0; i < q; i++) {
@@ -786,7 +798,9 @@ namespace Erg {
                 set.updateDescriptor(3, 0, repeatSampler);
                 set.updateDescriptor(4, 0, puffs);
                 set.updateDescriptor(5, 0, shadows);
-                if (!this.light.addFrame(constants, heights, moved, repeatSampler)) {
+                set.updateDescriptor(6, 0, creature);
+                set.updateDescriptor(7, 0, nearerSampler);
+                if (!this.light.addFrame(constants, boxes, heights, moved, repeatSampler)) {
                     return false;
                 }
                 this.sprayViews.push(puffs);
@@ -1217,6 +1231,10 @@ namespace Erg {
             c[SAND_AT + 1] = <f32>(this.cameraZ - SAND_REPEATS * Math.floor(this.cameraZ / SAND_REPEATS));
             c[SAND_AT + 2] = <f32>(this.sand.centreX - this.cameraX);
             c[SAND_AT + 3] = <f32>(this.sand.centreZ - this.cameraZ);
+            const deck = this.deck;
+            const body = this.boxes.bodyMiddle();
+            this.light.placeMap(c, LIGHT_AT, this.sun, body[0], body[1], body[2], deck.x - this.cameraX, deck.y - this.cameraY,
+                deck.z - this.cameraZ);
         }
 
         sandReadback(commandBuffer: NriCommandBuffer) {
@@ -1360,6 +1378,7 @@ namespace Erg {
             // (90 frames before the last, for -lightCheck still: 74 m, and half of a texel)
             const early = this.args.lightCheck == "still" && this.frame == this.args.frames - 91;
             this.light.shade(commandBuffer, slot);
+            this.light.drawMap(commandBuffer, slot, this.args.noShadow ? 0 : this.boxes.count);
             this.lightX = this.cameraX;
             this.lightZ = this.cameraZ;
             if (device && this.args.lightCheck != "" && (early || this.frame == this.args.frames - 1)) {
@@ -1521,6 +1540,10 @@ namespace Erg {
                 const sprayBuffer = this.sprayBuffer;
                 if (sprayBuffer) {
                     sprayBuffer.destroy();
+                }
+                const nearerSampler = this.nearerSampler;
+                if (nearerSampler) {
+                    nearerSampler.destroy();
                 }
                 const repeatSampler = this.repeatSampler;
                 if (repeatSampler) {

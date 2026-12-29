@@ -63,6 +63,17 @@ export class ErgBoxes {
         this.fillDeck(ride);
     }
 
+    /** The middle of the body fill() put in, relative to its camera. */
+    bodyMiddle(): number[] {
+        const middle: number[] = [0.0, 0.0, 0.0];
+        for (let i = 0; i < SEGMENTS; i++) {
+            for (let k = 0; k < 3; k++) {
+                middle[k] += this.data[i * BOX_FLOATS + 4 * k + 3] / SEGMENTS;
+            }
+        }
+        return middle;
+    }
+
     private fillDeck(ride: Ride) {
         const deck = this.deck;
         ride.deck(deck);

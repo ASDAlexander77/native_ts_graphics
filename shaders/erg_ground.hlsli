@@ -59,8 +59,30 @@ float2 shadowIn(float2 xz, int layer)
     return g_shadows.SampleLevel(g_repeat, float3(((xz + g_sand.xy) / SHADOW_SPACING[layer] + 0.5) / float(SHADOW_SIZE), layer), 0.0);
 }
 
-// How much of the sun is seen from a place (from the camera): 0 to 1.
-float sunSeen(float3 position)
+// How much of the sun the creature leaves of a place (from the camera): its nearest boxes to the sun are in the map.
+Texture2D<float> g_creature : register(t5);
+SamplerComparisonState g_nearer : register(s1);
+static const float CREATURE_TEXELS = 2048.0;
+
+float pastCreature(float3 position, float3 normal)
+{
+    // (off the surface by two texels, or it would shadow itself)
+    const float4 p = float4(position + 0.1 * normal, 1.0);
+    const float2 at = float2(dot(g_light[0], p), dot(g_light[1], p));
+    if (max(abs(at.x), abs(at.y)) > 1.0 - 4.0 / CREATURE_TEXELS)
+        return 1.0;
+    // (what is further from the sun than the map reaches is no more in the dark than its edge)
+    const float near = max(dot(g_light[2], p), 0.0);
+    const float2 uv = at * float2(0.5, -0.5) + 0.5;
+    float seen = 0.0;
+    for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++)
+            seen += g_creature.SampleCmpLevelZero(g_nearer, uv + float2(i, j) / CREATURE_TEXELS, near);
+    return seen / 9.0;
+}
+
+// How much of the sun is seen past the dunes from a place (from the camera): 0 to 1.
+float pastDunes(float3 position)
 {
     const float away = max(abs(position.x), abs(position.z));
     if (away >= 2000.0)
@@ -74,4 +96,10 @@ float sunSeen(float3 position)
         shadow = lerp(shadow, shadowIn(position.xz, 2), (away - 420.0) / 70.0);
     const float seen = smoothstep(shadow.x, max(shadow.y, shadow.x + 0.05), position.y + g_camera.x);
     return lerp(seen, 1.0, saturate((away - 1700.0) / 300.0));
+}
+
+// How much of the sun is seen from a place of a surface.
+float sunSeen(float3 position, float3 normal)
+{
+    return min(pastDunes(position), pastCreature(position, normal));
 }

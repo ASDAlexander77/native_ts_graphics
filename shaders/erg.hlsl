@@ -129,7 +129,7 @@ float4 ground_ps(float4 clip : SV_Position, float3 position : POSITION, float3 n
     n = normalize(n);
     const float grain = noise(p, 4.0) * 0.5 + noise(p, 32.0) * 0.5;
     const float3 sand = float3(0.52, 0.33, 0.165) * (0.9 + 0.2 * grain) * lerp(1.0, 0.86, moved.w);
-    return float4(hazed(sunlit(sand, n, sunSeen(position)), position) * vignette(view, position), 1.0);
+    return float4(hazed(sunlit(sand, n, sunSeen(position, n)), position) * vignette(view, position), 1.0);
 }
 
 // --- The sky ---------------------------------------------------------------------------------------------------------
@@ -164,19 +164,36 @@ struct Box
 };
 StructuredBuffer<Box> g_boxes : register(t1);
 
-void box_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID VIEW_INPUT, out float4 clip : SV_Position,
-    out float3 position : POSITION, out nointerpolation float3 normal : NORMAL, out nointerpolation float4 colour : COLOR,
-    out nointerpolation uint view : EYE)
+// A corner of a box, its normal in the box's own axes.
+float3 boxCorner(uint vertexId, Box box, out uint axis, out float side)
 {
     static const float2 corners[6] = { float2(-0.5, -0.5), float2(0.5, -0.5), float2(0.5, 0.5), float2(-0.5, -0.5), float2(0.5, 0.5),
         float2(-0.5, 0.5) };
     const uint face = vertexId / 6;
-    const uint axis = face >> 1;
-    const float side = (face & 1) ? 0.5 : -0.5;
+    axis = face >> 1;
+    side = (face & 1) ? 0.5 : -0.5;
     const float2 corner = corners[vertexId % 6];
-    float3 local = axis == 0 ? float3(side, corner) : axis == 1 ? float3(corner.x, side, corner.y) : float3(corner, side);
+    const float4 local = float4(axis == 0 ? float3(side, corner) : axis == 1 ? float3(corner.x, side, corner.y) : float3(corner, side), 1.0);
+    return float3(dot(box.rows[0], local), dot(box.rows[1], local), dot(box.rows[2], local));
+}
+
+// The boxes as the sun sees them.
+float4 creature_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) : SV_Position
+{
+    uint axis;
+    float side;
+    const float4 p = float4(boxCorner(vertexId, g_boxes[instanceId], axis, side), 1.0);
+    return float4(dot(g_light[0], p), dot(g_light[1], p), dot(g_light[2], p), 1.0);
+}
+
+void box_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID VIEW_INPUT, out float4 clip : SV_Position,
+    out float3 position : POSITION, out nointerpolation float3 normal : NORMAL, out nointerpolation float4 colour : COLOR,
+    out nointerpolation uint view : EYE)
+{
     const Box box = g_boxes[instanceId];
-    position = float3(dot(box.rows[0], float4(local, 1.0)), dot(box.rows[1], float4(local, 1.0)), dot(box.rows[2], float4(local, 1.0)));
+    uint axis;
+    float side;
+    position = boxCorner(vertexId, box, axis, side);
     normal = normalize(float3(box.rows[0][axis], box.rows[1][axis], box.rows[2][axis])) * sign(side);
     colour = box.colour;
     clip = toClip(VIEW, position);
@@ -187,5 +204,5 @@ float4 box_ps(float4 clip : SV_Position, float3 position : POSITION, nointerpola
     nointerpolation float4 colour : COLOR, nointerpolation uint view : EYE) : SV_Target0
 {
     const float seen = colour.w > 0.5 ? 1.0 : vignette(view, position);
-    return float4(hazed(sunlit(colour.rgb, normal, sunSeen(position)), position) * seen, 1.0);
+    return float4(hazed(sunlit(colour.rgb, normal, sunSeen(position, normal)), position) * seen, 1.0);
 }
