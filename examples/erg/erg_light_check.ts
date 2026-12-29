@@ -6,8 +6,36 @@ import { ErgLight, SHADOW_LAYERS, SHADOW_SPACING } from "./erg_light";
 const PLACES: int = 500;
 // How far from the camera each layer is looked at, and how far off a place of it may be, metres: on average, and one in 20.
 const REACH: number[] = [105.0, 440.0, 1800.0];
-const MEAN_OFF: number[] = [0.03, 0.12, 0.6];
-const MOST_OFF: number[] = [0.15, 0.4, 2.0];
+// (the last has dunes up to 60 m high, drawn, as walked over, from points 16 m apart)
+const MEAN_OFF: number[] = [0.03, 0.12, 1.5];
+const MOST_OFF: number[] = [0.15, 0.4, 7.0];
+
+function groupValue(i: int, k: int): number {
+    let h: int = Math.imul(i & 3, 0x1B873593) ^ Math.imul(k & 3, 0x19D699A5) ^ 0x27220A95;
+    h = Math.imul(h ^ (h >>> 15), 0x2F0B4C47);
+    return ((h ^ (h >>> 16)) & 0xFFFF) / 65535.0;
+}
+
+// The dunes as they are drawn, higher far from the camera at (atX, atZ): erg_ground.hlsli's distantAt.
+function drawnHeight(x: number, z: number, atX: number, atZ: number): number {
+    const height = duneHeight(x, z);
+    const away = Math.sqrt((x - atX) * (x - atX) + (z - atZ) * (z - atZ));
+    if (away <= 700.0) {
+        return height;
+    }
+    const cellX = Math.floor(x / 1024.0);
+    const cellZ = Math.floor(z / 1024.0);
+    const i: int = cellX;
+    const k: int = cellZ;
+    let u = x / 1024.0 - cellX;
+    let v = z / 1024.0 - cellZ;
+    u = u * u * (3.0 - 2.0 * u);
+    v = v * v * (3.0 - 2.0 * v);
+    const near = groupValue(i, k) * (1.0 - u) + groupValue(i + 1, k) * u;
+    const far = groupValue(i, k + 1) * (1.0 - u) + groupValue(i + 1, k + 1) * u;
+    const t = Math.min(1.0, (away - 700.0) / 1300.0);
+    return height * (1.0 + (1.0 + 4.0 * (near * (1.0 - v) + far * v)) * t * t * (3.0 - 2.0 * t));
+}
 
 /** What is wrong, or "": the shadows of the sun `sun` around the camera at (x, z), but those near the trail along z = trailZ. */
 export function checkLight(light: ErgLight, sun: number[], x: number, z: number, trailZ: number): string {
@@ -33,12 +61,12 @@ export function checkLight(light: ErgLight, sun: number[], x: number, z: number,
                 continue;
             }
             let highest = -1e9;
-            for (let t = 0.5 * spacing; t < 90.0; t += 0.25) {
-                highest = Math.max(highest, duneHeight(px + t * sun[0] / level, pz + t * sun[2] / level) - t * slope);
+            for (let t = 0.5 * spacing; t < (layer == 2 ? 470.0 : 90.0); t += 0.25) {
+                highest = Math.max(highest, drawnHeight(px + t * sun[0] / level, pz + t * sun[2] / level, x, z) - t * slope);
             }
             const shown = 0.5 * (light.shadowAt(i, k, 0) + light.shadowAt(i, k, 1));
             offs.push(Math.abs(shown - highest));
-            dark += duneHeight(px, pz) < highest ? 1 : 0;
+            dark += drawnHeight(px, pz, x, z) < highest ? 1 : 0;
         }
         offs.sort((a, b) => a - b);
         let mean = 0.0;

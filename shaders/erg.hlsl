@@ -46,6 +46,8 @@ float3 surfaceAt(uint ring, int2 p, float spacing, float2 xz)
         s = lerp(lerp(duneAt(0, q, 1.0), duneAt(0, q + int2(1, 0), 1.0), f.x),
             lerp(duneAt(0, q + int2(0, 1), 1.0), duneAt(0, q + int2(1, 1), 1.0), f.x), f.y);
     }
+    const float3 distant = distantAt(xz);
+    s = float3(s.x * distant.x, s.yz * distant.x + s.x * distant.yz);
     const float away = max(abs(xz.x), abs(xz.y));
     if (away < SAND_MESH_ENDS.y)
         s.x += movedAt(xz).x * (1.0 - smoothstep(SAND_MESH_ENDS.x, SAND_MESH_ENDS.y, away));
@@ -104,28 +106,30 @@ float noise(float2 p, float cell)
     return lerp(lerp(hash(a), hash(int2(b.x, a.y)), w.x), lerp(hash(int2(a.x, b.y)), hash(b), w.x), w.y);
 }
 
-// The wind's ripples: how much the ground slopes along x more for them, for waves about `wavelength` long.
-float ripple(float2 p, float waves, float height, float cell)
+// The wind's ripples: how much the ground slopes along x more for them: `waves` in RIPPLES metres, `slope` steep at most, bent
+// over `cell` metres (a power of two) and four times that; their lines end where they are bent most.
+float ripple(float2 p, float waves, float slope, float cell)
 {
     const float k = 2.0 * 3.14159265 * waves / RIPPLES;
-    const float phase = k * p.x + 5.0 * noise(p, cell);
+    const float bent = noise(p, cell);
+    const float phase = k * p.x + 7.0 * bent + 16.0 * noise(p + 131.0, 4.0 * cell);
     // (gone where the pixels can't show them)
-    const float seen = saturate(1.5 - 0.6 * fwidth(phase));
-    return seen * height * k * cos(phase);
+    const float seen = saturate(1.6 - fwidth(phase));
+    return seen * slope * smoothstep(0.05, 0.4, bent) * (cos(phase) + 0.25 * sin(2.0 * phase));
 }
 
 float4 ground_ps(float4 clip : SV_Position, float3 position : POSITION, float3 normal : NORMAL, nointerpolation uint view : EYE) : SV_Target0
 {
     const float2 p = position.xz + g_camera.yz;
-    const float near = saturate((60.0 - length(position)) / 45.0);
     const float4 moved = movedAt(position.xz);
     // (the slopes gone where a pixel is wider than the trench)
     const float2 wide = fwidth(position.xz);
     const float seen = saturate(2.0 - max(wide.x, wide.y) / 7.0);
     float3 n = normal;
     n.xz -= seen * moved.yz;
-    // hand-wide ripples, and longer swells of a few metres: not on sand just moved
-    n.x += (1.0 - moved.w) * near * (ripple(p, 1300.0, 0.012, 2.0) + ripple(p, 180.0, 0.05, 8.0));
+    // ripples a finger, a foot and a few steps wide: most on the slopes to the wind, none on slip faces or sand just moved
+    const float windy = (1.0 - moved.w) * (1.0 - smoothstep(0.15, 0.4, normal.x)) * (0.75 + 0.25 * smoothstep(0.03, -0.08, normal.x));
+    n.x += windy * (ripple(p, 4267.0, 0.1, 1.0) + ripple(p, 1283.0, 0.16, 2.0) + ripple(p, 171.0, 0.09, 8.0));
     n = normalize(n);
     const float grain = noise(p, 4.0) * 0.5 + noise(p, 32.0) * 0.5;
     const float3 sand = float3(0.52, 0.33, 0.165) * (0.9 + 0.2 * grain) * lerp(1.0, 0.86, moved.w);

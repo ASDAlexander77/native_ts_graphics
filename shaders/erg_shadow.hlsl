@@ -14,6 +14,7 @@ RWTexture2DArray<float2> g_shadowed : register(u0);
 static const int WALK = 64;
 static const int CLOSER = 5;
 static const float HIGHEST = 15.0;
+// (the last layer has the distant dunes)
 
 // The ground's height, metres, with the moved sand; no further out than there are heights.
 float groundAt(float2 xz)
@@ -26,7 +27,7 @@ float groundAt(float2 xz)
     const int2 q = int2(floor(p));
     const float2 f = p - floor(p);
     return lerp(lerp(heightAt(ring, q), heightAt(ring, q + int2(1, 0)), f.x),
-        lerp(heightAt(ring, q + int2(0, 1)), heightAt(ring, q + 1), f.x), f.y) + movedAt(xz).x;
+        lerp(heightAt(ring, q + int2(0, 1)), heightAt(ring, q + 1), f.x), f.y) * distantAt(xz).x + movedAt(xz).x;
 }
 
 [numthreads(8, 8, 1)]
@@ -40,7 +41,7 @@ void shadow_cs(uint3 id : SV_DispatchThreadID)
     const float up = atan(g_sun.y / level);
     const float middle = tan(up);
     const float first = 0.5 * spacing;
-    const float reach = HIGHEST / middle;
+    const float reach = HIGHEST * (id.z == 2 ? DISTANT_MOST : 1.0) / middle;
     // the place whose shadow is the highest here
     float best = -1e9;
     float at = first;

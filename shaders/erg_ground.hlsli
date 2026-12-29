@@ -43,6 +43,39 @@ float heightAt(uint ring, int2 p)
     return g_heights[((ring * 64 + tile) * 64 + (q.y & 63)) * 64 + (q.x & 63)];
 }
 
+// Dunes far from the camera are drawn higher than they are, some groups of them more than others, or the horizon would be a
+// line. (erg_light_check.ts has the same)
+static const float DISTANT_FROM = 700.0;
+static const float DISTANT_TO = 2000.0;
+static const float DISTANT_LEAST = 2.0;
+static const float DISTANT_MOST = 6.0;
+// a group's size, metres: SAND_REPEATS is a whole number of them
+static const float GROUP = 1024.0;
+
+float groupValue(int2 p)
+{
+    p &= int(SAND_REPEATS / GROUP) - 1;
+    uint h = uint(p.x) * 0x1B873593u ^ uint(p.y) * 0x19D699A5u ^ 0x27220A95u;
+    h = (h ^ (h >> 15)) * 0x2F0B4C47u;
+    return float((h ^ (h >> 16)) & 0xFFFF) / 65535.0;
+}
+
+// How many times higher at a place (from the camera), and how that changes along x and z (but for the groups).
+float3 distantAt(float2 xz)
+{
+    const float d = length(xz);
+    if (d <= DISTANT_FROM)
+        return float3(1.0, 0.0, 0.0);
+    const float2 q = (xz + g_sand.xy) / GROUP;
+    const int2 i = int2(floor(q));
+    float2 f = q - floor(q);
+    f = f * f * (3.0 - 2.0 * f);
+    const float group = lerp(lerp(groupValue(i), groupValue(i + int2(1, 0)), f.x), lerp(groupValue(i + int2(0, 1)), groupValue(i + 1), f.x), f.y);
+    const float more = lerp(DISTANT_LEAST, DISTANT_MOST, group) - 1.0;
+    const float t = saturate((d - DISTANT_FROM) / (DISTANT_TO - DISTANT_FROM));
+    return float3(1.0 + more * t * t * (3.0 - 2.0 * t), more * 6.0 * t * (1.0 - t) / (DISTANT_TO - DISTANT_FROM) * xz / d);
+}
+
 // --- The shadows -----------------------------------------------------------------------------------------------------
 
 // their layers (erg_light.ts): SHADOW_SIZE x SHADOW_SIZE texels, this many metres each, around the camera
