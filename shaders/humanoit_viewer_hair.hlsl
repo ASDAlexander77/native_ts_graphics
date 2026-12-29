@@ -5,6 +5,7 @@
 
 #include "humanoit_viewer_frame.hlsli"
 #include "humanoit_viewer_anime.hlsli"
+#include "humanoit_viewer_guides.hlsli"
 
 // The scalp's middle in Humanoit's space, which the locks are in.
 static const float3 SCALP = float3(0, 1.61, 0.01);
@@ -16,12 +17,17 @@ static const float3 SCALP = float3(0, 1.61, 0.01);
 #define SIDES 14
 StructuredBuffer<float4> t_Offsets : register(t0);
 
-float3 Swung(uint vertex, float along)
+float3 SwungBy(StructuredBuffer<float4> offsets, uint vertex, float along)
 {
     const float at = saturate(along) * (STATIONS - 1);
     const uint station = min(uint(at), STATIONS - 2);
     const uint first = vertex / (ROWS * SIDES) * STATIONS + station;
-    return lerp(t_Offsets[first].xyz, t_Offsets[first + 1].xyz, at - station);
+    return lerp(offsets[first].xyz, offsets[first + 1].xyz, at - station);
+}
+
+float3 Swung(uint vertex, float along)
+{
+    return SwungBy(t_Offsets, vertex, along);
 }
 
 // A lock's color where it has another than the export's, darker at the root and lighter at the tip. values: the vertex's;
@@ -95,13 +101,45 @@ HairPSInput hair_vs(HairVSInput input, uint vertex : SV_VertexID)
     return output;
 }
 
-// The contour: the locks' backs, a little larger and further away, so that locks next to each other have none between.
+// DLSS 5's guides of the locks.
+GuidePSInput hair_guides_vs(float3 position : POSITION, float4 values : VALUES, uint vertex : SV_VertexID)
+{
+    GuidePSInput output;
+    const float3 world = mul(float4(position + Swung(vertex, values.y), 1), g_HairToWorld).xyz;
+    output.clip = mul(float4(world, 1), g_ViewProj);
+    output.previous = PreviousScreen(mul(float4(position + SwungBy(t_Previous, vertex, values.y), 1), g_PreviousHairToWorld).xyz);
+    return output;
+}
+
+GuideOutput hair_guides_ps(GuidePSInput input)
+{
+    return Guide(input.clip, input.clip.z, input.previous);
+}
+
+// The contour: the locks' backs, a little larger and further away, so that locks next to each other have none between. How far
+// a vertex at world, along the lock, is moved for that.
+float3 ContourOffset(float3 world, float3 normal, float along)
+{
+    const float3 eye = normalize(g_CameraPosition.xyz - world);
+    const float taper = 0.32 + 0.68 * (1 - smoothstep(0.78, 1, along));
+    return 0.0018 * ANIME_INK * taper * HairDirection(normal) - 0.012 * eye;
+}
+
+// DLSS 5's guides of the contour.
+GuidePSInput hair_ink_guides_vs(float3 position : POSITION, float3 normal : NORMAL, float4 values : VALUES, uint vertex : SV_VertexID)
+{
+    GuidePSInput output;
+    const float3 world = mul(float4(position + Swung(vertex, values.y), 1), g_HairToWorld).xyz;
+    const float3 offset = ContourOffset(world, normal, values.y);
+    output.clip = mul(float4(world + offset, 1), g_ViewProj);
+    output.previous = PreviousScreen(mul(float4(position + SwungBy(t_Previous, vertex, values.y), 1), g_PreviousHairToWorld).xyz + offset);
+    return output;
+}
+
 void hair_ink_vs(HairInkVSInput input, uint vertex : SV_VertexID, out float4 clip : SV_Position, out float3 color : COLOR)
 {
     float3 world = mul(float4(input.position + Swung(vertex, input.values.y), 1), g_HairToWorld).xyz;
-    const float3 eye = normalize(g_CameraPosition.xyz - world);
-    const float taper = 0.32 + 0.68 * (1 - smoothstep(0.78, 1, input.values.y));
-    world += 0.0018 * ANIME_INK * taper * HairDirection(input.normal) - 0.012 * eye;
+    world += ContourOffset(world, input.normal, input.values.y);
     clip = mul(float4(world, 1), g_ViewProj);
     color = 0.115 * LockColor(vertex, input.color, input.values, input.growth) + float3(0.012, 0.007, 0.013);
 }

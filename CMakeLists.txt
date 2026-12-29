@@ -6153,6 +6153,8 @@ donut_compile_shaders_all_platforms(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_eyes.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_folds.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_guides.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_guides.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_hair.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_looks.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_makeup.hlsli
@@ -6178,6 +6180,7 @@ if (HUMANOIT_RTXCR)
             ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_rtxcr.hlsl
             ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_rtxcr_skin.hlsl
             ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_strands.hlsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_guides.hlsli
             ${CMAKE_CURRENT_SOURCE_DIR}/shaders/humanoit_viewer_frame.hlsli
         INCLUDES ${HUMANOIT_RTXCR}/libraries/rtxcr/material/shaders/include
         DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/humanoit_viewer/dxil
@@ -6194,6 +6197,7 @@ add_tslang_example(humanoit_viewer core/matrix.ts examples/humanoit_viewer/chara
     examples/humanoit_viewer/skin_looks.ts examples/humanoit_viewer/skin_relief.ts
     examples/humanoit_viewer/skin_response.ts examples/humanoit_viewer/texel_levels.ts
     examples/humanoit_viewer/character_face.ts examples/humanoit_viewer/character_eyes.ts
+    examples/humanoit_viewer/character_dlss5.ts
     examples/humanoit_viewer/drawn_head.ts examples/humanoit_viewer/drawn_surface.ts
     examples/humanoit_viewer/drawn_features.ts examples/humanoit_viewer/drawn_neck.ts examples/humanoit_viewer/drawn_outline.ts
     examples/humanoit_viewer/hair_clusters.ts examples/humanoit_viewer/hair_locks.ts
@@ -6466,6 +6470,14 @@ if (HUMANOIT_RTXCR)
 endif()
 add_tslang_example_test(humanoit_viewer SUFFIX no_skin_folds ARGS --scene ${HUMANOIT_FOLD_FACE} -yaw 0 -pitch 0 -eyes still
     -expression ${HUMANOIT_FOLDS} -skinDetail 0 -foldDetail 0 -reliefMin 1.2 -reliefMax 1.6)
+# DLSS 5 over the realistic and the anime look, of a character that moves, and at another size, in builds with DLSS-NR (it fails where
+# the GPU or driver can't run it).
+if (DLSS_NR_INCLUDE_DIRS)
+    add_tslang_example_test(humanoit_viewer SUFFIX dlss5 ARGS -dlss5 --scene ${HUMANOIT_DRAWN_HAIR} -litMin 1)
+    add_tslang_example_test(humanoit_viewer SUFFIX dlss5_anime ARGS -dlss5 --scene ${HUMANOIT_DRAWN_HAIR} -view anime -litMin 1)
+    add_tslang_example_test(humanoit_viewer SUFFIX dlss5_seated ARGS -dlss5 --scene ${HUMANOIT_POSE_BODY} -pose sitting -litMin 1)
+    add_tslang_example_test(humanoit_viewer SUFFIX dlss5_resize ARGS -dlss5 -resizeAt 10)
+endif()
 if (HUMANOIT_CHARACTER)
     add_tslang_example_test(humanoit_viewer SUFFIX character ARGS --scene ${HUMANOIT_CHARACTER})
     add_tslang_example_test(humanoit_viewer SUFFIX character_pose ARGS --scene ${HUMANOIT_CHARACTER} -pose contrapposto)

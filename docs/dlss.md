@@ -25,6 +25,9 @@ run_jit_dlss_nr.bat            # the same under the JIT
   toggles it), from the scene's depth (its first sample under MSAA) and the camera's motion vectors, which a small
   pass derives from that depth and the previous frame's camera, with the train drawn over them from its vehicles'
   previous transforms. `-dlss5` throws where DLSS 5 can't run (no DLSS build, no RTX GPU, an old driver).
+- `humanoit_viewer -dlss5` runs it over the [Humanoit viewer](humanoit_viewer.md)'s finished image, before its window. The
+  character is drawn once more for the depth and motion vectors, with the last frame's bones, expressions, cloth and hair
+  next to this one's, so they hold for everything that moves, the fine hair strands included.
 - The DLSS-NR SDK is fetched from RTX Remix's package remote at configure time (`DONUT_WITH_DLSS_NR`, ~370 MB;
   both DLSS options need `DONUT_WITH_DLSS=ON`, which the presets set). Its NVIDIA RTX SDKs license doesn't allow
   committing the headers or DLL.
