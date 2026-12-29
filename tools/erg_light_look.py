@@ -5,6 +5,7 @@
 
 Runs -test for some seconds of a straight ride along +x, the sun 25 degrees up abeam, with and without the creature's shadow
 (-noShadow), from the lee side; and with the sun low, over ground further from it than the shadow map reaches, which must stay as it is.
+In that view a dune's dark side must be dark, and the sky without bands.
 Run from the folder the example runs in.
 """
 
@@ -74,10 +75,27 @@ def main():
 
     # (the ripples are deeper near the camera, but no more than half as bright all over)
     beyond = light(height * 3 // 4, height) / light(height * 5 // 12, height // 2)
+    # the dune on the left, in light (the output is 1 - exp(-1.15 light), sRGB), and the lit sand beside it
+    def linear(value):
+        value /= 255.0
+        shown = value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+        return -math.log(1.0 - min(shown, 0.999)) / 1.15
+
+    around = [linear(far[y][x][1]) for y in range(height // 2, height * 2 // 3, 2) for x in range(0, width // 2, 2)]
+    around.sort()
+    contrast = around[len(around) * 9 // 10] / around[len(around) // 50]
+    # the longest run of the same colour down a column of the sky
+    band = 0
+    for x in range(0, width // 3, 7):
+        run = 1
+        for y in range(1, height // 4):
+            run = run + 1 if far[y][x][:3] == far[y - 1][x][:3] else 1
+            band = max(band, run)
     widths.sort()
     middle = widths[len(widths) // 2]
-    print(f"Shadow: {middle:.1f} m wide, {expected:.1f} expected; {brighter} pixels brighter, {astray} dark elsewhere, the sand further off {beyond:.2f} as bright near the camera")
-    if abs(middle - expected) > expected / 4 or brighter > 0 or astray > 0 or beyond < 0.7:
+    print(f"Shadow: {middle:.1f} m wide, {expected:.1f} expected; {brighter} pixels brighter, {astray} dark elsewhere, the sand further off {beyond:.2f} as bright near the camera; "
+          f"the light {contrast:.1f} times the dark, {band} pixels the same in the sky")
+    if abs(middle - expected) > expected / 4 or brighter > 0 or astray > 0 or beyond < 0.7 or contrast < 4.0 or band > 40:
         print("Test FAILED")
         return 1
     print("Test PASSED")

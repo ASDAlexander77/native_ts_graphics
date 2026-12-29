@@ -132,13 +132,12 @@ float4 ground_ps(float4 clip : SV_Position, float3 position : POSITION, float3 n
     n.x += windy * (ripple(p, 4267.0, 0.1, 1.0) + ripple(p, 1283.0, 0.16, 2.0) + ripple(p, 171.0, 0.09, 8.0));
     n = normalize(n);
     const float grain = noise(p, 4.0) * 0.5 + noise(p, 32.0) * 0.5;
-    const Look look = lookNow();
-    const float3 sand = look.sand * (0.9 + 0.2 * grain) * lerp(1.0, 0.86, moved.w);
+    const float3 sand = SAND * (0.9 + 0.2 * grain) * lerp(1.0, 0.86, moved.w);
     const float sun = sunSeen(position, n);
     // the grains' sheen: low over the sand towards the sun, so that crests shine
     const float3 ray = normalize(position);
     const float sheen = pow(1.0 - saturate(-dot(ray, n)), 5.0) * pow(saturate(dot(ray, g_sun.xyz)), 3.0) * saturate(8.0 * dot(n, g_sun.xyz));
-    const float3 colour = sunlit(sand, n, sun) + look.sunLight * sand * (0.7 * sheen * sun);
+    const float3 colour = sunlit(sand, n, sun) + SUN_LIGHT * sand * (0.7 * sheen * sun);
     return float4(hazed(colour, position) * vignette(view, position), 1.0);
 }
 
@@ -159,9 +158,7 @@ float4 sky_ps(float4 clip : SV_Position, float3 ray : RAY, nointerpolation uint 
         return float4(1000.0, 0.0, 1000.0, 1.0);
     const float3 direction = normalize(ray);
     // (as wide as its shadows' edges say)
-    const Look look = lookNow();
-    const float3 colour = skyColour(direction)
-        + look.sunLight * smoothstep(0.99989, 0.99994, dot(direction, g_sun.xyz)) * 4.0;
+    const float3 colour = skyColour(direction) + SUN_LIGHT * smoothstep(0.99989, 0.99994, dot(direction, g_sun.xyz)) * 4.0;
     return float4(colour * vignette(view, g_eyes[view].offset.xyz + direction), 1.0);
 }
 
