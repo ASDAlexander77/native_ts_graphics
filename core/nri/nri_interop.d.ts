@@ -438,6 +438,7 @@ enum NriKey {
     Digit4 = 52,
     Digit5 = 53,
     Equal = 61,
+    A = 65,
     C = 67,
     D = 68,
     H = 72,

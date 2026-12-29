@@ -1939,6 +1939,25 @@ if (NOT ANDROID)
     endforeach()
 endif()
 
+donut_compile_shaders(
+    TARGET erg_shaders
+    PROJECT_NAME "erg"
+    CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.cfg
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_output.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_common.hlsli
+    DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/dxil
+    SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/spirv
+)
+if (NOT ANDROID)
+    add_tslang_nri_example(erg SOURCE examples/erg/erg.ts SHADERS erg_shaders OPENXR core/text_format.ts)
+endif()
+add_tslang_example_test(erg)
+add_tslang_example_test(erg SUFFIX msaa1 ARGS -msaa 1)
+add_tslang_example_test(erg SUFFIX far ARGS -start 400000 400000 0)
+# (from 120 m up, over all three rings of the ground)
+add_tslang_example_test(erg SUFFIX high ARGS -eye 0 120 0 -target 800 0 300 -fov 75)
+add_tslang_example_test(erg SUFFIX high_back ARGS -eye 0 120 0 -target -800 0 -300 -fov 75)
+
 # golden_line_nri_vr: a copy of golden_line_nri, to become the ride on a standalone Meta Quest (OpenXR).
 add_tslang_nri_example(golden_line_nri_vr SOURCE examples/golden_line_nri_vr/golden_line_nri_vr.ts SHADERS golden_line_shaders DONUT_SHADERS OPENXR
     core/nri_frame_ring.ts core/nri_swap_chain.ts core/nri_donut_blit.ts core/nri_gpu_profiler.ts core/text_format.ts

@@ -1,0 +1,906 @@
+/// <reference path="../../core/nri/nri_interop.d.ts" />
+// erg: standing on a level deck on the back of a giant burrower, steering it over endless dunes (docs/erg.md). An
+// original example: stage 1, the ride, its creature made of boxes.
+//
+// The ride (erg_ride.ts) knows nothing of the GPU; here are the options, the frame loop and what draws it: the ground
+// (erg_ground.ts), the boxes (erg_boxes.ts), the sky, and each eye's image from its layer of the scene.
+
+import { NriFrameRing } from "../../core/nri_frame_ring";
+import { NriSwapChain } from "../../core/nri_swap_chain";
+import { NriGpuProfiler } from "../../core/nri_gpu_profiler";
+import { formatFixed } from "../../core/text_format";
+import {
+    Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc,
+    NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture
+} from "../../core/nri";
+import { addSceneShader } from "../../core/nri_multiview";
+import { EyeView, quatFromBasis, quatMul, quatPitchOf, quatRotate, quatYawOf } from "../../core/vr_eyes";
+import { BOX_FLOATS, ErgBoxes, MAX_BOXES } from "./erg_boxes";
+import { GroundTiles, RINGS, RING_REACH } from "./erg_ground";
+import { DeckPose, EYE_ABOVE_DECK, RIDE_STEP, Ride, RideInput, RideScript } from "./erg_ride";
+
+namespace Erg {
+    const WINDOW_TITLE = "NRI Example: erg";
+    const TEST_FRAMES = 30;
+    // a -test's exit code when the device can't do what was asked
+    const TEST_SKIPPED = 77;
+
+    const HDR_FORMAT = NriFormat.R11_G11_B10_UFLOAT;
+    const DEPTH_FORMAT = NriFormat.D32_SFLOAT;
+    const NEAR = 0.1;
+
+    // shaders/erg_common.hlsli's Constants, in floats: an eye's, then the frame's
+    const EYE_FLOATS: int = 64;
+    const RINGS_AT: int = 2 * EYE_FLOATS;
+    const HOLES_AT: int = RINGS_AT + 12;
+    const SUN_AT: int = HOLES_AT + 12;
+    const CAMERA_AT: int = SUN_AT + 4;
+    const CONSTANT_FLOATS: int = 192;
+    const CONSTANTS_SIZE: int = CONSTANT_FLOATS * 4;
+    // the output's constants: the layer it reads
+    const LAYER_SIZE: int = 256;
+
+    // The ground's grid: its cells to a side, and how it repeats (erg.hlsl's GRID, HEIGHTS and RIPPLES).
+    const GRID: int = 2 * RING_REACH;
+    const HEIGHTS: int = 512;
+    const RIPPLES = 512.0;
+    // the time a frame may spend on ground that isn't needed yet
+    const GROUND_BUDGET_MS = 2.0;
+    // The steepest way down that can miss the ground: it reaches this far, and no lower than this.
+    const GROUND_REACH = 2400.0;
+    const GROUND_LOWEST = -4.0;
+
+    // Towards the sun: 25 degrees up, behind and to the left of a ride along +x.
+    const SUN_UP = 25.0 * Math.PI / 180.0;
+    const SUN: number[] = [-0.8 * Math.cos(SUN_UP), Math.sin(SUN_UP), 0.6 * Math.cos(SUN_UP)];
+
+    // Dragging turns the view by this much a pixel, and tips it no further than this.
+    const LOOK_TURN = 0.0025;
+    const LOOK_TIP = 1.4;
+
+    const PROFILE_GROUND: int = 0;
+    const PROFILE_SCENE: int = 1;
+    const PROFILE_OUTPUT: int = 2;
+    const PROFILE_NAMES: string[] = ["ground upload", "scene", "output"];
+
+    let retainedInitializeCallbacks: NriInitializeCallback[] = [];
+    let retainedFrameCallbacks: NriFrameCallback[] = [];
+
+    function radians(degrees: number): number {
+        return degrees * Math.PI / 180.0;
+    }
+
+    // -script <name>: ridden by a script (erg_ride.ts's RideScript); -poseDump: an ERGPOSE line a frame; -msaa <1|2|4|8>;
+    // -profile: the GPU's time per pass, logged; -start <x> <z> <heading>: where the ride begins (metres, degrees to the
+    // right of -z); -eye, -target <x> <y> <z>: a still camera, metres; -fov <degrees>: the view's height.
+    @final
+    class ErgArgs {
+        test = false;
+        // a run nobody watches: its frames are a step each, whatever time they take
+        stepped = false;
+        script = "";
+        poseDump = false;
+        msaa: int = 4;
+        profile = false;
+        startX = 0.0;
+        startZ = 0.0;
+        startHeading = 60.0;
+        fixedCamera = false;
+        eye: number[] = [0.0, 0.0, 0.0];
+        target: number[] = [0.0, 0.0, -1.0];
+        fov = 60.0;
+
+        parse(sample: NriSample, argc: int, argv: Ref<string>) {
+            sample.addExampleOptionWithValues("-script", 1);
+            sample.addExampleOption("-poseDump");
+            sample.addExampleOptionWithValues("-msaa", 1);
+            sample.addExampleOption("-profile");
+            sample.addExampleOptionWithValues("-start", 3);
+            sample.addExampleOptionWithValues("-eye", 3);
+            sample.addExampleOptionWithValues("-target", 3);
+            sample.addExampleOptionWithValues("-fov", 1);
+            for (let i = 1; i < argc; i++) {
+                const arg = Nri.getArg(argc, argv, i);
+                if (arg == "-test") {
+                    this.test = true;
+                    this.stepped = true;
+                } else if (arg == "-hiddenWindow") {
+                    this.stepped = true;
+                } else if (arg == "-poseDump") {
+                    this.poseDump = true;
+                    this.stepped = true;
+                } else if (arg == "-profile") {
+                    this.profile = true;
+                } else if (arg == "-script" && i + 1 < argc) {
+                    this.script = Nri.getArg(argc, argv, i + 1);
+                    i++;
+                } else if (arg == "-msaa" && i + 1 < argc) {
+                    this.msaa = parseInt(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                } else if (arg == "-fov" && i + 1 < argc) {
+                    this.fov = parseFloat(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                } else if (arg == "-start" && i + 3 < argc) {
+                    this.startX = parseFloat(Nri.getArg(argc, argv, i + 1));
+                    this.startZ = parseFloat(Nri.getArg(argc, argv, i + 2));
+                    this.startHeading = parseFloat(Nri.getArg(argc, argv, i + 3));
+                    i += 3;
+                } else if ((arg == "-eye" || arg == "-target") && i + 3 < argc) {
+                    const at: number[] = arg == "-eye" ? this.eye : this.target;
+                    for (let k = 0; k < 3; k++) {
+                        at[k] = parseFloat(Nri.getArg(argc, argv, i + 1 + k));
+                    }
+                    this.fixedCamera = true;
+                    i += 3;
+                }
+            }
+            if (this.test && this.script == "") {
+                this.script = "cruise";
+            }
+        }
+    }
+
+    // -test: one eye's image, the columns from x0 of a frame `stride` wide: sky at the top, sand under the horizon, no gap
+    // in the ground (magenta) and, seen from the deck, its rail. What is wrong, or "".
+    function checkImage(pixels: int[], stride: int, x0: int, width: int, height: int, ofDeck: boolean): string {
+        if (pixels.length == 0) {
+            return "no image was read back";
+        }
+        for (const side of [0.06, 0.94]) {
+            const x: int = x0 + side * width;
+            const topRow: int = height / 16;
+            const top = pixels[topRow * stride + x];
+            if (((top >> 16) & 255) <= (top & 255)) {
+                return `no sky at ${x}, ${topRow}: ${top & 0xFFFFFF}`;
+            }
+            const lowRow: int = height * 0.58;
+            const low = pixels[lowRow * stride + x];
+            if ((low & 255) <= ((low >> 16) & 255) + 8) {
+                return `no sand at ${x}, ${lowRow}: ${low & 0xFFFFFF}`;
+            }
+        }
+        let gaps = 0;
+        let rail = 0;
+        for (let y = 0; y < height; y++) {
+            for (let x = x0; x < x0 + width; x++) {
+                const p = pixels[y * stride + x];
+                const r = p & 255;
+                const g = (p >> 8) & 255;
+                const b = (p >> 16) & 255;
+                // (a gap's pixel may be covered in part)
+                if (r > g + 60 && b > g + 60) {
+                    gaps++;
+                }
+                if (2 * y > height && b > r + 20) {
+                    rail++;
+                }
+            }
+        }
+        if (gaps > 0) {
+            return `${gaps} pixels show gaps in the ground`;
+        }
+        if (ofDeck && rail < width * height / 1000) {
+            return `the deck's rail covers ${rail} pixels only`;
+        }
+        return "";
+    }
+
+    // What a queued frame binds: its constants and boxes, and the ground's heights.
+    @final
+    class QueuedFrame {
+        constructor(public readonly set: NriDescriptorSet, public readonly constants: NriDescriptor, public readonly boxes: NriDescriptor) {
+        }
+    }
+
+    @final
+    class ErgApp {
+        private readonly sample: NriSample;
+        private readonly args: ErgArgs;
+        private unsupportedReason: string = "";
+        private device: NriDevice | null = null;
+        private queue: NriQueue;
+        private readonly swapChain: NriSwapChain = new NriSwapChain();
+        private readonly frames: NriFrameRing = new NriFrameRing();
+        private readonly profiler: NriGpuProfiler = new NriGpuProfiler();
+        private profiling: boolean = false;
+        private samples: int = 1;
+        // the images rendered a frame, a layer each
+        private readonly eyes: int = 1;
+
+        // the ride, and what is shown of it
+        private readonly ride: Ride;
+        private readonly script: RideScript | null = null;
+        private readonly input: RideInput = new RideInput();
+        private readonly deck: DeckPose = new DeckPose();
+        private readonly ground: GroundTiles = new GroundTiles();
+        private readonly boxes: ErgBoxes = new ErgBoxes();
+        private lookTurn: number = 0.0;
+        private lookTip: number = 0.0;
+        private dragging: boolean = false;
+        private dragX: number = 0.0;
+        private dragY: number = 0.0;
+        private frame: int = 0;
+
+        // the eyes' views, and the camera: the point between them
+        private views: EyeView[] = [];
+        private cameraX: number = 0.0;
+        private cameraY: number = 0.0;
+        private cameraZ: number = 0.0;
+        private readonly constants: f32[] = [];
+        private readonly ring: f32[] = [0.0];
+
+        private constantBuffer: NriBuffer | null = null;
+        private boxBuffer: NriBuffer | null = null;
+        private layerBuffer: NriBuffer | null = null;
+        private indexBuffer: NriBuffer | null = null;
+        private pool: NriDescriptorPool | null = null;
+        private readonly queuedFrames: QueuedFrame[] = [];
+        private readonly outputSets: NriDescriptorSet[] = [];
+        private readonly layerViews: NriDescriptor[] = [];
+        private sceneLayout: NriPipelineLayout | null = null;
+        private outputLayout: NriPipelineLayout | null = null;
+        private groundPipeline: NriPipeline | null = null;
+        private skyPipeline: NriPipeline | null = null;
+        private boxPipeline: NriPipeline | null = null;
+        private outputPipeline: NriPipeline | null = null;
+
+        // the scene, `samples` samples a pixel and a layer an eye, and its size
+        private scene: NriTexture | null = null;
+        private sceneAttachment: NriDescriptor | null = null;
+        private sceneView: NriDescriptor | null = null;
+        private depth: NriTexture | null = null;
+        private depthAttachment: NriDescriptor | null = null;
+        private sceneWidth: int = 0;
+        private sceneHeight: int = 0;
+        private viewFormat: NriFormat = NriFormat.Unknown;
+
+        // -test: the last frame read back
+        private readbackBuffer: NriBuffer | null = null;
+        private rowPitch: int = 0;
+
+        constructor(sample: NriSample, args: ErgArgs) {
+            this.sample = sample;
+            this.args = args;
+            this.ride = new Ride(args.startX, args.startZ, radians(args.startHeading));
+            if (args.script != "") {
+                this.script = new RideScript(args.script);
+            }
+            for (let i = 0; i < CONSTANT_FLOATS; i++) {
+                this.constants.push(0.0);
+            }
+        }
+
+        run(argc: int, argv: Ref<string>): int {
+            const initialize: NriInitializeCallback = this.initialize;
+            const latencySleep: NriFrameCallback = this.latencySleep;
+            const renderFrame: NriFrameCallback = this.renderFrame;
+            retainedInitializeCallbacks.push(initialize);
+            retainedFrameCallbacks.push(latencySleep);
+            retainedFrameCallbacks.push(renderFrame);
+            this.sample.setInitializeCallback(initialize);
+            this.sample.setLatencySleepCallback(latencySleep);
+            this.sample.setRenderFrameCallback(renderFrame);
+
+            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, TEST_FRAMES);
+            const test = this.args.test;
+            if (this.unsupportedReason != "") {
+                console.log(test ? `Test SKIPPED: ${this.unsupportedReason}` : this.unsupportedReason);
+                this.destroy();
+                return test ? TEST_SKIPPED : 1;
+            }
+            if (result == 0 && (test || this.args.profile)) {
+                console.log(`Ground: the longest update after the first took ${this.ground.longest} ms, ${this.ground.late} tiles were late`);
+            }
+            if (result == 0 && test) {
+                const failure = this.check();
+                console.log(failure == "" ? "Test PASSED" : `Test FAILED: ${failure}`);
+                result = failure == "" ? 0 : 1;
+            }
+            this.destroy();
+            return result;
+        }
+
+        check(): string {
+            if (this.ground.late > 0) {
+                return `${this.ground.late} tiles of the ground were late`;
+            }
+            const pixels = this.readBack();
+            const width = this.swapChain.width();
+            return checkImage(pixels, width, 0, width, this.swapChain.height(), !this.args.fixedCamera);
+        }
+
+        initialize(graphicsAPI: NriGraphicsAPI): int {
+            const device = this.sample.createDevice(graphicsAPI);
+            if (!device) {
+                console.log("Cannot initialize a graphics device with the requested parameters");
+                return 0;
+            }
+            this.device = device;
+            console.log(`Renderer: ${Nri.getGraphicsAPIString(graphicsAPI)} (${device.getAdapterName()})`);
+            if (graphicsAPI == NriGraphicsAPI.D3D11) {
+                this.unsupportedReason = "erg renders with D3D12 or Vulkan";
+                return 0;
+            }
+            this.queue = device.getGraphicsQueue();
+            const samples = this.args.msaa;
+            if (samples != 1 && ((samples != 2 && samples != 4 && samples != 8)
+                || (device.getSupportedSampleCounts(HDR_FORMAT, DEPTH_FORMAT) & samples) == 0)) {
+                this.unsupportedReason = `The graphics device has no ${samples} samples a pixel (-msaa)`;
+                return 0;
+            }
+            this.samples = samples;
+
+            const queuedFrameNum = this.sample.getQueuedFrameNum();
+            this.swapChain.init(this.sample, device, this.queue, true);
+            this.viewFormat = this.swapChain.viewFormat();
+            this.frames.init(device, this.queue, queuedFrameNum);
+            if (this.args.test) {
+                const alignment = device.getUploadBufferTextureRowAlignment();
+                this.rowPitch = Math.floor((this.swapChain.width() * 4 + alignment - 1) / alignment) * alignment;
+                this.readbackBuffer = device.createReadbackBuffer(this.rowPitch * this.swapChain.height());
+            }
+            const folder = graphicsAPI == NriGraphicsAPI.D3D12 ? "dxil" : "spirv";
+            if (!this.createPipelines(device, `shaders/erg/${folder}/`) || !this.createQueuedFrames(device, queuedFrameNum)
+                || !this.createTargets(device)) {
+                console.log("Cannot create the resources (are the erg shaders built?)");
+                return 0;
+            }
+            this.profiling = this.args.profile;
+            if (this.profiling && !this.profiler.init(device, PROFILE_NAMES, 8, 2, 60)) {
+                console.log("No GPU timestamps: -profile off");
+                this.profiling = false;
+            }
+            return 1;
+        }
+
+        createPipelines(device: NriDevice, folder: string): boolean {
+            const both = NriStage.Vertex | NriStage.Pixel;
+            const sceneDesc = NriPipelineLayoutDesc.create();
+            sceneDesc.setRootRegisterSpace(1);
+            sceneDesc.addRange(0, 0, 1, NriDescriptorType.ConstantBuffer, both, NriRangeFlags.None);
+            sceneDesc.addRange(0, 0, 2, NriDescriptorType.StructuredBuffer, NriStage.Vertex, NriRangeFlags.None);
+            sceneDesc.addRootConstants(0, 4, NriStage.Vertex);
+            const sceneLayout = device.createPipelineLayoutFromDesc(sceneDesc);
+            sceneDesc.destroy();
+            const outputDesc = NriPipelineLayoutDesc.create();
+            outputDesc.addRange(0, 0, 1, NriDescriptorType.ConstantBuffer, NriStage.Pixel, NriRangeFlags.None);
+            outputDesc.addRange(0, 0, 1, NriDescriptorType.Texture, NriStage.Pixel, NriRangeFlags.None);
+            const outputLayout = device.createPipelineLayoutFromDesc(outputDesc);
+            outputDesc.destroy();
+            this.sceneLayout = sceneLayout;
+            this.outputLayout = outputLayout;
+            if (!sceneLayout || !outputLayout) {
+                return false;
+            }
+            // (reversed depth: nearer is more)
+            this.groundPipeline = this.createScenePipeline(device, sceneLayout, folder, "ground", NriCompareOp.GreaterEqual, 1);
+            this.boxPipeline = this.createScenePipeline(device, sceneLayout, folder, "box", NriCompareOp.GreaterEqual, 1);
+            this.skyPipeline = this.createScenePipeline(device, sceneLayout, folder, "sky", NriCompareOp.GreaterEqual, 0);
+
+            const desc = NriPipelineDesc.create();
+            const permutation = `ERG_MSAA=${this.samples > 1 ? 1 : 0}`;
+            let loaded = desc.addShaderPermutation(NriShaderStage.Vertex, `${folder}erg_output_output_vs.bin`, "output_vs", permutation) != 0;
+            loaded = desc.addShaderPermutation(NriShaderStage.Pixel, `${folder}erg_output_output_ps.bin`, "output_ps", permutation) != 0 && loaded;
+            desc.setColor(this.viewFormat, NriColorWrite.RGBA);
+            this.outputPipeline = loaded ? device.createPipelineFromDesc(outputLayout, desc) : null;
+            desc.destroy();
+            return this.groundPipeline != null && this.boxPipeline != null && this.skyPipeline != null && this.outputPipeline != null;
+        }
+
+        // One of the scene's pipelines: the shaders `${name}_vs` and `${name}_ps`.
+        createScenePipeline(device: NriDevice, layout: NriPipelineLayout, folder: string, name: string, compare: NriCompareOp, write: int)
+            : NriPipeline | null {
+            const desc = NriPipelineDesc.create();
+            const multiview = this.eyes > 1;
+            let loaded = addSceneShader(desc, NriShaderStage.Vertex, `${folder}erg_`, `${name}_vs`, "", multiview, "ERG_MULTIVIEW");
+            loaded = addSceneShader(desc, NriShaderStage.Pixel, `${folder}erg_`, `${name}_ps`, "", multiview, "ERG_MULTIVIEW") && loaded;
+            desc.setColor(HDR_FORMAT, NriColorWrite.RGBA);
+            desc.setDepth(DEPTH_FORMAT, compare, write, 0);
+            desc.setDepthClip(1);
+            desc.setSampleCount(this.samples);
+            const pipeline = loaded ? device.createPipelineFromDesc(layout, desc) : null;
+            desc.destroy();
+            return pipeline;
+        }
+
+        createQueuedFrames(device: NriDevice, queuedFrameNum: int): boolean {
+            if (!this.ground.init(device, this.queue, queuedFrameNum)) {
+                return false;
+            }
+            const heights = this.ground.heights();
+            const q = queuedFrameNum;
+            const boxBytes = MAX_BOXES * BOX_FLOATS * 4;
+            const constantBuffer = device.createHostBuffer(q * CONSTANTS_SIZE, NriBufferUsage.ConstantBuffer);
+            const boxBuffer = device.createHostBufferWithStride(q * boxBytes, NriBufferUsage.StructuredBuffer, BOX_FLOATS * 4);
+            const layerBuffer = device.createHostBuffer(this.eyes * LAYER_SIZE, NriBufferUsage.ConstantBuffer);
+            const pool = device.createDescriptorPoolWithBuffers(q + this.eyes, 0, q + this.eyes, this.eyes, 0, 2 * q, 0, 0);
+            const sceneLayout = this.sceneLayout;
+            const outputLayout = this.outputLayout;
+            this.constantBuffer = constantBuffer;
+            this.boxBuffer = boxBuffer;
+            this.layerBuffer = layerBuffer;
+            this.pool = pool;
+            if (!heights || !constantBuffer || !boxBuffer || !layerBuffer || !pool || !sceneLayout || !outputLayout) {
+                return false;
+            }
+            for (let i = 0; i < q; i++) {
+                const constants = constantBuffer.createConstantView(i * CONSTANTS_SIZE, CONSTANTS_SIZE);
+                const boxes = boxBuffer.createStructuredRangeView(i * boxBytes, boxBytes, 0);
+                const set = pool.allocateDescriptorSet(sceneLayout, 0, 0);
+                if (!constants || !boxes || !set) {
+                    return false;
+                }
+                set.updateDescriptor(0, 0, constants);
+                set.updateDescriptor(1, 0, heights);
+                set.updateDescriptor(1, 1, boxes);
+                this.queuedFrames.push(new QueuedFrame(set, constants, boxes));
+            }
+            for (let k = 0; k < this.eyes; k++) {
+                const layer: f32[] = [k, 0.0, 0.0, 0.0];
+                layerBuffer.write(k * LAYER_SIZE, Ref(layer[0]), 16);
+                const view = layerBuffer.createConstantView(k * LAYER_SIZE, LAYER_SIZE);
+                const set = pool.allocateDescriptorSet(outputLayout, 0, 0);
+                if (!view || !set) {
+                    return false;
+                }
+                set.updateDescriptor(0, 0, view);
+                this.layerViews.push(view);
+                this.outputSets.push(set);
+            }
+
+            // the grid's triangles, a row of cells after another
+            const indices: int[] = [];
+            for (let j = 0; j < GRID; j++) {
+                for (let i = 0; i < GRID; i++) {
+                    const a = j * (GRID + 1) + i;
+                    const c = a + GRID + 1;
+                    indices.push(a);
+                    indices.push(c);
+                    indices.push(a + 1);
+                    indices.push(a + 1);
+                    indices.push(c);
+                    indices.push(c + 1);
+                }
+            }
+            this.indexBuffer = device.createUploadedBufferFromInts(this.queue, Ref(indices[0]), indices.length * 4, NriBufferUsage.IndexBuffer);
+            return this.indexBuffer != null;
+        }
+
+        createTargets(device: NriDevice): boolean {
+            const width = this.swapChain.width();
+            const height = this.swapChain.height();
+            const layers = this.eyes;
+            this.sceneWidth = width;
+            this.sceneHeight = height;
+            const scene = this.samples > 1
+                ? device.createLayeredMultisampledRenderTarget(this.queue, width, height, layers, HDR_FORMAT, this.samples)
+                : device.createLayeredRenderTargetTexture(this.queue, width, height, layers, HDR_FORMAT);
+            const depth = this.samples > 1
+                ? device.createLayeredMultisampledDepthTexture(this.queue, width, height, layers, DEPTH_FORMAT, this.samples)
+                : device.createLayeredDepthTexture(this.queue, width, height, layers, DEPTH_FORMAT);
+            this.scene = scene;
+            this.depth = depth;
+            if (!scene || !depth) {
+                return false;
+            }
+            this.sceneAttachment = scene.createColorAttachmentView(HDR_FORMAT);
+            this.depthAttachment = depth.createDepthAttachmentView(DEPTH_FORMAT);
+            const view = scene.createArrayView(HDR_FORMAT);
+            for (let k = 0; k < this.outputSets.length; k++) {
+                this.outputSets[k].updateDescriptor(1, 0, view);
+            }
+            this.sceneView = view;
+            return true;
+        }
+
+        destroyTargets() {
+            for (const view of [this.sceneAttachment, this.sceneView, this.depthAttachment]) {
+                if (view) {
+                    view.destroy();
+                }
+            }
+            for (const texture of [this.scene, this.depth]) {
+                if (texture) {
+                    texture.destroy();
+                }
+            }
+            this.sceneAttachment = null;
+            this.sceneView = null;
+            this.depthAttachment = null;
+            this.scene = null;
+            this.depth = null;
+        }
+
+        latencySleep(frameIndex: int) {
+            this.frames.wait(frameIndex);
+        }
+
+        renderFrame(frameIndex: int) {
+            const device = this.device;
+            if (!device) {
+                return;
+            }
+            if (this.swapChain.resized()) {
+                device.waitIdle();
+                this.swapChain.recreate();
+                this.destroyTargets();
+                if (!this.createTargets(device)) {
+                    console.log("Cannot create the targets for the window's new size");
+                    this.sample.requestClose();
+                    return;
+                }
+            }
+            const index = this.swapChain.acquire(frameIndex);
+            if (index >= 0) {
+                this.record(frameIndex, index);
+            }
+            this.frames.signal(frameIndex);
+        }
+
+        // The player's keys, and the view dragged about.
+        pollInput() {
+            const sample = this.sample;
+            if (sample.isKeyToggled(NriKey.Escape) != 0) {
+                sample.requestClose();
+            }
+            this.input.steer = (sample.isKeyPressed(NriKey.D) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.A) != 0 ? 1.0 : 0.0);
+            this.input.pace = (sample.isKeyPressed(NriKey.W) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.S) != 0 ? 1.0 : 0.0);
+            const x = sample.getMouseX();
+            const y = sample.getMouseY();
+            const down = sample.isButtonPressed(0) != 0;
+            if (down && this.dragging) {
+                this.lookTurn -= LOOK_TURN * (x - this.dragX);
+                this.lookTip = Math.max(-LOOK_TIP, Math.min(LOOK_TIP, this.lookTip - LOOK_TURN * (y - this.dragY)));
+            }
+            this.dragging = down;
+            this.dragX = x;
+            this.dragY = y;
+        }
+
+        // The ride moved on by the frame's time.
+        advanceRide(seconds: number) {
+            this.pollInput();
+            const script = this.script;
+            if (script) {
+                script.input(this.ride.time, this.input);
+            }
+            this.ride.advance(seconds, this.input);
+            this.ride.deck(this.deck);
+        }
+
+        // The view from the window: over the deck's middle, or the still camera.
+        updateViews() {
+            const v = new EyeView();
+            const args = this.args;
+            let q: number[] = [0.0, 0.0, 0.0, 1.0];
+            if (args.fixedCamera) {
+                v.px = args.eye[0];
+                v.py = args.eye[1];
+                v.pz = args.eye[2];
+                let fx = args.target[0] - v.px;
+                let fy = args.target[1] - v.py;
+                let fz = args.target[2] - v.pz;
+                const length = Math.sqrt(fx * fx + fy * fy + fz * fz);
+                fx /= length;
+                fy /= length;
+                fz /= length;
+                const level = Math.sqrt(fx * fx + fz * fz);
+                const rx = -fz / level;
+                const rz = fx / level;
+                q = quatFromBasis([rx, 0.0, rz], [-rz * fy, rz * fx - rx * fz, rx * fy], [fx, fy, fz]);
+            } else {
+                v.px = this.deck.x;
+                v.py = this.deck.y + EYE_ABOVE_DECK;
+                v.pz = this.deck.z;
+                q = quatMul(quatYawOf(this.lookTurn - this.deck.heading), quatPitchOf(this.lookTip));
+            }
+            v.qx = q[0];
+            v.qy = q[1];
+            v.qz = q[2];
+            v.qw = q[3];
+            const tanY = Math.tan(0.5 * radians(args.fov));
+            const tanX = tanY * this.sceneWidth / this.sceneHeight;
+            v.angleLeft = -Math.atan(tanX);
+            v.angleRight = Math.atan(tanX);
+            v.angleUp = Math.atan(tanY);
+            v.angleDown = -Math.atan(tanY);
+            this.cameraX = v.px;
+            this.cameraY = v.py;
+            this.cameraZ = v.pz;
+            this.views = [v];
+        }
+
+        // The frame's constants (shaders/erg_common.hlsli), for the views.
+        updateConstants() {
+            const c = this.constants;
+            for (let k = 0; k < this.eyes; k++) {
+                this.setEye(EYE_FLOATS * k, this.views[k]);
+            }
+            let insideX = 0.0;
+            let insideZ = 0.0;
+            for (let r = 0; r < RINGS; r++) {
+                const spacing = 1.0 * (1 << (2 * r));
+                // (the ring moves by the next one's cells, so that its edge lies on them)
+                const cornerX = Math.floor(this.cameraX / (4.0 * spacing) + 0.5) * 4.0 - RING_REACH;
+                const cornerZ = Math.floor(this.cameraZ / (4.0 * spacing) + 0.5) * 4.0 - RING_REACH;
+                const at = RINGS_AT + 4 * r;
+                c[at] = <f32>(cornerX * spacing - this.cameraX);
+                c[at + 1] = <f32>(cornerZ * spacing - this.cameraZ);
+                c[at + 2] = <f32>(cornerX - 4.0 * HEIGHTS * Math.floor(cornerX / (4.0 * HEIGHTS)));
+                c[at + 3] = <f32>(cornerZ - 4.0 * HEIGHTS * Math.floor(cornerZ / (4.0 * HEIGHTS)));
+                // the hole under the ring inside, a cell smaller all around: no seam to see through
+                const hole = HOLES_AT + 4 * r;
+                c[hole] = <f32>(r == 0 ? 0.0 : 0.25 * insideX - cornerX + 1.0);
+                c[hole + 1] = <f32>(r == 0 ? 0.0 : 0.25 * insideZ - cornerZ + 1.0);
+                c[hole + 2] = <f32>(r == 0 ? 0.0 : 0.25 * (insideX + GRID) - cornerX - 1.0);
+                c[hole + 3] = <f32>(r == 0 ? 0.0 : 0.25 * (insideZ + GRID) - cornerZ - 1.0);
+                insideX = cornerX;
+                insideZ = cornerZ;
+            }
+            c[SUN_AT] = <f32>SUN[0];
+            c[SUN_AT + 1] = <f32>SUN[1];
+            c[SUN_AT + 2] = <f32>SUN[2];
+            c[SUN_AT + 3] = 0.0;
+            c[CAMERA_AT] = <f32>this.cameraY;
+            c[CAMERA_AT + 1] = <f32>(this.cameraX - RIPPLES * Math.floor(this.cameraX / RIPPLES));
+            c[CAMERA_AT + 2] = <f32>(this.cameraZ - RIPPLES * Math.floor(this.cameraZ / RIPPLES));
+            // (-test: what must be ground and isn't is magenta)
+            c[CAMERA_AT + 3] = <f32>(this.args.test ? -(this.cameraY - GROUND_LOWEST) / GROUND_REACH : -1e9);
+        }
+
+        // An eye's constants, at c[at]: its projection of positions relative to the camera, and its rays.
+        setEye(at: int, v: EyeView) {
+            const c = this.constants;
+            const q = v.orientation();
+            const right = quatRotate(q, [1.0, 0.0, 0.0]);
+            const up = quatRotate(q, [0.0, 1.0, 0.0]);
+            const forward = quatRotate(q, [0.0, 0.0, -1.0]);
+            const offset: number[] = [v.px - this.cameraX, v.py - this.cameraY, v.pz - this.cameraZ];
+            const tanL = Math.tan(v.angleLeft);
+            const tanR = Math.tan(v.angleRight);
+            const tanU = Math.tan(v.angleUp);
+            const tanD = Math.tan(v.angleDown);
+            const scaleX = 2.0 / (tanR - tanL);
+            const scaleY = 2.0 / (tanU - tanD);
+            const shiftX = (tanR + tanL) / (tanR - tanL);
+            const shiftY = (tanU + tanD) / (tanU - tanD);
+            let x = 0.0;
+            let y = 0.0;
+            let w = 0.0;
+            for (let i = 0; i < 3; i++) {
+                const cx = scaleX * right[i] - shiftX * forward[i];
+                const cy = scaleY * up[i] - shiftY * forward[i];
+                x -= cx * offset[i];
+                y -= cy * offset[i];
+                w -= forward[i] * offset[i];
+                c[at + i] = <f32>cx;
+                c[at + 4 + i] = <f32>cy;
+                c[at + 8 + i] = 0.0;
+                c[at + 12 + i] = <f32>forward[i];
+                c[at + 16 + i] = <f32>offset[i];
+                c[at + 20 + i] = <f32>forward[i];
+                c[at + 24 + i] = <f32>(forward[i] + right[i] * 0.5 * (tanR + tanL) + up[i] * 0.5 * (tanU + tanD));
+                c[at + 28 + i] = <f32>(right[i] * 0.5 * (tanR - tanL));
+                c[at + 32 + i] = <f32>(up[i] * 0.5 * (tanU - tanD));
+            }
+            c[at + 3] = <f32>x;
+            c[at + 7] = <f32>y;
+            // (depth: the near plane's distance over the point's)
+            c[at + 11] = <f32>NEAR;
+            c[at + 15] = <f32>w;
+        }
+
+        // -poseDump: the frame, the ride's time, the deck, the head's place, right, up and forward, the speed, whether the
+        // ride is held, and the legs (tools/erg_pose_check.py).
+        dumpPose(paused: boolean) {
+            const deck = this.deck;
+            const q = this.views[0].orientation();
+            let line = `ERGPOSE ${this.frame} ${this.ride.time} ${deck.x} ${deck.y} ${deck.z} ${deck.heading} `
+                + `${this.cameraX} ${this.cameraY} ${this.cameraZ}`;
+            for (const v of [quatRotate(q, [1.0, 0.0, 0.0]), quatRotate(q, [0.0, 1.0, 0.0]), quatRotate(q, [0.0, 0.0, -1.0])]) {
+                line += ` ${v[0]} ${v[1]} ${v[2]}`;
+            }
+            line += ` ${deck.speed} ${paused ? 1 : 0}`;
+            for (let i = 0; i < 4; i++) {
+                line += ` ${deck.legs[i]}`;
+            }
+            console.log(line);
+        }
+
+        // A frame of the window: `index` its back buffer.
+        record(frameIndex: int, index: int) {
+            this.advanceRide(this.args.stepped ? RIDE_STEP : this.sample.getFrameTime());
+            this.updateViews();
+            if (this.args.poseDump) {
+                this.dumpPose(false);
+            }
+            const slot = frameIndex % this.queuedFrames.length;
+            const commandBuffer = this.frames.commandBuffer(frameIndex);
+            commandBuffer.begin();
+            this.profiler.begin(commandBuffer, frameIndex);
+            this.recordScene(commandBuffer, slot);
+            const texture = this.swapChain.texture(index);
+            commandBuffer.textureBarrier(texture, NriTextureState.Undefined, NriTextureState.ColorAttachment);
+            commandBuffer.beginRendering(this.swapChain.colorAttachment(index));
+            this.drawOutput(commandBuffer, 0, 0, this.swapChain.width(), this.swapChain.height());
+            commandBuffer.endRendering();
+            this.endScene(commandBuffer);
+            this.profiler.mark(commandBuffer, PROFILE_OUTPUT);
+            this.profiler.end(commandBuffer, frameIndex);
+            let presentFrom = NriTextureState.ColorAttachment;
+            const readback = this.readbackBuffer;
+            if (readback && frameIndex == TEST_FRAMES - 1) {
+                commandBuffer.textureBarrier(texture, NriTextureState.ColorAttachment, NriTextureState.CopySource);
+                commandBuffer.readbackTextureToBuffer(readback, this.rowPitch, texture, this.swapChain.width(), this.swapChain.height());
+                presentFrom = NriTextureState.CopySource;
+            }
+            commandBuffer.textureBarrier(texture, presentFrom, NriTextureState.Present);
+            commandBuffer.end();
+            this.swapChain.submit(commandBuffer, index);
+            this.swapChain.present(index);
+            this.finishFrame(frameIndex);
+        }
+
+        // The scene from the views, into its layers, which are left for drawOutput to read (endScene gives them back).
+        recordScene(commandBuffer: NriCommandBuffer, slot: int) {
+            this.ground.update(slot, this.cameraX, this.cameraZ, GROUND_BUDGET_MS);
+            this.boxes.fill(this.ride, this.cameraX, this.cameraY, this.cameraZ);
+            this.updateConstants();
+            const constantBuffer = this.constantBuffer;
+            const boxBuffer = this.boxBuffer;
+            const indexBuffer = this.indexBuffer;
+            const pool = this.pool;
+            const layout = this.sceneLayout;
+            const scene = this.scene;
+            const sceneAttachment = this.sceneAttachment;
+            const depthAttachment = this.depthAttachment;
+            const groundPipeline = this.groundPipeline;
+            const boxPipeline = this.boxPipeline;
+            const skyPipeline = this.skyPipeline;
+            if (!constantBuffer || !boxBuffer || !indexBuffer || !pool || !layout || !scene || !sceneAttachment || !depthAttachment
+                || !groundPipeline || !boxPipeline || !skyPipeline) {
+                return;
+            }
+            constantBuffer.write(slot * CONSTANTS_SIZE, Ref(this.constants[0]), CONSTANTS_SIZE);
+            boxBuffer.write(slot * MAX_BOXES * BOX_FLOATS * 4, Ref(this.boxes.data[0]), this.boxes.count * BOX_FLOATS * 4);
+            this.ground.record(commandBuffer, slot);
+            this.profiler.mark(commandBuffer, PROFILE_GROUND);
+
+            if (this.samples == 1) {
+                commandBuffer.textureBarrier(scene, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+            }
+            if (this.eyes > 1) {
+                commandBuffer.setRenderingViewMask((1 << this.eyes) - 1);
+            }
+            commandBuffer.beginRenderingWithDepth(sceneAttachment, depthAttachment);
+            commandBuffer.clearColor(0.0, 0.0, 0.0, 0.0);
+            commandBuffer.clearDepth(0.0);
+            commandBuffer.setViewport(0.0, 0.0, this.sceneWidth, this.sceneHeight);
+            commandBuffer.setScissor(0, 0, this.sceneWidth, this.sceneHeight);
+            commandBuffer.setDescriptorPool(pool);
+            commandBuffer.setPipelineLayout(layout);
+            commandBuffer.setDescriptorSet(0, this.queuedFrames[slot].set);
+            commandBuffer.setPipeline(boxPipeline);
+            commandBuffer.draw(36, this.boxes.count, 0, 0);
+            commandBuffer.setPipeline(groundPipeline);
+            commandBuffer.setIndexBuffer(indexBuffer, 0, NriIndexType.UInt32);
+            for (let r = 0; r < RINGS; r++) {
+                this.ring[0] = r;
+                commandBuffer.setRootConstants(0, Ref(this.ring[0]), 4);
+                commandBuffer.drawIndexed(GRID * GRID * 6, 1, 0, 0, 0);
+            }
+            commandBuffer.setPipeline(skyPipeline);
+            commandBuffer.draw(3, 1, 0, 0);
+            commandBuffer.endRendering();
+            if (this.eyes > 1) {
+                commandBuffer.setRenderingViewMask(0);
+            }
+            commandBuffer.textureBarrier(scene, NriTextureState.ColorAttachment, NriTextureState.ShaderResource);
+            this.profiler.mark(commandBuffer, PROFILE_SCENE);
+        }
+
+        // An eye's image, inside a rendering pass, into width x height pixels from column x.
+        drawOutput(commandBuffer: NriCommandBuffer, eye: int, x: int, width: int, height: int) {
+            const pool = this.pool;
+            const layout = this.outputLayout;
+            const pipeline = this.outputPipeline;
+            if (!pool || !layout || !pipeline) {
+                return;
+            }
+            commandBuffer.setViewport(x, 0.0, width, height);
+            commandBuffer.setScissor(x, 0, width, height);
+            commandBuffer.setDescriptorPool(pool);
+            commandBuffer.setPipelineLayout(layout);
+            commandBuffer.setDescriptorSet(0, this.outputSets[eye]);
+            commandBuffer.setPipeline(pipeline);
+            commandBuffer.draw(3, 1, 0, 0);
+        }
+
+        // (a multisampled scene stays a colour attachment between frames, one with one sample a shader resource)
+        endScene(commandBuffer: NriCommandBuffer) {
+            const scene = this.scene;
+            if (scene && this.samples > 1) {
+                commandBuffer.textureBarrier(scene, NriTextureState.ShaderResource, NriTextureState.ColorAttachment);
+            }
+        }
+
+        finishFrame(frameIndex: int) {
+            this.frame++;
+            if (this.profiling && this.profiler.read(frameIndex, this.queuedFrames.length)) {
+                console.log(`Profile: ${formatFixed(this.deck.speed, 1)} m/s, frame ${formatFixed(this.sample.getFrameTime() * 1000.0, 2)} ms, GPU ${this.profiler.report()}`);
+            }
+        }
+
+        readBack(): int[] {
+            const device = this.device;
+            const readback = this.readbackBuffer;
+            if (!device || !readback) {
+                return [];
+            }
+            device.waitIdle();
+            const width = this.swapChain.width();
+            const height = this.swapChain.height();
+            const pixels: int[] = [];
+            for (let i = 0; i < width * height; i++) {
+                pixels.push(0);
+            }
+            if (readback.readRGBA8(this.rowPitch, width, height, this.swapChain.format(), Ref(pixels[0]), pixels.length) == 0) {
+                return [];
+            }
+            return pixels;
+        }
+
+        destroy() {
+            const device = this.device;
+            if (device) {
+                device.waitIdle();
+                this.profiler.destroy();
+                this.destroyTargets();
+                for (const frame of this.queuedFrames) {
+                    frame.constants.destroy();
+                    frame.boxes.destroy();
+                }
+                for (const view of this.layerViews) {
+                    view.destroy();
+                }
+                const pool = this.pool;
+                if (pool) {
+                    pool.destroy();
+                }
+                for (const pipeline of [this.groundPipeline, this.boxPipeline, this.skyPipeline, this.outputPipeline]) {
+                    if (pipeline) {
+                        pipeline.destroy();
+                    }
+                }
+                for (const layout of [this.sceneLayout, this.outputLayout]) {
+                    if (layout) {
+                        layout.destroy();
+                    }
+                }
+                this.ground.destroy();
+                for (const buffer of [this.constantBuffer, this.boxBuffer, this.layerBuffer, this.indexBuffer, this.readbackBuffer]) {
+                    if (buffer) {
+                        buffer.destroy();
+                    }
+                }
+                this.swapChain.destroy();
+                this.frames.destroy();
+                device.destroy();
+            }
+            this.sample.destroy();
+        }
+    }
+
+    export function main(argc: int, argv: Ref<string>): int {
+        const sample = NriSample.create();
+        sample.useResizableWindow();
+        const args = new ErgArgs();
+        args.parse(sample, argc, argv);
+        return new ErgApp(sample, args).run(argc, argv);
+    }
+}
+
+// tslang starts the program at a global main.
+function main(argc: int, argv: Ref<string>): int {
+    return Erg.main(argc, argv);
+}
