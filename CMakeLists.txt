@@ -1862,6 +1862,12 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(openxr_nri.stub_input.vk PROPERTIES LABELS vk TIMEOUT 60
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;press=20\\;turn=40,-80\\;exit_frame=130"
         PASS_REGULAR_EXPRESSION "Input: button[^I]*Input: turn right[^I]*Input: turn left" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
+    # (the left stick: steering, then faster and slower)
+    add_test(NAME openxr_nri.stub_left_stick.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -hiddenWindow 100000
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_left_stick.vk PROPERTIES LABELS vk TIMEOUT 60
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;steer=20,-60\\;pace=100,-140\\;exit_frame=190"
+        PASS_REGULAR_EXPRESSION "Input: steer right[^I]*Input: steer left[^I]*Input: faster[^I]*Input: slower" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     add_test(NAME openxr_nri.stub_no_input.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(openxr_nri.stub_no_input.vk PROPERTIES LABELS vk TIMEOUT 120
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;no_input=1"

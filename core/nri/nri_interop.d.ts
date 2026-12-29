@@ -679,6 +679,12 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_XrSyncInput(): int;
 // The turn stick (the right one, left to right) as Nri_XrSyncInput read it: -1 to 1.
 @nodrops declare function Nri_XrTurnAxis(): f32;
+// The left stick as Nri_XrSyncInput read it, left to right: -1 to 1.
+@nodrops declare function Nri_XrSteerAxis(): f32;
+// The left stick as Nri_XrSyncInput read it, back to forward: -1 to 1.
+@nodrops declare function Nri_XrPaceAxis(): f32;
+// 1 when a controller gave the left stick at the last Nri_XrSyncInput, else 0.
+@nodrops declare function Nri_XrInputActive(): int;
 // A frame waited for, begun and its views located: 1 render it; 0 don't (end it with 0); -1 none begun.
 @nodrops declare function Nri_XrBeginFrame(): int;
 // The frame's views into dst[0..21]: per eye (left, right) position (3), orientation (x y z w), angles left,

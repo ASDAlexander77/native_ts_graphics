@@ -68,17 +68,27 @@ namespace
     // should be made again on the next views (Nri_XrRecentreRequested).
     bool g_RecentreRequested = false;
 
-    // The controllers (CreateInput): the place button and the turn stick, null without them.
+    // The controllers (CreateInput): the place button, the turn stick (the right one) and the left stick's two axes
+    // (steer: left to right, pace: back to forward), null without them.
     XrActionSet g_ActionSet = XR_NULL_HANDLE;
     XrAction g_PlaceAction = XR_NULL_HANDLE;
-    XrAction g_TurnAction = XR_NULL_HANDLE;
-    float g_TurnAxis = 0.0f;
-    // The stick is let go under this much travel (0..1).
-    const float TURN_LET_GO = 0.3f;
-    // The button is down, the stick pushed, as of the last read. Both hold from the start and while the session isn't
+    // A stick's axis: its action, its position as of the last read, and whether it is held as g_PlaceHeld is.
+    struct Axis
+    {
+        XrAction action = XR_NULL_HANDLE;
+        float value = 0.0f;
+        bool held = true;
+    };
+    Axis g_Turn;
+    Axis g_Steer;
+    Axis g_Pace;
+    // A controller gave the left stick at the last read.
+    bool g_InputActive = false;
+    // A stick is let go under this much travel (0..1).
+    const float STICK_LET_GO = 0.3f;
+    // The button is down, as of the last read. It and the sticks (Axis::held) hold from the start and while the session isn't
     // focused, so that what is held when the focus comes back does nothing until it is let go.
     bool g_PlaceHeld = true;
-    bool g_TurnHeld = true;
 
     // the views' recommended size, the swapchain's size and format
     uint32_t g_RecommendedWidth = 0;
@@ -228,17 +238,31 @@ namespace
         return XR_SUCCEEDED(result) ? action : XR_NULL_HANDLE;
     }
 
+    // Reads a stick's axis (after a sync); whether a controller gives it.
+    bool ReadAxis(Axis& axis)
+    {
+        axis.value = 0.0f;
+        XrActionStateGetInfo get = { XR_TYPE_ACTION_STATE_GET_INFO };
+        get.action = axis.action;
+        XrActionStateFloat state = { XR_TYPE_ACTION_STATE_FLOAT };
+        if (XR_FAILED(Proc<PFN_xrGetActionStateFloat>("xrGetActionStateFloat")(g_Session, &get, &state)) || !state.isActive)
+            return false;
+        axis.held = axis.held && fabsf(state.currentState) > STICK_LET_GO;
+        axis.value = axis.held ? 0.0f : state.currentState;
+        return true;
+    }
+
     void DestroyInput()
     {
         if (g_ActionSet != XR_NULL_HANDLE)
             Proc<PFN_xrDestroyActionSet>("xrDestroyActionSet")(g_ActionSet);
         g_ActionSet = XR_NULL_HANDLE;
         g_PlaceAction = XR_NULL_HANDLE;
-        g_TurnAction = XR_NULL_HANDLE;
-        g_TurnAxis = 0.0f;
+        g_Turn = g_Steer = g_Pace = Axis();
+        g_InputActive = false;
     }
 
-    // The action set of the ride, its two actions bound for the controllers known here (the runtime maps others
+    // The action set of the ride, its actions bound for the controllers known here (the runtime maps others
     // onto them, and lets the player bind them otherwise), attached to the session.
     XrResult CreateInput()
     {
@@ -262,35 +286,53 @@ namespace
         g_PlaceAction = CreateAction("change_place", "Change place", XR_ACTION_TYPE_BOOLEAN_INPUT, result);
         if (XR_FAILED(result))
             return result;
-        g_TurnAction = CreateAction("turn", "Turn", XR_ACTION_TYPE_FLOAT_INPUT, result);
+        g_Turn.action = CreateAction("turn", "Turn", XR_ACTION_TYPE_FLOAT_INPUT, result);
+        if (XR_FAILED(result))
+            return result;
+        g_Steer.action = CreateAction("steer", "Steer", XR_ACTION_TYPE_FLOAT_INPUT, result);
+        if (XR_FAILED(result))
+            return result;
+        g_Pace.action = CreateAction("pace", "Faster, slower", XR_ACTION_TYPE_FLOAT_INPUT, result);
         if (XR_FAILED(result))
             return result;
 
-        // (the right hand's inputs)
+        // (place and turn: the right hand's inputs; steer and pace: the left's)
         struct Profile
         {
             const char* profile;
             const char* place;
             const char* turn;
+            const char* steer;
+            const char* pace;
         };
         const Profile profiles[] = {
-            { "/interaction_profiles/oculus/touch_controller", "a/click", "thumbstick/x" },
-            { "/interaction_profiles/valve/index_controller", "a/click", "thumbstick/x" },
-            { "/interaction_profiles/htc/vive_controller", "menu/click", "trackpad/x" },
-            { "/interaction_profiles/khr/simple_controller", "select/click", nullptr },
+            { "/interaction_profiles/oculus/touch_controller", "a/click", "thumbstick/x", "thumbstick/x", "thumbstick/y" },
+            { "/interaction_profiles/valve/index_controller", "a/click", "thumbstick/x", "thumbstick/x", "thumbstick/y" },
+            { "/interaction_profiles/htc/vive_controller", "menu/click", "trackpad/x", "trackpad/x", "trackpad/y" },
+            { "/interaction_profiles/khr/simple_controller", "select/click", nullptr, nullptr, nullptr },
         };
         bool any = false;
         for (const Profile& profile : profiles)
         {
-            XrActionSuggestedBinding bindings[2] = {};
-            uint32_t count = 0;
-            for (int k = 0; k < 2; k++)
+            const struct
             {
-                const char* input = k == 0 ? profile.place : profile.turn;
-                if (!input)
+                XrAction action;
+                const char* hand;
+                const char* input;
+            } inputs[] = {
+                { g_PlaceAction, "/user/hand/right/input/", profile.place },
+                { g_Turn.action, "/user/hand/right/input/", profile.turn },
+                { g_Steer.action, "/user/hand/left/input/", profile.steer },
+                { g_Pace.action, "/user/hand/left/input/", profile.pace },
+            };
+            XrActionSuggestedBinding bindings[4] = {};
+            uint32_t count = 0;
+            for (const auto& input : inputs)
+            {
+                if (!input.input)
                     continue;
-                bindings[count].action = k == 0 ? g_PlaceAction : g_TurnAction;
-                if (XR_SUCCEEDED(toPath(g_Instance, (std::string("/user/hand/right/input/") + input).c_str(), &bindings[count].binding)))
+                bindings[count].action = input.action;
+                if (XR_SUCCEEDED(toPath(g_Instance, (std::string(input.hand) + input.input).c_str(), &bindings[count].binding)))
                     count++;
             }
             XrInteractionProfileSuggestedBinding suggested = { XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING };
@@ -811,7 +853,8 @@ extern "C"
     // while the session isn't focused, or without controllers).
     NRI_INTEROP_API int Nri_XrSyncInput()
     {
-        g_TurnAxis = 0.0f;
+        g_Turn.value = g_Steer.value = g_Pace.value = 0.0f;
+        g_InputActive = false;
         if (g_ActionSet == XR_NULL_HANDLE || g_Session == XR_NULL_HANDLE)
             return 0;
         XrActiveActionSet active = { g_ActionSet, XR_NULL_PATH };
@@ -820,17 +863,13 @@ extern "C"
         sync.activeActionSets = &active;
         if (Proc<PFN_xrSyncActions>("xrSyncActions")(g_Session, &sync) != XR_SUCCESS)
         {
-            g_PlaceHeld = g_TurnHeld = true;
+            g_PlaceHeld = g_Turn.held = g_Steer.held = g_Pace.held = true;
             return 0;
         }
+        ReadAxis(g_Turn);
+        g_InputActive = ReadAxis(g_Steer);
+        ReadAxis(g_Pace);
         XrActionStateGetInfo get = { XR_TYPE_ACTION_STATE_GET_INFO };
-        get.action = g_TurnAction;
-        XrActionStateFloat turn = { XR_TYPE_ACTION_STATE_FLOAT };
-        if (XR_SUCCEEDED(Proc<PFN_xrGetActionStateFloat>("xrGetActionStateFloat")(g_Session, &get, &turn)) && turn.isActive)
-        {
-            g_TurnHeld = g_TurnHeld && fabsf(turn.currentState) > TURN_LET_GO;
-            g_TurnAxis = g_TurnHeld ? 0.0f : turn.currentState;
-        }
         get.action = g_PlaceAction;
         XrActionStateBoolean place = { XR_TYPE_ACTION_STATE_BOOLEAN };
         if (XR_FAILED(Proc<PFN_xrGetActionStateBoolean>("xrGetActionStateBoolean")(g_Session, &get, &place)))
@@ -844,7 +883,25 @@ extern "C"
     // The turn stick as Nri_XrSyncInput read it: -1 full left to 1 full right, 0 without one.
     NRI_INTEROP_API float Nri_XrTurnAxis()
     {
-        return g_TurnAxis;
+        return g_Turn.value;
+    }
+
+    // The left stick as Nri_XrSyncInput read it: -1 full left to 1 full right, 0 without one.
+    NRI_INTEROP_API float Nri_XrSteerAxis()
+    {
+        return g_Steer.value;
+    }
+
+    // And -1 full back to 1 full forward.
+    NRI_INTEROP_API float Nri_XrPaceAxis()
+    {
+        return g_Pace.value;
+    }
+
+    // Whether a controller gave the left stick at the last Nri_XrSyncInput.
+    NRI_INTEROP_API int Nri_XrInputActive()
+    {
+        return g_InputActive ? 1 : 0;
     }
 
     // A frame: waits for the runtime's pace, begins it and locates both views at its display time. Returns 1

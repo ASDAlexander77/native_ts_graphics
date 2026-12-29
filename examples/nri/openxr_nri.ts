@@ -59,6 +59,9 @@ namespace OpenXrNri {
         private exitLogged = false;
         // which way the turn stick was pushed at the last frame: -1 left, 1 right, 0 neither
         private pushed: int = 0;
+        // the left stick, sideways and forward, in the same way
+        private steered: int = 0;
+        private paced: int = 0;
 
         constructor(private sample: NriSample) {
         }
@@ -149,17 +152,23 @@ namespace OpenXrNri {
             this.frames.wait(frameIndex);
         }
 
-        // The controllers: a press of the place button and a push of the turn stick, each said once.
+        // The controllers: a press of the place button and the pushes of both sticks, each said once.
         logInput() {
             if (Nri.xrSyncInput() != 0) {
                 console.log("Input: button");
             }
-            const axis = Nri.xrTurnAxis();
+            this.pushed = this.logStick(Nri.xrTurnAxis(), this.pushed, "turn right", "turn left");
+            this.steered = this.logStick(Nri.xrSteerAxis(), this.steered, "steer right", "steer left");
+            this.paced = this.logStick(Nri.xrPaceAxis(), this.paced, "faster", "slower");
+        }
+
+        // A stick's axis, said when it is newly pushed one way or the other; which way it is pushed now.
+        logStick(axis: number, before: int, more: string, less: string): int {
             const pushed: int = axis > STICK_PUSHED ? 1 : axis < -STICK_PUSHED ? -1 : 0;
-            if (pushed != this.pushed && pushed != 0) {
-                console.log(pushed > 0 ? "Input: turn right" : "Input: turn left");
+            if (pushed != before && pushed != 0) {
+                console.log(`Input: ${pushed > 0 ? more : less}`);
             }
-            this.pushed = pushed;
+            return pushed;
         }
 
         renderFrame(frameIndex: int) {

@@ -170,6 +170,12 @@ export class Nri {
         return Nri_XrGetError();
     }
 
+    // 1 when a controller gave the left stick at the last Nri_XrSyncInput, else 0.
+    // (Nri_XrInputActive)
+    static xrInputActive(): int {
+        return Nri_XrInputActive();
+    }
+
     // (Nri_XrMaxHeight)
     static xrMaxHeight(): int {
         return Nri_XrMaxHeight();
@@ -179,6 +185,12 @@ export class Nri {
     // (Nri_XrMaxWidth)
     static xrMaxWidth(): int {
         return Nri_XrMaxWidth();
+    }
+
+    // The left stick as Nri_XrSyncInput read it, back to forward: -1 to 1.
+    // (Nri_XrPaceAxis)
+    static xrPaceAxis(): f32 {
+        return Nri_XrPaceAxis();
     }
 
     // The session's events (begins and ends it as the runtime asks): its state (XrSessionState: 5 FOCUSED,
@@ -216,6 +228,12 @@ export class Nri {
     // (Nri_XrSessionRunning)
     static xrSessionRunning(): int {
         return Nri_XrSessionRunning();
+    }
+
+    // The left stick as Nri_XrSyncInput read it, left to right: -1 to 1.
+    // (Nri_XrSteerAxis)
+    static xrSteerAxis(): f32 {
+        return Nri_XrSteerAxis();
     }
 
     // The swapchain's format.
