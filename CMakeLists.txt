@@ -1933,7 +1933,7 @@ endif()
 # without a window or graphics:
 if (NOT ANDROID)
     add_tslang_nri_example(erg_ride_test SOURCE examples/erg/erg_ride_test.ts)
-    foreach(case dunes surface cruise straight slalom wander auto circle stop uturn size tread rates hitch pause far script vignette rider)
+    foreach(case dunes surface cruise straight slalom wander auto circle stop uturn size tread spray rates hitch pause far script vignette rider)
         add_test(NAME erg_ride_test.${case} COMMAND erg_ride_test ${case})
         set_tests_properties(erg_ride_test.${case} PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 120)
     endforeach()
@@ -1945,6 +1945,7 @@ donut_compile_shaders(
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.cfg
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_output.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_sand.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_spray.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_common.hlsli
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/spirv
@@ -1996,6 +1997,11 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID AND Python3_FOUND)
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_sand_look.py" $<TARGET_FILE:erg> --api ${api}
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(erg.sand_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        # (with the spray and without it)
+        add_test(NAME erg.spray_look.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_spray_look.py" $<TARGET_FILE:erg> --api ${api}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.spray_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
     endforeach()
     # (beside the creature, its deck near)
     set(erg_view --eye -14 9 6 --target 20 5 -8)

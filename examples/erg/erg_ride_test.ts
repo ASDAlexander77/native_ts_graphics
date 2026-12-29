@@ -12,6 +12,7 @@ import { duneHeight } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
 import { BODY_LENGTH, DeckPose, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth } from "./erg_ride";
 import { ErgBoxes } from "./erg_boxes";
+import { ErgSpray, MAX_PUFFS, PUFF_FLOATS } from "./erg_spray";
 import { Footprint, footprints } from "./erg_tread";
 import { Vignette } from "./erg_vignette";
 import { Rider } from "./erg_rider";
@@ -552,6 +553,77 @@ function testUturn() {
     check(beside >= 60.0 && beside <= 120.0, `${beside} m beside the way out`);
 }
 
+// The spray of two minutes: never in the deck's space, and always the same.
+function spray(name: string, watched: boolean, out: ErgSpray): number {
+    const script = new RideScript(name);
+    const input = new RideInput();
+    const ride = new Ride(0.0, 0.0, 0.0);
+    const deck = new DeckPose();
+    const feet: Footprint[] = [];
+    const p: number[] = [0.0, 0.0, 0.0, 0.0];
+    let nearest = 1e9;
+    let most = 0;
+    let atRest = 0;
+    let restedFor = 0;
+    let rested = 0;
+    const steps: int = 120.0 / RIDE_STEP + 0.5;
+    for (let step = 1; step <= steps; step++) {
+        script.input(ride.time, input);
+        ride.advance(RIDE_STEP, input);
+        ride.deck(deck);
+        if (step % 3 != 0) {
+            continue;
+        }
+        const time = step * RIDE_STEP;
+        footprints(ride, step, feet);
+        out.step(feet, deck.speed, time);
+        out.fill(deck.x, deck.y, deck.z, time);
+        most = Math.max(most, out.count);
+        // (2 s at rest: longer than a puff lives)
+        restedFor = deck.speed < 0.01 ? restedFor + 1 : 0;
+        if (restedFor > 60) {
+            atRest = Math.max(atRest, out.count);
+            rested++;
+        }
+        if (!watched || step % 9 != 0) {
+            continue;
+        }
+        for (let i = 0; i < MAX_PUFFS; i++) {
+            if (!out.place(i, time, p)) {
+                continue;
+            }
+            const dx = p[0] - deck.x;
+            const dz = p[2] - deck.z;
+            // (the deck's box, 4 x 3 m and 2.5 m high, 0.3 m wider all around)
+            const ahead = Math.max(0.0, Math.abs(dx * Math.sin(deck.heading) - dz * Math.cos(deck.heading)) - 2.3);
+            const right = Math.max(0.0, Math.abs(dx * Math.cos(deck.heading) + dz * Math.sin(deck.heading)) - 1.8);
+            const up = Math.max(0.0, Math.abs(p[1] - deck.y - 1.25) - 1.55);
+            nearest = Math.min(nearest, Math.sqrt(ahead * ahead + right * right + up * up) - p[3]);
+        }
+    }
+    console.log(`${name}: ${most} puffs at most, ${out.count} at the end, ${atRest} at rest, ${nearest} m from the deck's space`);
+    check(atRest == 0, `${name}: ${atRest} puffs at rest`);
+    check(name != "stop" || rested > 100, `${name}: it hardly rests`);
+    check(most > 500 && most <= MAX_PUFFS, `${name}: ${most} puffs`);
+    return nearest;
+}
+
+function testSpray() {
+    for (const name of ["wander", "slalom", "circle", "stop"]) {
+        const nearest = spray(name, true, new ErgSpray());
+        check(nearest > 0.0 && nearest < 100.0, `${name}: a puff is ${nearest} m from the deck's space`);
+    }
+    const a = new ErgSpray();
+    const b = new ErgSpray();
+    spray("wander", false, a);
+    spray("wander", false, b);
+    let same = a.count == b.count && a.count > 100;
+    for (let i = 0; i < a.count * PUFF_FLOATS; i++) {
+        same = same && a.data[i] == b.data[i];
+    }
+    check(same, "two rides' sprays differ");
+}
+
 function main(argc: int, argv: Ref<string>): int {
     const name = argc > 1 ? Nri.getArg(argc, argv, 1) : "";
     if (name == "dunes") {
@@ -572,6 +644,8 @@ function main(argc: int, argv: Ref<string>): int {
         testSize();
     } else if (name == "tread") {
         testTread();
+    } else if (name == "spray") {
+        testSpray();
     } else if (name == "uturn") {
         testUturn();
     } else if (name == "script") {
