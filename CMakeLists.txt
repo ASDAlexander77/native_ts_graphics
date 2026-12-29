@@ -1944,6 +1944,7 @@ donut_compile_shaders(
     PROJECT_NAME "erg"
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.cfg
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_output.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_sand.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_common.hlsli
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/spirv
@@ -1951,6 +1952,13 @@ donut_compile_shaders(
 if (NOT ANDROID)
     add_tslang_nri_example(erg SOURCE examples/erg/erg.ts SHADERS erg_shaders OPENXR core/text_format.ts)
 endif()
+# (its sand alone)
+if (NOT ANDROID)
+    add_tslang_nri_example(erg_sand_test SOURCE examples/erg/erg_sand_test.ts SHADERS erg_shaders)
+endif()
+foreach(case press slide fade stand reenter far)
+    add_tslang_example_test(erg_sand_test SUFFIX ${case} ARGS -case ${case})
+endforeach()
 add_tslang_example_test(erg)
 add_tslang_example_test(erg SUFFIX msaa1 ARGS -msaa 1)
 add_tslang_example_test(erg SUFFIX far ARGS -start 400000 400000 0)
