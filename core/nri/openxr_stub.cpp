@@ -11,10 +11,14 @@
 //   refocus_frame=<n>    after n frames ended, VISIBLE -> FOCUSED again
 //   recentre_frame=<n>   after n frames ended, LOCAL is recentred: REFERENCE_SPACE_CHANGE_PENDING, and the
 //                        head's pose in LOCAL jumps (moved 0.4 m right, 0.3 m forward, turned 40 degrees left)
+//   focus_frame=<n>      the session is FOCUSED only after n frames ended (else at once)
+//   move_frame=<n>       after n frames ended, the player has walked as far, and turned: no event
 //   exit_frame=<n>       after n frames ended, the runtime asks the app to exit: VISIBLE, SYNCHRONIZED,
 //                        STOPPING; then, after xrEndSession, IDLE and EXITING
 //   press=<n>[,<n>...]   the right hand's button is down for the 5 frames after n frames ended
 //   turn=<n>[,-<n>...]   the right hand's stick is full right (-n: full left) for the 30 frames after n frames ended
+//   steer=<n>[,-<n>...]  the left hand's stick is full right (-n: full left), for as long
+//   pace=<n>[,-<n>...]   the left hand's stick is full forward (-n: full back), for as long
 //   max_size=<n>         an eye's largest image is n x n (1024)
 //   gpu=<n>              the headset is on the n-th real GPU, the best first (0)
 //   gpu_early_fail=1     the first xrGetVulkanGraphicsDeviceKHR fails
@@ -63,9 +67,13 @@ namespace
         int unfocusFrame = -1;
         int refocusFrame = -1;
         int recentreFrame = -1;
+        int focusFrame = -1;
+        int moveFrame = -1;
         int exitFrame = -1;
         std::vector<int> presses;
         std::vector<int> turns;
+        std::vector<int> steers;
+        std::vector<int> paces;
         bool noInput = false;
         int maxSize = 0;
         int gpu = 0;
@@ -116,12 +124,20 @@ namespace
                     s.refocusFrame = value;
                 else if (key == "recentre_frame")
                     s.recentreFrame = value;
+                else if (key == "focus_frame")
+                    s.focusFrame = value;
+                else if (key == "move_frame")
+                    s.moveFrame = value;
                 else if (key == "exit_frame")
                     s.exitFrame = value;
                 else if (key == "press")
                     s.presses = ReadList(pair.substr(eq + 1));
                 else if (key == "turn")
                     s.turns = ReadList(pair.substr(eq + 1));
+                else if (key == "steer")
+                    s.steers = ReadList(pair.substr(eq + 1));
+                else if (key == "pace")
+                    s.paces = ReadList(pair.substr(eq + 1));
                 else if (key == "no_input")
                     s.noInput = value != 0;
                 else if (key == "max_size")
@@ -163,21 +179,37 @@ namespace
     int g_FramesWithLayers = 0;
     int g_Misuse = 0;
     bool g_Recentred = false;
+    bool g_Moved = false;
     XrTime g_DisplayTime = 0;
     XrFovf g_LocatedFov[2] = {};
 
     // the controllers' actions: the set attached, the states as of the last xrSyncActions
     Object g_ActionSetObject = { 5 };
     Object g_ButtonObject = { 6 };
-    Object g_StickObject = { 7 };
     std::vector<std::string> g_Paths;
     bool g_ActionsAttached = false;
     bool g_ActionsSynced = false;
     bool g_ActionsActive = false;
     bool g_ButtonDown = false;
     bool g_ButtonChanged = false;
-    float g_Stick = 0.0f;
-    bool g_StickChanged = false;
+    // The sticks' axes: the input a float action must be bound to, to read it (its action's handle is its object).
+    struct Stick
+    {
+        Object object;
+        const char* hand;
+        const char* axis;
+        XrAction bound = XR_NULL_HANDLE;
+        float value = 0.0f;
+        bool changed = false;
+    };
+    Stick g_Sticks[] = {
+        { { 7 }, "/user/hand/right/input/", "/x" },
+        { { 8 }, "/user/hand/left/input/", "/x" },
+        { { 9 }, "/user/hand/left/input/", "/y" },
+    };
+    // The float actions made so far (a handle each: the binding suggested says which stick it reads).
+    Object g_FloatActions[8] = {};
+    int g_FloatActionCount = 0;
 
     // the swapchain's images, which acquired (-1: none), waited for
     int g_Acquired = -1;
@@ -244,13 +276,15 @@ namespace
     {
         if (frames == g_Script.unfocusFrame)
             QueueState(XR_SESSION_STATE_VISIBLE);
-        if (frames == g_Script.refocusFrame)
+        if (frames == g_Script.refocusFrame || frames == g_Script.focusFrame)
             QueueState(XR_SESSION_STATE_FOCUSED);
         if (frames == g_Script.recentreFrame)
         {
             g_Recentred = true;
             QueueSpaceChange();
         }
+        if (frames == g_Script.moveFrame)
+            g_Moved = true;
         if (frames == g_Script.exitFrame)
         {
             QueueState(XR_SESSION_STATE_VISIBLE);
@@ -266,7 +300,7 @@ namespace
         centre[1] = 0.05f;
         centre[2] = -0.08f;
         *yaw = 25.0f * 3.14159265f / 180.0f;
-        if (g_Recentred)
+        if (g_Recentred || g_Moved)
         {
             centre[0] += 0.4f;
             centre[2] -= 0.3f;
@@ -638,7 +672,8 @@ namespace
         g_Running = true;
         QueueState(XR_SESSION_STATE_SYNCHRONIZED);
         QueueState(XR_SESSION_STATE_VISIBLE);
-        QueueState(XR_SESSION_STATE_FOCUSED);
+        if (g_Script.focusFrame < 0)
+            QueueState(XR_SESSION_STATE_FOCUSED);
         return XR_SUCCESS;
     }
 
@@ -874,6 +909,7 @@ namespace
         if (g_Script.noInput)
             return XR_ERROR_RUNTIME_FAILURE;
         *set = reinterpret_cast<XrActionSet>(&g_ActionSetObject);
+        g_FloatActionCount = 0;
         return XR_SUCCESS;
     }
 
@@ -892,7 +928,11 @@ namespace
         if (info->actionType == XR_ACTION_TYPE_BOOLEAN_INPUT)
             *action = reinterpret_cast<XrAction>(&g_ButtonObject);
         else if (info->actionType == XR_ACTION_TYPE_FLOAT_INPUT)
-            *action = reinterpret_cast<XrAction>(&g_StickObject);
+        {
+            if (g_FloatActionCount == 8)
+                return XR_ERROR_LIMIT_REACHED;
+            *action = reinterpret_cast<XrAction>(&g_FloatActions[g_FloatActionCount++]);
+        }
         else
             return XR_ERROR_VALIDATION_FAILURE;
         return XR_SUCCESS;
@@ -908,8 +948,15 @@ namespace
         for (uint32_t i = 0; i < suggested->countSuggestedBindings; i++)
         {
             const XrPath path = suggested->suggestedBindings[i].binding;
-            if (path == XR_NULL_PATH || path > g_Paths.size() || g_Paths[path - 1].rfind("/user/hand/right/input/", 0) != 0)
-                Misuse("a suggested binding isn't one of the right hand's inputs");
+            if (path == XR_NULL_PATH || path > g_Paths.size() || g_Paths[path - 1].rfind("/user/hand/", 0) != 0)
+            {
+                Misuse("a suggested binding isn't one of the hands' inputs");
+                continue;
+            }
+            const std::string& text = g_Paths[path - 1];
+            for (Stick& stick : g_Sticks)
+                if (text.rfind(stick.hand, 0) == 0 && text.size() > 2 && text.compare(text.size() - 2, 2, stick.axis) == 0)
+                    stick.bound = suggested->suggestedBindings[i].action;
         }
         return XR_SUCCESS;
     }
@@ -935,19 +982,24 @@ namespace
         g_ActionsSynced = true;
         g_ActionsActive = g_State == XR_SESSION_STATE_FOCUSED;
         bool down = false;
-        float stick = 0.0f;
+        float values[3] = {};
+        const std::vector<int>* pushes[3] = { &g_Script.turns, &g_Script.steers, &g_Script.paces };
         if (g_ActionsActive)
         {
             for (int n : g_Script.presses)
                 down = down || (g_FramesEnded >= n && g_FramesEnded < n + PRESS_FRAMES);
-            for (int n : g_Script.turns)
-                if (g_FramesEnded >= abs(n) && g_FramesEnded < abs(n) + TURN_FRAMES)
-                    stick = n < 0 ? -1.0f : 1.0f;
+            for (int k = 0; k < 3; k++)
+                for (int n : *pushes[k])
+                    if (g_FramesEnded >= abs(n) && g_FramesEnded < abs(n) + TURN_FRAMES)
+                        values[k] = n < 0 ? -1.0f : 1.0f;
         }
         g_ButtonChanged = down != g_ButtonDown;
         g_ButtonDown = down;
-        g_StickChanged = stick != g_Stick;
-        g_Stick = stick;
+        for (int k = 0; k < 3; k++)
+        {
+            g_Sticks[k].changed = values[k] != g_Sticks[k].value;
+            g_Sticks[k].value = values[k];
+        }
         return g_ActionsActive ? XR_SUCCESS : XR_SESSION_NOT_FOCUSED;
     }
 
@@ -968,11 +1020,15 @@ namespace
     {
         if (!g_ActionsSynced)
             Misuse("xrGetActionStateFloat before xrSyncActions");
-        if (info->action != reinterpret_cast<XrAction>(&g_StickObject))
+        const Stick* stick = nullptr;
+        for (const Stick& s : g_Sticks)
+            if (s.bound == info->action)
+                stick = &s;
+        if (!stick)
             return XR_ERROR_ACTION_TYPE_MISMATCH;
         state->isActive = g_ActionsActive ? XR_TRUE : XR_FALSE;
-        state->currentState = g_ActionsActive ? g_Stick : 0.0f;
-        state->changedSinceLastSync = g_ActionsActive && g_StickChanged ? XR_TRUE : XR_FALSE;
+        state->currentState = g_ActionsActive ? stick->value : 0.0f;
+        state->changedSinceLastSync = g_ActionsActive && stick->changed ? XR_TRUE : XR_FALSE;
         state->lastChangeTime = Now();
         return XR_SUCCESS;
     }

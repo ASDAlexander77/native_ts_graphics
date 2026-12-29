@@ -23,6 +23,11 @@ export class FixedStep {
         return steps;
     }
 
+    // How far into the next step the time carried over is, 0 to 1: where between the last two steps to draw.
+    fraction(step: number): number {
+        return this.pending / step;
+    }
+
     // The time carried over dropped.
     reset() {
         this.pending = 0.0;

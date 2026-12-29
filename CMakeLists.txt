@@ -1827,6 +1827,8 @@ donut_compile_shaders(
 )
 add_tslang_nri_example(multiview_nri SHADERS multiview_nri_shaders core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(multiview_nri)
+# (the layers multisampled, each averaged into the one-sample target)
+add_tslang_example_test(multiview_nri SUFFIX msaa ARGS -msaa 4)
 
 # OpenXR with NRI (core/nri/nri_openxr.cpp): the instance, the session on NRI's Vulkan device, a 2-layer swapchain,
 # each eye cleared (left red, right green) and the frames ended; -test reads both layers back. Its default test runs
@@ -1862,6 +1864,12 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
     set_tests_properties(openxr_nri.stub_input.vk PROPERTIES LABELS vk TIMEOUT 60
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;press=20\\;turn=40,-80\\;exit_frame=130"
         PASS_REGULAR_EXPRESSION "Input: button[^I]*Input: turn right[^I]*Input: turn left" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
+    # (the left stick: steering, then faster and slower)
+    add_test(NAME openxr_nri.stub_left_stick.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -hiddenWindow 100000
+        WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(openxr_nri.stub_left_stick.vk PROPERTIES LABELS vk TIMEOUT 60
+        ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;steer=20,-60\\;pace=100,-140\\;exit_frame=190"
+        PASS_REGULAR_EXPRESSION "Input: steer right[^I]*Input: steer left[^I]*Input: faster[^I]*Input: slower" FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse")
     add_test(NAME openxr_nri.stub_no_input.vk COMMAND $<TARGET_FILE:openxr_nri> -vk -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     set_tests_properties(openxr_nri.stub_no_input.vk PROPERTIES LABELS vk TIMEOUT 120
         ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=ready_ms=200\\;no_input=1"
@@ -1919,6 +1927,110 @@ if (NOT ANDROID)
     add_test(NAME sound_synth_test.levels COMMAND sound_synth_test)
     add_test(NAME sound_synth_test.realtime COMMAND sound_synth_test -realtime)
     set_tests_properties(sound_synth_test.levels sound_synth_test.realtime PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 60)
+endif()
+
+# erg: riding a giant burrower over dunes, in a window or a headset (docs/erg.md). Its ground and its ride, checked
+# without a window or graphics:
+if (NOT ANDROID)
+    add_tslang_nri_example(erg_ride_test SOURCE examples/erg/erg_ride_test.ts)
+    foreach(case dunes surface cruise straight slalom wander auto circle stop rates hitch pause far script vignette rider)
+        add_test(NAME erg_ride_test.${case} COMMAND erg_ride_test ${case})
+        set_tests_properties(erg_ride_test.${case} PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 120)
+    endforeach()
+endif()
+
+donut_compile_shaders(
+    TARGET erg_shaders
+    PROJECT_NAME "erg"
+    CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.cfg
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_output.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_common.hlsli
+    DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/dxil
+    SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/spirv
+)
+if (NOT ANDROID)
+    add_tslang_nri_example(erg SOURCE examples/erg/erg.ts SHADERS erg_shaders OPENXR core/text_format.ts)
+endif()
+add_tslang_example_test(erg)
+add_tslang_example_test(erg SUFFIX msaa1 ARGS -msaa 1)
+add_tslang_example_test(erg SUFFIX far ARGS -start 400000 400000 0)
+# (from 120 m up, over all three rings of the ground)
+add_tslang_example_test(erg SUFFIX high ARGS -eye 0 120 0 -target 800 0 300 -fov 75)
+add_tslang_example_test(erg SUFFIX high_back ARGS -eye 0 120 0 -target -800 0 -300 -fov 75)
+# (-vrSim: both eyes in one pass)
+add_tslang_example_test(erg SUFFIX vrsim APIS vk ARGS -vrSim)
+# (the vignette held at its strongest: the corners black, the deck as it was)
+add_tslang_example_test(erg SUFFIX vignette APIS vk ARGS -vrSim -vignette 1 -vignetteHold 1 -fov 120)
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID AND Python3_FOUND)
+    # Each eye against the plain render from where it is: the same bytes with the eyes in one place, near enough apart,
+    # and with a headset's angles.
+    function(add_erg_eye_test name)
+        add_test(NAME erg.${name}.vk
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/vr_eye_compare.py" $<TARGET_FILE:erg> --api vk ${ARGN}
+                -- -script cruise -vignette 0
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.${name}.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 300)
+    endfunction()
+    # A ride long enough to see ground built on the way (150 m), against the same with all of it built afresh.
+    foreach (api dx12 vk)
+        add_test(NAME erg.stream.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_stream_check.py" $<TARGET_FILE:erg> --api ${api}
+                --frames 1500 -- -script straight -start 90 0 90
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.stream.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+    endforeach()
+    # (beside the creature, its deck near)
+    set(erg_view --eye -14 9 6 --target 20 5 -8)
+    add_erg_eye_test(vrsim_ipd0 --ipd 0 --tolerance 0 --max-bad 0 ${erg_view})
+    add_erg_eye_test(vrsim_eyes --ipd 0.063 --max-bad 0.01 ${erg_view})
+    add_erg_eye_test(vrsim_fov --ipd 0 --size 1080 720 --fov -45 26.565051177 45 -45 -26.565051177 45 45 -45 --tolerance 2
+        --max-bad 0.001 --eye -14 9 6 --target 20 9 -8)
+endif()
+# -vr on the scripted stub runtime (core/nri/openxr_stub.cpp, headless), and with none
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
+    set(NTG_XR_STUB_JSON "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/openxr_stub.json")
+    # <name> <the stub's script> <what it must print> <the arguments>
+    function(add_erg_vr_test name script expect)
+        string(REPLACE ";" "\\;" script "${script}")
+        add_test(NAME erg.${name}.vk COMMAND $<TARGET_FILE:erg> -vk -vr ${ARGN} WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.${name}.vk PROPERTIES LABELS vk TIMEOUT 120
+            ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=${script}"
+            PASS_REGULAR_EXPRESSION "${expect}"
+            FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse;Test FAILED;Validation Error")
+    endfunction()
+    add_erg_vr_test(vr_stub "ready_ms=1500" "Test PASSED" -test)
+    add_erg_vr_test(vr_msaa1 "ready_ms=500" "the mirror matches.*Test PASSED" -test -msaa 1 -windowSize 512 512)
+    add_erg_vr_test(vr_mirror "ready_ms=500" "the mirror matches.*Test PASSED" -test -windowSize 512 512)
+    add_erg_vr_test(vr_nomirror "ready_ms=500" "Mirror: 0 frames presented.*Test PASSED" -test -nomirror)
+    add_erg_vr_test(vr_scale "ready_ms=500" "images of 256 x 256 an eye.*Test PASSED" -test -scale 0.5)
+    add_erg_vr_test(vr_exit "ready_ms=200;exit_frame=30" "OpenXR: the runtime asked the app to exit" -hiddenWindow 100000)
+    add_test(NAME erg.vr_no_runtime.vk COMMAND $<TARGET_FILE:erg> -vk -vr -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(erg.vr_no_runtime.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${CMAKE_BINARY_DIR}/no_such_openxr_runtime.json" PASS_REGULAR_EXPRESSION "OpenXR: no runtime")
+    if (Python3_FOUND)
+        # The ride as the headset shows it (tools/erg_pose_check.py): <name> <the stub's script> <the checker's arguments>
+        # <frames> <the example's>
+        function(add_erg_pose_test name script expect frames)
+            string(REPLACE ";" "\\;" script "${script}")
+            add_test(NAME erg.${name}.vk
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_pose_check.py" $<TARGET_FILE:erg> ${expect}
+                    -- -vk -vr -poseDump -hiddenWindow ${frames} ${ARGN}
+                WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+            set_tests_properties(erg.${name}.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 180
+                ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=${script}")
+        endfunction()
+        add_erg_pose_test(vr_stub_ride "ready_ms=200" "" 1300 -script wander)
+        add_erg_pose_test(vr_stub_steer "ready_ms=200;pace=60;steer=450,-650" "--steered;--faster=8.5" 1000)
+        add_erg_pose_test(vr_stub_turn "ready_ms=200;turn=60,120,-180" "--turns=-30,-30,30" 500)
+        # (a push while the ride is held turns nothing, then or after)
+        add_erg_pose_test(vr_stub_unfocus "ready_ms=200;unfocus_frame=400;refocus_frame=500;turn=450" "--paused;400;500" 900 -script circle)
+        add_erg_pose_test(vr_stub_no_input "ready_ms=200;no_input=1" "--auto" 1000)
+        add_erg_pose_test(vr_stub_recentre "ready_ms=200;recentre_frame=60" "" 500)
+        # (the headset put on after the session began: the head's place is the one it has then)
+        add_erg_pose_test(vr_stub_late "ready_ms=200;move_frame=30;focus_frame=60" "--away;30;--paused;0;60" 500)
+        # (the player walks off, and presses the button)
+        add_erg_pose_test(vr_stub_button "ready_ms=200;move_frame=60;press=120" "--away;60" 500)
+    endif()
 endif()
 
 # golden_line_nri_vr: a copy of golden_line_nri, to become the ride on a standalone Meta Quest (OpenXR).

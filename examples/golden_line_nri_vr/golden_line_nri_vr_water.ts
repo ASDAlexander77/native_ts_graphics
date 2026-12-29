@@ -12,7 +12,7 @@ import {
 } from "../../core/nri";
 import { World } from "../golden_line/golden_line_world";
 import { WaterCore, WaterSource, rippleLevels, RIPPLE_SIZE, WATER_VERTEX_FLOATS, WATER_GLOBAL_FLOATS } from "../golden_line/golden_line_watercore";
-import { addSceneShader } from "./golden_line_nri_vr_multiview";
+import { addSceneShader } from "../../core/nri_multiview";
 
 const WATER_GLOBALS_STRIDE = 256;
 

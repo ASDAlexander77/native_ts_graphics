@@ -20,7 +20,7 @@ import {
     GrassCore, GroundStrip, GRASS_WINDOW, GRASS_ROWS, GRASS_TEXELS, GRASS_BUCKETS, GRASS_CANDIDATES, GRASS_DRAWS, GRASS_DRAW_ALPHA,
     REED_DRAW, REED_CAPACITY, GRASS_VERTEX_FLOATS, GRASS_GLOBAL_FLOATS,
 } from "../golden_line/golden_line_grasscore";
-import { addSceneShader } from "./golden_line_nri_vr_multiview";
+import { addSceneShader } from "../../core/nri_multiview";
 
 const GRASS_GLOBALS_STRIDE = 256;
 const SLOT_TABLE_SIZE = GRASS_WINDOW * 16;

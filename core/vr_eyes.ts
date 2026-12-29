@@ -1,11 +1,11 @@
-// The Golden Line in VR: an eye's view as OpenXR gives it (XrView: a pose and four angles), and the head's
+// VR: an eye's view as OpenXR gives it (XrView: a pose and four angles), and the head's
 // pose carried into the world. -vr takes its views from the headset (core/nri/nri_openxr.cpp's Nri_XrViews),
 // -vrSim makes them up; both turn them into an eye's Globals through the example's setEyeView.
 //
 // Conventions are OpenXR's: right-handed, +y up, the view looking down -z; an orientation is a unit
 // quaternion (x, y, z, w); angles in radians, left and down negative.
 //
-// Imported with `import { ... } from "./golden_line_nri_vr_eyes";` (from examples/golden_line_nri_vr/).
+// Imported with `import { ... } from "../../core/vr_eyes";` (from examples/<name>/).
 
 /** One eye's view: where it is, which way it faces, and the four angles of its frustum. */
 @final

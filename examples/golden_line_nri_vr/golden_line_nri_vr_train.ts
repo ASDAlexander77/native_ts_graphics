@@ -21,7 +21,7 @@ import {
     TP_SALOON, TP_SALOON_TWO, TP_GLASS, TP_LENS, TP_CONTACT, TP_CLEAR, TP_CRYSTAL, TP_HALO, TP_SPILL, TP_CAB_SHADOW,
     TP_PAINT_SHADOW, TP_PROXY_SHADOW, TP_COUNT,
 } from "../golden_line/golden_line_traincore";
-import { addSceneShader } from "./golden_line_nri_vr_multiview";
+import { addSceneShader } from "../../core/nri_multiview";
 
 // The vertex formats (the attributes each pipeline reads).
 const VF_NONE: int = 0;       // no vertices (the contact ribbon, halos, window light)

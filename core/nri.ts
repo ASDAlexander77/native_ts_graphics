@@ -164,10 +164,23 @@ export class Nri {
         return Nri_XrExitRequested();
     }
 
+    // The time from the last frame's display to this one's, seconds (0 for the first): what to move the world on by, rather
+    // than the time the frames took to render.
+    // (Nri_XrFrameSeconds)
+    static xrFrameSeconds(): number {
+        return Nri_XrFrameSeconds();
+    }
+
     // What went wrong last: "OpenXR: ..." (e.g. "OpenXR: no runtime (XR_ERROR_RUNTIME_UNAVAILABLE)").
     // (Nri_XrGetError)
     static xrGetError(): string {
         return Nri_XrGetError();
+    }
+
+    // 1 when a controller gave the left stick at the last Nri_XrSyncInput, else 0.
+    // (Nri_XrInputActive)
+    static xrInputActive(): int {
+        return Nri_XrInputActive();
     }
 
     // (Nri_XrMaxHeight)
@@ -179,6 +192,12 @@ export class Nri {
     // (Nri_XrMaxWidth)
     static xrMaxWidth(): int {
         return Nri_XrMaxWidth();
+    }
+
+    // The left stick as Nri_XrSyncInput read it, back to forward: -1 to 1.
+    // (Nri_XrPaceAxis)
+    static xrPaceAxis(): f32 {
+        return Nri_XrPaceAxis();
     }
 
     // The session's events (begins and ends it as the runtime asks): its state (XrSessionState: 5 FOCUSED,
@@ -216,6 +235,12 @@ export class Nri {
     // (Nri_XrSessionRunning)
     static xrSessionRunning(): int {
         return Nri_XrSessionRunning();
+    }
+
+    // The left stick as Nri_XrSyncInput read it, left to right: -1 to 1.
+    // (Nri_XrSteerAxis)
+    static xrSteerAxis(): f32 {
+        return Nri_XrSteerAxis();
     }
 
     // The swapchain's format.
@@ -1451,6 +1476,22 @@ export class NriDevice {
     // (Nri_CreateLayeredDepthTexture)
     createLayeredDepthTexture(queue: NriQueue, width: int, height: int, layerNum: int, format: NriFormat): NriTexture | null {
         const result = Nri_CreateLayeredDepthTexture(this.handle, queue.handle, width, height, layerNum, format);
+        return result ? new NriTexture(result) : null;
+    }
+
+    // As Nri_CreateMultisampledDepthTexture, an array of layerNum layers (both eyes' depth, rendered with
+    // layer-based multiview); null on failure.
+    // (Nri_CreateLayeredMultisampledDepthTexture)
+    createLayeredMultisampledDepthTexture(queue: NriQueue, width: int, height: int, layerNum: int, format: NriFormat, sampleNum: int): NriTexture | null {
+        const result = Nri_CreateLayeredMultisampledDepthTexture(this.handle, queue.handle, width, height, layerNum, format, sampleNum);
+        return result ? new NriTexture(result) : null;
+    }
+
+    // As Nri_CreateMultisampledRenderTarget, an array of layerNum layers (both eyes, rendered with layer-based
+    // multiview), read by shaders through Nri_CreateTextureArrayView (Texture2DMSArray); null on failure.
+    // (Nri_CreateLayeredMultisampledRenderTarget)
+    createLayeredMultisampledRenderTarget(queue: NriQueue, width: int, height: int, layerNum: int, format: NriFormat, sampleNum: int): NriTexture | null {
+        const result = Nri_CreateLayeredMultisampledRenderTarget(this.handle, queue.handle, width, height, layerNum, format, sampleNum);
         return result ? new NriTexture(result) : null;
     }
 

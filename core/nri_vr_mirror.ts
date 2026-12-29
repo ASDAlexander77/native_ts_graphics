@@ -1,17 +1,17 @@
-// The window of the Golden Line in VR (-vr on the desktop): the headset's left eye, filling the window and cropped
+// The window of an NRI example in VR (-vr on the desktop): the headset's left eye, filling the window and cropped
 // to its shape. draw tone-maps the eye again into a texture of the window's size, in the headset's command buffer;
 // present copies that texture into the window in a command buffer of its own, after the headset's frame has ended.
 // So the headset's work waits for nothing of the window's, whose swap chain has no v-sync; and whatever fails here
-// costs the mirror, not the ride. Where the window can only be presented at the monitor's pace there is no mirror.
+// costs the mirror, not the ride. (golden_line_nri_vr and erg use it.) Where the window can only be presented at the monitor's pace there is no mirror.
 //
-// Imported with `import { Mirror } from "./golden_line_nri_vr_mirror";` (from examples/golden_line_nri_vr/).
+// Imported with `import { Mirror } from "../../core/nri_vr_mirror";` (from examples/<name>/).
 
-/// <reference path="../../core/nri/nri_interop.d.ts" />
-import { NriSwapChain } from "../../core/nri_swap_chain";
+/// <reference path="./nri/nri_interop.d.ts" />
+import { NriSwapChain } from "./nri_swap_chain";
 import {
     NriBuffer, NriCommandAllocator, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline,
     NriPipelineDesc, NriPipelineLayout, NriQueue, NriSample, NriTexture,
-} from "../../core/nri";
+} from "./nri";
 
 // after the window gave no image: how many frames until its swap chain is made again
 const RETRY_FRAMES = 30;
@@ -41,9 +41,10 @@ export class Mirror {
     private readback: NriBuffer | null = null;
     private rowPitch: int = 0;
 
-    // The window's swap chain and the pipeline that draws an eye in its format: shaders
-    // (shaders/golden_line/<folder>/golden_line_), the tone mapping's layout, the frames in flight.
-    init(sample: NriSample, device: NriDevice, queue: NriQueue, shaders: string, layout: NriPipelineLayout, queuedFrameNum: int): boolean {
+    // The window's swap chain and the pipeline that draws an eye in its format: its shaders
+    // (each blob's path and its entry), the tone mapping's layout, the frames in flight.
+    init(sample: NriSample, device: NriDevice, queue: NriQueue, vertexShader: string, vertexEntry: string, pixelShader: string,
+        pixelEntry: string, layout: NriPipelineLayout, queuedFrameNum: int): boolean {
         this.sample = new NriSample(sample.handle);
         this.device = new NriDevice(device.handle);
         this.queue = new NriQueue(queue.handle);
@@ -55,8 +56,8 @@ export class Mirror {
         this.sample.setSwapChainVsync(0);
         this.swapChain.init(this.sample, this.device, this.queue, true);
         const desc = NriPipelineDesc.create();
-        let loaded = desc.addShader(NriShaderStage.Vertex, `${shaders}tonemap_scaled_vs.bin`, "tonemap_scaled_vs") != 0;
-        loaded = loaded && desc.addShader(NriShaderStage.Pixel, `${shaders}tonemap_scaled_ps.bin`, "tonemap_scaled_ps") != 0;
+        let loaded = desc.addShader(NriShaderStage.Vertex, vertexShader, vertexEntry) != 0;
+        loaded = loaded && desc.addShader(NriShaderStage.Pixel, pixelShader, pixelEntry) != 0;
         desc.setColor(this.swapChain.viewFormat(), NriColorWrite.RGBA);
         desc.setCullMode(NriCullMode.None);
         this.pipeline = loaded ? this.device.createPipelineFromDesc(layout, desc) : null;
