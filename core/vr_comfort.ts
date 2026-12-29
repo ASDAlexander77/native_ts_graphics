@@ -1,7 +1,7 @@
-// The Golden Line in VR: what the controllers do to the view, without OpenXR or the GPU: the snap turn,
+// VR: what the controllers do to the view, without OpenXR or the GPU: the snap turn,
 // and the fade a change of place happens behind.
 //
-// Imported with `import { PlaceFade, SnapTurn } from "./golden_line_nri_vr_places";` (from examples/golden_line_nri_vr/).
+// Imported with `import { PlaceFade, SnapTurn } from "../../core/vr_comfort";` (from examples/<name>/).
 
 // A turn, and the stick's travel (0..1) that makes one and that arms the next.
 const TURN = 30.0 * Math.PI / 180.0;

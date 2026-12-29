@@ -27,7 +27,7 @@ import {
     SP_BUILT_SHADOW, SP_TWO_SHADOW, SP_TRACK_SHADOW, SP_MERGED_SHADOW, SP_LINING_SHADOW, SP_IVY_SHADOW, SP_COUNT,
     SW_INSTANCES, SW_WIRES,
 } from "../golden_line/golden_line_structurecore";
-import { addSceneShader } from "./golden_line_nri_vr_multiview";
+import { addSceneShader } from "../../core/nri_multiview";
 
 const STRUCTURE_GLOBALS_STRIDE = 256;
 const WIRE_SIZE = ST_WIRE_CAP * 32;

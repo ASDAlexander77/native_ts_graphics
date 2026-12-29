@@ -17,12 +17,12 @@ import { NriSteam } from "./golden_line_nri_vr_steam";
 import { NriBloom } from "./golden_line_nri_vr_bloom";
 import { NriBirds } from "./golden_line_nri_vr_birds";
 import { NriMotes } from "./golden_line_nri_vr_motes";
-import { Mirror } from "./golden_line_nri_vr_mirror";
+import { Mirror } from "../../core/nri_vr_mirror";
 import { NriHud } from "./golden_line_nri_vr_hud";
-import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "./golden_line_nri_vr_multiview";
+import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "../../core/nri_multiview";
 import { PlaceAnchor, PLACES, PLACE_CAB, PLACE_LINESIDE, PLACE_SEAT, placeOfShot, placeShot } from "./golden_line_nri_vr_anchor";
-import { PlaceFade, SnapTurn } from "./golden_line_nri_vr_places";
-import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatRotate, quatYawOf, quatPitchOf } from "./golden_line_nri_vr_eyes";
+import { PlaceFade, SnapTurn } from "../../core/vr_comfort";
+import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatRotate, quatYawOf, quatPitchOf } from "../../core/vr_eyes";
 import { Sound, SoundFrame, SOUND_NONE, SOUND_OFF } from "../golden_line/golden_line_sound";
 import { HUD_SOUND_NONE, HUD_SOUND_ON, HUD_SOUND_OFF } from "../golden_line/golden_line_hudcore";
 import { TRN_CAMERA_COACH } from "../golden_line/golden_line_traincore";
@@ -891,7 +891,8 @@ namespace GoldenLineNri {
             const layout = this.tonemapLayout;
             let ready = false;
             if (device && layout) {
-                ready = this.windowMirror.init(this.sample, new NriDevice(device.handle), this.queue, this.shaders,
+                ready = this.windowMirror.init(this.sample, new NriDevice(device.handle), this.queue,
+                    `${this.shaders}tonemap_scaled_vs.bin`, "tonemap_scaled_vs", `${this.shaders}tonemap_scaled_ps.bin`, "tonemap_scaled_ps",
                     new NriPipelineLayout(layout.handle), queuedFrameNum);
             }
             this.windowMirrorOn = ready;

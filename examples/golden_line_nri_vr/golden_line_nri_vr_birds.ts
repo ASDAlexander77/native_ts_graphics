@@ -11,7 +11,7 @@ import {
 } from "../../core/nri";
 import { World } from "../golden_line/golden_line_world";
 import { BirdsCore, BD_MAX, BD_FLOATS, BD_CONSTANTS, birdSilhouette } from "../golden_line/golden_line_birdscore";
-import { addSceneShader } from "./golden_line_nri_vr_multiview";
+import { addSceneShader } from "../../core/nri_multiview";
 
 const BIRD_CONSTANTS_STRIDE = 256;
 

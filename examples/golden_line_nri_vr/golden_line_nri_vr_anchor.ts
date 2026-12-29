@@ -9,7 +9,7 @@
 import {
     ShotPose, SH_CAMERA_COACH, SHOT_CAB, SHOT_INTERIOR, SHOT_TRACKSIDE, shCabBasePose, shInteriorBasePose
 } from "../golden_line/golden_line_shots";
-import { quatFromBasis } from "./golden_line_nri_vr_eyes";
+import { quatFromBasis } from "../../core/vr_eyes";
 
 /** The places, in the order the controller's button goes through them. */
 export const PLACE_SEAT: int = 0;

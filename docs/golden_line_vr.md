@@ -133,7 +133,7 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
   stays steady while it rocks. At the lineside the player stands beside the track, eyes 1.65 m up, facing the
   train as it comes.
 - **Changing place.** The view fades to black in a quarter of a second, the place changes, and the view fades back
-  (`PlaceFade`, in `golden_line_nri_vr_places.ts`). If the ride has to go somewhere else for it, the view stays
+  (`PlaceFade`, in `core/vr_comfort.ts`). If the ride has to go somewhere else for it, the view stays
   black until that country has streamed in, 10 seconds at most. Once the train has gone by at the lineside, the player is set down
   ahead of it again in the same way. A press during a change is ignored, and so
   is anything still held down when the focus comes back.
@@ -142,7 +142,7 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
 - **The head.** The headset's views come in its LOCAL space. On the first frame, and
   whenever the place changes, they are recentred: the point between the eyes and the head's heading are mapped
   onto the place's eye. After that the head moves
-  and turns freely from there (`composeView`, `Recentre` in `golden_line_nri_vr_eyes.ts`).
+  and turns freely from there (`composeView`, `Recentre` in `core/vr_eyes.ts`).
 - **The headset's own projection.** Each eye has its own asymmetric frustum (OpenXR's angles), written into
   that eye's Globals (`setEyeView`). The cull, the cascades, the steam's field and the lake's mirror use one
   symmetric frustum holding both eyes, from the head.
@@ -158,7 +158,7 @@ the simplest controllers only a button. SteamVR can bind them otherwise.
   (or UUID) is taken (`NriXr_WantedAdapter`). If the runtime doesn't answer, the adapter is chosen as in the other
   examples; if it then turns out to be the wrong one, the app names both and stops.
 - **The mirror.** On a PC the left eye is tone-mapped once more, into a texture of the window's size, filling it and
-  cropped to its shape (`golden_line_nri_vr_mirror.ts`). Once the headset's frame has ended, a submission of its own
+  cropped to its shape (`core/nri_vr_mirror.ts`). Once the headset's frame has ended, a submission of its own
   copies it into the window, whose swap chain has no v-sync. While the window is minimised there is no mirror and
   the headset's frames go on. On a system whose window can only be presented at the monitor's pace there is no mirror,
   since it would hold the headset to that pace. While you hold the window's title bar or edge with the mouse, Windows keeps the app's

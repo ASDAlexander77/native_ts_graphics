@@ -12,7 +12,7 @@ import {
     NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriTexture, NriTextureLevels,
 } from "../../core/nri";
 import { World, TerrainMesh } from "../golden_line/golden_line_world";
-import { addSceneShader } from "./golden_line_nri_vr_multiview";
+import { addSceneShader } from "../../core/nri_multiview";
 import { TreeChunk } from "../golden_line/golden_line_trees";
 import { PROTO_COUNT } from "../golden_line/golden_line_treegen";
 import { LsFarmSite } from "../golden_line/golden_line_lineside";
