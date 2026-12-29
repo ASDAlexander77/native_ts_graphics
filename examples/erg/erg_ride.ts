@@ -12,6 +12,8 @@ export const RIDE_STEP = 1.0 / 90.0;
 /** The body: this many boxes, this long. */
 export const SEGMENTS: int = 24;
 export const BODY_LENGTH = 90.0;
+export const BODY_WIDTH = 14.0;
+export const BODY_HEIGHT = 8.0;
 /** The deck's centre is this far behind the head's front, along the path. */
 export const DECK_BEHIND = 12.0;
 /** The rider's eyes over the deck's floor, in a window. */
@@ -40,6 +42,9 @@ const CURVATURE_CHANGE = 0.0022;
 // The path is kept as samples this far apart, SAMPLES of them (128 m; a power of 2).
 const SAMPLE = 0.25;
 const SAMPLES: int = 512;
+
+// The steps segmentAt() knows: more than a frame takes (a power of 2).
+const KEPT: int = 8;
 
 // The path ahead of the deck is looked at in points this far apart, from one behind the deck to 120 m ahead.
 const LOOK = 2.0;
@@ -107,6 +112,11 @@ function clamp(x: number, low: number, high: number): number {
     return x < low ? low : x > high ? high : x;
 }
 
+/** How wide the body is at segment `i`: narrower to the head and to the tail. */
+export function segmentWidth(i: int): number {
+    return BODY_WIDTH * Math.min(1.0, Math.min(0.62 + 0.16 * i, 0.2 + 0.07 * (SEGMENTS - i)));
+}
+
 @final
 export class Ride {
     /** The time ridden, a whole number of steps. */
@@ -139,6 +149,8 @@ export class Ride {
     private readonly heights: number[] = [];
     // how far behind the head, along the path, each segment's middle is shown
     private readonly segmentBack: number[] = [];
+    // the head's s after each of the last KEPT steps, step n at n % KEPT
+    private readonly stepped: number[] = [];
 
     /** At rest at (x, z), its body straight behind it. */
     constructor(x: number, z: number, heading: number) {
@@ -161,7 +173,20 @@ export class Ride {
         for (let i = 0; i < SEGMENTS; i++) {
             this.segmentBack.push(0.0);
         }
+        for (let i = 0; i < KEPT; i++) {
+            this.stepped.push(this.s);
+        }
         this.placeBody();
+    }
+
+    /** The steps ridden. */
+    get stepCount(): int {
+        return this.steps;
+    }
+
+    /** How far what is shown is from the last step but one to the last, 0 to 1. */
+    get shownFraction(): number {
+        return this.clock.fraction(RIDE_STEP);
     }
 
     /** The time ridden as it is shown: between the last two steps. */
@@ -221,8 +246,17 @@ export class Ride {
 
     /** Segment `i`, from the head, as shown now. */
     segment(i: int, out: SegmentPose) {
+        this.pose(this.shown() - this.segmentBack[i], out);
+    }
+
+    /** Segment `i` as it was after the step `step`, one of the last KEPT. */
+    segmentAt(i: int, step: int, out: SegmentPose) {
+        this.pose(this.stepped[step & (KEPT - 1)] - this.segmentBack[i], out);
+    }
+
+    private pose(s: number, out: SegmentPose) {
         const point = this.point;
-        this.at(this.shown() - this.segmentBack[i], point);
+        this.at(s, point);
         out.x = point.x;
         out.y = this.back(point);
         out.z = point.z;
@@ -255,6 +289,7 @@ export class Ride {
         this.acceleration = (next - v) / RIDE_STEP;
         this.speed = next;
         this.move(0.5 * (v + next) * RIDE_STEP, curvature);
+        this.stepped[this.steps & (KEPT - 1)] = this.s;
     }
 
     // The tightest curve for the rider at speed `v`.
@@ -432,6 +467,9 @@ export class Ride {
     }
 }
 
+// How long `uturn` steers for half a turn.
+const UTURN_SECONDS = 20.0;
+
 /** The stick moved by a script, for the tests and for measuring; throws on a name it doesn't know. */
 @final
 export class RideScript {
@@ -439,8 +477,9 @@ export class RideScript {
 
     constructor(name: string) {
         this.name = name;
-        if (name != "cruise" && name != "straight" && name != "slalom" && name != "wander" && name != "circle" && name != "stop" && name != "auto") {
-            throw new Error(`There is no ride script ${name}: cruise, straight, slalom, wander, circle, stop or auto`);
+        if (name != "cruise" && name != "straight" && name != "slalom" && name != "wander" && name != "circle" && name != "stop" && name != "auto"
+            && name != "uturn") {
+            throw new Error(`There is no ride script ${name}: cruise, straight, slalom, wander, circle, stop, auto or uturn`);
         }
     }
 
@@ -460,6 +499,9 @@ export class RideScript {
             out.steer = 1.0;
         } else if (this.name == "stop") {
             out.pace = time >= 30.0 && time < 60.0 ? -1.0 : 1.0;
+        } else if (this.name == "uturn") {
+            // (at 0.8, a half circle about 100 m across)
+            out.steer = time >= 25.0 && time < 25.0 + UTURN_SECONDS ? 0.8 : 0.0;
         } else if (this.name == "auto") {
             out.steer = 0.35 * Math.sin(2.0 * Math.PI * time / 40.0);
             out.pace = 0.0;

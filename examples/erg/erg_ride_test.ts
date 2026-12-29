@@ -3,13 +3,16 @@
 //
 //   dunes, surface: the ground's shape, and the smooth surface the creature's back follows over it.
 //   cruise, straight, slalom, wander, auto, circle, stop: scripted rides from eight headings, the rider's comfort limits held.
+//   uturn: out and back beside it. size, tread: the body, and where it presses the sand.
 //   rates: the same ride at 60, 90 and 144 frames a second. hitch: a frame of 3 seconds. pause: held, then on.
 //   vignette: how it follows the ride. rider: who steers. far: a ride 400 km out. script: a script that doesn't exist.
 
 import { Nri } from "../../core/nri";
 import { duneHeight } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
-import { BODY_LENGTH, DeckPose, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose } from "./erg_ride";
+import { BODY_LENGTH, DeckPose, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth } from "./erg_ride";
+import { ErgBoxes } from "./erg_boxes";
+import { Footprint, footprints } from "./erg_tread";
 import { Vignette } from "./erg_vignette";
 import { Rider } from "./erg_rider";
 
@@ -445,6 +448,110 @@ function testRider() {
     check(out.steer == 0.0, "it goes on right after a key");
 }
 
+/** The body is as wide as designed, and so are the boxes it is drawn as. */
+function testSize() {
+    let widest = 0.0;
+    for (let i = 0; i < SEGMENTS; i++) {
+        widest = Math.max(widest, segmentWidth(i));
+    }
+    check(Math.abs(widest - 14.0) < 1e-9, `the body is ${widest} m wide`);
+    check(Math.abs(segmentWidth(0) - 8.68) < 1e-9, `the head is ${segmentWidth(0)} m wide`);
+    const boxes = new ErgBoxes();
+    const ride = new Ride(0.0, 0.0, 0.0);
+    boxes.fill(ride, 0.0, 0.0, 0.0);
+    const d = boxes.data;
+    const width = Math.sqrt(d[0] * d[0] + d[4] * d[4] + d[8] * d[8]);
+    const height = Math.sqrt(d[1] * d[1] + d[5] * d[5] + d[9] * d[9]);
+    check(Math.abs(width - 8.68) < 1e-4 && Math.abs(height - 8.0) < 1e-4, `the head's box is ${width} x ${height} m`);
+}
+
+// `wander` for 60 s at `rate` frames a second (hitch: with a frame of half a second after 20 s): the footprints of every
+// third step, x, z and heading of each, into `out`.
+function tread(rate: number, hitch: boolean, out: number[]) {
+    const script = new RideScript("wander");
+    const input = new RideInput();
+    const ride = new Ride(100.0, 200.0, 1.0);
+    const feet: Footprint[] = [];
+    let done = 0;
+    let furthest = 0.0;
+    let lowest = 1e9;
+    let highest = 0.0;
+    const frames: int = 60.0 * rate;
+    for (let i = 0; i < frames; i++) {
+        script.input(ride.time, input);
+        ride.advance(hitch && i == 20.0 * rate ? 0.5 : i == 0 ? 1.0 / rate + 1e-7 : 1.0 / rate, input);
+        while (done + 3 <= ride.stepCount) {
+            done += 3;
+            footprints(ride, done, feet);
+            check(feet.length == SEGMENTS, `${feet.length} footprints`);
+            const before: int = out.length - 3 * SEGMENTS;
+            for (let k = 0; k < SEGMENTS; k++) {
+                const f = feet[k];
+                if (before >= 0) {
+                    const dx = f.x - out[before + 3 * k];
+                    const dz = f.z - out[before + 3 * k + 1];
+                    furthest = Math.max(furthest, Math.sqrt(dx * dx + dz * dz));
+                }
+                lowest = Math.min(lowest, f.clear);
+                highest = Math.max(highest, f.clear);
+            }
+            for (let k = 0; k < SEGMENTS; k++) {
+                out.push(feet[k].x);
+                out.push(feet[k].z);
+                out.push(feet[k].heading);
+            }
+        }
+    }
+    console.log(`${rate} frames a second: ${done} steps, ${furthest} m apart at most, the back ${lowest} to ${highest} m over the ground`);
+    check(furthest > 0.3 && furthest <= 0.51, `the footprints are ${furthest} m apart`);
+    check(lowest >= 1.0 && highest <= 7.0, `the back is ${lowest} to ${highest} m over the ground`);
+}
+
+/** Where the body presses the sand: the same places whatever the frame rate, and no gaps between them. */
+function testTread() {
+    const first: number[] = [];
+    tread(90.0, false, first);
+    for (const rate of [60.0, 144.0]) {
+        const other: number[] = [];
+        tread(rate, false, other);
+        check(other.length == first.length, `${other.length} numbers at ${rate} frames a second, not ${first.length}`);
+        let off = 0.0;
+        for (let i = 0; i < first.length && i < other.length; i++) {
+            off = Math.max(off, Math.abs(other[i] - first[i]));
+        }
+        console.log(`  ${off} off`);
+        check(off < 0.01, `the footprints at ${rate} frames a second are ${off} off`);
+    }
+    const held: number[] = [];
+    tread(90.0, true, held);
+    // the footprint shown now is the last one's place, or a little further
+    const ride = new Ride(0.0, 0.0, 0.0);
+    const feet: Footprint[] = [];
+    footprints(ride, -1, feet);
+    const f = feet[0];
+    check(Math.abs(f.z - 1.875) < 0.1 && f.halfWidth == 0.5 * segmentWidth(0) && f.halfLength == 1.875, "the head's footprint is elsewhere");
+    check(f.ridge == 1.0 && feet[SEGMENTS - 1].ridge == 0.0, "the ridges are the tail's, not the head's");
+    check(Math.abs(f.clear - (4.0 + new RideSurface().height(f.x, f.z) - duneHeight(f.x, f.z))) < 1e-6, "its height over the ground is wrong");
+}
+
+/** Out, round and back beside the way out. */
+function testUturn() {
+    const script = new RideScript("uturn");
+    const input = new RideInput();
+    const deck = new DeckPose();
+    const watch = new Watch();
+    const ride = new Ride(-20000.0, 10000.0, 0.0);
+    rideOn(ride, script, input, watch, 25.0);
+    rideOn(ride, script, input, watch, 30.0);
+    ride.deck(deck);
+    const heading = Math.abs(deck.heading) / RADIANS;
+    const beside = Math.abs(deck.x + 20000.0);
+    watch.report("uturn");
+    console.log(`  turned by ${heading} degrees, ${beside} m beside the way out`);
+    check(Math.abs(heading - 180.0) <= 3.0, `turned by ${heading} degrees`);
+    check(beside >= 60.0 && beside <= 120.0, `${beside} m beside the way out`);
+}
+
 function main(argc: int, argv: Ref<string>): int {
     const name = argc > 1 ? Nri.getArg(argc, argv, 1) : "";
     if (name == "dunes") {
@@ -461,6 +568,12 @@ function main(argc: int, argv: Ref<string>): int {
         testVignette();
     } else if (name == "rider") {
         testRider();
+    } else if (name == "size") {
+        testSize();
+    } else if (name == "tread") {
+        testTread();
+    } else if (name == "uturn") {
+        testUturn();
     } else if (name == "script") {
         testUnknownScript();
     } else if (name == "far") {
