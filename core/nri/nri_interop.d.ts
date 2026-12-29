@@ -688,6 +688,9 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 @nodrops declare function Nri_XrInputActive(): int;
 // A frame waited for, begun and its views located: 1 render it; 0 don't (end it with 0); -1 none begun.
 @nodrops declare function Nri_XrBeginFrame(): int;
+// The time from the last frame's display to this one's, seconds (0 for the first): what to move the world on by, rather
+// than the time the frames took to render.
+@nodrops declare function Nri_XrFrameSeconds(): number;
 // The frame's views into dst[0..21]: per eye (left, right) position (3), orientation (x y z w), angles left,
 // right, up, down (radians).
 @nodrops declare function Nri_XrViews(dst: Ref<f32>): void;

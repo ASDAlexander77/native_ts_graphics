@@ -164,6 +164,11 @@ export class Ride {
         this.placeBody();
     }
 
+    /** The time ridden as it is shown: between the last two steps. */
+    get shownTime(): number {
+        return this.time - RIDE_STEP * (1.0 - this.clock.fraction(RIDE_STEP));
+    }
+
     /** `frameTime` seconds more, with the stick at `input`. */
     advance(frameTime: number, input: RideInput) {
         const steps = this.clock.advance(frameTime, RIDE_STEP, MAX_STEPS);

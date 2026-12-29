@@ -1933,7 +1933,7 @@ endif()
 # without a window or graphics:
 if (NOT ANDROID)
     add_tslang_nri_example(erg_ride_test SOURCE examples/erg/erg_ride_test.ts)
-    foreach(case dunes surface cruise straight slalom wander auto circle stop rates hitch pause far script vignette)
+    foreach(case dunes surface cruise straight slalom wander auto circle stop rates hitch pause far script vignette rider)
         add_test(NAME erg_ride_test.${case} COMMAND erg_ride_test ${case})
         set_tests_properties(erg_ride_test.${case} PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 120)
     endforeach()
@@ -1977,6 +1977,48 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID AND Python3_FOUND)
     add_erg_eye_test(vrsim_eyes --ipd 0.063 --max-bad 0.01 ${erg_view})
     add_erg_eye_test(vrsim_fov --ipd 0 --size 1080 720 --fov -45 26.565051177 45 -45 -26.565051177 45 45 -45 --tolerance 2
         --max-bad 0.001 --eye -14 9 6 --target 20 9 -8)
+endif()
+# -vr on the scripted stub runtime (core/nri/openxr_stub.cpp, headless), and with none
+if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
+    set(NTG_XR_STUB_JSON "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/openxr_stub.json")
+    # <name> <the stub's script> <what it must print> <the arguments>
+    function(add_erg_vr_test name script expect)
+        string(REPLACE ";" "\\;" script "${script}")
+        add_test(NAME erg.${name}.vk COMMAND $<TARGET_FILE:erg> -vk -vr ${ARGN} WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.${name}.vk PROPERTIES LABELS vk TIMEOUT 120
+            ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=${script}"
+            PASS_REGULAR_EXPRESSION "${expect}"
+            FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse;Test FAILED;Validation Error")
+    endfunction()
+    add_erg_vr_test(vr_stub "ready_ms=1500" "Test PASSED" -test)
+    add_erg_vr_test(vr_msaa1 "ready_ms=500" "the mirror matches.*Test PASSED" -test -msaa 1 -windowSize 512 512)
+    add_erg_vr_test(vr_mirror "ready_ms=500" "the mirror matches.*Test PASSED" -test -windowSize 512 512)
+    add_erg_vr_test(vr_nomirror "ready_ms=500" "Mirror: 0 frames presented.*Test PASSED" -test -nomirror)
+    add_erg_vr_test(vr_scale "ready_ms=500" "images of 256 x 256 an eye.*Test PASSED" -test -scale 0.5)
+    add_erg_vr_test(vr_exit "ready_ms=200;exit_frame=30" "OpenXR: the runtime asked the app to exit" -hiddenWindow 100000)
+    add_test(NAME erg.vr_no_runtime.vk COMMAND $<TARGET_FILE:erg> -vk -vr -test WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    set_tests_properties(erg.vr_no_runtime.vk PROPERTIES LABELS vk TIMEOUT 120
+        ENVIRONMENT "XR_RUNTIME_JSON=${CMAKE_BINARY_DIR}/no_such_openxr_runtime.json" PASS_REGULAR_EXPRESSION "OpenXR: no runtime")
+    if (Python3_FOUND)
+        # The ride as the headset shows it (tools/erg_pose_check.py): <name> <the stub's script> <the checker's arguments>
+        # <frames> <the example's>
+        function(add_erg_pose_test name script expect frames)
+            string(REPLACE ";" "\\;" script "${script}")
+            add_test(NAME erg.${name}.vk
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_pose_check.py" $<TARGET_FILE:erg> ${expect}
+                    -- -vk -vr -poseDump -hiddenWindow ${frames} ${ARGN}
+                WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+            set_tests_properties(erg.${name}.vk PROPERTIES SKIP_RETURN_CODE 77 LABELS vk TIMEOUT 180
+                ENVIRONMENT "XR_RUNTIME_JSON=${NTG_XR_STUB_JSON};NTG_XR_STUB=${script}")
+        endfunction()
+        add_erg_pose_test(vr_stub_ride "ready_ms=200" "" 1300 -script wander)
+        add_erg_pose_test(vr_stub_steer "ready_ms=200;pace=60;steer=450,-650" "--steered;--faster=8.5" 1000)
+        add_erg_pose_test(vr_stub_turn "ready_ms=200;turn=60,120,-180" "--turns=-30,-30,30" 500)
+        # (a push while the ride is held turns nothing, then or after)
+        add_erg_pose_test(vr_stub_unfocus "ready_ms=200;unfocus_frame=400;refocus_frame=500;turn=450" "--paused;400;500" 900 -script circle)
+        add_erg_pose_test(vr_stub_no_input "ready_ms=200;no_input=1" "--auto" 1000)
+        add_erg_pose_test(vr_stub_recentre "ready_ms=200;recentre_frame=60" "" 500)
+    endif()
 endif()
 
 # golden_line_nri_vr: a copy of golden_line_nri, to become the ride on a standalone Meta Quest (OpenXR).

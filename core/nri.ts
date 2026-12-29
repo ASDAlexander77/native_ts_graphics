@@ -164,6 +164,13 @@ export class Nri {
         return Nri_XrExitRequested();
     }
 
+    // The time from the last frame's display to this one's, seconds (0 for the first): what to move the world on by, rather
+    // than the time the frames took to render.
+    // (Nri_XrFrameSeconds)
+    static xrFrameSeconds(): number {
+        return Nri_XrFrameSeconds();
+    }
+
     // What went wrong last: "OpenXR: ..." (e.g. "OpenXR: no runtime (XR_ERROR_RUNTIME_UNAVAILABLE)").
     // (Nri_XrGetError)
     static xrGetError(): string {

@@ -13,11 +13,14 @@ import {
     Nri, NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineDesc,
     NriPipelineLayout, NriPipelineLayoutDesc, NriQueue, NriSample, NriTexture
 } from "../../core/nri";
+import { Mirror } from "../../core/nri_vr_mirror";
+import { SnapTurn } from "../../core/vr_comfort";
 import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "../../core/nri_multiview";
-import { EyeView, quatFromBasis, quatMul, quatPitchOf, quatRotate, quatYawOf } from "../../core/vr_eyes";
+import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatPitchOf, quatRotate, quatYawOf } from "../../core/vr_eyes";
 import { BOX_FLOATS, ErgBoxes, MAX_BOXES } from "./erg_boxes";
 import { GroundTiles, RINGS, RING_REACH } from "./erg_ground";
 import { DeckPose, EYE_ABOVE_DECK, RIDE_STEP, Ride, RideInput, RideScript } from "./erg_ride";
+import { Rider } from "./erg_rider";
 import { Vignette } from "./erg_vignette";
 
 namespace Erg {
@@ -59,6 +62,15 @@ namespace Erg {
     const LOOK_TURN = 0.0025;
     const LOOK_TIP = 1.4;
 
+    // -vr: a turn of the loop with no session running sleeps XR_IDLE_SLEEP_MS; a -test's turns (it closes itself after its
+    // frames), and how many of them without a session it waits
+    const XR_SESSION_FOCUSED = 5;
+    const XR_IDLE_SLEEP_MS = 10;
+    const XR_TEST_TURNS = 100000;
+    const XR_IDLE_LIMIT = 3000;
+    // the longest a frame moves the ride on, seconds
+    const LONGEST_FRAME = 0.1;
+
     const PROFILE_GROUND: int = 0;
     const PROFILE_SCENE: int = 1;
     const PROFILE_OUTPUT: int = 2;
@@ -71,6 +83,8 @@ namespace Erg {
         return degrees * Math.PI / 180.0;
     }
 
+    // -vr: ridden in the headset (OpenXR, Vulkan), the window showing the left eye unless -nomirror; -scale <f>: the size
+    // of an eye's image, by the headset's own.
     // -vrSim: both eyes in one pass (Vulkan), side by side in the window; -ipd <m>: their distance; -vrSimFov L R U D
     // L R U D: each eye's angles, degrees, left and down negative. -vignette <0..1>: how much of the vignette there is
     // (1 with -vrSim, else 0); -vignetteHold <0..1>: held there (a test).
@@ -93,6 +107,9 @@ namespace Erg {
         eye: number[] = [0.0, 0.0, 0.0];
         target: number[] = [0.0, 0.0, -1.0];
         fov = 60.0;
+        vr = false;
+        mirror = true;
+        scale = 1.0;
         vrSim = false;
         ipd = 0.063;
         vrSimFov: number[] = [];
@@ -101,7 +118,7 @@ namespace Erg {
 
         /** The images a frame has. */
         get eyes(): int {
-            return this.vrSim ? VR_EYES : 1;
+            return this.vr || this.vrSim ? VR_EYES : 1;
         }
 
         parse(sample: NriSample, argc: int, argv: Ref<string>) {
@@ -113,6 +130,9 @@ namespace Erg {
             sample.addExampleOptionWithValues("-eye", 3);
             sample.addExampleOptionWithValues("-target", 3);
             sample.addExampleOptionWithValues("-fov", 1);
+            sample.addExampleOption("-vr");
+            sample.addExampleOption("-nomirror");
+            sample.addExampleOptionWithValues("-scale", 1);
             sample.addExampleOption("-vrSim");
             sample.addExampleOptionWithValues("-ipd", 1);
             sample.addExampleOptionWithValues("-vrSimFov", 8);
@@ -138,6 +158,13 @@ namespace Erg {
                     i++;
                 } else if (arg == "-fov" && i + 1 < argc) {
                     this.fov = parseFloat(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                } else if (arg == "-vr") {
+                    this.vr = true;
+                } else if (arg == "-nomirror") {
+                    this.mirror = false;
+                } else if (arg == "-scale" && i + 1 < argc) {
+                    this.scale = Math.max(0.1, parseFloat(Nri.getArg(argc, argv, i + 1)));
                     i++;
                 } else if (arg == "-vrSim") {
                     this.vrSim = true;
@@ -170,11 +197,13 @@ namespace Erg {
                     i += 3;
                 }
             }
+            // (in the headset the ride's time is the headset's, whoever watches; but a -test's image is always the same)
+            this.stepped = this.stepped && (!this.vr || this.test);
             if (this.test && this.script == "") {
                 this.script = "cruise";
             }
             if (this.vignette < 0.0) {
-                this.vignette = this.vrSim ? 1.0 : 0.0;
+                this.vignette = this.eyes > 1 ? 1.0 : 0.0;
             }
         }
     }
@@ -325,6 +354,26 @@ namespace Erg {
         private sceneHeight: int = 0;
         private viewFormat: NriFormat = NriFormat.Unknown;
 
+        // -vr: the headset's images (an attachment an eye each), their size, and what the session is up to
+        private xrWidth: int = 0;
+        private xrHeight: int = 0;
+        private readonly xrAttachments: NriDescriptor[] = [];
+        private readonly xrViews: f32[] = [];
+        private readonly xrReadback: NriBuffer[] = [];
+        private xrIdle: int = 0;
+        private xrExitLogged: boolean = false;
+        // the frames rendered for it, and the time since the last one, not ridden yet
+        private rendered: int = 0;
+        private pendingSeconds: number = 0.0;
+        // the ride held: the player isn't there (the system's menu, the headset off)
+        private held: boolean = false;
+        private readonly rider: Rider = new Rider();
+        private readonly recentre: Recentre = new Recentre();
+        private readonly snapTurn: SnapTurn = new SnapTurn();
+        private turnBy: number = 0.0;
+        private readonly mirror: Mirror = new Mirror();
+        private mirrored: boolean = false;
+
         // -test: the last frame read back
         private readbackBuffer: NriBuffer | null = null;
         private rowPitch: int = 0;
@@ -341,6 +390,9 @@ namespace Erg {
             for (let i = 0; i < CONSTANT_FLOATS; i++) {
                 this.constants.push(0.0);
             }
+            for (let i = 0; i < 22; i++) {
+                this.xrViews.push(0.0);
+            }
         }
 
         run(argc: int, argv: Ref<string>): int {
@@ -354,8 +406,13 @@ namespace Erg {
             this.sample.setLatencySleepCallback(latencySleep);
             this.sample.setRenderFrameCallback(renderFrame);
 
-            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, TEST_FRAMES);
             const test = this.args.test;
+            const vr = this.args.vr;
+            // (-vr: the loop goes on while the window isn't active, for the session's frames)
+            if (vr) {
+                this.sample.setAlwaysActive(1);
+            }
+            let result = new NriSample(this.sample.handle).run(argc, argv, WINDOW_TITLE, vr ? XR_TEST_TURNS : TEST_FRAMES);
             if (this.unsupportedReason != "") {
                 console.log(test ? `Test SKIPPED: ${this.unsupportedReason}` : this.unsupportedReason);
                 this.destroy();
@@ -363,6 +420,9 @@ namespace Erg {
             }
             if (result == 0 && (test || this.args.profile)) {
                 console.log(`Ground: the longest update after the first took ${this.ground.longest} ms, ${this.ground.late} tiles were late`);
+            }
+            if (result == 0 && vr) {
+                console.log(`Mirror: ${this.mirror.presented} frames presented`);
             }
             if (result == 0 && test) {
                 const failure = this.check();
@@ -377,7 +437,10 @@ namespace Erg {
             if (this.ground.late > 0) {
                 return `${this.ground.late} tiles of the ground were late`;
             }
-            const pixels = this.readBack();
+            if (this.args.vr && this.rendered == 0) {
+                return "no frame was rendered (the session never ran)";
+            }
+            const pixels = this.args.vr ? this.readBackEyes() : this.readBack();
             for (let k = 0; k < this.eyes; k++) {
                 const x0 = k * this.sceneWidth;
                 const failure = this.args.vignetteHold == 1.0
@@ -387,15 +450,59 @@ namespace Erg {
                     return this.eyes > 1 ? `eye ${k}: ${failure}` : failure;
                 }
             }
-            return "";
+            return this.mirrored ? this.mirror.check(pixels, this.xrWidth, this.xrHeight, false) : "";
         }
 
-        // The width of the image read back: the window's, the eyes side by side.
+        // The size of what the eyes are drawn into, side by side: the window, or the headset's two images.
         outputWidth(): int {
-            return this.swapChain.width();
+            return this.args.vr ? VR_EYES * this.xrWidth : this.swapChain.width();
+        }
+
+        outputHeight(): int {
+            return this.args.vr ? this.xrHeight : this.swapChain.height();
+        }
+
+        // -vr: the session on the device, and its images at -scale of the size it recommends, each eye's layer an
+        // attachment.
+        createXr(device: NriDevice): boolean {
+            if (device.xrCreateSession(this.queue) == 0) {
+                this.unsupportedReason = Nri.xrGetError();
+                return false;
+            }
+            // (no larger than the runtime takes, the shape kept)
+            const width = Nri.xrRecommendedWidth();
+            const height = Nri.xrRecommendedHeight();
+            const scale = Math.min(this.args.scale, Math.min(1.0 * Nri.xrMaxWidth() / width, 1.0 * Nri.xrMaxHeight() / height));
+            this.xrWidth = Math.max(16, Math.round(width * scale));
+            this.xrHeight = Math.max(16, Math.round(height * scale));
+            const images = Nri.xrCreateSwapchain(this.xrWidth, this.xrHeight);
+            if (images == 0) {
+                this.unsupportedReason = Nri.xrGetError();
+                return false;
+            }
+            this.viewFormat = Nri.xrSwapchainFormat();
+            for (let i = 0; i < images; i++) {
+                const texture = NriTexture.xrSwapchain(i);
+                for (let k = 0; k < VR_EYES; k++) {
+                    this.xrAttachments.push(texture.createColorAttachmentLayerView(this.viewFormat, k));
+                }
+            }
+            console.log(`OpenXR: ${images} images of ${this.xrWidth} x ${this.xrHeight} an eye`);
+            return true;
         }
 
         initialize(graphicsAPI: NriGraphicsAPI): int {
+            if (this.args.vr) {
+                // (OpenXR's instance before the device, which gets the Vulkan extensions it asks for)
+                if (graphicsAPI != NriGraphicsAPI.VK) {
+                    this.unsupportedReason = "OpenXR: -vr renders with Vulkan only";
+                    return 0;
+                }
+                if (Nri.xrCreateInstance("erg") != 0) {
+                    this.unsupportedReason = Nri.xrGetError();
+                    return 0;
+                }
+            }
             const device = this.sample.createDevice(graphicsAPI);
             if (!device) {
                 console.log("Cannot initialize a graphics device with the requested parameters");
@@ -422,19 +529,39 @@ namespace Erg {
             this.samples = samples;
 
             const queuedFrameNum = this.sample.getQueuedFrameNum();
-            this.swapChain.init(this.sample, device, this.queue, true);
-            this.viewFormat = this.swapChain.viewFormat();
+            if (this.args.vr) {
+                // (the window is the mirror's)
+                if (!this.createXr(device)) {
+                    return 0;
+                }
+            } else {
+                this.swapChain.init(this.sample, device, this.queue, true);
+                this.viewFormat = this.swapChain.viewFormat();
+            }
             this.frames.init(device, this.queue, queuedFrameNum);
             if (this.args.test) {
                 const alignment = device.getUploadBufferTextureRowAlignment();
-                this.rowPitch = Math.floor((this.swapChain.width() * 4 + alignment - 1) / alignment) * alignment;
-                this.readbackBuffer = device.createReadbackBuffer(this.rowPitch * this.swapChain.height());
+                const width = this.args.vr ? this.xrWidth : this.swapChain.width();
+                this.rowPitch = Math.floor((width * 4 + alignment - 1) / alignment) * alignment;
+                if (this.args.vr) {
+                    for (let k = 0; k < VR_EYES; k++) {
+                        this.xrReadback.push(device.createReadbackBuffer(this.rowPitch * this.xrHeight));
+                    }
+                } else {
+                    this.readbackBuffer = device.createReadbackBuffer(this.rowPitch * this.swapChain.height());
+                }
             }
             const folder = graphicsAPI == NriGraphicsAPI.D3D12 ? "dxil" : "spirv";
-            if (!this.createPipelines(device, `shaders/erg/${folder}/`) || !this.createQueuedFrames(device, queuedFrameNum)
+            if (!this.createPipelines(device, folder) || !this.createQueuedFrames(device, queuedFrameNum)
                 || !this.createTargets(device)) {
                 console.log("Cannot create the resources (are the erg shaders built?)");
                 return 0;
+            }
+            const outputLayout = this.outputLayout;
+            if (this.args.vr && this.args.mirror && outputLayout) {
+                this.mirrored = this.mirror.init(this.sample, new NriDevice(device.handle), this.queue, this.outputShader(folder, "output_vs"),
+                    "output_vs", this.outputShader(folder, this.outputEntry()), this.outputEntry(), new NriPipelineLayout(outputLayout.handle),
+                    queuedFrameNum);
             }
             this.profiling = this.args.profile;
             if (this.profiling && !this.profiler.init(device, PROFILE_NAMES, 8, 2, 60)) {
@@ -442,6 +569,15 @@ namespace Erg {
                 this.profiling = false;
             }
             return 1;
+        }
+
+        // The output's pixel shader, for the scene's samples, and where its shaders are.
+        outputEntry(): string {
+            return this.samples > 1 ? "output_samples_ps" : "output_ps";
+        }
+
+        outputShader(folder: string, entry: string): string {
+            return `shaders/erg/${folder}/erg_output_${entry}.bin`;
         }
 
         createPipelines(device: NriDevice, folder: string): boolean {
@@ -469,9 +605,9 @@ namespace Erg {
             this.skyPipeline = this.createScenePipeline(device, sceneLayout, folder, "sky", NriCompareOp.GreaterEqual, 0);
 
             const desc = NriPipelineDesc.create();
-            const permutation = `ERG_MSAA=${this.samples > 1 ? 1 : 0}`;
-            let loaded = desc.addShaderPermutation(NriShaderStage.Vertex, `${folder}erg_output_output_vs.bin`, "output_vs", permutation) != 0;
-            loaded = desc.addShaderPermutation(NriShaderStage.Pixel, `${folder}erg_output_output_ps.bin`, "output_ps", permutation) != 0 && loaded;
+            const entry = this.outputEntry();
+            let loaded = desc.addShader(NriShaderStage.Vertex, this.outputShader(folder, "output_vs"), "output_vs") != 0;
+            loaded = desc.addShader(NriShaderStage.Pixel, this.outputShader(folder, entry), entry) != 0 && loaded;
             desc.setColor(this.viewFormat, NriColorWrite.RGBA);
             this.outputPipeline = loaded ? device.createPipelineFromDesc(outputLayout, desc) : null;
             desc.destroy();
@@ -483,8 +619,8 @@ namespace Erg {
             : NriPipeline | null {
             const desc = NriPipelineDesc.create();
             const multiview = this.eyes > 1;
-            let loaded = addSceneShader(desc, NriShaderStage.Vertex, `${folder}erg_`, `${name}_vs`, "", multiview, "ERG_MULTIVIEW");
-            loaded = addSceneShader(desc, NriShaderStage.Pixel, `${folder}erg_`, `${name}_ps`, "", multiview, "ERG_MULTIVIEW") && loaded;
+            let loaded = addSceneShader(desc, NriShaderStage.Vertex, `shaders/erg/${folder}/erg_`, `${name}_vs`, "", multiview, "ERG_MULTIVIEW");
+            loaded = addSceneShader(desc, NriShaderStage.Pixel, `shaders/erg/${folder}/erg_`, `${name}_ps`, "", multiview, "ERG_MULTIVIEW") && loaded;
             desc.setColor(HDR_FORMAT, NriColorWrite.RGBA);
             desc.setDepth(DEPTH_FORMAT, compare, write, 0);
             desc.setDepthClip(1);
@@ -559,8 +695,8 @@ namespace Erg {
 
         createTargets(device: NriDevice): boolean {
             // (-vrSim: each eye half the window)
-            const width: int = Math.max(1, Math.floor(this.swapChain.width() / this.eyes));
-            const height = this.swapChain.height();
+            const width: int = Math.max(1, Math.floor(this.outputWidth() / this.eyes));
+            const height = this.outputHeight();
             const layers = this.eyes;
             this.sceneWidth = width;
             this.sceneHeight = height;
@@ -612,6 +748,11 @@ namespace Erg {
             if (!device) {
                 return;
             }
+            if (this.args.vr) {
+                this.renderXrFrame(frameIndex);
+                this.frames.signal(frameIndex);
+                return;
+            }
             if (this.swapChain.resized()) {
                 device.waitIdle();
                 this.swapChain.recreate();
@@ -629,14 +770,140 @@ namespace Erg {
             this.frames.signal(frameIndex);
         }
 
-        // The player's keys, and the view dragged about.
-        pollInput() {
+        // -vr: the session's events (the ride held while the player isn't there), then a frame if the runtime wants one.
+        renderXrFrame(frameIndex: int) {
+            const focused = Nri.xrPollEvents() == XR_SESSION_FOCUSED;
+            if (focused == this.held) {
+                this.held = !focused;
+                this.pendingSeconds = 0.0;
+                if (this.held) {
+                    this.ride.pause();
+                }
+            }
+            if (Nri.xrExitRequested() != 0) {
+                if (!this.xrExitLogged) {
+                    this.xrExitLogged = true;
+                    console.log("OpenXR: the runtime asked the app to exit");
+                }
+                this.sample.requestClose();
+                return;
+            }
+            // (the head put back over the deck's middle on the next views)
+            if (Nri.xrRecentreRequested() != 0) {
+                this.recentre.done = false;
+            }
+            const begun = Nri.xrBeginFrame();
+            if (begun < 0) {
+                Nri.sleep(XR_IDLE_SLEEP_MS);
+                this.xrIdle++;
+                if (this.args.test && this.xrIdle >= XR_IDLE_LIMIT) {
+                    this.sample.requestClose();
+                }
+                return;
+            }
+            this.xrIdle = 0;
+            this.pendingSeconds += Nri.xrFrameSeconds();
+            Nri.xrSyncInput();
+            const turn = this.snapTurn.step(Nri.xrTurnAxis());
+            this.turnBy += this.held ? 0.0 : turn;
+            const index = begun == 1 ? Nri.xrAcquireImage() : -1;
+            if (index >= 0) {
+                Nri.xrViews(Ref(this.xrViews[0]));
+                const seconds = Math.max(0.0, Math.min(LONGEST_FRAME, this.pendingSeconds));
+                this.pendingSeconds = 0.0;
+                this.advanceRide(this.held ? 0.0 : this.args.stepped ? RIDE_STEP : seconds);
+                this.updateXrViews();
+                this.recordXr(frameIndex, index);
+                Nri.xrReleaseImage();
+            }
+            Nri.xrEndFrame(index >= 0 ? 1 : 0);
+            if (index >= 0 && this.mirrored) {
+                this.mirror.present(frameIndex);
+            }
+            // (a -test's frames are the ones rendered: the session may begin late)
+            if (this.args.test && this.rendered >= TEST_FRAMES) {
+                this.sample.requestClose();
+            }
+        }
+
+        // The headset's views, carried from the player's room to the deck: the head, as it was when recentred, 1.6 m over
+        // the floor's middle and looking ahead. The deck's heading alone turns them: the view never tilts with the ride.
+        updateXrViews() {
+            const f: number[] = [];
+            for (let i = 0; i < 22; i++) {
+                f.push(this.xrViews[i]);
+            }
+            const left = EyeView.fromFloats(f, 0);
+            const right = EyeView.fromFloats(f, 11);
+            if (!this.recentre.done) {
+                this.recentre.set(left, right);
+            } else if (this.turnBy != 0.0) {
+                this.recentre.turn(left, right, this.turnBy);
+            }
+            this.turnBy = 0.0;
+            const deck = this.deck;
+            const at: number[] = [deck.x, deck.y + EYE_ABOVE_DECK, deck.z];
+            const turned = quatYawOf(-deck.heading);
+            const a = composeView(at, turned, left, this.recentre);
+            const b = composeView(at, turned, right, this.recentre);
+            this.cameraX = 0.5 * (a.px + b.px);
+            this.cameraY = 0.5 * (a.py + b.py);
+            this.cameraZ = 0.5 * (a.pz + b.pz);
+            this.views = [a, b];
+        }
+
+        // -vr: a frame into the headset's image `index` (which comes and goes as a colour attachment), and the mirror's.
+        recordXr(frameIndex: int, index: int) {
+            if (this.args.poseDump) {
+                this.dumpPose(this.held);
+            }
+            const slot = frameIndex % this.queuedFrames.length;
+            const commandBuffer = this.frames.commandBuffer(frameIndex);
+            commandBuffer.begin();
+            this.profiler.begin(commandBuffer, frameIndex);
+            this.recordScene(commandBuffer, slot);
+            for (let k = 0; k < VR_EYES; k++) {
+                commandBuffer.beginRendering(this.xrAttachments[index * VR_EYES + k]);
+                this.drawOutput(commandBuffer, k, 0, this.xrWidth, this.xrHeight);
+                commandBuffer.endRendering();
+            }
+            const pool = this.pool;
+            const layout = this.outputLayout;
+            if (this.mirrored && pool && layout) {
+                this.mirror.draw(commandBuffer, new NriDescriptorPool(pool.handle), new NriPipelineLayout(layout.handle), this.outputSets[0],
+                    this.xrWidth, this.xrHeight);
+            }
+            this.endScene(commandBuffer);
+            this.profiler.mark(commandBuffer, PROFILE_OUTPUT);
+            this.profiler.end(commandBuffer, frameIndex);
+            if (this.xrReadback.length == VR_EYES) {
+                const texture = NriTexture.xrSwapchain(index);
+                commandBuffer.textureBarrier(texture, NriTextureState.ColorAttachment, NriTextureState.CopySource);
+                for (let k = 0; k < VR_EYES; k++) {
+                    commandBuffer.readbackTextureLayerToBuffer(this.xrReadback[k], this.rowPitch, texture, this.xrWidth, this.xrHeight, k);
+                }
+                commandBuffer.textureBarrier(texture, NriTextureState.CopySource, NriTextureState.ColorAttachment);
+            }
+            commandBuffer.end();
+            this.queue.submitCommandBuffer(commandBuffer);
+            this.rendered++;
+            this.finishFrame(frameIndex);
+        }
+
+        // The player's keys and stick, over `seconds`, and the view dragged about in a window.
+        pollInput(seconds: number) {
             const sample = this.sample;
             if (sample.isKeyToggled(NriKey.Escape) != 0) {
                 sample.requestClose();
             }
-            this.input.steer = (sample.isKeyPressed(NriKey.D) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.A) != 0 ? 1.0 : 0.0);
-            this.input.pace = (sample.isKeyPressed(NriKey.W) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.S) != 0 ? 1.0 : 0.0);
+            const steer = (sample.isKeyPressed(NriKey.D) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.A) != 0 ? 1.0 : 0.0);
+            const pace = (sample.isKeyPressed(NriKey.W) != 0 ? 1.0 : 0.0) - (sample.isKeyPressed(NriKey.S) != 0 ? 1.0 : 0.0);
+            if (this.args.vr) {
+                this.rider.step(Nri.xrInputActive() != 0, Nri.xrSteerAxis(), Nri.xrPaceAxis(), steer, pace, seconds, this.input);
+                return;
+            }
+            this.input.steer = steer;
+            this.input.pace = pace;
             const x = sample.getMouseX();
             const y = sample.getMouseY();
             const down = sample.isButtonPressed(0) != 0;
@@ -649,9 +916,13 @@ namespace Erg {
             this.dragY = y;
         }
 
-        // The ride moved on by the frame's time.
+        // The ride moved on by the frame's time (held: not at all, nor is anybody heard).
         advanceRide(seconds: number) {
-            this.pollInput();
+            this.pollInput(seconds);
+            if (this.held) {
+                this.ride.deck(this.deck);
+                return;
+            }
             const script = this.script;
             if (script) {
                 script.input(this.ride.time, this.input);
@@ -807,12 +1078,12 @@ namespace Erg {
             c[at + 15] = <f32>w;
         }
 
-        // -poseDump: the frame, the ride's time, the deck, the head's place, right, up and forward, the speed, whether the
+        // -poseDump: the frame, the ride's time as shown, the deck, the head's place, right, up and forward, the speed, whether the
         // ride is held, and the legs (tools/erg_pose_check.py).
         dumpPose(paused: boolean) {
             const deck = this.deck;
             const q = this.views[0].orientation();
-            let line = `ERGPOSE ${this.frame} ${this.ride.time} ${deck.x} ${deck.y} ${deck.z} ${deck.heading} `
+            let line = `ERGPOSE ${this.frame} ${this.ride.shownTime} ${deck.x} ${deck.y} ${deck.z} ${deck.heading} `
                 + `${this.cameraX} ${this.cameraY} ${this.cameraZ}`;
             for (const v of [quatRotate(q, [1.0, 0.0, 0.0]), quatRotate(q, [0.0, 1.0, 0.0]), quatRotate(q, [0.0, 0.0, -1.0])]) {
                 line += ` ${v[0]} ${v[1]} ${v[2]}`;
@@ -950,6 +1221,36 @@ namespace Erg {
             }
         }
 
+        // -vr: both eyes' images, side by side.
+        readBackEyes(): int[] {
+            const device = this.device;
+            if (!device) {
+                return [];
+            }
+            device.waitIdle();
+            const w = this.xrWidth;
+            const h = this.xrHeight;
+            const pixels: int[] = [];
+            const layer: int[] = [];
+            for (let i = 0; i < VR_EYES * w * h; i++) {
+                pixels.push(0);
+            }
+            for (let i = 0; i < w * h; i++) {
+                layer.push(0);
+            }
+            for (let k = 0; k < VR_EYES; k++) {
+                if (this.xrReadback[k].readRGBA8(this.rowPitch, w, h, this.viewFormat, Ref(layer[0]), layer.length) == 0) {
+                    return [];
+                }
+                for (let y = 0; y < h; y++) {
+                    for (let x = 0; x < w; x++) {
+                        pixels[(y * VR_EYES + k) * w + x] = layer[y * w + x];
+                    }
+                }
+            }
+            return pixels;
+        }
+
         readBack(): int[] {
             const device = this.device;
             const readback = this.readbackBuffer;
@@ -1003,8 +1304,21 @@ namespace Erg {
                     }
                 }
                 this.swapChain.destroy();
+                this.mirror.destroy();
+                for (const attachment of this.xrAttachments) {
+                    attachment.destroy();
+                }
+                for (const buffer of this.xrReadback) {
+                    buffer.destroy();
+                }
                 this.frames.destroy();
+                // (OpenXR's, with its images, before the device)
+                if (this.args.vr) {
+                    Nri.xrDestroy();
+                }
                 device.destroy();
+            } else if (this.args.vr) {
+                Nri.xrDestroy();
             }
             this.sample.destroy();
         }

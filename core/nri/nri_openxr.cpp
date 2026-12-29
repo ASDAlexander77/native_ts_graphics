@@ -103,6 +103,8 @@ namespace
     // the frame: begun (xrBeginFrame called), its display time, its views
     bool g_FrameBegun = false;
     XrTime g_DisplayTime = 0;
+    // from the frame before's display time to this one's, seconds
+    double g_FrameSeconds = 0.0;
     XrView g_Views[2] = { { XR_TYPE_VIEW }, { XR_TYPE_VIEW } };
     bool g_ViewsValid = false;
 
@@ -921,6 +923,7 @@ extern "C"
         if (XR_FAILED(Proc<PFN_xrBeginFrame>("xrBeginFrame")(g_Session, &begin)))
             return -1;
         g_FrameBegun = true;
+        g_FrameSeconds = g_DisplayTime != 0 ? (state.predictedDisplayTime - g_DisplayTime) * 1e-9 : 0.0;
         g_DisplayTime = state.predictedDisplayTime;
         if (!state.shouldRender)
             return 0;
@@ -935,6 +938,13 @@ extern "C"
         XrResult result = Proc<PFN_xrLocateViews>("xrLocateViews")(g_Session, &locate, &viewState, 2, &count, g_Views);
         g_ViewsValid = XR_SUCCEEDED(result) && count == 2 && ViewsLocated(viewState);
         return g_ViewsValid ? 1 : 0;
+    }
+
+    // The time from the last frame's display to this one's (Nri_XrBeginFrame's), seconds, as the runtime predicts it; 0
+    // for the first: what to move the world on by.
+    NRI_INTEROP_API double Nri_XrFrameSeconds()
+    {
+        return g_FrameSeconds;
     }
 
     // The frame's views into dst[0..21]: per view (left, right) its position (3), its orientation (x y z w)

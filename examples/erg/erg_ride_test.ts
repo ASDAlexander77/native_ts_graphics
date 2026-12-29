@@ -4,13 +4,14 @@
 //   dunes, surface: the ground's shape, and the smooth surface the creature's back follows over it.
 //   cruise, straight, slalom, wander, auto, circle, stop: scripted rides from eight headings, the rider's comfort limits held.
 //   rates: the same ride at 60, 90 and 144 frames a second. hitch: a frame of 3 seconds. pause: held, then on.
-//   vignette: how it follows the ride. far: a ride 400 km out. script: a script that doesn't exist.
+//   vignette: how it follows the ride. rider: who steers. far: a ride 400 km out. script: a script that doesn't exist.
 
 import { Nri } from "../../core/nri";
 import { duneHeight } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
 import { BODY_LENGTH, DeckPose, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose } from "./erg_ride";
 import { Vignette } from "./erg_vignette";
+import { Rider } from "./erg_rider";
 
 const RADIANS = Math.PI / 180.0;
 
@@ -416,6 +417,34 @@ function testVignette() {
     check(full.step(deck, 1.0) == 1.0, "darker than 1");
 }
 
+/** Who steers: the stick or the keys, whichever asks for more; nobody for 5 s: the ride itself, until somebody does. */
+function testRider() {
+    const rider = new Rider();
+    const out = new RideInput();
+    rider.step(true, 0.6, -0.5, -1.0, 0.0, 0.1, out);
+    check(out.steer == -1.0, "the key asks for more than the stick, and isn't heard");
+    check(out.pace < -0.4 && out.pace > -0.5, "the stick's pace isn't heard");
+    rider.step(true, 1.0, 0.09, 0.0, 0.0, 0.1, out);
+    check(out.steer == 1.0 && out.pace == 0.0, "a stick a little off its centre isn't at rest");
+    // a controller held still is somebody
+    for (let i = 0; i < 100; i++) {
+        rider.step(true, 0.0, 0.0, 0.0, 0.0, 0.1, out);
+        check(out.steer == 0.0 && out.pace == 0.0, "it steers by itself with a controller in the hand");
+    }
+    let from = -1;
+    for (let i = 0; i < 100; i++) {
+        rider.step(false, 0.0, 0.0, 0.0, 0.0, 0.1, out);
+        if (out.steer != 0.0 && from < 0) {
+            from = i;
+        }
+    }
+    check(from >= 49 && from <= 52, `left alone, it steers after ${from} tenths of a second`);
+    rider.step(false, 0.0, 0.0, 0.0, 1.0, 0.1, out);
+    check(out.steer == 0.0 && out.pace == 1.0, "a key doesn't end it");
+    rider.step(false, 0.0, 0.0, 0.0, 0.0, 0.1, out);
+    check(out.steer == 0.0, "it goes on right after a key");
+}
+
 function main(argc: int, argv: Ref<string>): int {
     const name = argc > 1 ? Nri.getArg(argc, argv, 1) : "";
     if (name == "dunes") {
@@ -430,6 +459,8 @@ function main(argc: int, argv: Ref<string>): int {
         testPause();
     } else if (name == "vignette") {
         testVignette();
+    } else if (name == "rider") {
+        testRider();
     } else if (name == "script") {
         testUnknownScript();
     } else if (name == "far") {
