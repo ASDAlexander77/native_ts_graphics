@@ -1,7 +1,7 @@
 // erg: the sand the creature moves, as differences from the dunes' height (examples/erg/erg_sand.ts). Two windows of
 // WINDOW x WINDOW texels around its head, wrapped: texel (i, k) of the world, at (i, k) * spacing, is kept at
 // (i, k) & (WINDOW - 1). A step presses the body in and fades what was there (sand_press_cs), then lets steep sand
-// slide (sand_slide_cs).
+// slide (sand_slide_cs). Each frame, sand_show_cs writes what is seen of it to a texture.
 
 static const int WINDOW = 1024;
 static const uint BODIES = 24;
@@ -18,7 +18,8 @@ struct Footprint
 
 cbuffer Constants : register(b0)
 {
-    // the window's first texel; its spacing, metres; 1: the sand fades
+    // the window's first texel; its spacing, metres; 1: the sand fades (sand_show_cs: how far from the one state to
+    // the other it is shown)
     float4 g_window;
     // the first texel of the window the state read is of; 1: there is one; how many footprints
     float4 g_old;
@@ -176,4 +177,42 @@ void sand_slide_cs(uint3 id : SV_DispatchThreadID)
         }
     }
     g_sand[address(g_states.z, texel)] = float2(v.x + SLIDE * gain, v.y);
+}
+
+// --- What is shown ---------------------------------------------------------------------------------------------------
+// Between the last two states, with the body where it is drawn. The state read is the later one, `work` the earlier, and
+// g_old the earlier one's window.
+
+// height, its slopes along x and z, freshness: a layer a window, wrapped as the buffer
+#ifdef SPIRV
+[[vk::image_format("rgba16f")]]
+#endif
+RWTexture2DArray<float4> g_shown : register(u1);
+
+static const int GROUP = 8;
+groupshared float g_heights[(GROUP + 2) * (GROUP + 2)];
+groupshared float g_fresh[(GROUP + 2) * (GROUP + 2)];
+
+[numthreads(8, 8, 1)]
+void sand_show_cs(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID, uint index : SV_GroupIndex)
+{
+    // the group's texels and those around it, shared out among its threads
+    const uint side = GROUP + 2;
+    for (uint n = index; n < side * side; n += GROUP * GROUP)
+    {
+        const int2 at = clamp(int2(group.xy) * GROUP + int2(n % side, n / side) - 1, 0, WINDOW - 1);
+        const int2 texel = int2(g_window.xy) + at;
+        float2 v = g_sand[address(g_states.x, texel)];
+        if (g_old.z > 0.0 && inside(texel, g_old))
+            v = lerp(g_sand[address(g_states.y, texel)], v, g_window.w);
+        v = pressed(v, float2(at) * g_window.z - g_head.xy);
+        g_heights[n] = v.x;
+        g_fresh[n] = v.y;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    const uint c = (local.y + 1) * side + local.x + 1;
+    // (at the window's edge, where the neighbour is the texel itself)
+    const float2 slope = float2(g_heights[c + 1] - g_heights[c - 1], g_heights[c + side] - g_heights[c - side]) / (2.0 * g_window.z);
+    const int2 texel = (int2(g_window.xy) + int2(id.xy)) & (WINDOW - 1);
+    g_shown[uint3(texel, uint(g_head.w))] = float4(g_heights[c], slope, g_fresh[c]);
 }

@@ -4,6 +4,7 @@
 //
 //   press: what one footprint does. slide: a cone of loose sand. fade: a trench in the wind. stand: a body that stays.
 //   reenter: a trail left behind and met again. far: the same sand 400 km out.
+//   show: what is drawn of it: between two steps, the body where it is by then.
 
 import { Nri, NriCommandAllocator, NriCommandBuffer, NriDevice, NriQueue, NriSample } from "../../core/nri";
 import { SEGMENTS } from "./erg_ride";
@@ -91,6 +92,14 @@ namespace ErgSandTest {
             this.sand.readback(this.device, this.commandBuffer);
             this.submit();
             check(this.sand.read(w), `window ${w} can't be read back`);
+        }
+
+        show(x: number, z: number, fraction: number, feet: Footprint[]) {
+            this.commandBuffer.begin();
+            this.sand.begin(0);
+            this.sand.show(this.commandBuffer, x, z, fraction, feet);
+            this.sand.readbackShown(this.device, this.commandBuffer);
+            this.submit();
         }
 
         destroy() {
@@ -301,6 +310,54 @@ namespace ErgSandTest {
         }
     }
 
+    function testShow(bench: Bench) {
+        const sand = bench.sand;
+        // (x = 0 is where the windows wrap: texel 0 is beside texel 1023)
+        const nobody: Footprint[] = [];
+        bench.steps(1, 0.0, 0.0, nobody, true);
+        bench.steps(1, 0.0, 0.0, body(0.0, 0.0, 6, 4.0), true);
+        // half way from no trench to one, the body elsewhere by now
+        for (const fraction of [0.0, 0.5, 1.0]) {
+            bench.show(60.0, 0.0, fraction, body(60.0, 0.0, 1, 4.0));
+            for (let w = 0; w < 2; w++) {
+                check(sand.readShown(w), `what is shown of window ${w} can't be read back`);
+                const h = sand.shownAt(0.0, 10.0, 0);
+                console.log(`Shown ${fraction} of the way, window ${w}: ${h}`);
+                check(Math.abs(h + 2.5 * fraction) < 0.01, `window ${w}: ${h} m at ${fraction}`);
+                check(Math.abs(sand.shownAt(0.0, 10.0, 3) - fraction) < 0.01, `window ${w}: freshness ${sand.shownAt(0.0, 10.0, 3)} at ${fraction}`);
+                check(sand.shownAt(60.0, 2.0, 0) < -2.0, `window ${w}: the body isn't pressed in where it is drawn`);
+            }
+        }
+        // half a metre on: the trench's front is the drawn body's
+        for (const fraction of [0.0, 0.5, 1.0]) {
+            const front = -0.5 * fraction;
+            bench.show(0.0, front, fraction, body(0.0, front, 6, 4.0));
+            for (let w = 0; w < 2; w++) {
+                sand.readShown(w);
+                const spacing = SAND_SPACING[w];
+                let z = 5.0;
+                while (z > -5.0 && sand.shownAt(0.0, z, 0) < -1.0) {
+                    z -= 0.25;
+                }
+                console.log(`Shown ${fraction} of the way, window ${w}: the trench begins at ${z}, the body at ${front}`);
+                check(Math.abs(z - front) <= (w == 0 ? 0.5 : 2.0), `window ${w}: the trench begins at ${z}, the body at ${front}`);
+                let off = 0.0;
+                let steepest = 0.0;
+                for (let k = -30; k <= 30; k++) {
+                    for (let i = -30; i <= 30; i++) {
+                        const x = spacing * i;
+                        const y = spacing * k;
+                        const alongX = (sand.shownAt(x + spacing, y, 0) - sand.shownAt(x - spacing, y, 0)) / (2.0 * spacing);
+                        const alongZ = (sand.shownAt(x, y + spacing, 0) - sand.shownAt(x, y - spacing, 0)) / (2.0 * spacing);
+                        off = Math.max(off, Math.max(Math.abs(alongX - sand.shownAt(x, y, 1)), Math.abs(alongZ - sand.shownAt(x, y, 2))));
+                        steepest = Math.max(steepest, Math.abs(alongX));
+                    }
+                }
+                check(off <= 0.02 && steepest > 0.3, `window ${w}: slopes ${off} off, ${steepest} at most`);
+            }
+        }
+    }
+
     @final
     class App {
         private name: string = "";
@@ -358,6 +415,8 @@ namespace ErgSandTest {
                 testReenter(bench);
             } else if (this.name == "far") {
                 testFar(bench);
+            } else if (this.name == "show") {
+                testShow(bench);
             } else {
                 check(false, `no such test: ${this.name}`);
             }

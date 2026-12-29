@@ -5,8 +5,9 @@
 
 import {
     NriBuffer, NriCommandBuffer, NriDescriptor, NriDescriptorPool, NriDescriptorSet, NriDevice, NriPipeline, NriPipelineLayout,
-    NriPipelineLayoutDesc, NriQueue
+    NriPipelineLayoutDesc, NriQueue, NriTexture
 } from "../../core/nri";
+import { halfToFloat } from "../../core/nri_hdr_test_image";
 import { SEGMENTS } from "./erg_ride";
 import { Footprint } from "./erg_tread";
 
@@ -28,6 +29,9 @@ const TEXELS: int = SAND_WINDOW * SAND_WINDOW;
 const STATE_BYTES: int = TEXELS * 8;
 const GROUPS: int = SAND_WINDOW / 8;
 
+const SHOWN_FORMAT = NriFormat.RGBA16_SFLOAT;
+const SHOWN_PITCH: int = SAND_WINDOW * 8;
+
 const CONSTANTS_SIZE: int = 256;
 const CONSTANT_FLOATS: int = 24;
 const FOOT_FLOATS: int = 12;
@@ -46,6 +50,16 @@ export class ErgSand {
     // a frame's: a set a window and a step
     private readonly sets: NriDescriptorSet[] = [];
     private readonly views: NriDescriptor[] = [];
+    // what is shown, a layer a window; a frame's sets for it, a window each
+    private shown: NriTexture | null = null;
+    private shownStorage: NriDescriptor | null = null;
+    private shownView: NriDescriptor | null = null;
+    private showPipeline: NriPipeline | null = null;
+    private readonly showSets: NriDescriptorSet[] = [];
+    private shownBefore: boolean = false;
+    /** The middle of the windows shown. */
+    centreX: number = 0.0;
+    centreZ: number = 0.0;
 
     // which of a window's states is which: from, to, work (3 a window)
     private readonly states: int[] = [0, 1, 2, 0, 1, 2];
@@ -67,6 +81,8 @@ export class ErgSand {
     private readonly readbacks: NriBuffer[] = [];
     private readonly texels: f32[] = [];
     private readWindow: int = 0;
+    private readonly shownReadbacks: NriBuffer[] = [];
+    private readonly halves: int[] = [];
 
     /** folder: the shaders', dxil or spirv. */
     init(device: NriDevice, queue: NriQueue, folder: string, queuedFrameNum: int): boolean {
@@ -80,30 +96,39 @@ export class ErgSand {
         desc.addRange(0, 0, 1, NriDescriptorType.ConstantBuffer, NriStage.Compute, NriRangeFlags.None);
         desc.addRange(0, 0, 1, NriDescriptorType.StructuredBuffer, NriStage.Compute, NriRangeFlags.None);
         desc.addRange(0, 0, 1, NriDescriptorType.StorageStructuredBuffer, NriStage.Compute, NriRangeFlags.None);
+        desc.addRange(0, 1, 1, NriDescriptorType.StorageTexture, NriStage.Compute, NriRangeFlags.None);
         const layout = device.createPipelineLayoutFromDesc(desc);
         desc.destroy();
         this.layout = layout;
         const steps = queuedFrameNum * SAND_STEPS;
-        const sets = steps * SAND_WINDOWS;
+        // (a frame's steps, then what it shows)
+        const feetNum = steps + queuedFrameNum;
+        const sets = feetNum * SAND_WINDOWS;
         const buffer = device.createUninitializedStorageBuffer(queue, SAND_WINDOWS * STATES * STATE_BYTES, 8, NriBufferState.Storage);
         const constantBuffer = device.createHostBuffer(sets * CONSTANTS_SIZE, NriBufferUsage.ConstantBuffer);
-        const feetBuffer = device.createHostBufferWithStride(steps * FEET_BYTES, NriBufferUsage.StructuredBuffer, FOOT_FLOATS * 4);
-        const pool = device.createDescriptorPoolWithBuffers(sets, 0, sets, 0, 0, sets, sets, 0);
+        const feetBuffer = device.createHostBufferWithStride(feetNum * FEET_BYTES, NriBufferUsage.StructuredBuffer, FOOT_FLOATS * 4);
+        const pool = device.createDescriptorPoolWithBuffers(sets, 0, sets, 0, sets, sets, sets, 0);
+        const shown = device.createStorageTextureArray(queue, SAND_WINDOW, SAND_WINDOW, SAND_WINDOWS, SHOWN_FORMAT);
         this.buffer = buffer;
         this.constantBuffer = constantBuffer;
         this.feetBuffer = feetBuffer;
         this.pool = pool;
-        if (!layout || !buffer || !constantBuffer || !feetBuffer || !pool) {
+        this.shown = shown;
+        if (!layout || !buffer || !constantBuffer || !feetBuffer || !pool || !shown) {
             return false;
         }
         this.pressPipeline = device.createComputePipeline(layout, `shaders/erg/${folder}/erg_sand_sand_press_cs.bin`, "sand_press_cs");
         this.slidePipeline = device.createComputePipeline(layout, `shaders/erg/${folder}/erg_sand_sand_slide_cs.bin`, "sand_slide_cs");
+        this.showPipeline = device.createComputePipeline(layout, `shaders/erg/${folder}/erg_sand_sand_show_cs.bin`, "sand_show_cs");
         const storage = buffer.createStructuredView(1);
         this.storage = storage;
-        if (!this.pressPipeline || !this.slidePipeline || !storage) {
+        const shownStorage = shown.createStorageArrayView(SHOWN_FORMAT);
+        this.shownStorage = shownStorage;
+        this.shownView = shown.createArrayView(SHOWN_FORMAT);
+        if (!this.pressPipeline || !this.slidePipeline || !this.showPipeline || !storage) {
             return false;
         }
-        for (let i = 0; i < steps; i++) {
+        for (let i = 0; i < feetNum; i++) {
             const feet = feetBuffer.createStructuredRangeView(i * FEET_BYTES, FEET_BYTES, 0);
             if (!feet) {
                 return false;
@@ -117,8 +142,13 @@ export class ErgSand {
                 set.updateDescriptor(0, 0, constants);
                 set.updateDescriptor(1, 0, feet);
                 set.updateDescriptor(2, 0, storage);
+                set.updateDescriptor(3, 0, shownStorage);
                 this.views.push(constants);
-                this.sets.push(set);
+                if (i < steps) {
+                    this.sets.push(set);
+                } else {
+                    this.showSets.push(set);
+                }
             }
             this.views.push(feet);
         }
@@ -174,6 +204,70 @@ export class ErgSand {
             this.firstZ[3 * w + from] = z;
             this.valid[3 * w + from] = true;
         }
+    }
+
+    /**
+     * What is seen of the sand written to the texture view() is of: `fraction` of the way from the last step but one to
+     * the last, with the body at `feet`, its head at (headX, headZ). After the frame's steps.
+     */
+    show(commandBuffer: NriCommandBuffer, headX: number, headZ: number, fraction: number, feet: Footprint[]) {
+        const buffer = this.buffer;
+        const shown = this.shown;
+        const pool = this.pool;
+        const layout = this.layout;
+        const pipeline = this.showPipeline;
+        const constantBuffer = this.constantBuffer;
+        const feetBuffer = this.feetBuffer;
+        if (!buffer || !shown || !pool || !layout || !pipeline || !constantBuffer || !feetBuffer) {
+            return;
+        }
+        // (after all the frames' steps)
+        const index = this.sets.length / SAND_WINDOWS + this.slot;
+        this.writeFeet(headX, headZ, feet);
+        feetBuffer.write(index * FEET_BYTES, Ref(this.feet[0]), FEET_BYTES);
+        if (this.shownBefore) {
+            commandBuffer.textureBarrier(shown, NriTextureState.VertexShaderResource, NriTextureState.Storage);
+        }
+        this.shownBefore = true;
+        commandBuffer.setDescriptorPool(pool);
+        commandBuffer.setComputePipelineLayout(layout);
+        commandBuffer.setPipeline(pipeline);
+        for (let w = 0; w < SAND_WINDOWS; w++) {
+            const from = 3 * w + this.states[3 * w];
+            const to = 3 * w + this.states[3 * w + 1];
+            const spacing = SAND_SPACING[w];
+            const c = this.constants;
+            c[0] = <f32>this.firstX[to];
+            c[1] = <f32>this.firstZ[to];
+            c[2] = <f32>spacing;
+            c[3] = <f32>fraction;
+            c[4] = <f32>this.firstX[from];
+            c[5] = <f32>this.firstZ[from];
+            c[6] = <f32>(this.valid[from] ? 1.0 : 0.0);
+            c[7] = <f32>feet.length;
+            c[12] = <f32>to;
+            c[13] = <f32>from;
+            c[16] = <f32>(headX - spacing * this.firstX[to]);
+            c[17] = <f32>(headZ - spacing * this.firstZ[to]);
+            c[18] = 0.0;
+            c[19] = <f32>w;
+            for (let i = 0; i < 4; i++) {
+                c[20 + i] = <f32>this.bounds[i];
+            }
+            constantBuffer.write((index * SAND_WINDOWS + w) * CONSTANTS_SIZE, Ref(c[0]), CONSTANT_FLOATS * 4);
+            commandBuffer.setComputeDescriptorSet(0, this.showSets[this.slot * SAND_WINDOWS + w]);
+            commandBuffer.dispatch(GROUPS, GROUPS, 1);
+        }
+        commandBuffer.textureBarrier(shown, NriTextureState.Storage, NriTextureState.VertexShaderResource);
+        const fine = this.states[1];
+        this.centreX = SAND_SPACING[0] * (this.firstX[fine] + SAND_WINDOW / 2);
+        this.centreZ = SAND_SPACING[0] * (this.firstZ[fine] + SAND_WINDOW / 2);
+    }
+
+    /** What show() wrote, a layer a window: the height, its slopes along x and z, the freshness (0 to 1). */
+    @lends("this")
+    view(): NriDescriptor | null {
+        return this.shownView;
     }
 
     // The first texel of window `w` around a head at `head`, along x or z.
@@ -301,6 +395,41 @@ export class ErgSand {
         return this.readbacks[w].readFloats(Ref(this.texels[0]), 2 * TEXELS) != 0;
     }
 
+    /** Tests: what show() wrote, copied for readShown(). */
+    readbackShown(device: NriDevice, commandBuffer: NriCommandBuffer) {
+        const shown = this.shown;
+        if (!shown) {
+            return;
+        }
+        commandBuffer.textureBarrier(shown, NriTextureState.VertexShaderResource, NriTextureState.CopySource);
+        for (let w = 0; w < SAND_WINDOWS; w++) {
+            if (this.shownReadbacks.length <= w) {
+                const readback = device.createReadbackBuffer(SHOWN_PITCH * SAND_WINDOW);
+                if (!readback) {
+                    throw new Error("No room to read back what is shown");
+                }
+                this.shownReadbacks.push(readback);
+            }
+            commandBuffer.readbackTextureLayerToBuffer(this.shownReadbacks[w], SHOWN_PITCH, shown, SAND_WINDOW, SAND_WINDOW, w);
+        }
+        commandBuffer.textureBarrier(shown, NriTextureState.CopySource, NriTextureState.VertexShaderResource);
+    }
+
+    /** Tests: window `w` as readbackShown() copied it, once the GPU is idle, for shownAt(). */
+    readShown(w: int): boolean {
+        while (this.halves.length < 2 * TEXELS) {
+            this.halves.push(0);
+        }
+        this.readWindow = w;
+        return this.shownReadbacks[w].readInts(Ref(this.halves[0]), 2 * TEXELS) != 0;
+    }
+
+    /** Tests: at the texel nearest to (x, z) in the window read, the height (0), a slope (1, 2) or the freshness (3). */
+    shownAt(x: number, z: number, what: int): number {
+        const at = this.nearest(x, z);
+        return at < 0 ? 0.0 : halfToFloat((this.halves[at + (what >> 1)] >>> (16 * (what & 1))) & 0xFFFF);
+    }
+
     /** Tests: the sand's height over the dunes at the texel nearest to (x, z), in the window read; 0 outside it. */
     heightAt(x: number, z: number): number {
         const at = this.nearest(x, z);
@@ -347,7 +476,19 @@ export class ErgSand {
         if (pool) {
             pool.destroy();
         }
-        for (const pipeline of [this.pressPipeline, this.slidePipeline]) {
+        for (const view of [this.shownStorage, this.shownView]) {
+            if (view) {
+                view.destroy();
+            }
+        }
+        const shown = this.shown;
+        if (shown) {
+            shown.destroy();
+        }
+        for (const buffer of this.shownReadbacks) {
+            buffer.destroy();
+        }
+        for (const pipeline of [this.pressPipeline, this.slidePipeline, this.showPipeline]) {
             if (pipeline) {
                 pipeline.destroy();
             }

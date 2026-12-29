@@ -584,6 +584,10 @@ namespace
             // ShaderResource, so a texture goes between this and other states, never ShaderResource
             return { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE,
                 nri::StageBits::GEOMETRY_SHADER | nri::StageBits::FRAGMENT_SHADER };
+        case 17:
+            // read by vertex and pixel shaders (a height map)
+            return { nri::AccessBits::SHADER_RESOURCE, nri::Layout::SHADER_RESOURCE,
+                nri::StageBits::VERTEX_SHADER | nri::StageBits::FRAGMENT_SHADER };
         default:
             return { nri::AccessBits::NONE, nri::Layout::UNDEFINED, nri::StageBits::NONE };
         }
