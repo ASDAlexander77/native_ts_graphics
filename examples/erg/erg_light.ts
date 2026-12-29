@@ -17,6 +17,9 @@ export const SHADOW_SPACING: number[] = [0.5, 2.0, 8.0];
 const MAP_SIZE: int = 2048;
 const MAP_REACH = 52.0;
 const MAP_DEEP = 80.0;
+// The deck's own map: its texels, and half of its side (the deck, 4 m long, and its rails fit it however they are turned).
+const DECK_SIZE: int = 1024;
+const DECK_REACH = 4.0;
 const MAP_FORMAT = NriFormat.D32_SFLOAT;
 
 const FORMAT = NriFormat.RG16_SFLOAT;
@@ -36,11 +39,12 @@ export class ErgLight {
     private pool: NriDescriptorPool | null = null;
     private readonly sets: NriDescriptorSet[] = [];
     private mapLayout: NriPipelineLayout | null = null;
-    private mapPipeline: NriPipeline | null = null;
+    // the creature's, and the deck's
+    private readonly mapPipelines: NriPipeline[] = [];
     private readonly mapSets: NriDescriptorSet[] = [];
-    private map: NriTexture | null = null;
-    private mapAttachment: NriDescriptor | null = null;
-    private mapShaded: NriDescriptor | null = null;
+    private readonly maps: NriTexture[] = [];
+    private readonly mapAttachments: NriDescriptor[] = [];
+    private readonly mapViews: NriDescriptor[] = [];
     private texture: NriTexture | null = null;
     private storage: NriDescriptor | null = null;
     private shaded: NriDescriptor | null = null;
@@ -68,28 +72,37 @@ export class ErgLight {
         const mapLayout = device.createPipelineLayoutFromDesc(mapDesc);
         mapDesc.destroy();
         this.mapLayout = mapLayout;
-        const map = device.createSampledDepthTexture(queue, MAP_SIZE, MAP_SIZE, MAP_FORMAT);
-        this.map = map;
         this.pool = device.createDescriptorPoolWithBuffers(2 * q, q, 2 * q, q, q, 2 * q, 0, 0);
         const texture = device.createStorageTextureArray(queue, SHADOW_SIZE, SHADOW_SIZE, SHADOW_LAYERS, FORMAT);
         this.texture = texture;
-        if (!layout || !this.pool || !texture || !mapLayout || !map) {
+        if (!layout || !this.pool || !texture || !mapLayout) {
             return false;
         }
         this.pipeline = device.createComputePipeline(layout, `shaders/erg/${folder}/erg_shadow_shadow_cs.bin`, "shadow_cs");
         this.storage = texture.createStorageArrayView(FORMAT);
         this.shaded = texture.createArrayView(FORMAT);
-        this.mapAttachment = map.createDepthAttachmentView(MAP_FORMAT);
-        this.mapShaded = map.createView(MAP_FORMAT);
-        const pipeline = NriPipelineDesc.create();
-        if (pipeline.addShader(NriShaderStage.Vertex, `shaders/erg/${folder}/erg_creature_vs.bin`, "creature_vs") != 0) {
+        for (let i = 0; i < 2; i++) {
+            const size = i == 0 ? MAP_SIZE : DECK_SIZE;
+            const map = device.createSampledDepthTexture(queue, size, size, MAP_FORMAT);
+            if (!map) {
+                return false;
+            }
+            this.mapAttachments.push(map.createDepthAttachmentView(MAP_FORMAT));
+            this.mapViews.push(map.createView(MAP_FORMAT));
+            this.maps.push(map);
+            const entry = i == 0 ? "creature_vs" : "deck_vs";
+            const desc = NriPipelineDesc.create();
+            const loaded = desc.addShader(NriShaderStage.Vertex, `shaders/erg/${folder}/erg_${entry}.bin`, entry) != 0;
             // (nearer to the sun is more)
-            pipeline.setDepth(MAP_FORMAT, NriCompareOp.GreaterEqual, 1, 0);
-            this.mapPipeline = device.createPipelineFromDesc(mapLayout, pipeline);
+            desc.setDepth(MAP_FORMAT, NriCompareOp.GreaterEqual, 1, 0);
+            const pipeline = loaded ? device.createPipelineFromDesc(mapLayout, desc) : null;
+            desc.destroy();
+            if (!pipeline) {
+                return false;
+            }
+            this.mapPipelines.push(pipeline);
         }
-        pipeline.destroy();
-        return this.pipeline != null && this.storage != null && this.shaded != null && this.mapPipeline != null && this.mapAttachment != null
-            && this.mapShaded != null;
+        return this.pipeline != null && this.storage != null && this.shaded != null;
     }
 
     /** The next frame slot's: the scene's constants, the boxes, the ground's heights, the moved sand and its sampler. */
@@ -137,8 +150,8 @@ export class ErgLight {
     }
 
     /**
-     * Into `c` from `at`: the rows of the creature's map (erg_common.hlsli's g_light) for `sun`, around (x, y, z), the middle
-     * of the body. Its texels hold still on the deck, which is at (deckX, deckY, deckZ): nothing nearer to the eyes moves.
+     * Into `c` from `at`: the rows of the creature's map (erg_common.hlsli's g_light, and g_deck) for `sun`, around (x, y, z),
+     * the middle of the body. The texels go with the deck, which is at (deckX, deckY, deckZ).
      */
     placeMap(c: f32[], at: int, sun: number[], x: number, y: number, z: number, deckX: number, deckY: number, deckZ: number) {
         const level = Math.sqrt(sun[0] * sun[0] + sun[2] * sun[2]);
@@ -155,43 +168,46 @@ export class ErgLight {
             c[at + 4 * r + 1] = <f32>(b / MAP_REACH);
             c[at + 4 * r + 2] = <f32>(d / MAP_REACH);
             c[at + 4 * r + 3] = <f32>(-middle / MAP_REACH);
+            // (the deck's legs reach under it, its rails over it)
+            c[at + 12 + r] = <f32>((deck - middle) / MAP_REACH);
         }
         for (let k = 0; k < 3; k++) {
             c[at + 8 + k] = <f32>(0.5 * sun[k] / MAP_DEEP);
         }
+        c[at + 14] = <f32>(MAP_REACH / DECK_REACH);
         c[at + 11] = <f32>(0.5 - 0.5 * (sun[0] * x + sun[1] * y + sun[2] * z) / MAP_DEEP);
     }
 
-    /** The creature's map: the first `count` boxes of the frame slot (none: no shadow). */
-    drawMap(commandBuffer: NriCommandBuffer, slot: int, count: int) {
-        const map = this.map;
-        const attachment = this.mapAttachment;
+    /** The creature's map and the deck's: the first `count` boxes of the frame slot (none: no shadow). */
+    drawMaps(commandBuffer: NriCommandBuffer, slot: int, count: int) {
         const pool = this.pool;
         const layout = this.mapLayout;
-        const pipeline = this.mapPipeline;
-        if (!map || !attachment || !pool || !layout || !pipeline) {
+        if (!pool || !layout) {
             return;
         }
-        commandBuffer.textureBarrier(map, NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
-        commandBuffer.beginRenderingDepthOnly(attachment);
-        commandBuffer.clearDepth(0.0);
-        if (count > 0) {
-            commandBuffer.setViewport(0.0, 0.0, MAP_SIZE, MAP_SIZE);
-            commandBuffer.setScissor(0, 0, MAP_SIZE, MAP_SIZE);
-            commandBuffer.setDescriptorPool(pool);
-            commandBuffer.setPipelineLayout(layout);
-            commandBuffer.setPipeline(pipeline);
-            commandBuffer.setDescriptorSet(0, this.mapSets[slot]);
-            commandBuffer.draw(36, count, 0, 0);
+        for (let i = 0; i < 2; i++) {
+            const size = i == 0 ? MAP_SIZE : DECK_SIZE;
+            commandBuffer.textureBarrier(this.maps[i], NriTextureState.ShaderResource, NriTextureState.DepthAttachment);
+            commandBuffer.beginRenderingDepthOnly(this.mapAttachments[i]);
+            commandBuffer.clearDepth(0.0);
+            if (count > 0) {
+                commandBuffer.setViewport(0.0, 0.0, size, size);
+                commandBuffer.setScissor(0, 0, size, size);
+                commandBuffer.setDescriptorPool(pool);
+                commandBuffer.setPipelineLayout(layout);
+                commandBuffer.setPipeline(this.mapPipelines[i]);
+                commandBuffer.setDescriptorSet(0, this.mapSets[slot]);
+                commandBuffer.draw(36, count, 0, 0);
+            }
+            commandBuffer.endRendering();
+            commandBuffer.textureBarrier(this.maps[i], NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
         }
-        commandBuffer.endRendering();
-        commandBuffer.textureBarrier(map, NriTextureState.DepthAttachment, NriTextureState.ShaderResource);
     }
 
-    /** What drawMap() drew. */
+    /** What drawMaps() drew: the creature's map (0), the deck's (1). */
     @lends("this")
-    mapView(): NriDescriptor | null {
-        return this.mapShaded;
+    mapView(i: int): NriDescriptor | null {
+        return i < this.mapViews.length ? this.mapViews[i] : null;
     }
 
     /** What shade() wrote. */
@@ -235,7 +251,7 @@ export class ErgLight {
     }
 
     destroy() {
-        for (const view of [this.storage, this.shaded, this.mapAttachment, this.mapShaded]) {
+        for (const view of [this.storage, this.shaded]) {
             if (view) {
                 view.destroy();
             }
@@ -244,12 +260,16 @@ export class ErgLight {
         if (texture) {
             texture.destroy();
         }
-        const map = this.map;
-        if (map) {
+        for (const view of this.mapAttachments) {
+            view.destroy();
+        }
+        for (const view of this.mapViews) {
+            view.destroy();
+        }
+        for (const map of this.maps) {
             map.destroy();
         }
-        const mapPipeline = this.mapPipeline;
-        if (mapPipeline) {
+        for (const mapPipeline of this.mapPipelines) {
             mapPipeline.destroy();
         }
         const mapLayout = this.mapLayout;

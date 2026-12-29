@@ -101,8 +101,8 @@ A late afternoon: the sun 11 degrees up in a warm sky, and what is far melts int
   sun says how high the shadow stands at each place: under one height nothing of the sun is seen, over another all of it, so
   edges are soft. Three textures of 512 x 512, with texels of 0.5, 2 and 8 m, out to 2 km; the trench throws shadows too. The
   texels keep their places on the ground, so shadows don't swim.
-- **The creature's shadow**: a map of 2048 x 2048 texels of 5 cm, its boxes as the sun sees them. The texels hold still on the
-  deck, which is nearest to the eyes.
+- **The creature's shadow**: a map of 2048 x 2048 texels of 5 cm, its boxes as the sun sees them; and one of 1024 x 1024
+  texels of 8 mm around the deck, whose rails are 7 cm wide and would flicker in the other as the deck turns.
 - **Distant dunes** are drawn 2 to 6 times as high as they are, growing from 700 to 2000 m away, or the horizon would be a
   line. They sink to their own height as you come nearer; the ground you ride on is never changed.
 - **Ripples** 0.12, 0.4 and 3 m long, on the slopes to the wind, only as far as pixels can show them.
@@ -115,7 +115,7 @@ A late afternoon: the sun 11 degrees up in a warm sky, and what is far melts int
 - `erg_ride_test.*`: the limits, on every script, at different frame rates and far out.
 - `erg.*`: images on both APIs, with a check for gaps in the ground; each eye against a plain render from its place
   (`tools/vr_eye_compare.py`); ground built on the way against ground built afresh (`tools/erg_stream_check.py`); the mirror; the ride as the headset shows it (`tools/erg_pose_check.py`); the trail and the spray from a still camera
-  (`tools/erg_sand_look.py`, `tools/erg_spray_look.py`); the creature's shadow, the shade and the sky (`tools/erg_light_look.py`), the horizon (`tools/erg_horizon.py`); `erg.light*`: the
+  (`tools/erg_sand_look.py`, `tools/erg_spray_look.py`); the creature's shadow, the shade and the sky (`tools/erg_light_look.py`), the shadows in the picture (`tools/erg_shadow_look.py`), the horizon (`tools/erg_horizon.py`); `erg.light*`: the
   dunes' shadows against a walk over the dunes in 64-bit numbers; `erg.sand_*`: the sand a ride leaves.
 - `erg_sand_test.*`: the sand alone, on both APIs: pressed, slid, faded, come to rest, met again, far out, and as shown.
 

@@ -33,7 +33,9 @@ cbuffer Constants : register(b0)
     float4 g_sand;
     // the creature's shadow map: rows, a position's place in it, -1..1, and how near to the sun it is, 0 to 1
     float4 g_light[3];
-    float4 g_unused[2];
+    // the deck's own part of it, finer: its middle (x, y), and how many times larger (z)
+    float4 g_deck;
+    float4 g_unused[1];
 };
 
 // how the camera's place in g_sand repeats: a whole number of every window's

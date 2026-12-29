@@ -192,6 +192,13 @@ float4 creature_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
     return float4(dot(g_light[0], p), dot(g_light[1], p), dot(g_light[2], p), 1.0);
 }
 
+// Those around the deck, finer.
+float4 deck_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) : SV_Position
+{
+    const float4 at = creature_vs(vertexId, instanceId);
+    return float4((at.xy - g_deck.xy) * g_deck.z, at.zw);
+}
+
 void box_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID VIEW_INPUT, out float4 clip : SV_Position,
     out float3 position : POSITION, out nointerpolation float3 normal : NORMAL, out nointerpolation float4 colour : COLOR,
     out nointerpolation uint view : EYE)

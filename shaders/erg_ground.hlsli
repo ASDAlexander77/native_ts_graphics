@@ -97,24 +97,36 @@ float2 shadowIn(float2 xz, int layer)
 
 // How much of the sun the creature leaves of a place (from the camera): its nearest boxes to the sun are in the map.
 Texture2D<float> g_creature : register(t5);
+// (the same boxes around the deck: its rails are little more than a texel of the other wide, and would flicker as it turns)
+Texture2D<float> g_deckMap : register(t6);
 SamplerComparisonState g_nearer : register(s1);
 static const float CREATURE_TEXELS = 2048.0;
+static const float DECK_TEXELS = 1024.0;
+
+float litIn(Texture2D<float> map, float texels, float2 at, float near)
+{
+    const float2 uv = at * float2(0.5, -0.5) + 0.5;
+    float seen = 0.0;
+    for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++)
+            seen += map.SampleCmpLevelZero(g_nearer, uv + float2(i, j) / texels, near);
+    return seen / 9.0;
+}
 
 float pastCreature(float3 position, float3 normal)
 {
     // (off the surface by two texels, or it would shadow itself)
+    const float4 fine = float4(position + 0.016 * normal, 1.0);
+    const float2 deck = (float2(dot(g_light[0], fine), dot(g_light[1], fine)) - g_deck.xy) * g_deck.z;
+    if (max(abs(deck.x), abs(deck.y)) < 1.0 - 4.0 / DECK_TEXELS)
+        return litIn(g_deckMap, DECK_TEXELS, deck, max(dot(g_light[2], fine), 0.0));
     const float4 p = float4(position + 0.1 * normal, 1.0);
     const float2 at = float2(dot(g_light[0], p), dot(g_light[1], p));
     if (max(abs(at.x), abs(at.y)) > 1.0 - 4.0 / CREATURE_TEXELS)
         return 1.0;
     // (what is further from the sun than the map reaches is no more in the dark than its edge)
     const float near = max(dot(g_light[2], p), 0.0);
-    const float2 uv = at * float2(0.5, -0.5) + 0.5;
-    float seen = 0.0;
-    for (int j = -1; j <= 1; j++)
-        for (int i = -1; i <= 1; i++)
-            seen += g_creature.SampleCmpLevelZero(g_nearer, uv + float2(i, j) / CREATURE_TEXELS, near);
-    return seen / 9.0;
+    return litIn(g_creature, CREATURE_TEXELS, at, near);
 }
 
 // How much of the sun is seen past the dunes from a place (from the camera): 0 to 1.

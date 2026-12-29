@@ -710,7 +710,7 @@ namespace Erg {
             sceneDesc.addRange(0, 0, 1, NriDescriptorType.Sampler, both, NriRangeFlags.None);
             sceneDesc.addRange(0, 3, 1, NriDescriptorType.StructuredBuffer, NriStage.Vertex, NriRangeFlags.None);
             sceneDesc.addRange(0, 4, 1, NriDescriptorType.Texture, both, NriRangeFlags.None);
-            sceneDesc.addRange(0, 5, 1, NriDescriptorType.Texture, NriStage.Pixel, NriRangeFlags.None);
+            sceneDesc.addRange(0, 5, 2, NriDescriptorType.Texture, NriStage.Pixel, NriRangeFlags.None);
             sceneDesc.addRange(0, 1, 1, NriDescriptorType.Sampler, NriStage.Pixel, NriRangeFlags.None);
             sceneDesc.addRootConstants(0, 4, NriStage.Vertex);
             const sceneLayout = device.createPipelineLayoutFromDesc(sceneDesc);
@@ -773,13 +773,14 @@ namespace Erg {
             const constantBuffer = device.createHostBuffer(q * CONSTANTS_SIZE, NriBufferUsage.ConstantBuffer);
             const boxBuffer = device.createHostBufferWithStride(q * boxBytes, NriBufferUsage.StructuredBuffer, BOX_FLOATS * 4);
             const layerBuffer = device.createHostBuffer(this.eyes * LAYER_SIZE, NriBufferUsage.ConstantBuffer);
-            const pool = device.createDescriptorPoolWithBuffers(q + this.eyes, 2 * q, q + this.eyes, 3 * q + this.eyes, 0, 3 * q, 0, 0);
+            const pool = device.createDescriptorPoolWithBuffers(q + this.eyes, 2 * q, q + this.eyes, 4 * q + this.eyes, 0, 3 * q, 0, 0);
             const sprayBytes = MAX_PUFFS * PUFF_FLOATS * 4;
             const sprayBuffer = device.createHostBufferWithStride(q * sprayBytes, NriBufferUsage.StructuredBuffer, PUFF_FLOATS * 4);
             this.sprayBuffer = sprayBuffer;
             const moved = this.sand.view();
             const shadows = this.light.view();
-            const creature = this.light.mapView();
+            const creature = this.light.mapView(0);
+            const deckMap = this.light.mapView(1);
             const nearerSampler = device.createComparisonSampler(NriCompareOp.GreaterEqual);
             this.nearerSampler = nearerSampler;
             const repeatSampler = device.createSampler(NriFilter.Linear, NriAddressMode.Repeat, 1);
@@ -790,7 +791,7 @@ namespace Erg {
             this.boxBuffer = boxBuffer;
             this.layerBuffer = layerBuffer;
             this.pool = pool;
-            if (!heights || !moved || !shadows || !creature || !nearerSampler || !repeatSampler || !constantBuffer || !boxBuffer || !sprayBuffer || !layerBuffer || !pool || !sceneLayout || !outputLayout) {
+            if (!heights || !moved || !shadows || !creature || !deckMap || !nearerSampler || !repeatSampler || !constantBuffer || !boxBuffer || !sprayBuffer || !layerBuffer || !pool || !sceneLayout || !outputLayout) {
                 return false;
             }
             for (let i = 0; i < q; i++) {
@@ -809,6 +810,7 @@ namespace Erg {
                 set.updateDescriptor(4, 0, puffs);
                 set.updateDescriptor(5, 0, shadows);
                 set.updateDescriptor(6, 0, creature);
+                set.updateDescriptor(6, 1, deckMap);
                 set.updateDescriptor(7, 0, nearerSampler);
                 if (!this.light.addFrame(constants, boxes, heights, moved, repeatSampler)) {
                     return false;
@@ -1393,7 +1395,7 @@ namespace Erg {
             // (90 frames before the last, for -lightCheck still: 74 m, and half of a texel)
             const early = this.args.lightCheck == "steady" && this.frame >= this.args.frames - 361 || this.args.lightCheck == "still" && this.frame == this.args.frames - 91;
             this.light.shade(commandBuffer, slot);
-            this.light.drawMap(commandBuffer, slot, this.args.noShadow ? 0 : this.boxes.count);
+            this.light.drawMaps(commandBuffer, slot, this.args.noShadow ? 0 : this.boxes.count);
             this.lightX = this.cameraX;
             this.lightZ = this.cameraZ;
             if (device && this.args.lightCheck != "" && (early || this.frame == this.args.frames - 1)) {
