@@ -1827,6 +1827,8 @@ donut_compile_shaders(
 )
 add_tslang_nri_example(multiview_nri SHADERS multiview_nri_shaders core/nri_frame_ring.ts core/nri_swap_chain.ts)
 add_tslang_example_test(multiview_nri)
+# (the layers multisampled, each averaged into the one-sample target)
+add_tslang_example_test(multiview_nri SUFFIX msaa ARGS -msaa 4)
 
 # OpenXR with NRI (core/nri/nri_openxr.cpp): the instance, the session on NRI's Vulkan device, a 2-layer swapchain,
 # each eye cleared (left red, right green) and the frames ended; -test reads both layers back. Its default test runs

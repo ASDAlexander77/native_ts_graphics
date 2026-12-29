@@ -2402,6 +2402,14 @@ extern "C"
         return CreateDepthTexture(device, queue, width, height, format, false, 4, sampleNum);
     }
 
+    // As Nri_CreateMultisampledDepthTexture, an array of layerNum layers (both eyes' depth, rendered with
+    // layer-based multiview).
+    NRI_INTEROP_API nri::Texture* Nri_CreateLayeredMultisampledDepthTexture(nri::Device* device, nri::Queue* queue, int width, int height,
+        int layerNum, int format, int sampleNum)
+    {
+        return CreateDepthTexture(device, queue, width, height, format, false, 4, sampleNum, layerNum);
+    }
+
     // As Nri_CreateMultisampledDepthTexture, but shaders read it too (Nri_CreateTextureView with the
     // depth format: Texture2DMS<float> with samples, Texture2D<float> without), and it's left in
     // NriTextureState.ShaderResource, as Nri_CreateSampledDepthTexture's.
@@ -2411,6 +2419,9 @@ extern "C"
         return CreateDepthTexture(device, queue, width, height, format, true, 5, sampleNum);
     }
 
+    NRI_INTEROP_API nri::Texture* Nri_CreateLayeredMultisampledRenderTarget(nri::Device* device, nri::Queue* queue, int width, int height,
+        int layerNum, int format, int sampleNum);
+
     // A width x height color attachment with sampleNum samples per pixel (a view of it:
     // Nri_CreateColorAttachmentView), in device memory, moved on the queue (which this waits for) to
     // NriTextureState.ColorAttachment; shaders read it too (Nri_CreateTextureView: Texture2DMS), as
@@ -2418,9 +2429,18 @@ extern "C"
     NRI_INTEROP_API nri::Texture* Nri_CreateMultisampledRenderTarget(nri::Device* device, nri::Queue* queue, int width, int height, int format,
         int sampleNum)
     {
+        return Nri_CreateLayeredMultisampledRenderTarget(device, queue, width, height, 1, format, sampleNum);
+    }
+
+    // As Nri_CreateMultisampledRenderTarget, an array of layerNum layers (both eyes, rendered with layer-based
+    // multiview; shaders read it through Nri_CreateTextureArrayView: Texture2DMSArray).
+    NRI_INTEROP_API nri::Texture* Nri_CreateLayeredMultisampledRenderTarget(nri::Device* device, nri::Queue* queue, int width, int height,
+        int layerNum, int format, int sampleNum)
+    {
         nri::TextureDesc desc = ShaderResourceTextureDesc(width, height, format);
         desc.usage = nri::TextureUsageBits::COLOR_ATTACHMENT | nri::TextureUsageBits::SHADER_RESOURCE;
         desc.sampleNum = (nri::Sample_t)sampleNum;
+        desc.layerNum = (nri::Dim_t)layerNum;
         nri::Texture* texture = nullptr;
         if (NRI.CreateCommittedTexture(*device, nri::MemoryLocation::DEVICE, 0.0f, desc, texture) != nri::Result::SUCCESS)
             return nullptr;

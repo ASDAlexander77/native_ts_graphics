@@ -769,11 +769,19 @@ declare function Nri_RunSample(sample: NriSampleHandle, argc: int, argv: Ref<str
 // As Nri_CreateDepthTexture, with sampleNum samples per pixel; null on failure.
 @nodrops declare function Nri_CreateMultisampledDepthTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int,
     format: NriFormat, sampleNum: int): NriTextureHandle | null;
+// As Nri_CreateMultisampledDepthTexture, an array of layerNum layers (both eyes' depth, rendered with
+// layer-based multiview); null on failure.
+@nodrops declare function Nri_CreateLayeredMultisampledDepthTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int,
+    layerNum: int, format: NriFormat, sampleNum: int): NriTextureHandle | null;
 // As Nri_CreateMultisampledDepthTexture, read by shaders too (Nri_CreateTextureView with the depth
 // format: Texture2DMS<float>, or Texture2D<float> with 1 sample), left in
 // NriTextureState.ShaderResource; null on failure.
 @nodrops declare function Nri_CreateSampledMultisampledDepthTexture(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int,
     format: NriFormat, sampleNum: int): NriTextureHandle | null;
+// As Nri_CreateMultisampledRenderTarget, an array of layerNum layers (both eyes, rendered with layer-based
+// multiview), read by shaders through Nri_CreateTextureArrayView (Texture2DMSArray); null on failure.
+@nodrops declare function Nri_CreateLayeredMultisampledRenderTarget(device: NriDeviceHandle, queue: NriQueueHandle, width: int, height: int,
+    layerNum: int, format: NriFormat, sampleNum: int): NriTextureHandle | null;
 // A color attachment with sampleNum samples per pixel (Nri_CreateColorAttachmentView), left in
 // NriTextureState.ColorAttachment, read by shaders too (Nri_CreateTextureView: Texture2DMS, as
 // shaders/nri_msaa_resolve.hlsl resolves it); null on failure.

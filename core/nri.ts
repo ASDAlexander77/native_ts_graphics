@@ -1472,6 +1472,22 @@ export class NriDevice {
         return result ? new NriTexture(result) : null;
     }
 
+    // As Nri_CreateMultisampledDepthTexture, an array of layerNum layers (both eyes' depth, rendered with
+    // layer-based multiview); null on failure.
+    // (Nri_CreateLayeredMultisampledDepthTexture)
+    createLayeredMultisampledDepthTexture(queue: NriQueue, width: int, height: int, layerNum: int, format: NriFormat, sampleNum: int): NriTexture | null {
+        const result = Nri_CreateLayeredMultisampledDepthTexture(this.handle, queue.handle, width, height, layerNum, format, sampleNum);
+        return result ? new NriTexture(result) : null;
+    }
+
+    // As Nri_CreateMultisampledRenderTarget, an array of layerNum layers (both eyes, rendered with layer-based
+    // multiview), read by shaders through Nri_CreateTextureArrayView (Texture2DMSArray); null on failure.
+    // (Nri_CreateLayeredMultisampledRenderTarget)
+    createLayeredMultisampledRenderTarget(queue: NriQueue, width: int, height: int, layerNum: int, format: NriFormat, sampleNum: int): NriTexture | null {
+        const result = Nri_CreateLayeredMultisampledRenderTarget(this.handle, queue.handle, width, height, layerNum, format, sampleNum);
+        return result ? new NriTexture(result) : null;
+    }
+
     // As Nri_CreateRenderTargetTexture, an array of layerNum layers (a cubemap's faces), in
     // NriTextureState.ShaderResource.
     // (Nri_CreateLayeredRenderTargetTexture)
