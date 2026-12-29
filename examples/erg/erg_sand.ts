@@ -348,13 +348,11 @@ export class ErgSand {
 
     /** Tests: both windows around (headX, headZ) as height(x, z) says, fresh where that isn't 0. Once, on an idle device. */
     load(device: NriDevice, commandBuffer: NriCommandBuffer, headX: number, headZ: number, height: (x: number, z: number) => number) {
-        const buffer = this.buffer;
         const staging = device.createHostBufferWithStride(SAND_WINDOWS * STATE_BYTES, NriBufferUsage.StructuredBuffer, 8);
-        if (!buffer || !staging) {
+        if (!staging) {
             throw new Error("No room to load the sand");
         }
         this.makeTexels();
-        commandBuffer.bufferBarrier(buffer, NriBufferState.Storage, NriBufferState.CopyDestination);
         for (let w = 0; w < SAND_WINDOWS; w++) {
             const x0 = this.first(w, headX);
             const z0 = this.first(w, headZ);
@@ -368,10 +366,17 @@ export class ErgSand {
             }
             staging.write(w * STATE_BYTES, Ref(this.texels[0]), STATE_BYTES);
             const to = 3 * w + this.states[3 * w + 1];
-            commandBuffer.copyBufferRegion(buffer, to * STATE_BYTES, staging, w * STATE_BYTES, STATE_BYTES);
             this.firstX[to] = x0;
             this.firstZ[to] = z0;
             this.valid[to] = true;
+        }
+        const buffer = this.buffer;
+        if (!buffer) {
+            throw new Error("There is no sand to load");
+        }
+        commandBuffer.bufferBarrier(buffer, NriBufferState.Storage, NriBufferState.CopyDestination);
+        for (let w = 0; w < SAND_WINDOWS; w++) {
+            commandBuffer.copyBufferRegion(buffer, (3 * w + this.states[3 * w + 1]) * STATE_BYTES, staging, w * STATE_BYTES, STATE_BYTES);
         }
         commandBuffer.bufferBarrier(buffer, NriBufferState.CopyDestination, NriBufferState.Storage);
         this.loaded = staging;
