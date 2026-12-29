@@ -2,10 +2,14 @@
 // "Test PASSED", or what is wrong and "Test FAILED".
 //
 //   dunes, surface: the ground's shape, and the smooth surface the creature's back follows over it.
+//   cruise, straight, slalom, wander, auto, circle, stop: scripted rides from eight headings, the rider's comfort limits held.
+//   rates: the same ride at 60, 90 and 144 frames a second. hitch: a frame of 3 seconds. pause: held, then on.
+//   far: a ride 400 km out. script: a script that doesn't exist.
 
 import { Nri } from "../../core/nri";
 import { duneHeight } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
+import { BODY_LENGTH, DeckPose, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose } from "./erg_ride";
 
 const RADIANS = Math.PI / 180.0;
 
@@ -112,12 +116,304 @@ function testSurface() {
     check(slowest >= 7.0, "a crest asks for less than 7 m/s");
 }
 
+// The limits on the deck's motion, in m/s, m/s^2, degrees/s^2 and metres.
+const SPEED_LIMIT = 15.0;
+const ACC_LIMIT = 1.5;
+const TURN_ACC_LIMIT = 5.0;
+const RADIUS_LIMIT = 40.0;
+const LEG_SHORTEST = 0.5;
+const LEG_LONGEST = 2.5;
+
+// A deck's accelerations are taken from where it was, over this many steps.
+const SPAN: int = 3;
+const STRIDE: int = 7;
+
+/** Watches a ride from outside: what the rider feels, from the deck's positions alone. */
+@final
+class Watch {
+    private readonly deck: DeckPose = new DeckPose();
+    // the last 2 SPAN + 1 poses: x, y, z, heading of each, then the accelerations the ride gave there: to the side,
+    // up, turning (STRIDE numbers)
+    private readonly poses: number[] = [];
+    // how far those are from what the positions say
+    private wrong: number = 0.0;
+    private readonly before: SegmentPose = new SegmentPose();
+    private readonly behind: SegmentPose = new SegmentPose();
+    speed: number = 0.0;
+    forward: number = 0.0;
+    side: number = 0.0;
+    up: number = 0.0;
+    turn: number = 0.0;
+    curvature: number = 0.0;
+    legShortest: number = 1e9;
+    legLongest: number = 0.0;
+    spacing: number = 0.0;
+    roll: number = 0.0;
+    travelled: number = 0.0;
+    headingLow: number = 1e9;
+    headingHigh: number = -1e9;
+    // whether the deck kept its place at the last look
+    still: boolean = false;
+
+    /** What it saw forgotten, but for the largest of each (after a pause). */
+    restart() {
+        while (this.poses.length > 0) {
+            this.poses.pop();
+        }
+    }
+
+    look(ride: Ride) {
+        const deck = this.deck;
+        ride.deck(deck);
+        const n: int = this.poses.length;
+        this.still = n > 0 && this.poses[n - STRIDE] == deck.x && this.poses[n - STRIDE + 1] == deck.y
+            && this.poses[n - STRIDE + 2] == deck.z;
+        if (n > 0) {
+            const dx = deck.x - this.poses[n - STRIDE];
+            const dz = deck.z - this.poses[n - STRIDE + 2];
+            this.travelled += Math.sqrt(dx * dx + dz * dz);
+        }
+        if (n == STRIDE * (2 * SPAN + 1)) {
+            for (let i = 0; i + STRIDE < n; i++) {
+                this.poses[i] = this.poses[i + STRIDE];
+            }
+            for (let i = 0; i < STRIDE; i++) {
+                this.poses.pop();
+            }
+        }
+        this.poses.push(deck.x);
+        this.poses.push(deck.y);
+        this.poses.push(deck.z);
+        this.poses.push(deck.heading);
+        this.poses.push(deck.sideAcc);
+        this.poses.push(deck.upAcc);
+        this.poses.push(deck.turnAcc);
+        this.headingLow = Math.min(this.headingLow, deck.heading);
+        this.headingHigh = Math.max(this.headingHigh, deck.heading);
+        for (let i = 0; i < 4; i++) {
+            this.legShortest = Math.min(this.legShortest, deck.legs[i]);
+            this.legLongest = Math.max(this.legLongest, deck.legs[i]);
+        }
+        const p = this.poses;
+        if (p.length < STRIDE * (2 * SPAN + 1)) {
+            return;
+        }
+        const m = STRIDE * SPAN;
+        const e = 2 * STRIDE * SPAN;
+        const t = SPAN * RIDE_STEP;
+        const ax = (p[0] - 2.0 * p[m] + p[e]) / (t * t);
+        const ay = (p[1] - 2.0 * p[m + 1] + p[e + 1]) / (t * t);
+        const az = (p[2] - 2.0 * p[m + 2] + p[e + 2]) / (t * t);
+        const forwardX = Math.sin(p[m + 3]);
+        const forwardZ = -Math.cos(p[m + 3]);
+        this.forward = Math.max(this.forward, Math.abs(ax * forwardX + az * forwardZ));
+        const side = az * forwardX - ax * forwardZ;
+        this.side = Math.max(this.side, Math.abs(side));
+        this.up = Math.max(this.up, Math.abs(ay));
+        const turn = (p[3] - 2.0 * p[m + 3] + p[e + 3]) / (t * t);
+        this.turn = Math.max(this.turn, Math.abs(turn) / RADIANS);
+        this.wrong = Math.max(this.wrong, Math.abs(side - p[m + 4]));
+        this.wrong = Math.max(this.wrong, Math.abs(ay - p[m + 5]));
+        this.wrong = Math.max(this.wrong, 10.0 * Math.abs(turn - p[m + 6]));
+        const dx = p[e] - p[0];
+        const dz = p[e + 2] - p[2];
+        const distance = Math.sqrt(dx * dx + dz * dz);
+        this.speed = Math.max(this.speed, distance / (2.0 * t));
+        if (distance > 0.01) {
+            this.curvature = Math.max(this.curvature, Math.abs(p[e + 3] - p[3]) / distance);
+        }
+    }
+
+    /** The creature's segments, an equal distance apart. */
+    lookAtBody(ride: Ride) {
+        const spacing = BODY_LENGTH / SEGMENTS;
+        ride.segment(0, this.before);
+        for (let i = 1; i < SEGMENTS; i++) {
+            ride.segment(i, this.behind);
+            const dx = this.behind.x - this.before.x;
+            const dy = this.behind.y - this.before.y;
+            const dz = this.behind.z - this.before.z;
+            this.spacing = Math.max(this.spacing, Math.abs(Math.sqrt(dx * dx + dy * dy + dz * dz) / spacing - 1.0));
+            this.roll = Math.max(this.roll, Math.abs(this.behind.roll) / RADIANS);
+            ride.segment(i, this.before);
+        }
+    }
+
+    report(what: string) {
+        console.log(`${what}: ${this.speed} m/s, acceleration ${this.forward} forward, ${this.side} to the side, ${this.up} up, `
+            + `turning ${this.turn} degrees/s2, radius ${1.0 / Math.max(this.curvature, 1e-9)} m, legs ${this.legShortest} to ${this.legLongest} m, told ${this.wrong} off`);
+        check(this.wrong <= 0.5, `${what}: the accelerations told are ${this.wrong} off`);
+        check(this.speed <= SPEED_LIMIT + 1e-6, `${what}: too fast`);
+        check(this.forward <= ACC_LIMIT, `${what}: too much forward acceleration`);
+        check(this.side <= ACC_LIMIT, `${what}: too much sideways acceleration`);
+        check(this.up <= ACC_LIMIT, `${what}: too much vertical acceleration`);
+        check(this.turn <= TURN_ACC_LIMIT, `${what}: too much turning acceleration`);
+        check(this.curvature <= 1.0 / RADIUS_LIMIT + 1e-6, `${what}: too tight a turn`);
+        check(this.legShortest >= LEG_SHORTEST && this.legLongest <= LEG_LONGEST, `${what}: a leg is out of its travel`);
+        check(this.spacing <= 0.01, `${what}: the segments' spacing is off by ${this.spacing}`);
+        check(this.roll <= 10.001, `${what}: the body rolls ${this.roll} degrees`);
+    }
+}
+
+/** A script ridden for `seconds` from each of eight headings. */
+function testScript(name: string, x: number, z: number, seconds: number) {
+    const script = new RideScript(name);
+    const input = new RideInput();
+    for (let i = 0; i < 8; i++) {
+        const watch = new Watch();
+        const ride = new Ride(x + 5000.0 * i, z - 3000.0 * i, 45.0 * i * RADIANS);
+        const steps: int = seconds / RIDE_STEP + 0.5;
+        let stillFor = 0;
+        for (let step = 0; step < steps; step++) {
+            script.input(ride.time, input);
+            ride.advance(RIDE_STEP, input);
+            watch.look(ride);
+            if (step % 30 == 0) {
+                watch.lookAtBody(ride);
+            }
+            if (step > 1000 && watch.still) {
+                stillFor++;
+            }
+        }
+        const what = `${name}, ${45 * i} degrees`;
+        watch.report(what);
+        const mean = watch.travelled / seconds;
+        const swing = (watch.headingHigh - watch.headingLow) / RADIANS;
+        console.log(`  ${mean} m/s on average, turned through ${swing} degrees, still for ${stillFor} steps`);
+        check(mean >= (name == "straight" ? 11.0 : name == "cruise" ? 7.0 : 4.0), `${what}: slow`);
+        if (name == "slalom") {
+            check(swing >= 10.0, `${what}: it hardly steers`);
+        } else if (name == "wander") {
+            check(mean >= 9.0 && swing >= 10.0, `${what}: slow, or hardly steered`);
+        } else if (name == "circle") {
+            check(swing >= 720.0, `${what}: it hardly turns`);
+        } else if (name == "stop") {
+            check(stillFor >= 900, `${what}: it doesn't stop`);
+        }
+    }
+}
+
+/** The same steps whatever the frame rate. */
+function testRates() {
+    const script = new RideScript("slalom");
+    const input = new RideInput();
+    const deck = new DeckPose();
+    const ends: number[] = [];
+    for (const rate of [60.0, 90.0, 144.0]) {
+        const ride = new Ride(100.0, 200.0, 1.0);
+        // (a frame's time is a rounded number: a hair more, so that the last step is in)
+        const frames: int = 60.0 * rate;
+        for (let i = 0; i < frames; i++) {
+            script.input(ride.time, input);
+            ride.advance(i == 0 ? 1.0 / rate + 1e-7 : 1.0 / rate, input);
+        }
+        ride.pause();
+        ride.deck(deck);
+        console.log(`${rate} frames a second: ${ride.time} s, at ${deck.x}, ${deck.y}, ${deck.z}, ${deck.heading}`);
+        ends.push(ride.time);
+        ends.push(deck.x);
+        ends.push(deck.y);
+        ends.push(deck.z);
+        ends.push(deck.heading);
+    }
+    for (let i = 5; i < ends.length; i++) {
+        check(ends[i] == ends[i % 5], `value ${i % 5} differs at rate ${i / 5}`);
+    }
+    check(Math.abs(ends[0] - 60.0) < 0.001, `60 s of frames were ${ends[0]} s of ride`);
+}
+
+function rideOn(ride: Ride, script: RideScript, input: RideInput, watch: Watch, seconds: number) {
+    const steps: int = seconds / RIDE_STEP + 0.5;
+    for (let i = 0; i < steps; i++) {
+        script.input(ride.time, input);
+        ride.advance(RIDE_STEP, input);
+        watch.look(ride);
+    }
+}
+
+/** A frame of three seconds: the ride falls behind. */
+function testHitch() {
+    const script = new RideScript("slalom");
+    const input = new RideInput();
+    const deck = new DeckPose();
+    const watch = new Watch();
+    const ride = new Ride(0.0, 0.0, 0.5);
+    rideOn(ride, script, input, watch, 30.0);
+    ride.deck(deck);
+    const x = deck.x;
+    const z = deck.z;
+    script.input(ride.time, input);
+    ride.advance(3.0, input);
+    ride.deck(deck);
+    const moved = Math.sqrt((deck.x - x) * (deck.x - x) + (deck.z - z) * (deck.z - z));
+    check(moved > 0.0 && moved <= 1.1, `the deck moved ${moved} m in the long frame`);
+    watch.restart();
+    rideOn(ride, script, input, watch, 60.0);
+    watch.report("hitch");
+}
+
+/** Held in a full-speed turn: at rest at once, then on from rest to the speed it had. */
+function testPause() {
+    const right = new RideScript("circle");
+    const ahead = new RideScript("cruise");
+    const input = new RideInput();
+    const deck = new DeckPose();
+    const watch = new Watch();
+    const ride = new Ride(0.0, 0.0, 2.0);
+    rideOn(ride, right, input, watch, 40.0);
+    const target = ride.targetSpeed;
+    ride.pause();
+    ride.deck(deck);
+    const x = deck.x;
+    const y = deck.y;
+    const z = deck.z;
+    check(deck.speed == 0.0, "it moves while paused");
+    ride.pause();
+    ride.deck(deck);
+    check(deck.x == x && deck.y == y && deck.z == z, "the deck moved while paused");
+    check(ride.targetSpeed == target && target > 8.0, "the speed wanted was lost");
+    watch.restart();
+    // (from rest: the same pose for as long as the accelerations span)
+    for (let i = 0; i < 2 * SPAN; i++) {
+        watch.look(ride);
+    }
+    rideOn(ride, ahead, input, watch, 60.0);
+    watch.report("pause");
+    ride.deck(deck);
+    check(deck.speed > 8.0, `back to ${deck.speed} m/s only`);
+}
+
+/** A script that isn't there is an error, not another ride. */
+function testUnknownScript() {
+    let refused = false;
+    try {
+        const script = new RideScript("sideways");
+        const input = new RideInput();
+        script.input(0.0, input);
+    } catch (e) {
+        refused = true;
+    }
+    check(refused, "a script that doesn't exist was accepted");
+}
+
 function main(argc: int, argv: Ref<string>): int {
     const name = argc > 1 ? Nri.getArg(argc, argv, 1) : "";
     if (name == "dunes") {
         testDunes();
     } else if (name == "surface") {
         testSurface();
+    } else if (name == "rates") {
+        testRates();
+    } else if (name == "hitch") {
+        testHitch();
+    } else if (name == "pause") {
+        testPause();
+    } else if (name == "script") {
+        testUnknownScript();
+    } else if (name == "far") {
+        testScript("wander", 400000.0, 400000.0, 60.0);
+    } else if (name == "cruise" || name == "straight" || name == "slalom" || name == "wander" || name == "auto" || name == "circle" || name == "stop") {
+        testScript(name, -20000.0, 10000.0, 180.0);
     } else {
         check(false, `no such test: ${name}`);
     }
