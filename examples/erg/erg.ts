@@ -47,6 +47,7 @@ namespace Erg {
     const CAMERA_AT: int = SUN_AT + 4;
     const SAND_AT: int = CAMERA_AT + 4;
     const LIGHT_AT: int = SAND_AT + 4;
+    const LOOK_AT: int = LIGHT_AT + 12;
     const CONSTANT_FLOATS: int = 192;
     const CONSTANTS_SIZE: int = CONSTANT_FLOATS * 4;
     // the output's constants: the layer it reads
@@ -117,6 +118,8 @@ namespace Erg {
         sunHeading = 233.0;
         // -rideSteps <n>: a -test's frames take this many of the ride's steps, as slow frames do
         rideSteps: int = 1;
+        // -look <0, 1 or 2>: the colours of the light and the sky
+        look: int = 0;
         // -noShadow: the creature throws none
         noShadow: boolean = false;
         // -noSpray: without it, for a test to compare
@@ -155,6 +158,7 @@ namespace Erg {
             sample.addExampleOption("-refill");
             sample.addExampleOption("-noSpray");
             sample.addExampleOption("-noShadow");
+            sample.addExampleOptionWithValues("-look", 1);
             sample.addExampleOptionWithValues("-rideSteps", 1);
             sample.addExampleOptionWithValues("-sandCheck", 1);
             sample.addExampleOptionWithValues("-lightCheck", 1);
@@ -188,6 +192,9 @@ namespace Erg {
                     i++;
                 } else if (arg == "-rideSteps" && i + 1 < argc) {
                     this.rideSteps = parseInt(Nri.getArg(argc, argv, i + 1));
+                    i++;
+                } else if (arg == "-look" && i + 1 < argc) {
+                    this.look = Math.min(2, Math.max(0, parseInt(Nri.getArg(argc, argv, i + 1))));
                     i++;
                 } else if (arg == "-noShadow") {
                     this.noShadow = true;
@@ -281,7 +288,9 @@ namespace Erg {
             const x: int = x0 + side * width;
             const topRow: int = height / 16;
             const top = pixels[topRow * stride + x];
-            if (((top >> 16) & 255) <= (top & 255)) {
+            // (nothing in the sky differs from the pixel beside it)
+            const beside = pixels[topRow * stride + x + 1];
+            if ((top & 255) == 0 || Math.abs((top & 255) - (beside & 255)) > 4) {
                 return `no sky at ${x}, ${topRow}: ${top & 0xFFFFFF}`;
             }
             const lowRow: int = height * 0.58;
@@ -1180,6 +1189,7 @@ namespace Erg {
             c[SUN_AT + 1] = <f32>this.sun[1];
             c[SUN_AT + 2] = <f32>this.sun[2];
             c[SUN_AT + 3] = <f32>this.darkness;
+            c[LOOK_AT] = <f32>this.args.look;
             c[CAMERA_AT] = <f32>this.cameraY;
             c[CAMERA_AT + 1] = <f32>(this.cameraX - RIPPLES * Math.floor(this.cameraX / RIPPLES));
             c[CAMERA_AT + 2] = <f32>(this.cameraZ - RIPPLES * Math.floor(this.cameraZ / RIPPLES));
