@@ -84,7 +84,7 @@ def main():
     around = [linear(far[y][x][1]) for y in range(height // 2, height * 2 // 3, 2) for x in range(0, width // 2, 2)]
     around.sort()
     contrast = around[len(around) * 9 // 10] / around[len(around) // 50]
-    # the longest run of the same colour down a column of the sky
+    # the longest run of the same colour down a column of the sky (16 without the dither)
     band = 0
     for x in range(0, width // 3, 7):
         run = 1
@@ -95,7 +95,7 @@ def main():
     middle = widths[len(widths) // 2]
     print(f"Shadow: {middle:.1f} m wide, {expected:.1f} expected; {brighter} pixels brighter, {astray} dark elsewhere, the sand further off {beyond:.2f} as bright near the camera; "
           f"the light {contrast:.1f} times the dark, {band} pixels the same in the sky")
-    if abs(middle - expected) > expected / 4 or brighter > 0 or astray > 0 or beyond < 0.7 or contrast < 4.0 or band > 40:
+    if abs(middle - expected) > expected / 4 or brighter > 0 or astray > 0 or beyond < 0.7 or contrast < 4.0 or band > 12:
         print("Test FAILED")
         return 1
     print("Test PASSED")
