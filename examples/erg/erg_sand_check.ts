@@ -20,6 +20,8 @@ export class SandTrail {
     private readonly x: number[] = [];
     private readonly z: number[] = [];
     private readonly heading: number[] = [];
+    // the fine window's heights where the coarse one takes over
+    private readonly fine: number[] = [];
 
     constructor(private readonly name: string) {
         if (name != "straight" && name != "uturn" && name != "held") {
@@ -76,6 +78,10 @@ export class SandTrail {
             const failure = this.name == "straight" ? this.checkStraight(sand, w) : this.checkUturn(sand, w);
             if (failure != "") {
                 return `window ${w}: ${failure}`;
+            }
+            const step = this.name == "straight" ? this.checkMeeting(sand, w) : "";
+            if (step != "") {
+                return step;
             }
         }
         return "";
@@ -150,6 +156,43 @@ export class SandTrail {
         console.log(`Sand, window ${w}: pressed at ${under} places under the body, ${looked} of the trail`);
         return under >= (w == 0 ? 25 : 20) && (w == 0 || looked >= (last > 2000 ? 30 : 6)) ? ""
             : `only ${under} places under the body and ${looked} of the trail were in reach`;
+    }
+
+    // Where the picture goes over from the fine window to the coarse one, 96 to 120 m from the head, both hold the same sand:
+    // in the trench under the body, and in the ridges beside it.
+    private checkMeeting(sand: ErgSand, w: int): string {
+        const last = this.x.length - 1;
+        let k = 0;
+        for (const aside of [0.0, 12.0, -12.0]) {
+            let sum = 0.0;
+            let most = 0.0;
+            let places = 0;
+            for (let i = 0; i <= last; i++) {
+                const dx = this.x[i] - this.x[last];
+                const dz = this.z[i] - this.z[last];
+                const away = Math.sqrt(dx * dx + dz * dz);
+                if (away < 94.0 || away > 122.0) {
+                    continue;
+                }
+                const h = sand.heightAt(this.x[i] + aside * Math.cos(this.heading[i]), this.z[i] + aside * Math.sin(this.heading[i]));
+                if (w == 0) {
+                    this.fine.push(h);
+                } else {
+                    sum += h - this.fine[k];
+                    most = Math.max(most, Math.abs(h - this.fine[k]));
+                    k++;
+                }
+                places++;
+            }
+            if (w == 1) {
+                console.log(`Sand, where the windows meet, ${aside} m aside: ${sum / places} m apart at the mean, ${most} at most, ${places} places`);
+                // (a ridge is 4 m wide and steep, and the coarse window's texel up to 1 m off: only its mean counts)
+                if (places < 20 || Math.abs(sum / places) > 0.2 || aside == 0.0 && most > 0.2) {
+                    return `where the windows meet, ${aside} m aside, they are ${sum / places} m apart at the mean and ${most} at most`;
+                }
+            }
+        }
+        return "";
     }
 
     // Back beside the way out: its trench is still there.

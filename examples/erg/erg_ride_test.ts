@@ -13,9 +13,9 @@ import { Nri } from "../../core/nri";
 import { duneHeight } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
 import { DUST_FLOATS, ErgDust, MAX_DUST } from "./erg_dust";
-import { BODY_LENGTH, DeckPose, KEPT, MAX_STEPS, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth, widthAt } from "./erg_ride";
-import { ErgCreature, PART_FLOATS } from "./erg_creature";
-import { SHAPES, SHAPE_FLOATS, Shape, Shapes } from "./erg_shapes";
+import { BODY_LENGTH, DECK_BEHIND, DeckPose, KEPT, MAX_STEPS, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth, widthAt } from "./erg_ride";
+import { BROW_BACK, ErgCreature, NOSE_BACK, PART_FLOATS } from "./erg_creature";
+import { MOUTH_UP, SHAPES, SHAPE_FLOATS, Shape, Shapes } from "./erg_shapes";
 import { ErgSpray, MAX_PUFFS, PUFF_FLOATS } from "./erg_spray";
 import { RIDE_STEPS, SAND_STEPS } from "./erg_sand";
 import { Footprint, footprints } from "./erg_tread";
@@ -524,6 +524,10 @@ function testClear() {
 }
 
 /** The creature's meshes: normals as their triangles face, outwards; and as large as they should be. */
+// A tooth's vertices, and those of a piece of it from one ring to the next.
+const TOOTH: int = 252;
+const TOOTH_PIECE: int = 42;
+
 function testShapes() {
     const shapes = new Shapes();
     const v = shapes.vertices;
@@ -561,7 +565,22 @@ function testShapes() {
             const nx = v[a + 4] + v[b + 4] + v[c + 4], ny = v[a + 5] + v[b + 5] + v[c + 5], nz = v[a + 6] + v[b + 6] + v[c + 6];
             const lengths = Math.sqrt(fx * fx + fy * fy + fz * fz) * Math.sqrt(nx * nx + ny * ny + nz * nz);
             aslant += Math.abs(fx * nx + fy * ny + fz * nz) >= 0.7 * lengths ? 0 : 1;
-            inwards += nx * (v[a] - middle[0]) + ny * (v[a + 1] - middle[1]) + nz * (v[a + 2] - middle[2]) > -0.3 ? 0 : 1;
+            if (k == Shape.Nose) {
+                // (the collar faces away from the mouth's middle, the throat towards it)
+                const out = nx * (v[a] - middle[0]) + ny * (v[a + 1] - MOUTH_UP);
+                inwards += v[a + 3] <= 0.1 && out < -0.3 || v[a + 3] > 0.5 && v[a + 3] < 0.9 && out > 0.3 ? 1 : 0;
+                continue;
+            }
+            if (k == Shape.Teeth && (i - first) % TOOTH_PIECE == 0) {
+                // (a piece of a tooth, all around it)
+                for (let c = 0; c < 3; c++) {
+                    middle[c] = 0.0;
+                    for (let n = 0; n < TOOTH_PIECE; n++) {
+                        middle[c] += v[(i + n) * SHAPE_FLOATS + c] / TOOTH_PIECE;
+                    }
+                }
+            }
+            inwards += nx * (v[a] - middle[0]) + ny * (v[a + 1] - middle[1]) + nz * (v[a + 2] - middle[2]) > (k == Shape.Teeth ? 0.0 : -0.3) ? 0 : 1;
         }
         console.log(`shape ${k}: ${count} vertices, ${most[0] - least[0]} x ${most[1] - least[1]} x ${most[2] - least[2]} m, ${aslant} aslant, ${inwards} inwards`);
         check(unit < 1e-3, `shape ${k}: a normal ${unit} too long or too short`);
@@ -569,8 +588,31 @@ function testShapes() {
         check(aslant * 100 <= count, `shape ${k}: ${aslant} triangles face elsewhere than their normals`);
         check(inwards * 100 <= count, `shape ${k}: ${inwards} triangles face inwards`);
         // (none so long that it stands off the path: 7.5 m, its outline broken by 0.3 at each end)
-        check(most[2] - least[2] <= 8.1 && most[0] - least[0] <= 21.0 && most[1] - least[1] <= 9.0, `shape ${k} is too large`);
+        check(most[2] - least[2] <= (k == Shape.Nose ? 8.5 : 8.1) && most[0] - least[0] <= 21.0 && most[1] - least[1] <= (k == Shape.Nose ? 11.0 : 9.0), `shape ${k} is too large`);
     }
+    // the teeth: rooted in the throat's side, their tips nearer its middle
+    const from = shapes.first[Shape.Teeth];
+    const teeth: int = shapes.count[Shape.Teeth] / TOOTH;
+    let loose = 0;
+    for (let i = 0; i < teeth; i++) {
+        const root = (from + i * TOOTH) * SHAPE_FLOATS;
+        const tip = (from + i * TOOTH + TOOTH - 1) * SHAPE_FLOATS;
+        const rootAway = Math.sqrt(v[root] * v[root] + (v[root + 1] - MOUTH_UP) * (v[root + 1] - MOUTH_UP));
+        const tipAway = Math.sqrt(v[tip] * v[tip] + (v[tip + 1] - MOUTH_UP) * (v[tip + 1] - MOUTH_UP));
+        loose += rootAway - tipAway > 0.4 && tipAway > 0.5 ? 0 : 1;
+    }
+    check(shapes.count[Shape.Teeth] % TOOTH == 0 && teeth >= 30 && loose == 0, `${loose} of ${teeth} teeth don't point into the mouth`);
+    // over the head the rider sees level sand from 50 m ahead on: the eyes are 3.1 m over the back, that 4 m over the sand
+    let slope = -1e9;
+    for (const k of [Shape.Nose, Shape.Brow, Shape.Teeth]) {
+        const back = k == Shape.Brow ? BROW_BACK : NOSE_BACK;
+        for (let i = shapes.first[k]; i < shapes.first[k] + shapes.count[k]; i++) {
+            const at = i * SHAPE_FLOATS;
+            slope = Math.max(slope, (v[at + 1] - 3.1) / (DECK_BEHIND - back + v[at + 2]));
+        }
+    }
+    console.log(`${teeth} teeth; over the head the sand is seen from ${-7.1 / slope} m ahead on`);
+    check(slope < -7.1 / 50.0, `the head hides the sand up to ${-7.1 / slope} m ahead`);
     check(next * SHAPE_FLOATS == v.length, "vertices of no shape");
 }
 

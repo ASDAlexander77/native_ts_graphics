@@ -44,8 +44,10 @@ with spray**.
 
 - Nobody working on this opens the site's `app.js`, models, sounds or shaders, or plays it for reference.
 - No Dune names, logo, lettering, characters or terms in code, assets, docs or screenshots.
-- The creature is **not** a ringed worm with a round toothed mouth. It is a broad, low, armoured burrower: a
-  wedge-shaped head shield, overlapping back plates and side paddles that row through the sand.
+- The creature is a broad, low, armoured burrower: a brow with two eyes, overlapping back plates covered in rough scales,
+  and side paddles that row through the sand. Since 2026-12-30, by the user's choice, its head is a wide mouth with
+  rows of teeth, half under the sand, and it is rust brown (before: a wedge-shaped shield and no mouth). Its shapes are
+  still our own, made in code; pictures the user showed guide the mood only.
 - The player steers with a tiller from a railed deck. There are no hooks, ropes or reins.
 - All geometry, textures and sounds are generated in code, with no downloaded assets.
 - Modules this repository already has may be reused, including those ported from StarKnightt's golden-line and
@@ -175,7 +177,7 @@ All numbers below are starting values, kept together as named constants and mean
 
 - Late, low sun with long shadows; a slow time of day from morning to dusk, with a switch to hold it. Haze grows with
   distance. Sand shading: ripples along the wind, a grazing-angle sheen, fine glitter that is stable in both eyes.
-- Spray and dust are GPU particles drawn in stereo, thrown from the head shield, the paddles and wind-blown crests.
+- Spray and dust are GPU particles drawn in stereo, thrown from the head, the paddles and wind-blown crests.
   They hide where the body meets the sand.
 - 4x MSAA in the window and on a PC headset, as in `golden_line_nri`'s window. In the headset
   this is new here (see the table above) and part of stage 1, so that its cost is measured from the start. No temporal

@@ -26,7 +26,7 @@ const MAX_SPEED = 15.0;
 const START_SPEED = 8.0;
 // How fast the stick changes the speed wanted, m/s^2.
 const PACE = 3.0;
-// The tightest turn is 40 m in radius (and a hair more: the path between samples isn't quite the head's).
+// The tightest turn is 70 m in radius (and a hair more: the path between samples isn't quite the head's).
 const MAX_CURVATURE = 1.0 / 70.2;
 
 // What the ride keeps the deck's accelerations to. Less than the rider's limits (1.5 m/s^2, 5 degrees/s^2), which the
@@ -39,7 +39,7 @@ const TURN_ACC = 0.055;
 // gentle when the deck comes through it at 5 m/s.
 const CURVATURE_CHANGE = 0.0022;
 
-// The path is kept as samples this far apart, SAMPLES of them (128 m; a power of 2).
+// The path is kept as samples this far apart, SAMPLES of them (512 m, longer than the body; a power of 2).
 const SAMPLE = 0.25;
 const SAMPLES: int = 2048;
 

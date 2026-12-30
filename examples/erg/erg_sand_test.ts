@@ -346,6 +346,13 @@ namespace ErgSandTest {
             low = Math.min(low, h);
         }
         const beyond = sand.heightAt(0.0, -13.0);
+        // (down the mouth, or it would stand full of sand)
+        let before3 = 0.0;
+        for (let i = -6; i <= 6; i++) {
+            before3 = Math.max(before3, Math.max(sand.heightAt(0.25 * i, -1.5), sand.heightAt(0.25 * i, -3.0)));
+        }
+        console.log(`Before the mouth it is ${before3} m high`);
+        check(before3 <= 0.9, `${before3} m of sand stand before the mouth`);
         console.log(`The mound: ${highest} m, ${low} to ${high} along an arc, ${beyond} 13 m before it`);
         check(highest >= 1.5 && highest <= 2.5, `the mound is ${highest} m high`);
         check(high - low >= 0.4, `the mound varies by ${high - low} m`);
