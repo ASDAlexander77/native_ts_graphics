@@ -63,8 +63,8 @@ export class ErgCreature {
     readonly count: int[] = [];
     parts: int = 0;
     readonly data: f32[] = [];
+    readonly shapes: Shapes = new Shapes();
 
-    private readonly shapes: Shapes;
     // each part's ring, seed and side
     private readonly ring: int[] = [];
     private readonly seed: number[] = [];
@@ -74,8 +74,7 @@ export class ErgCreature {
     private readonly narrow: number[] = [];
     private readonly pose: SegmentPose = new SegmentPose();
 
-    constructor(shapes: Shapes) {
-        this.shapes = shapes;
+    constructor() {
         for (let i = 0; i < RINGS; i++) {
             for (let k = 0; k < 12; k++) {
                 this.place.push(0.0);

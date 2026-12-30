@@ -462,8 +462,10 @@ function testSize() {
     }
     check(Math.abs(widest - 20.0) < 1e-9, `the body is ${widest} m wide`);
     check(BODY_LENGTH == 400.0, `the body is ${BODY_LENGTH} m long`);
-    for (const at of [[0.0, 12.0], [16.0, 20.0], [340.0, 20.0], [400.0, 3.0]]) {
-        check(Math.abs(widthAt(at[0]) - at[1]) < 1e-9, `the body is ${widthAt(at[0])} m wide ${at[0]} m behind its front`);
+    const backs: number[] = [0.0, 16.0, 340.0, 400.0];
+    const widths: number[] = [12.0, 20.0, 20.0, 3.0];
+    for (let i = 0; i < backs.length; i++) {
+        check(Math.abs(widthAt(backs[i]) - widths[i]) < 1e-9, `the body is ${widthAt(backs[i])} m wide ${backs[i]} m behind its front`);
     }
     // places along it: as far behind the front as asked for, along the slope
     const near = new SegmentPose();
@@ -619,8 +621,8 @@ function overlap(creature: ErgCreature, parts: int[], x: number, y: number, half
 
 /** The creature's parts in turns: each lies over the next, the deck's space is free, and its legs stand on the saddle. */
 function testParts() {
-    const shapes = new Shapes();
-    const creature = new ErgCreature(shapes);
+    const creature = new ErgCreature();
+    const shapes = creature.shapes;
     const input = new RideInput();
     const deck = new DeckPose();
     const place: number[] = [0.0, 0.0, 0.0];
@@ -704,7 +706,7 @@ function testParts() {
 
 /** No part moves by more from one frame to the next than the ride did, and none at rest. */
 function testPartsSteady() {
-    const creature = new ErgCreature(new Shapes());
+    const creature = new ErgCreature();
     const input = new RideInput();
     const deck = new DeckPose();
     const place: number[] = [0.0, 0.0, 0.0];

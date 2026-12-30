@@ -19,7 +19,7 @@ import { VR_EYES, VR_VIEW_MASK, addSceneShader } from "../../core/nri_multiview"
 import { EyeView, Recentre, composeView, quatFromBasis, quatMul, quatPitchOf, quatRotate, quatYawOf } from "../../core/vr_eyes";
 import { BOX_FLOATS, ErgBoxes, MAX_BOXES } from "./erg_boxes";
 import { DRAW_FLOATS, ErgCreature, MAX_PARTS, PART_FLOATS } from "./erg_creature";
-import { SHAPE_FLOATS, Shapes } from "./erg_shapes";
+import { SHAPE_FLOATS } from "./erg_shapes";
 import { GroundTiles, RINGS, RING_REACH } from "./erg_ground";
 import { ErgLight, sunTowards } from "./erg_light";
 import { checkLight, checkTrenchLight, SteadyShadows, StillShadows } from "./erg_light_check";
@@ -422,7 +422,6 @@ namespace Erg {
         private readonly deck: DeckPose = new DeckPose();
         private readonly ground: GroundTiles = new GroundTiles();
         private readonly boxes: ErgBoxes = new ErgBoxes();
-        private readonly shapes: Shapes = new Shapes();
         private readonly creature: ErgCreature;
         private shapeBuffer: NriBuffer | null = null;
         private shapeView: NriDescriptor | null = null;
@@ -520,7 +519,7 @@ namespace Erg {
             this.sample = sample;
             this.args = args;
             this.eyes = args.eyes;
-            this.creature = new ErgCreature(this.shapes);
+            this.creature = new ErgCreature();
             this.lookTurn = -radians(args.lookTurn);
             this.lookTip = radians(args.lookTip);
             this.vignette = new Vignette(args.vignette);
@@ -830,7 +829,7 @@ namespace Erg {
             const partBytes = MAX_PARTS * PART_FLOATS * 4;
             const partBuffer = device.createHostBufferWithStride(q * partBytes, NriBufferUsage.StructuredBuffer, PART_FLOATS * 4);
             this.partBuffer = partBuffer;
-            const shapeBuffer = device.createUploadedStructuredBuffer(this.queue, Ref(this.shapes.vertices[0]), this.shapes.vertices.length * 4, SHAPE_FLOATS * 4);
+            const shapeBuffer = device.createUploadedStructuredBuffer(this.queue, Ref(this.creature.shapes.vertices[0]), this.creature.shapes.vertices.length * 4, SHAPE_FLOATS * 4);
             this.shapeBuffer = shapeBuffer;
             const shapeView = shapeBuffer ? shapeBuffer.createStructuredView(0) : null;
             this.shapeView = shapeView;
