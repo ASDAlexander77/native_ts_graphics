@@ -24,7 +24,7 @@ SUN = (math.cos(UP) * math.sin(HEADING), math.sin(UP), -math.cos(UP) * math.cos(
 # shadows is read to 120 m, the second to 490, the third beyond
 VIEWS = (((1290.0, 45.0, 1000.0), (1290.0, -85.0, 700.0), ((35.0, 100.0),)),
          ((1400.0, 125.0, 1000.0), (1400.0, 40.0, 700.0), ((130.0, 400.0), (500.0, 680.0))))
-FRAMES = range(1480, 1520, 7)
+FRAMES = range(1800, 1840, 7)
 
 
 def cell(x, z, channel):

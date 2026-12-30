@@ -2,6 +2,7 @@
 
 import { ErgSand, SAND_STEP, SAND_WINDOWS } from "./erg_sand";
 import { Footprint } from "./erg_tread";
+import { BODY_LENGTH } from "./erg_ride";
 
 // The frames held at which the sand is looked at.
 const LOOK_EARLY: int = 2;
@@ -80,23 +81,40 @@ export class SandTrail {
         return "";
     }
 
-    // The trail behind the tail: a trench ever shallower, between ridges, and nothing beside it.
+    // The trench under the body, all of its length; behind the tail, ever shallower, between ridges; and nothing beside it.
     private checkStraight(sand: ErgSand, w: int): string {
         const last = this.x.length - 1;
         // (from the oldest: a sample a second, in the fine window, which reaches 128 m, six)
         const apart: int = (w == 0 ? 1.0 / 6.0 : 1.0) / SAND_STEP + 0.5;
         const reach = w == 0 ? 120.0 : 1000.0;
         let looked = 0;
+        let under = 0;
         let before = 0.0;
+        // when the tail was where the head had been
+        let tail = 0;
+        for (let i = last; i >= 0 && tail == 0; i--) {
+            const dx = this.x[i] - this.x[last];
+            const dz = this.z[i] - this.z[last];
+            tail = Math.sqrt(dx * dx + dz * dz) > BODY_LENGTH ? i : 0;
+        }
         for (let i = last % apart; i <= last; i += apart) {
             const dx = this.x[i] - this.x[last];
             const dz = this.z[i] - this.z[last];
             const away = Math.sqrt(dx * dx + dz * dz);
-            if (away < 100.0 || away > reach) {
+            // (not where the body begins and ends)
+            if (away < 15.0 || away > reach || away > BODY_LENGTH - 45.0 && away < BODY_LENGTH + 10.0) {
+                continue;
+            }
+            if (away < BODY_LENGTH) {
+                under++;
+                const pressed = sand.heightAt(this.x[i], this.z[i]);
+                if (pressed < -2.5 - 1e-6 || pressed > -0.5) {
+                    return `the sand under the body, ${away} m behind its front, is ${pressed} m`;
+                }
                 continue;
             }
             looked++;
-            const age = (last - i) * SAND_STEP;
+            const age = (tail - i) * SAND_STEP;
             const rightX = Math.cos(this.heading[i]);
             const rightZ = Math.sin(this.heading[i]);
             const h = sand.heightAt(this.x[i], this.z[i]);
@@ -114,13 +132,13 @@ export class SandTrail {
             }
             before = h;
             for (const side of [-1.0, 1.0]) {
-                // (its height is of the nearest texel, up to 1 m off in the coarse window)
+                // (4 m wide; its height is of the nearest texel, up to 1 m off in the coarse window)
                 let ridge = 0.0;
-                for (const out of [8.0, 9.0]) {
+                for (const out of [11.0, 12.0, 13.0, 14.0]) {
                     ridge = Math.max(ridge, sand.heightAt(this.x[i] + out * side * rightX, this.z[i] + out * side * rightZ));
                 }
-                // (lower than the trench is deep, it is gone before it)
-                if (age < 25.0 && ridge <= 0.0) {
+                // (lower than the trench is deep, it is gone before it; and the narrowing tail left it 5 s before)
+                if (age < 16.0 && ridge <= 0.0) {
                     return `no ridge beside the trench after ${age} s: ${ridge}`;
                 }
                 const beside = sand.heightAt(this.x[i] + 60.0 * side * rightX, this.z[i] + 60.0 * side * rightZ);
@@ -129,19 +147,25 @@ export class SandTrail {
                 }
             }
         }
-        return looked >= (w == 0 ? 6 : 15) ? "" : `only ${looked} places of the trail were in reach`;
+        console.log(`Sand, window ${w}: pressed at ${under} places under the body, ${looked} of the trail`);
+        return under >= (w == 0 ? 25 : 20) && (w == 0 || looked >= (last > 2000 ? 30 : 6)) ? ""
+            : `only ${under} places under the body and ${looked} of the trail were in reach`;
     }
 
     // Back beside the way out: its trench is still there.
     private checkUturn(sand: ErgSand, w: int): string {
         const last = this.x.length - 1;
+        // (140 m aside: only the coarse window reaches it)
+        if (w == 0) {
+            return "";
+        }
         let looked = 0;
         let shallowest = -1e9;
         for (let i = 0; i <= last; i++) {
             const dx = this.x[i] - this.x[last];
             const dz = this.z[i] - this.z[last];
             const away = Math.sqrt(dx * dx + dz * dz);
-            if ((last - i) * SAND_STEP < 25.0 || away > 115.0) {
+            if ((last - i) * SAND_STEP < 50.0 || away > 250.0) {
                 continue;
             }
             looked++;

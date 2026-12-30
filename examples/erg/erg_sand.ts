@@ -104,12 +104,12 @@ export class ErgSand {
         desc.destroy();
         this.layout = layout;
         const steps = queuedFrameNum * SAND_STEPS;
-        // (a frame's steps, then what it shows)
-        const feetNum = steps + queuedFrameNum;
-        const sets = feetNum * SAND_WINDOWS;
+        // (a frame's steps, then what it shows; each window has the footprints that reach into it)
+        const all = steps + queuedFrameNum;
+        const sets = all * SAND_WINDOWS;
         const buffer = device.createUninitializedStorageBuffer(queue, SAND_WINDOWS * STATES * STATE_BYTES, 8, NriBufferState.Storage);
         const constantBuffer = device.createHostBuffer(sets * CONSTANTS_SIZE, NriBufferUsage.ConstantBuffer);
-        const feetBuffer = device.createHostBufferWithStride(feetNum * FEET_BYTES, NriBufferUsage.StructuredBuffer, FOOT_FLOATS * 4);
+        const feetBuffer = device.createHostBufferWithStride(sets * FEET_BYTES, NriBufferUsage.StructuredBuffer, FOOT_FLOATS * 4);
         const pool = device.createDescriptorPoolWithBuffers(sets, 0, sets, 0, sets, sets, sets, 0);
         const shown = device.createStorageTextureArray(queue, SAND_WINDOW, SAND_WINDOW, SAND_WINDOWS, SHOWN_FORMAT);
         this.buffer = buffer;
@@ -131,15 +131,12 @@ export class ErgSand {
         if (!this.pressPipeline || !this.slidePipeline || !this.showPipeline || !storage) {
             return false;
         }
-        for (let i = 0; i < feetNum; i++) {
-            const feet = feetBuffer.createStructuredRangeView(i * FEET_BYTES, FEET_BYTES, 0);
-            if (!feet) {
-                return false;
-            }
+        for (let i = 0; i < all; i++) {
             for (let w = 0; w < SAND_WINDOWS; w++) {
+                const feet = feetBuffer.createStructuredRangeView((i * SAND_WINDOWS + w) * FEET_BYTES, FEET_BYTES, 0);
                 const constants = constantBuffer.createConstantView((i * SAND_WINDOWS + w) * CONSTANTS_SIZE, CONSTANTS_SIZE);
                 const set = pool.allocateDescriptorSet(layout, 0, 0);
-                if (!constants || !set) {
+                if (!feet || !constants || !set) {
                     return false;
                 }
                 set.updateDescriptor(0, 0, constants);
@@ -147,13 +144,13 @@ export class ErgSand {
                 set.updateDescriptor(2, 0, storage);
                 set.updateDescriptor(3, 0, shownStorage);
                 this.views.push(constants);
+                this.views.push(feet);
                 if (i < steps) {
                     this.sets.push(set);
                 } else {
                     this.showSets.push(set);
                 }
             }
-            this.views.push(feet);
         }
         return true;
     }
@@ -181,8 +178,6 @@ export class ErgSand {
         }
         const index = this.slot * SAND_STEPS + this.taken;
         this.taken++;
-        this.writeFeet(headX, headZ, feet);
-        feetBuffer.write(index * FEET_BYTES, Ref(this.feet[0]), FEET_BYTES);
         this.makeShownWritable(commandBuffer);
         commandBuffer.setDescriptorPool(pool);
         commandBuffer.setComputePipelineLayout(layout);
@@ -193,7 +188,8 @@ export class ErgSand {
             const work = this.states[3 * w + 2];
             const x = this.first(w, headX);
             const z = this.first(w, headZ);
-            this.writeConstants(w, x, z, to, work, from, headX, headZ, feet.length, fade);
+            const reaching = this.writeFeet(feetBuffer, index * SAND_WINDOWS + w, w, headX, headZ, feet);
+            this.writeConstants(w, x, z, to, work, from, headX, headZ, reaching, fade);
             constantBuffer.write((index * SAND_WINDOWS + w) * CONSTANTS_SIZE, Ref(this.constants[0]), CONSTANT_FLOATS * 4);
             commandBuffer.setComputeDescriptorSet(0, this.sets[index * SAND_WINDOWS + w]);
             commandBuffer.setPipeline(pressPipeline);
@@ -227,8 +223,6 @@ export class ErgSand {
         }
         // (after all the frames' steps)
         const index = this.sets.length / SAND_WINDOWS + this.slot;
-        this.writeFeet(headX, headZ, feet);
-        feetBuffer.write(index * FEET_BYTES, Ref(this.feet[0]), FEET_BYTES);
         this.makeShownWritable(commandBuffer);
         commandBuffer.setDescriptorPool(pool);
         commandBuffer.setComputePipelineLayout(layout);
@@ -245,7 +239,7 @@ export class ErgSand {
             c[4] = <f32>this.firstX[from];
             c[5] = <f32>this.firstZ[from];
             c[6] = <f32>(this.valid[from] ? 1.0 : 0.0);
-            c[7] = <f32>feet.length;
+            c[7] = <f32>this.writeFeet(feetBuffer, index * SAND_WINDOWS + w, w, headX, headZ, feet);
             c[12] = <f32>to;
             c[13] = <f32>from;
             c[16] = <f32>(headX - spacing * this.firstX[to]);
@@ -318,19 +312,26 @@ export class ErgSand {
         }
     }
 
-    // The footprints from the head, and what they reach.
-    private writeFeet(headX: number, headZ: number, feet: Footprint[]) {
+    // The footprints that reach into window `w`, from the head, to place `index` of the buffer, and what they reach;
+    // returns how many. The head's stays the first.
+    private writeFeet(buffer: NriBuffer, index: int, w: int, headX: number, headZ: number, feet: Footprint[]): int {
         const d = this.feet;
         const b = this.bounds;
         b[0] = 1e9;
         b[1] = 1e9;
         b[2] = -1e9;
         b[3] = -1e9;
+        const most = SAND_SPACING[w] * (SAND_WINDOW / 2 + 1) + REACH;
+        let count = 0;
         for (let i = 0; i < feet.length; i++) {
             const f = feet[i];
-            const at = i * FOOT_FLOATS;
             const x = f.x - headX;
             const z = f.z - headZ;
+            if (Math.abs(x) > most || Math.abs(z) > most) {
+                continue;
+            }
+            const at = count * FOOT_FLOATS;
+            count++;
             d[at] = <f32>x;
             d[at + 1] = <f32>z;
             d[at + 2] = <f32>Math.sin(f.heading);
@@ -346,6 +347,8 @@ export class ErgSand {
             b[2] = Math.max(b[2], x + REACH);
             b[3] = Math.max(b[3], z + REACH);
         }
+        buffer.write(index * FEET_BYTES, Ref(d[0]), FEET_BYTES);
+        return count;
     }
 
     /** Tests: both windows around (headX, headZ) as height(x, z) says, fresh where that isn't 0. Once, on an idle device. */

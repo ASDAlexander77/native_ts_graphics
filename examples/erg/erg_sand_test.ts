@@ -7,7 +7,6 @@
 //   show: what is drawn of it: between two steps, the body where it is by then.
 
 import { Nri, NriCommandAllocator, NriCommandBuffer, NriDevice, NriQueue, NriSample } from "../../core/nri";
-import { SEGMENTS } from "./erg_ride";
 import { ErgSand, SAND_SPACING, SAND_STEPS } from "./erg_sand";
 import { Footprint } from "./erg_tread";
 
@@ -208,7 +207,7 @@ namespace ErgSandTest {
 
     function testStand(bench: Bench) {
         const sand = bench.sand;
-        const feet = body(0.0, 0.0, SEGMENTS, 4.0);
+        const feet = body(0.0, 0.0, 24, 4.0);
         const highest: number[] = [];
         const lowest: number[] = [];
         const volumes: number[] = [];

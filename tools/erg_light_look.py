@@ -24,7 +24,7 @@ ASIDE = 110.0
 DOWN = math.atan(18.0 / ASIDE)
 # the back over the sand, and half of its width (erg_ride.ts)
 BACK_HEIGHT = 4.0
-HALF_WIDTH = 7.0
+HALF_WIDTH = 10.0
 
 
 def main():

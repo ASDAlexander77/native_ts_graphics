@@ -3,7 +3,7 @@
 import { BODY_HEIGHT, BODY_LENGTH, DeckPose, Ride, SEGMENTS, SegmentPose, segmentWidth } from "./erg_ride";
 
 /** The most boxes there are, and a box's floats: 3 rows of 4, its colour, and 1 for the deck's. */
-export const MAX_BOXES: int = 80;
+export const MAX_BOXES: int = 120;
 export const BOX_FLOATS: int = 16;
 
 // The deck: its floor, and its rails' height.
@@ -63,15 +63,26 @@ export class ErgBoxes {
         this.fillDeck(ride);
     }
 
-    /** The middle of the body fill() put in, relative to its camera. */
+    /** The middle of all that the body fill() put in reaches, relative to its camera. */
     bodyMiddle(): number[] {
         const middle: number[] = [0.0, 0.0, 0.0];
-        for (let i = 0; i < SEGMENTS; i++) {
-            for (let k = 0; k < 3; k++) {
-                middle[k] += this.data[i * BOX_FLOATS + 4 * k + 3] / SEGMENTS;
+        for (let k = 0; k < 3; k++) {
+            let least = 1e9;
+            let most = -1e9;
+            for (let i = 0; i < SEGMENTS; i++) {
+                const at = this.data[i * BOX_FLOATS + 4 * k + 3];
+                least = Math.min(least, at);
+                most = Math.max(most, at);
             }
+            middle[k] = 0.5 * (least + most);
         }
         return middle;
+    }
+
+    /** The middle of segment `i`. */
+    segmentMiddle(i: int): number[] {
+        const at = i * BOX_FLOATS;
+        return [this.data[at + 3], this.data[at + 7], this.data[at + 11]];
     }
 
     private fillDeck(ride: Ride) {

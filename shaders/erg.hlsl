@@ -192,7 +192,14 @@ float4 creature_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
     return float4(dot(g_light[0], p), dot(g_light[1], p), dot(g_light[2], p), 1.0);
 }
 
-// Those around the deck, finer.
+// Those around the front of the body, finer.
+float4 near_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) : SV_Position
+{
+    const float4 at = creature_vs(vertexId, instanceId);
+    return float4((at.xy - g_near.xy) * g_near.z, at.zw);
+}
+
+// Those around the deck, finer still.
 float4 deck_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) : SV_Position
 {
     const float4 at = creature_vs(vertexId, instanceId);

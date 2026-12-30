@@ -15,7 +15,7 @@ export const PUFF_GROWN = 1.2;
 // How many are born a step of the sand at full speed (m/s), and along how many segments from the head.
 const BORN: int = 48;
 const FULL_SPEED = 15.0;
-const ALONG: int = 8;
+const ALONG: int = 5;
 // The ridge's top: out from the body's side, and up, metres.
 const RIDGE_OUT = 1.5;
 const RIDGE_UP = 1.0;

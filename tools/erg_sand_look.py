@@ -3,7 +3,7 @@
 
     python tools/erg_sand_look.py <exe> --api dx12|vk
 
-Runs -test for one frame and for twenty seconds or so of a straight ride along +x, from two still cameras beside the path:
+Runs -test for one frame and for forty seconds of a straight ride along +x, from two still cameras beside the path:
 from 24 m up, the image must change where the trail is and not in the sky; from 0.2 m over the sand, the ridge must stand
 against the sky, which shading alone can't do. Run from the folder the example runs in.
 """
@@ -24,11 +24,11 @@ def main():
     # (frames, eye, target; the ground is 2.18 m high at x = 100)
     high = ["-eye", "100", "24", "40", "-target", "100", "14", "0"]
     low = ["-eye", "100", "2.4", "14", "-target", "100", "2.4", "0"]
-    views = [("1", high), ("1800", high), ("1", low), ("1850", low)]
+    views = [("1", high), ("700", high), ("1", low), ("700", low)]
     with tempfile.TemporaryDirectory() as folder:
         images = [os.path.join(folder, f"{i}.png").replace("\\", "/") for i in range(len(views))]
         runs = [subprocess.Popen([exe, f"-{api}", "-test", "-frames", frames, "-testOutput", image, "-script", "straight",
-                                  "-start", "0", "0", "90"] + view,
+                                  "-start", "0", "0", "90", "-rideSteps", "6"] + view,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 for image, (frames, view) in zip(images, views)]
         outputs = [run.communicate()[0] for run in runs]

@@ -99,6 +99,8 @@ float2 shadowIn(float2 xz, int layer)
 Texture2D<float> g_creature : register(t5);
 // (the same boxes around the deck: its rails are little more than a texel of the other wide, and would flicker as it turns)
 Texture2D<float> g_deckMap : register(t6);
+// (and around the front of the body, 400 m long)
+Texture2D<float> g_nearMap : register(t7);
 SamplerComparisonState g_nearer : register(s1);
 static const float CREATURE_TEXELS = 2048.0;
 static const float DECK_TEXELS = 1024.0;
@@ -120,13 +122,19 @@ float pastCreature(float3 position, float3 normal)
     const float2 deck = (float2(dot(g_light[0], fine), dot(g_light[1], fine)) - g_deck.xy) * g_deck.z;
     if (max(abs(deck.x), abs(deck.y)) < 1.0 - 4.0 / DECK_TEXELS)
         return litIn(g_deckMap, DECK_TEXELS, deck, max(dot(g_light[2], fine), 0.0));
-    const float4 p = float4(position + 0.1 * normal, 1.0);
+    // (what is further from the sun than the map reaches is no more in the dark than its edge)
+    const float4 middle = float4(position + 0.1 * normal, 1.0);
+    const float2 front = (float2(dot(g_light[0], middle), dot(g_light[1], middle)) - g_near.xy) * g_near.z;
+    const float edge = max(abs(front.x), abs(front.y));
+    const float inside = edge < 0.99 ? litIn(g_nearMap, CREATURE_TEXELS, front, max(dot(g_light[2], middle), 0.0)) : 1.0;
+    if (edge < 0.9)
+        return inside;
+    const float4 p = float4(position + 0.4 * normal, 1.0);
     const float2 at = float2(dot(g_light[0], p), dot(g_light[1], p));
     if (max(abs(at.x), abs(at.y)) > 1.0 - 4.0 / CREATURE_TEXELS)
         return 1.0;
-    // (what is further from the sun than the map reaches is no more in the dark than its edge)
-    const float near = max(dot(g_light[2], p), 0.0);
-    return litIn(g_creature, CREATURE_TEXELS, at, near);
+    const float outside = litIn(g_creature, CREATURE_TEXELS, at, max(dot(g_light[2], p), 0.0));
+    return lerp(inside, outside, saturate((edge - 0.9) / 0.09));
 }
 
 // How much of the sun is seen past the dunes from a place (from the camera): 0 to 1.
