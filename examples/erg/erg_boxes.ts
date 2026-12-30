@@ -1,27 +1,20 @@
-// erg's deck and its tiller, of boxes, as instances for the GPU.
+// erg's deck, a floor on four legs with nothing before the view, of boxes, as instances for the GPU.
 
 import { DeckPose, Ride } from "./erg_ride";
 
 /** The most boxes there are, and a box's floats: 3 rows of 4, its colour, and 1 (the vignette leaves it alone). */
-export const MAX_BOXES: int = 40;
+export const MAX_BOXES: int = 16;
 export const BOX_FLOATS: int = 16;
 
-// The deck: its floor, and its rails' height.
+// The deck: its floor, and its legs.
 const DECK_LENGTH = 4.0;
 const DECK_WIDTH = 3.0;
 const FLOOR_THICK = 0.12;
 const PLANKS: int = 5;
-const RAIL_HEIGHT = 1.0;
-const RAIL_THICK = 0.07;
 const LEG_THICK = 0.16;
-// The tiller's post, and its bar across: how far it turns, radians.
-const TILLER_AHEAD = 1.45;
-const TILLER_TURN = 0.7;
 
 const WOOD: number[] = [0.36, 0.23, 0.12];
 const WOOD_DARK: number[] = [0.27, 0.17, 0.09];
-/** The rails', which a test looks for: nothing else is this blue under the horizon. */
-const RAIL: number[] = [0.03, 0.2, 0.36];
 const METAL: number[] = [0.2, 0.2, 0.21];
 
 @final
@@ -58,19 +51,6 @@ export class ErgBoxes {
             this.part(0.0, -0.5 * FLOOR_THICK, (i + 0.5) * length - 0.5 * DECK_LENGTH, DECK_WIDTH, FLOOR_THICK, length,
                 i % 2 == 0 ? WOOD : WOOD_DARK);
         }
-        const side = 0.5 * (DECK_WIDTH - RAIL_THICK);
-        const end = 0.5 * (DECK_LENGTH - RAIL_THICK);
-        for (let i = 0; i < 2; i++) {
-            const s = i == 0 ? -1.0 : 1.0;
-            for (let j = -1; j <= 1; j++) {
-                this.part(s * side, 0.5 * RAIL_HEIGHT, j * end, RAIL_THICK, RAIL_HEIGHT, RAIL_THICK, RAIL);
-            }
-            for (let j = 1; j <= 2; j++) {
-                const height = 0.5 * j * RAIL_HEIGHT;
-                this.part(s * side, height, 0.0, RAIL_THICK, RAIL_THICK, DECK_LENGTH, RAIL);
-                this.part(0.0, height, s * end, DECK_WIDTH, RAIL_THICK, RAIL_THICK, RAIL);
-            }
-        }
         // the legs, from under the floor's corners to the back below
         for (let i = 0; i < 4; i++) {
             const aside = i % 2 == 0 ? -0.5 : 0.5;
@@ -78,11 +58,6 @@ export class ErgBoxes {
             this.part(aside * (DECK_WIDTH - LEG_THICK), -0.5 * deck.legs[i], ahead * (DECK_LENGTH - LEG_THICK), LEG_THICK, deck.legs[i],
                 LEG_THICK, METAL);
         }
-        this.part(0.0, 0.45, TILLER_AHEAD, 0.08, 0.9, 0.08, METAL);
-        const turned = deck.heading + TILLER_TURN * deck.tiller;
-        const ahead = TILLER_AHEAD;
-        this.box(deck.x + ahead * Math.sin(deck.heading), deck.y + 0.93, deck.z - ahead * Math.cos(deck.heading), turned, 0.0, 0.0, 0.0, 0.0,
-            0.0, 0.9, 0.06, 0.09, WOOD_DARK, 1.0);
     }
 
     // A part of the deck: its middle to the right of, above and ahead of the floor's; its width, height and length.

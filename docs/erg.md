@@ -66,7 +66,7 @@ full speed. It speeds up again once the turn has straightened.
 
 ## The ride
 
-- **The deck stays level.** It turns with the path and rises with the ground, but never rolls or pitches. Its four legs
+- **The deck stays level.** It is a bare floor on four legs, with nothing before the view. It turns with the path and rises with the ground, but never rolls or pitches. Its four legs
   take up the difference to the creature's back.
 - **Limits.** The deck keeps to 15 m/s, 1.5 m/s² forward, sideways and up, and 5 degrees/s² of turning. The ride holds
   itself to a little less (`examples/erg/erg_ride.ts`). It looks 120 m ahead along its path and slows down before a
@@ -79,7 +79,7 @@ full speed. It speeds up again once the turn has straightened.
 - **Fixed steps** of 1/90 s, shown between the last two. In a headset the ride moves by the time between the frames'
   predicted displays, not by how long they took to render.
 - **The vignette** (`erg_vignette.ts`) darkens the view from 30 to 50 degrees off its middle, over 0.3 s. It never covers
-  the deck, which stays as a fixed frame around you.
+  the deck, whose floor stays as something steady to look down at.
 
 ## The ground
 
@@ -129,7 +129,7 @@ A late afternoon: the sun 11 degrees up in a warm sky, and what is far melts int
   edges are soft. Each of the two follows its own rim of the sun. Three textures of 512 x 512, with texels of 0.5, 2 and 8 m, out to 2 km; the trench throws shadows too. The
   texels keep their places on the ground, so shadows don't swim.
 - **The creature's shadow**: its parts as the sun sees them, in three maps: 2048 x 2048 texels of 21 cm for all of it, as many
-  of 5 cm for its front 100 m, and 1024 x 1024 of 8 mm around the deck, whose rails are 7 cm wide and would flicker in the other as the deck turns.
+  of 5 cm for its front 100 m, and 1024 x 1024 of 8 mm around the deck, whose legs are 16 cm wide and would flicker in the others as the deck turns.
 - **Distant dunes** are drawn up to 1.4 times as high as they are, growing from 700 to 2000 m away, or the horizon would be a
   line. They sink to their own height as you come nearer; the ground you ride on is never changed.
 - **Ripples** 0.12, 0.4 and 3 m long, on the slopes to the wind, only as far as pixels can show them.
@@ -161,7 +161,7 @@ answer:
 1. Did you feel sick or uneasy at any point? When: turning, crests, speeding up, stopping?
 2. Do turns feel late, at full speed and when slow?
 3. Is the vignette helping, or in the way? Compare `-vignette 0`.
-4. Is the view's height right, and does the deck feel steady underfoot?
+4. Is the view's height right, and does the deck, which has no railing, feel steady and safe underfoot?
 5. Are the long ways down the dunes' steep sides comfortable? Compare `-dunes 0.5`. Are 15 m/s and the wide turns too slow, right, or too fast?
 6. Does the frame rate hold? Look at SteamVR's performance graph.
 7. Does the sand look solid at the body's sides, and does the trail behind look right when you turn around?

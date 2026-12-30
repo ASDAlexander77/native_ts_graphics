@@ -20,7 +20,7 @@ const MAP_REACH = 216.0;
 const MAP_DEEP = 240.0;
 // The front of the body has one of its own, as large.
 const NEAR_REACH = 52.0;
-// The deck's own map: its texels, and half of its side (the deck, 4 m long, and its rails fit it however they are turned).
+// The deck's own map: its texels, and half of its side (the deck, 4 m long, fits it however it is turned).
 const DECK_SIZE: int = 1024;
 const DECK_REACH = 4.0;
 const MAP_FORMAT = NriFormat.D32_SFLOAT;
@@ -193,7 +193,7 @@ export class ErgLight {
             c[at + 4 * r + 1] = <f32>(b / MAP_REACH);
             c[at + 4 * r + 2] = <f32>(d / MAP_REACH);
             c[at + 4 * r + 3] = <f32>(-at0 / MAP_REACH);
-            // (the deck's legs reach under it, its rails over it)
+            // (the deck's legs reach under it)
             c[at + 12 + r] = <f32>((atDeck - at0) / MAP_REACH);
             c[at + 16 + r] = <f32>((atFront - at0) / MAP_REACH);
         }

@@ -65,9 +65,6 @@ const LEG_ASIDE = 1.42;
 // The body leans with the ground no further than this.
 const MAX_ROLL = 10.0 * Math.PI / 180.0;
 
-// How fast the tiller follows the stick, full travels a second.
-const TILLER_RATE = 4.0;
-
 /** The player's stick: steer to the right, pace for faster; -1 to 1 each. */
 @final
 export class RideInput {
@@ -88,8 +85,6 @@ export class DeckPose {
     upAcc: number = 0.0;
     // radians/s^2
     turnAcc: number = 0.0;
-    // the tiller's turn, as the stick's steer
-    tiller: number = 0.0;
     // the legs' lengths: ahead left, ahead right, behind left, behind right
     readonly legs: number[] = [0.0, 0.0, 0.0, 0.0];
 }
@@ -154,7 +149,6 @@ export class Ride {
     private curvature: number = 0.0;
     private speed: number = 0.0;
     private acceleration: number = 0.0;
-    private tiller: number = 0.0;
     // the path behind it: a sample every SAMPLE metres of s, sample n at n % SAMPLES; lastSample is the newest
     private readonly pathX: number[] = [];
     private readonly pathZ: number[] = [];
@@ -250,7 +244,6 @@ export class Ride {
         out.heading = point.heading;
         const back = this.back(point);
         out.y = back + FLOOR_ABOVE_BACK;
-        out.tiller = this.tiller;
         const v = this.speed;
         const a = this.acceleration;
         const curvature = point.curvature;
@@ -313,7 +306,6 @@ export class Ride {
         this.surface.prepare(this.x, this.z);
         this.before = this.s;
         const steer = clamp(input.steer, -1.0, 1.0);
-        this.tiller += clamp(steer - this.tiller, -TILLER_RATE * RIDE_STEP, TILLER_RATE * RIDE_STEP);
 
         // the speed wanted
         this.targetSpeed = clamp(this.targetSpeed + PACE * RIDE_STEP * clamp(input.pace, -1.0, 1.0), 0.0, MAX_SPEED);

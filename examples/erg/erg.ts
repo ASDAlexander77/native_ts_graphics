@@ -321,7 +321,7 @@ namespace Erg {
     }
 
     // -test: one eye's image, the columns from x0 of a frame `stride` wide: sky at the top, sand under the horizon, no gap
-    // in the ground (magenta) and, seen from the deck, its rail. What is wrong, or "".
+    // in the ground (magenta) and, seen from the deck, nothing blue (a rail) before the view. What is wrong, or "".
     function checkImage(pixels: int[], stride: int, x0: int, width: int, height: int, ofDeck: boolean, showBody: boolean): string {
         if (pixels.length == 0) {
             return "no image was read back";
@@ -367,13 +367,13 @@ namespace Erg {
         if (gaps > 0 && !showBody) {
             return `${gaps} pixels show gaps in the ground`;
         }
-        if (ofDeck && rail < width * height / 1000) {
-            return `the deck's rail covers ${rail} pixels only`;
+        if (ofDeck && rail > 0) {
+            return `a rail covers ${rail} pixels of the view`;
         }
         return "";
     }
 
-    // -test -vignetteHold 1, a wide view (-fov 120): beyond 50 degrees the sky and the sand are black, and the deck's rail
+    // -test -vignetteHold 1, a wide view (-fov 120): beyond 50 degrees the sky and the sand are black, and the deck's floor
     // is as it was. What is wrong, or "".
     function checkVignette(pixels: int[], stride: int, x0: int, width: int, height: int, fov: number): string {
         for (const side of [0.03, 0.97]) {
@@ -388,18 +388,18 @@ namespace Erg {
         }
         const tanY = Math.tan(0.5 * radians(fov));
         const edge = Math.tan(radians(52.0));
-        let rail = 0;
+        let floor = 0;
         for (let y = 0; y < height; y++) {
             for (let x = 0; x < width; x++) {
                 const p = pixels[y * stride + x0 + x];
                 const across = tanY * (2.0 * x - width) / height;
                 const up = tanY * (2.0 * y - height) / height;
-                if (across * across + up * up > edge * edge && ((p >> 16) & 255) > (p & 255) + 60) {
-                    rail++;
+                if (across * across + up * up > edge * edge && (p & 255) > 40) {
+                    floor++;
                 }
             }
         }
-        return rail > width * height / 1000 ? "" : `the vignette covers the deck: ${rail} pixels of its rail are left outside 52 degrees`;
+        return floor > width * height / 50 ? "" : `the vignette covers the deck: ${floor} pixels of its floor are left outside 52 degrees`;
     }
 
     // What a queued frame binds: its constants and boxes, and the ground's heights.
