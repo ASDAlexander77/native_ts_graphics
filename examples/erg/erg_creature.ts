@@ -4,7 +4,7 @@
 
 import { NriCommandBuffer } from "../../core/nri";
 import { BODY_WIDTH, DECK_BEHIND, Ride, SegmentPose, widthAt } from "./erg_ride";
-import { PLATE_LENGTH, PLATE_PITCH, SHAPES, Shape, Shapes } from "./erg_shapes";
+import { PLATE_PITCH, SHAPES, Shape, Shapes } from "./erg_shapes";
 
 /**
  * A part's floats: 3 rows of 4 from its mesh's place to one relative to the camera, then how far behind the front it is, its

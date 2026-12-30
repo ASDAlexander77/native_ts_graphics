@@ -102,10 +102,13 @@ float hashOf(int2 p)
     return float((h ^ (h >> 16)) & 0xFFFF) / 65535.0;
 }
 
+// (Everything below is moved by `moved` cells, up to 400000: the whole ones are added as integers, or a place would be lost to
+// rounding: 2 mm of it, seen as steps in the cracks' edges.)
 // Smooth noise, -1 to 1 (x), and how it changes along p (yz).
-float3 bumps(float2 p)
+float3 bumps(float2 p, float2 moved)
 {
-    const int2 i = int2(floor(p));
+    p += frac(moved);
+    const int2 i = int2(floor(p)) + int2(floor(moved));
     const float2 f = p - floor(p);
     const float2 w = f * f * (3.0 - 2.0 * f);
     const float2 d = 6.0 * f * (1.0 - f);
@@ -115,9 +118,10 @@ float3 bumps(float2 p)
 }
 
 // The same on a lattice turned by some 37 degrees, for the finer ones not to line up.
-float3 turnedBumps(float2 p)
+float3 turnedBumps(float2 p, float2 moved)
 {
-    const float3 b = bumps(float2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y));
+    const float3 b = bumps(float2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y),
+        float2(0.8 * moved.x - 0.6 * moved.y, 0.6 * moved.x + 0.8 * moved.y));
     return float3(b.x, 0.8 * b.y + 0.6 * b.z, -0.6 * b.y + 0.8 * b.z);
 }
 
@@ -130,9 +134,10 @@ struct Crack
 };
 
 // The cracks between pieces of stone, one to a cell.
-Crack crackAt(float2 p)
+Crack crackAt(float2 p, float2 moved)
 {
-    const int2 i = int2(floor(p));
+    p += frac(moved);
+    const int2 i = int2(floor(p)) + int2(floor(moved));
     const float2 f = p - floor(p);
     float first = 9.0, second = 9.0;
     float2 a = 0.0, b = 0.0;
@@ -201,17 +206,18 @@ float4 body_ps(Shown shown) : SV_Target0
     // metres on the part, moved by its seed so that no two are the same
     // (on an edge that faces along the body: metres up it, not along)
     const float edge = smoothstep(0.6, 0.85, abs(dot(shown.ahead, smooth)));
-    const float2 q = float2(shown.local.x, lerp(shown.local.y, shown.local.w, edge)) + float2(311.0, 173.0) * floor(shown.about.y * 64.0);
+    const float2 q = float2(shown.local.x, lerp(shown.local.y, shown.local.w, edge));
+    const float2 moved = float2(311.0, 173.0) * floor(shown.about.y * 64.0);
     // (how wide the pixel is there: not from q, which is the same all over a plate's rear edge)
     const float wide = max(max(length(ddx(shown.position)), length(ddy(shown.position))), 1e-4);
-    const float3 broad = bumps(q / 3.1);
-    const float3 middling = turnedBumps(q / 0.7 + 37.0);
-    const float3 fine = turnedBumps(q / 0.13 + 11.0);
-    const float3 grit = bumps(q / 0.045 + 5.0);
+    const float3 broad = bumps(q / 3.1, moved / 3.1);
+    const float3 middling = turnedBumps(q / 0.7, moved / 0.7 + 37.0);
+    const float3 fine = turnedBumps(q / 0.13, moved / 0.13 + 11.0);
+    const float3 grit = bumps(q / 0.045, moved / 0.045 + 5.0);
     // (the cracks wander)
     const float2 bent = q + 0.35 * float2(broad.x, middling.x);
-    const Crack large = crackAt(bent / float2(4.6, 3.4));
-    const Crack small = crackAt(bent / 0.62 + 53.0);
+    const Crack large = crackAt(bent / float2(4.6, 3.4), moved / float2(4.6, 3.4));
+    const Crack small = crackAt(bent / 0.62, moved / 0.62 + 53.0);
     const float seesBroad = seenAt(3.1, wide), seesMiddling = seenAt(0.7, wide), seesFine = seenAt(0.13, wide);
     const float seesLarge = seenAt(3.4, wide), seesSmall = seenAt(0.62, wide);
     const float awayLarge = max(large.away * 3.4, 0.0), awaySmall = max(small.away * 0.62, 0.0);
@@ -219,7 +225,7 @@ float4 body_ps(Shown shown) : SV_Target0
     const float shattered = smoothstep(0.42, 0.62, 0.6 * large.piece.x + 0.5 * shown.local.z + 0.2 * broad.x);
 
     // the cracks are wide here, a hair there, or closed
-    const float opened = smoothstep(-0.55, 0.35, bumps(q / 2.3 + 71.0).x);
+    const float opened = smoothstep(-0.55, 0.35, bumps(q / 2.3, moved / 2.3 + 71.0).x);
 
     // the way the surface leans, as slopes across and along: each piece its own way, and down into the cracks (whose walls are
     // much narrower than the pieces)

@@ -92,8 +92,8 @@ head the sand boils: lumps up to 2.5 m high that rise and sink as it moves on, a
   dune under it. While the ride is held, so is the sand.
 - **Each frame** shows it between the last two steps, with the body where it is drawn, as a texture of heights, slopes
   and freshness. The ground's vertices take the heights, its pixels the slopes.
-- **Spray** (`erg_spray.ts`, `shaders/erg_spray.hlsl`): puffs thrown up beside the first third of the body, more the faster it goes,
-  none at rest. They never enter the deck's space, and fade within 3 m of the eyes.
+- **Spray** (`erg_spray.ts`, `shaders/erg_spray.hlsl`): puffs thrown up beside the first 30 m of the body, more the faster it
+  goes, none at rest. They never enter the deck's space, and fade within 3 m of the eyes.
 - **Dust** (`erg_dust.ts`, `shaders/erg_dust.hlsl`): puffs that grow to 14 m wide in 6 to 10 s, six a metre ridden, from 20 to
   120 m behind the front. The wind carries them along x. They glow against the sun, are dark in a shadow, fade towards
   the ground, and are gone before they are 4 m from the eyes.
