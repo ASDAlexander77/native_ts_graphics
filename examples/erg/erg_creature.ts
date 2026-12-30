@@ -1,6 +1,6 @@
 /// <reference path="../../core/nri/nri_interop.d.ts" />
 // Where each part of erg's creature is (erg_shapes.ts has their meshes): rings of armour along the path ridden, under the
-// front ones the hide, a shield for a head, and paddles that row by the way made. At rest nothing of it moves.
+// front ones the hide, a mouth and a brow for a head, and paddles that row by the way made. At rest nothing of it moves.
 
 import { NriCommandBuffer } from "../../core/nri";
 import { BODY_WIDTH, DECK_BEHIND, Ride, SegmentPose, widthAt } from "./erg_ride";
@@ -15,9 +15,9 @@ export const MAX_PARTS: int = 480;
 /** A draw's constants: the shape, its first vertex and its first part, and 1 to show the hide, 2 all of it (erg_ground.hlsli's g_draw). */
 export const DRAW_FLOATS: int = 4;
 
-// The rings: the shield's two pieces, the saddle, then a ring every PLATE_PITCH metres, and the end of the tail.
-const NOSE_BACK = 3.6;
-const BROW_BACK = 6.1;
+// The rings: the head's two pieces, the saddle, then a ring every PLATE_PITCH metres, and the end of the tail.
+export const NOSE_BACK = 3.6;
+export const BROW_BACK = 6.1;
 const PLATE_RINGS: int = 76;
 const NOSE: int = 0;
 const BROW: int = 1;
@@ -79,7 +79,7 @@ export class ErgCreature {
             for (let k = 0; k < 12; k++) {
                 this.place.push(0.0);
             }
-            // (the shield is as wide as it is made)
+            // (the head is as wide as it is made)
             this.narrow.push(i <= BROW ? 1.0 : widthAt(ringBack(i)) / BODY_WIDTH);
         }
         for (let k = 0; k < SHAPES; k++) {

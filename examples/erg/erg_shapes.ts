@@ -1,4 +1,4 @@
-// The meshes of erg's creature, made here: armour plates, the hide under them, the head's shield, eyes, paddles and the
+// The meshes of erg's creature, made here: armour plates, the hide under them, the mouth and its teeth, the brow, eyes, paddles and the
 // tail. Metres: x to the right, y up from the middle of the back, z ahead. Nothing here knows the GPU or the ride.
 
 import { BODY_WIDTH } from "./erg_ride";
@@ -15,8 +15,7 @@ export const PLATE_LENGTH = 7.5;
 export const PLATE_PITCH = 5.0;
 /** The hide's rings overlap. */
 export const HIDE_LENGTH = 6.0;
-/** The shield's two pieces: the nose begins at the body's front, the brow lies over it. */
-const NOSE_LENGTH = 7.2;
+/** The head's two pieces: the mouth begins at the body's front (the nose, in the shapes' names), the brow lies over it. */
 const BROW_LENGTH = 7.0;
 // (erg_creature.ts puts its middle there)
 const BROW_BACK = 6.1;
@@ -82,7 +81,7 @@ const MOUTH_WIDE: number[] = [8.7, 8.3, 7.8, 7.4, 7.1, 6.7, 6.2, 5.7, 5.3, 4.9, 
 const MOUTH_HIGH: number[] = [4.4, 4.7, 5.0, 5.2, 5.2, 5.0, 4.6, 4.2, 3.9, 3.6, 3.2, 2.7, 2.1, 0.02];
 const MOUTH_DEEP: number[] = [0.4, 0.1, 0.0, 0.0, 0.0, 0.1, 0.25, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95, 1.0];
 // (its middle, a little under the sand)
-const MOUTH_UP = -4.7;
+export const MOUTH_UP = -4.7;
 
 /** How far a slab stands off the body's outline (up) at (a, b), 0 to 1 across and from its rear to its front. */
 type Raised = (a: number, b: number) => number;
@@ -197,7 +196,8 @@ export class Shapes {
         for (let i = 0; i < count; i++) {
             const a = 2.0 * Math.PI * ((i + shift + 0.25 * (hash(i, ring, 70) - 0.5)) / count - 0.5);
             const x = MOUTH_WIDE[ring] * Math.sin(a), y = MOUTH_UP + MOUTH_HIGH[ring] * Math.cos(a);
-            if (y < -7.0) {
+            // (those under the sand)
+            if (y < -5.0) {
                 continue;
             }
             const own = length * (0.8 + 0.4 * hash(i, ring, 71));

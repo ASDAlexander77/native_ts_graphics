@@ -7,6 +7,8 @@ gives way to it and the light; nobody has ridden it in a headset yet
 
 ![The creature, 400 m long, with sand heaped before its head and dust behind it](screenshots/erg.jpg)
 
+![Its mouth: three rows of teeth, half under the sand that slides into it](screenshots/erg_mouth.jpg)
+
 ![From the deck back along the creature into the low sun, dust on both sides](screenshots/erg_deck.jpg)
 
 It renders with NRI: Direct3D 12 and Vulkan in a window, Vulkan with a headset.
@@ -81,8 +83,8 @@ the next ring's near the edge. Everything is drawn relative to the camera, so a 
 
 ## The sand
 
-The body presses a trench up to 2.5 m deep into the sand, with ridges up to 1 m high at its sides. Before and beside its
-head the sand boils: lumps up to 2.5 m high that rise and sink as it moves on, and stand still when it does. What stands too steep slides down, and the wind levels it all within about a minute.
+The body presses a trench up to 2.5 m deep into the sand, with ridges up to 1 m high at its sides. Before the mouth it slides in, and
+at both sides of the head it boils: lumps up to 2.5 m high that rise and sink as it moves on, and stand still when it does. What stands too steep slides down, and the wind levels it all within about a minute.
 
 - **Two windows** of 1024 x 1024 texels around the head, of 0.25 m (256 m wide) and 2 m (2 km wide), hold how far the sand
   is from the dune's height, and how fresh it is (`erg_sand.ts`, `shaders/erg_sand.hlsl`). They wrap around as the
@@ -102,13 +104,15 @@ head the sand boils: lumps up to 2.5 m high that rise and sink as it moves on, a
 
 400 m long and 20 m wide, all of it made in code when the program starts.
 
-- **Its shape** (`erg_shapes.ts`): fifteen meshes, among them three plates for the back, two for each side, the head's nose
-  and brow, the eye and the paddles.
+- **Its shape** (`erg_shapes.ts`): sixteen meshes, among them three plates for the back, two for each side, the mouth,
+  its 46 teeth in three rows, the brow over it, the eye and the paddles. The head stays low: from the deck the sand is seen
+  from some 30 m ahead on.
 - **Its parts** (`erg_creature.ts`): rings of plates every 5 m along the path, each over the front of the one behind it, so
   that they slide over one another in a turn and never gape. Waves lift them a little and row the paddles, by the way
   ridden: at rest nothing moves.
-- **Its stone** (`shaders/erg_creature.hlsl`): cracks in two sizes, ridges of growth and drifted sand, from noise in the plate's
-  own metres. Each fades out before it is finer than a pixel.
+- **Its stone** (`shaders/erg_creature.hlsl`): rough scales of about 1.7 m, each lying over the next, with pits, a few
+  cracks and drifted sand, from noise in the plate's own metres; rust brown, with a dull metal's shine. The teeth are horn,
+  and let some of the light through. Each fades out before it is finer than a pixel.
 
 ## The light
 
@@ -140,7 +144,7 @@ A late afternoon: the sun 11 degrees up in a warm sky, and what is far melts int
 ## Speed
 
 GPU time a frame for both eyes, `-vr -profile -script circle` on the stub runtime, GeForce RTX 5080, 2698 x 2698 an eye
-(`-scale 5.27`, `max_size=4096`), 4 samples: **1.8 ms** (scene 0.86, shadows 0.49, output 0.29, sand 0.13).
+(`-scale 5.27`, `max_size=4096`), 4 samples: **1.8 ms** (scene 0.96, shadows 0.49, output 0.26, sand 0.10).
 Looking back through the dust costs 1.1 ms more (`-vrSim -look 180 -12 -windowSize 5396 2698`, with and without `-noDust`). The budget at 90 Hz is 9 ms.
 
 ## The headset ride
@@ -162,4 +166,4 @@ answer:
 12. Do you see the distant dunes sink as you ride towards them?
 13. Are 400 m of creature too much to steer, or its turns, 70 m in radius, too wide?
 14. Does the sand heaped before the head, or the dust, disturb you? Look back, and stop once with the wind behind you.
-15. Do the cracks or the plates' edges shimmer, near or far down the body?
+15. Do the scales, the cracks or the plates' edges shimmer, near or far down the body?
