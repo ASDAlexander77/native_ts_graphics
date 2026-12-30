@@ -127,6 +127,8 @@ namespace Erg {
         // -noSpray, -noDust: without them, for a test to compare
         spray = true;
         dust = true;
+        // -showBuried: only the dust that takes itself to be under the sand, in the colour of a gap: none may be seen
+        showBuried = false;
         // a run nobody watches: its frames are a step each, whatever time they take
         stepped = false;
         script = "";
@@ -171,6 +173,7 @@ namespace Erg {
             sample.addExampleOption("-refill");
             sample.addExampleOption("-noSpray");
             sample.addExampleOption("-noDust");
+            sample.addExampleOption("-showBuried");
             sample.addExampleOption("-noShadow");
             sample.addExampleOptionWithValues("-rideSteps", 1);
             sample.addExampleOptionWithValues("-sandCheck", 1);
@@ -212,6 +215,8 @@ namespace Erg {
                     i++;
                 } else if (arg == "-noShadow") {
                     this.noShadow = true;
+                } else if (arg == "-showBuried") {
+                    this.showBuried = true;
                 } else if (arg == "-noDust") {
                     this.dust = false;
                 } else if (arg == "-noSpray") {
@@ -762,7 +767,7 @@ namespace Erg {
             sceneDesc.addRange(0, 5, 3, NriDescriptorType.Texture, NriStage.Pixel, NriRangeFlags.None);
             sceneDesc.addRange(0, 1, 1, NriDescriptorType.Sampler, NriStage.Pixel, NriRangeFlags.None);
             sceneDesc.addRange(0, 8, 2, NriDescriptorType.StructuredBuffer, NriStage.Vertex, NriRangeFlags.None);
-            sceneDesc.addRootConstants(0, 4 * DRAW_FLOATS, NriStage.Vertex);
+            sceneDesc.addRootConstants(0, 4 * DRAW_FLOATS, both);
             const sceneLayout = device.createPipelineLayoutFromDesc(sceneDesc);
             sceneDesc.destroy();
             const outputDesc = NriPipelineLayoutDesc.create();
@@ -1515,6 +1520,7 @@ namespace Erg {
             if (this.args.dust && this.dust.count > 0) {
                 commandBuffer.setPipeline(dustPipeline);
                 this.draw[0] = MAX_PUFFS;
+                this.draw[3] = this.args.showBuried ? 1.0 : 0.0;
                 commandBuffer.setRootConstants(0, Ref(this.draw[0]), 4 * DRAW_FLOATS);
                 commandBuffer.draw(DUST_VERTICES, this.dust.count, 0, 0);
             }

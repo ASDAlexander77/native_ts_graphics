@@ -18,7 +18,7 @@ static const float SOFT = 3.0;
 static const uint CELLS = 4;
 static const float3 DUST = float3(0.62, 0.44, 0.27);
 
-// The dunes' height under a place (from the camera).
+// The dunes' height under a place (from the camera): ring r of the ground is drawn from the heights r - 1.
 float duneAt(float2 xz)
 {
     const float away = max(abs(xz.x), abs(xz.y));
@@ -27,7 +27,7 @@ float duneAt(float2 xz)
     const int2 i = int2(floor(p));
     const float2 f = p - floor(p);
     const int2 q = int2(g_rings[ring].zw) + i;
-    return lerp(lerp(heightAt(ring, q), heightAt(ring, q + int2(1, 0)), f.x), lerp(heightAt(ring, q + int2(0, 1)), heightAt(ring, q + 1), f.x), f.y)
+    return lerp(lerp(heightAt(ring - 1, q), heightAt(ring - 1, q + int2(1, 0)), f.x), lerp(heightAt(ring - 1, q + int2(0, 1)), heightAt(ring - 1, q + 1), f.x), f.y)
         - g_camera.x;
 }
 
@@ -71,6 +71,9 @@ float4 dust_ps(float4 clip : SV_Position, float3 position : POSITION, float3 at 
     const float round = saturate(1.0 - dot(at.xy, at.xy));
     if (round <= 0.0)
         return 0.0;
+    // (a test: what takes itself to be under the sand in a loud colour; the ground hides it if it is)
+    if (g_draw.loud > 0.0)
+        return at.z - movedAt(position.xz).x < -1.0 ? float4(1.0, 0.0, 1.0, 1.0) : 0.0;
     const float2 q = at.xy * 1.7 + 97.0 * about.y;
     const float wisps = 0.65 * noise(q) + 0.35 * noise(q * 2.3 + 31.0);
     // (further where it is thin, or its rim there would be a line)
