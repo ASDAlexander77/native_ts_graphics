@@ -1946,6 +1946,8 @@ donut_compile_shaders(
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_output.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_sand.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_spray.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_shadow.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_ground.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_common.hlsli
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/spirv
@@ -1967,6 +1969,14 @@ add_tslang_example_test(erg SUFFIX sand_straight ARGS -script straight -frames 3
 # (frames as long as the ride takes: six of its steps, two of the sand's)
 add_tslang_example_test(erg SUFFIX sand_slow ARGS -script straight -frames 600 -rideSteps 6 -sandCheck straight)
 add_tslang_example_test(erg SUFFIX sand_uturn APIS vk ARGS -script uturn -frames 4950 -sandCheck uturn)
+# (the dunes' shadows against a walk over the dunes: after a ride of 480 m, and far out; the same before and after the
+# camera moved on; the trail's own)
+add_tslang_example_test(erg SUFFIX light ARGS -script straight -start 0 0 90 -frames 600 -rideSteps 6 -lightCheck dunes)
+add_tslang_example_test(erg SUFFIX light_far ARGS -script straight -start 400000 400000 90 -frames 30 -lightCheck dunes)
+add_tslang_example_test(erg SUFFIX light_still ARGS -script straight -start 0 0 90 -frames 400 -rideSteps 6 -lightCheck still)
+# (and from each frame to the next)
+add_tslang_example_test(erg SUFFIX light_steady ARGS -script straight -start 0 0 90 -frames 700 -rideSteps 6 -lightCheck steady)
+add_tslang_example_test(erg SUFFIX light_trench ARGS -script straight -start 0 0 90 -frames 400 -rideSteps 6 -lightCheck trench)
 add_tslang_example_test(erg SUFFIX far ARGS -start 400000 400000 0)
 # (from 120 m up, over all four rings of the ground)
 add_tslang_example_test(erg SUFFIX high ARGS -eye 0 120 0 -target 800 0 300 -fov 75)
@@ -2004,6 +2014,21 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID AND Python3_FOUND)
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_spray_look.py" $<TARGET_FILE:erg> --api ${api}
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(erg.spray_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        # (with the creature's shadow and without it)
+        add_test(NAME erg.light_look.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_light_look.py" $<TARGET_FILE:erg> --api ${api}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.light_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        # (the shadows where the picture shows them)
+        add_test(NAME erg.shadow_look.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_shadow_look.py" $<TARGET_FILE:erg> --api ${api}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.shadow_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        # (two places under the same sky)
+        add_test(NAME erg.horizon.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_horizon.py" $<TARGET_FILE:erg> --api ${api}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.horizon.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
     endforeach()
     # (beside the creature, its deck near)
     set(erg_view --eye -14 9 6 --target 20 5 -8)

@@ -1,8 +1,10 @@
 # erg: a ride over the dunes
 
 `erg` is an original example: you stand on a level deck on the back of a giant burrower and steer it over endless
-dunes, in a window or in a PC headset. It is **in progress**. What is here are the ride itself and the sand that gives way
-to it; the creature is still made of plain boxes ([the design](superpowers/specs/2026-12-29-erg-design.md)).
+dunes, in a window or in a PC headset. It is **in progress**. What is here are the ride itself, the sand that gives way
+to it and the light; the creature is still made of plain boxes ([the design](superpowers/specs/2026-12-29-erg-design.md)).
+
+![The creature, its trail and its shadow on the dunes](screenshots/erg.jpg)
 
 It renders with NRI: Direct3D 12 and Vulkan in a window, Vulkan with a headset.
 
@@ -50,8 +52,9 @@ full speed. It speeds up again once the turn has straightened.
 | `-start <x> <z> <heading>` | where the ride begins: metres, and degrees to the right of -z |
 | `-eye <x> <y> <z>`, `-target <x> <y> <z>`, `-fov <degrees>` | a still camera, and its view's height |
 | `-vrSim`, `-ipd <m>`, `-vrSimFov <8 angles>` | both eyes side by side in a window, without a headset |
+| `-sun <up> <heading>` | where the sun is: degrees over the horizon (5 to 85; 11), and to the right of -z (233) |
 | `-profile` | the GPU's time a pass, logged |
-| `-poseDump`, `-vignetteHold <0..1>`, `-frames <n>`, `-refill`, `-noSpray`, `-rideSteps <n>`, `-sandCheck <straight, uturn or held>` | for the tests |
+| `-poseDump`, `-vignetteHold <0..1>`, `-frames <n>`, `-refill`, `-noSpray`, `-noShadow`, `-lightCheck <dunes, steady, still or trench>`, `-rideSteps <n>`, `-sandCheck <straight, uturn or held>` | for the tests |
 
 ## The ride
 
@@ -90,6 +93,21 @@ head; what stands too steep slides down, and the wind levels it all within about
 
 Near the head, where the segments widen, the ridge still shows small steps: they follow the boxes, and go with them.
 
+## The light
+
+A late afternoon: the sun 11 degrees up in a warm sky, and what is far melts into the sky behind it.
+
+- **The dunes' shadows** (`erg_light.ts`, `shaders/erg_shadow.hlsl`): each frame, a walk over the ground's heights towards the
+  sun says how high the shadow stands at each place: under one height nothing of the sun is seen, over another all of it, so
+  edges are soft. Three textures of 512 x 512, with texels of 0.5, 2 and 8 m, out to 2 km; the trench throws shadows too. The
+  texels keep their places on the ground, so shadows don't swim.
+- **The creature's shadow**: a map of 2048 x 2048 texels of 5 cm, its boxes as the sun sees them; and one of 1024 x 1024
+  texels of 8 mm around the deck, whose rails are 7 cm wide and would flicker in the other as the deck turns.
+- **Distant dunes** are drawn 2 to 6 times as high as they are, growing from 700 to 2000 m away, or the horizon would be a
+  line. They sink to their own height as you come nearer; the ground you ride on is never changed.
+- **Ripples** 0.12, 0.4 and 3 m long, on the slopes to the wind, only as far as pixels can show them.
+- The image is dithered by half a step of 8 bits, the same for both eyes, so that the sky shows no bands.
+
 ## Tests
 
 `ctest --test-dir build-release -R "^erg"`: all headless, those with `-vr` on the scripted stub runtime.
@@ -97,13 +115,14 @@ Near the head, where the segments widen, the ridge still shows small steps: they
 - `erg_ride_test.*`: the limits, on every script, at different frame rates and far out.
 - `erg.*`: images on both APIs, with a check for gaps in the ground; each eye against a plain render from its place
   (`tools/vr_eye_compare.py`); ground built on the way against ground built afresh (`tools/erg_stream_check.py`); the mirror; the ride as the headset shows it (`tools/erg_pose_check.py`); the trail and the spray from a still camera
-  (`tools/erg_sand_look.py`, `tools/erg_spray_look.py`); `erg.sand_*`: the sand a ride leaves.
+  (`tools/erg_sand_look.py`, `tools/erg_spray_look.py`); the creature's shadow, the shade and the sky (`tools/erg_light_look.py`), the shadows in the picture (`tools/erg_shadow_look.py`), the horizon (`tools/erg_horizon.py`); `erg.light*`: the
+  dunes' shadows against a walk over the dunes in 64-bit numbers; `erg.sand_*`: the sand a ride leaves.
 - `erg_sand_test.*`: the sand alone, on both APIs: pressed, slid, faded, come to rest, met again, far out, and as shown.
 
 ## Speed
 
 GPU time a frame for both eyes, `-vr -profile -script circle` on the stub runtime, GeForce RTX 5080, 2698 x 2698 an eye
-(`-scale 5.27`, `max_size=4096`), 4 samples: **1.0 ms** (scene 0.62, output 0.28, sand 0.10; the spray is 0.03 of it). The budget at 90 Hz is 9 ms.
+(`-scale 5.27`, `max_size=4096`), 4 samples: **1.5 ms** (scene 0.72, shadows 0.39, output 0.28, sand 0.08). The budget at 90 Hz is 9 ms.
 
 ## The headset ride
 
@@ -119,3 +138,6 @@ answer:
 7. Does the sand look solid at the body's sides, and does the trail behind look right when you turn around?
 8. Does the spray disturb you?
 9. Is the creature's back, 14 m wide, in the way of the view?
+10. Is the sun in your eyes while you steer?
+11. Do shadows or ripples swim or flicker, on the ground or on the deck?
+12. Do you see the distant dunes sink as you ride towards them?

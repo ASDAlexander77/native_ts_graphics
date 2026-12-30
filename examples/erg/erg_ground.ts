@@ -48,7 +48,7 @@ export class GroundTiles {
         for (let i = 0; i < TILE * TILE; i++) {
             this.heightsBuilt.push(0.0);
         }
-        const buffer = device.createUninitializedStorageBuffer(queue, TILES * TILE_BYTES, 4, NriBufferState.VertexShaderResource);
+        const buffer = device.createUninitializedStorageBuffer(queue, TILES * TILE_BYTES, 4, NriBufferState.VertexAndComputeShaderResource);
         // (room for every tile: the first frame builds them all)
         const staging = device.createHostBufferWithStride(queuedFrameNum * TILES * TILE_BYTES, NriBufferUsage.StructuredBuffer, 4);
         if (!buffer || !staging) {
@@ -138,11 +138,11 @@ export class GroundTiles {
         if (!buffer || !staging || this.uploads.length == 0) {
             return;
         }
-        commandBuffer.bufferBarrier(buffer, NriBufferState.VertexShaderResource, NriBufferState.CopyDestination);
+        commandBuffer.bufferBarrier(buffer, NriBufferState.VertexAndComputeShaderResource, NriBufferState.CopyDestination);
         for (let i = 0; i < this.uploads.length; i++) {
             commandBuffer.copyBufferRegion(buffer, this.uploads[i] * TILE_BYTES, staging, (slot * TILES + i) * TILE_BYTES, TILE_BYTES);
         }
-        commandBuffer.bufferBarrier(buffer, NriBufferState.CopyDestination, NriBufferState.VertexShaderResource);
+        commandBuffer.bufferBarrier(buffer, NriBufferState.CopyDestination, NriBufferState.VertexAndComputeShaderResource);
     }
 
     /** The heights, for the shaders (t0). */

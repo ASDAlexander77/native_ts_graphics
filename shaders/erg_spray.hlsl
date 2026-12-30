@@ -1,6 +1,6 @@
 // erg's spray: puffs of sand thrown up along the creature's sides (erg_spray.ts), quads that face the camera.
 
-#include "erg_common.hlsli"
+#include "erg_ground.hlsli"
 
 struct Puff
 {
@@ -45,5 +45,5 @@ float4 spray_ps(float4 clip : SV_Position, float3 position : POSITION, float2 at
     const float round = saturate(1.0 - dot(at, at));
     const float alpha = density * round * round;
     const float3 sand = float3(0.56, 0.37, 0.2);
-    return float4(hazed(sunlit(sand, float3(0.0, 1.0, 0.0)), position) * vignette(view, position) * alpha, alpha);
+    return float4(hazed(sunlit(sand, float3(0.0, 1.0, 0.0), sunSeen(position, float3(0.0, 1.0, 0.0))), position) * vignette(view, position) * alpha, alpha);
 }

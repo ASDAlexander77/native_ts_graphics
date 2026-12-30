@@ -21,6 +21,16 @@ float3 toneMapped(float3 colour)
     return 1.0 - exp(-1.15 * colour);
 }
 
+// Up to half a step of 8 bits (sRGB) more or less, or the sky would show bands. The same for both eyes and every frame.
+float3 dithered(float3 colour, uint2 at)
+{
+    uint h = at.x * 0x1B873593u ^ at.y * 0x19D699A5u;
+    h = (h ^ (h >> 15)) * 0x2F0B4C47u;
+    const float more = float((h ^ (h >> 16)) & 0xFFFF) / 65535.0 - 0.5;
+    // (black stays black)
+    return max(colour + more / 255.0 * 2.2 * pow(max(colour, 0.0), 0.545), 0.0);
+}
+
 float4 output_ps(float4 clip : SV_Position, float2 uv : TEXCOORD) : SV_Target0
 {
     uint width;
@@ -29,7 +39,7 @@ float4 output_ps(float4 clip : SV_Position, float2 uv : TEXCOORD) : SV_Target0
     uint levels;
     t_scene.GetDimensions(0, width, height, layers, levels);
     const uint2 at = min(uint2(uv * float2(width, height)), uint2(width - 1, height - 1));
-    return float4(toneMapped(t_scene.Load(int4(at, int(g_layer.x), 0)).rgb), 1.0);
+    return float4(dithered(toneMapped(t_scene.Load(int4(at, int(g_layer.x), 0)).rgb), at), 1.0);
 }
 
 float4 output_samples_ps(float4 clip : SV_Position, float2 uv : TEXCOORD) : SV_Target0
@@ -43,5 +53,5 @@ float4 output_samples_ps(float4 clip : SV_Position, float2 uv : TEXCOORD) : SV_T
     float3 sum = 0.0;
     for (uint i = 0; i < samples; i++)
         sum += toneMapped(t_samples.Load(int3(at, int(g_layer.x)), i).rgb);
-    return float4(sum / float(samples), 1.0);
+    return float4(dithered(sum / float(samples), at), 1.0);
 }

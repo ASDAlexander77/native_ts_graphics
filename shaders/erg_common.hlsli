@@ -31,14 +31,28 @@ cbuffer Constants : register(b0)
     float4 g_camera;
     // the moved sand: the camera's x and z modulo SAND_REPEATS, and the middle of its windows
     float4 g_sand;
-    float4 g_unused[5];
+    // the creature's shadow map: rows, a position's place in it, -1..1, and how near to the sun it is, 0 to 1
+    float4 g_light[3];
+    // the deck's own part of it, finer: its middle (x, y), and how many times larger (z)
+    float4 g_deck;
+    float4 g_unused[1];
 };
 
-static const float3 SUN_LIGHT = float3(3.3, 2.65, 1.95);
-static const float3 SKY_LIGHT = float3(0.17, 0.22, 0.31);
-static const float3 GROUND_LIGHT = float3(0.17, 0.11, 0.06);
-static const float3 HAZE = float3(0.62, 0.5, 0.38);
-static const float3 ZENITH = float3(0.09, 0.2, 0.5);
+// how the camera's place in g_sand repeats: a whole number of every window's
+static const float SAND_REPEATS = 4096.0;
+
+// A late afternoon. What the sun gives, and the sky and the ground's light into the shade.
+static const float3 SUN_LIGHT = float3(3.9, 2.75, 1.6);
+static const float3 SKY_LIGHT = float3(0.2, 0.2, 0.22);
+static const float3 GROUND_LIGHT = float3(0.16, 0.1, 0.055);
+// The sky at the horizon and overhead, how fast the one becomes the other, and what is around the sun.
+static const float3 HORIZON = float3(0.98, 0.68, 0.4);
+static const float3 OVERHEAD = float3(0.3, 0.3, 0.3);
+static const float RISING = 3.2;
+static const float3 GLOW = float3(2.0, 1.2, 0.55);
+// how far one sees, metres
+static const float CLEAR = 1500.0;
+static const float3 SAND = float3(0.5, 0.31, 0.155);
 // the haze is complete before the ground ends (2560 m)
 static const float HAZE_FULL = 2450.0;
 
@@ -57,17 +71,30 @@ float4 toClip(uint view, float3 position)
     return float4(dot(eye.clip[0], p), dot(eye.clip[1], p), dot(eye.clip[2], p), dot(eye.clip[3], p));
 }
 
-float3 sunlit(float3 colour, float3 normal)
+// (seen: how much of the sun is)
+float3 sunlit(float3 colour, float3 normal, float seen)
 {
     const float3 ambient = lerp(GROUND_LIGHT, SKY_LIGHT, normal.y * 0.5 + 0.5);
-    return colour * (SUN_LIGHT * saturate(dot(normal, g_sun.xyz)) + ambient);
+    return colour * (SUN_LIGHT * seen * saturate(dot(normal, g_sun.xyz)) + ambient);
 }
 
+// The sky in a direction, without the sun itself: brighter towards it, most of all low over the ground.
+float3 skyColour(float3 direction)
+{
+    const float up = max(direction.y, 0.0);
+    const float towards = saturate(dot(direction, g_sun.xyz) * 0.5 + 0.5);
+    const float low = exp(-RISING * up);
+    float3 colour = lerp(OVERHEAD, HORIZON, low) * (0.62 + 0.38 * towards);
+    colour += GLOW * (0.22 * pow(towards, 8.0) * low + 0.4 * pow(towards, 60.0) + 0.9 * pow(towards, 900.0));
+    return colour;
+}
+
+// (into the sky behind: no edge where the ground ends)
 float3 hazed(float3 colour, float3 position)
 {
     const float d = length(position);
-    const float clear = exp(-pow(d / 1100.0, 1.4)) * saturate((HAZE_FULL - d) / 400.0);
-    return lerp(HAZE, colour, clear);
+    const float clear = exp(-pow(d / CLEAR, 1.4)) * saturate((HAZE_FULL - d) / 400.0);
+    return lerp(skyColour(position / d), colour, clear);
 }
 
 // What the vignette leaves of a colour: all of it up to 30 degrees from where the eye looks, nothing from 50.
