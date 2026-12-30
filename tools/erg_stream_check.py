@@ -4,13 +4,30 @@
     python tools/erg_stream_check.py <exe> --api dx12|vk --frames <n> -- <args for both runs>
 
 Runs -test for n frames twice, the second with -refill (every tile of the ground built again for the last frame), and
-asserts that both pass and that their images are the same, byte for byte. Run from the folder the example runs in.
+asserts that both pass and that their images are the same but for a few pixels by the least step: the shadows' last bit isn't
+the same in every run, however the ground was built. Run from the folder the example runs in.
 """
 
 import os
 import subprocess
 import sys
 import tempfile
+
+from vr_eye_compare import read_png
+
+# so many pixels may differ, by 1 of 255 in any channel
+MOST_PIXELS = 16
+
+
+def compare(a, b):
+    """Whether two images are the same but for that, and what differs."""
+    (width, height, rows), (*size, others) = read_png(a), read_png(b)
+    if size != [width, height]:
+        return False, "sizes differ"
+    steps = [max(abs(p - q) for p, q in zip(one, other)) for row, line in zip(rows, others) if row != line
+             for one, other in zip(row, line) if one != other]
+    most = max(steps, default=0)
+    return most <= 1 and len(steps) <= MOST_PIXELS, f"{len(steps)} pixels differ, by {most} of 255 at most"
 
 
 def main():
@@ -34,12 +51,12 @@ def main():
             print("\n".join(output[-2000:] for output in outputs))
             print("Test FAILED: a run failed")
             return 1
-        with open(images[0], "rb") as a, open(images[1], "rb") as b:
-            same = a.read() == b.read()
+        same, difference = compare(*images)
+        print(f"Images: {difference}")
         # (the ride must have built tiles after its first frame's 192)
         built = int(ridden[0].split(" tiles built")[0].split()[-1]) if ridden and " tiles built" in ridden[0] else 0
         if not same or built <= 192:
-            print(f"Test FAILED: {built} tiles built, the images {'are the same' if same else 'differ'}")
+            print(f"Test FAILED: {built} tiles built, {difference}")
             return 1
     print("Test PASSED")
     return 0

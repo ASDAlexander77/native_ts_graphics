@@ -28,7 +28,7 @@ with spray**.
 
 - A game: no score, enemies, objectives, saving or menus beyond the settings panel.
 - Simulated grains, overhanging or pouring sand, ray tracing, DLSS or FSR, multiplayer.
-- A human figure. In VR the player sees the deck and its tiller, no body or hands.
+- A human figure. In VR the player sees the deck, no body or hands.
 - VR on D3D12: the repository's OpenXR layer is Vulkan only.
 - Walking about, on the deck or on the sand, beyond the head's own movement.
 
@@ -48,7 +48,7 @@ with spray**.
   and side paddles that row through the sand. Since 2026-12-30, by the user's choice, its head is a wide mouth with
   rows of teeth, half under the sand, and it is rust brown (before: a wedge-shaped shield and no mouth). Its shapes are
   still our own, made in code; pictures the user showed guide the mood only.
-- The player steers with a tiller from a railed deck. There are no hooks, ropes or reins.
+- The player steers with a stick or keys from an open deck. There are no hooks, ropes or reins.
 - All geometry, textures and sounds are generated in code, with no downloaded assets.
 - Modules this repository already has may be reused, including those ported from StarKnightt's golden-line and
   three.js (both MIT): puffs, bloom and shadow cascades. Their notices stay in the files.
@@ -131,8 +131,8 @@ All numbers below are starting values, kept together as named constants and mean
 
 ### Riding and comfort
 
-- The deck's centre is about 12 m behind the front of the head: a railed platform, 4 m long and 3 m wide, with a
-  tiller. Its floor is 2 m above the back (1.5 m before the dunes grew), so the eye is about 7.5 m above level sand and about 4.5 m above a cut crest.
+- The deck's centre is about 12 m behind the front of the head: an open platform, 4 m long and 3 m wide.
+  Since 2026-12-30, by the user's choice, it has no railing and no tiller, which stood before the view. Its floor is 2 m above the back (1.5 m before the dunes grew), so the eye is about 7.5 m above level sand and about 4.5 m above a cut crest.
   The virtual eye is 1.6 m above the floor, for sitting and standing players alike, recentred as in `golden_line_nri_vr`.
 - **The deck stays level**: it takes position and heading from the creature, but no roll and no pitch. Visible legs
   take up the difference, and the creature's own path is limited so that they always can (each leg moves up to 1.5 m either way
@@ -152,7 +152,7 @@ All numbers below are starting values, kept together as named constants and mean
   at 3 m/s; none when stopped. Steering harder than the speed allows slows the creature down to tighten the turn.
 
 - The deck follows the head's path, so a turn reaches the rider about 1 second late at full speed and 4 seconds late at 3
-  m/s. The tiller and the head answer at once, so the player sees the turn coming. Stage 1 checks whether that feels right.
+  m/s. The head answers at once, so the player sees the turn coming. Stage 1 checks whether that feels right.
 - An edge darkening fades in with turning and acceleration. It is on by default in VR, off in the window, and has a
   switch (`-vignette 0..1`). The deck stays visible through it as the steady reference.
 - Nothing moves the head except the deck's motion, the player's head and snap turns: no shake, bob or cuts.
@@ -227,7 +227,7 @@ replaces the player for tests.
 
 ## Calls made here, for the user to overrule
 
-The name; the creature's look; a deck with a tiller; no goals or score; getting off as part of stage 3; PC headset
+The name; the creature's look; an open deck; no goals or score; getting off as part of stage 3; PC headset
 before Quest; NRI instead of Donut; the vignette on by default in VR; all assets generated; reusing this repository's
 MIT ports. Made after a review of this design: the ride rises over the dunes rather than cutting flat through them, and
 slows for steep ones and tight turns; sideways acceleration held to the same limit as the others; a trail about a

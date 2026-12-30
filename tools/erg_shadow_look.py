@@ -138,7 +138,7 @@ def check_deck(images):
     depths = []
     for width, height, rows in images:
         for y in (height * 11 // 12, height * 15 // 16):
-            # (the floor between the rails)
+            # (the floor, in from its edges)
             row = [linear(rows[y][x][1]) for x in range(width * 3 // 8, width * 5 // 8)]
             depths.append(min(row) / median(sorted(row)[len(row) // 2:]))
     print("Deck: the darkest of its floor, by the lit: " + " ".join(f"{d:.2f}" for d in depths))
