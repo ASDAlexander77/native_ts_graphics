@@ -23,13 +23,17 @@ export const SAND_WINDOW: int = 1024;
 export const SAND_SPACING: number[] = [0.25, 2.0];
 
 // How far past its footprints the body moves sand (erg_sand.hlsl's reaches), and some.
-const REACH = 16.0;
+const REACH = 24.0;
 
 // Each window has three states: the two between which the sand is shown, and the work of a step.
 const STATES: int = 3;
 const TEXELS: int = SAND_WINDOW * SAND_WINDOW;
 const STATE_BYTES: int = TEXELS * 8;
 const GROUPS: int = SAND_WINDOW / 8;
+
+// The way ridden while the mound's lumps change once, metres, and after how many changes they repeat (erg_sand.hlsl's).
+const LUMPS_RIDDEN = 8.0;
+const LUMPS_REPEAT = 1024.0;
 
 const SHOWN_FORMAT = NriFormat.RGBA16_SFLOAT;
 const SHOWN_PITCH: int = SAND_WINDOW * 8;
@@ -161,8 +165,9 @@ export class ErgSand {
         this.taken = 0;
     }
 
-    /** A step of SAND_STEP, the windows around the head at (headX, headZ): SAND_STEPS a frame at most. fade: the wind blows. */
-    step(commandBuffer: NriCommandBuffer, headX: number, headZ: number, feet: Footprint[], fade: boolean) {
+    /** A step of SAND_STEP, the windows around the head at (headX, headZ): SAND_STEPS a frame at most. ridden: how far the
+     * body has come, metres, which the lumps before its head go by; fade: the wind blows. */
+    step(commandBuffer: NriCommandBuffer, headX: number, headZ: number, feet: Footprint[], ridden: number, fade: boolean) {
         const buffer = this.buffer;
         const pool = this.pool;
         const layout = this.layout;
@@ -189,7 +194,7 @@ export class ErgSand {
             const x = this.first(w, headX);
             const z = this.first(w, headZ);
             const reaching = this.writeFeet(feetBuffer, index * SAND_WINDOWS + w, w, headX, headZ, feet);
-            this.writeConstants(w, x, z, to, work, from, headX, headZ, reaching, fade);
+            this.writeConstants(w, x, z, to, work, from, headX, headZ, reaching, ridden, fade);
             constantBuffer.write((index * SAND_WINDOWS + w) * CONSTANTS_SIZE, Ref(this.constants[0]), CONSTANT_FLOATS * 4);
             commandBuffer.setComputeDescriptorSet(0, this.sets[index * SAND_WINDOWS + w]);
             commandBuffer.setPipeline(pressPipeline);
@@ -208,9 +213,9 @@ export class ErgSand {
 
     /**
      * What is seen of the sand written to the texture view() is of: `fraction` of the way from the last step but one to
-     * the last, with the body at `feet`, its head at (headX, headZ). After the frame's steps.
+     * the last, with the body at `feet`, `ridden` metres on, its head at (headX, headZ). After the frame's steps.
      */
-    show(commandBuffer: NriCommandBuffer, headX: number, headZ: number, fraction: number, feet: Footprint[]) {
+    show(commandBuffer: NriCommandBuffer, headX: number, headZ: number, fraction: number, feet: Footprint[], ridden: number) {
         const buffer = this.buffer;
         const shown = this.shown;
         const pool = this.pool;
@@ -244,7 +249,7 @@ export class ErgSand {
             c[13] = <f32>from;
             c[16] = <f32>(headX - spacing * this.firstX[to]);
             c[17] = <f32>(headZ - spacing * this.firstZ[to]);
-            c[18] = 0.0;
+            c[18] = <f32>this.lumps(ridden);
             c[19] = <f32>w;
             for (let i = 0; i < 4; i++) {
                 c[20 + i] = <f32>this.bounds[i];
@@ -281,7 +286,7 @@ export class ErgSand {
         return middle - SAND_WINDOW / 2;
     }
 
-    private writeConstants(w: int, x: int, z: int, read: int, work: int, write: int, headX: number, headZ: number, count: int, fade: boolean) {
+    private writeConstants(w: int, x: int, z: int, read: int, work: int, write: int, headX: number, headZ: number, count: int, ridden: number, fade: boolean) {
         const c = this.constants;
         const spacing = SAND_SPACING[w];
         const old = 3 * w + read;
@@ -305,11 +310,17 @@ export class ErgSand {
         c[15] = <f32>coarse;
         c[16] = <f32>(headX - spacing * x);
         c[17] = <f32>(headZ - spacing * z);
-        c[18] = 0.0;
+        c[18] = <f32>this.lumps(ridden);
         c[19] = 0.0;
         for (let i = 0; i < 4; i++) {
             c[20 + i] = <f32>this.bounds[i];
         }
+    }
+
+    // How many times the lumps have changed, `ridden` metres on.
+    private lumps(ridden: number): number {
+        const changes = ridden / LUMPS_RIDDEN;
+        return changes - LUMPS_REPEAT * Math.floor(changes / LUMPS_REPEAT);
     }
 
     // The footprints that reach into window `w`, from the head, to place `index` of the buffer, and what they reach;

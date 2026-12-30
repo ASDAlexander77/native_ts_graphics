@@ -1290,7 +1290,7 @@ namespace Erg {
             while (this.sandStep < due) {
                 this.sandStep += RIDE_STEPS;
                 footprints(ride, Math.max(0, this.sandStep), this.feet);
-                this.sand.step(commandBuffer, this.feet[0].x, this.feet[0].z, this.feet, true);
+                this.sand.step(commandBuffer, this.feet[0].x, this.feet[0].z, this.feet, ride.riddenAt(Math.max(0, this.sandStep)), true);
                 // (the first step's is before the ride)
                 if (this.sandStep > 0) {
                     this.spray.step(this.feet, this.deck.speed, this.sandStep * RIDE_STEP);
@@ -1301,7 +1301,7 @@ namespace Erg {
                 }
             }
             footprints(ride, -1, this.feet);
-            this.sand.show(commandBuffer, this.feet[0].x, this.feet[0].z, (ride.stepCount - due + ride.shownFraction) / RIDE_STEPS, this.feet);
+            this.sand.show(commandBuffer, this.feet[0].x, this.feet[0].z, (ride.stepCount - due + ride.shownFraction) / RIDE_STEPS, this.feet, ride.ridden);
             if (this.args.test && (this.frame == this.args.frames - 1 && (trail != null || this.args.lightCheck != "") || trail != null && trail.wants())) {
                 this.sandReadback(commandBuffer);
             }

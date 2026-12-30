@@ -199,6 +199,11 @@ export class Ride {
         return this.shown() - SAMPLE * (SAMPLES - 1);
     }
 
+    /** ... after the step `step`, one of the last KEPT. */
+    riddenAt(step: int): number {
+        return this.stepped[step & (KEPT - 1)] - SAMPLE * (SAMPLES - 1);
+    }
+
     /** The time ridden as it is shown: between the last two steps. */
     get shownTime(): number {
         return this.time - RIDE_STEP * (1.0 - this.clock.fraction(RIDE_STEP));

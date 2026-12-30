@@ -26,7 +26,7 @@ cbuffer Constants : register(b0)
     float4 g_coarse;
     // which states of the buffer: the one read, the work between the two passes, the one written, the coarse one read
     float4 g_states;
-    // the head from the window's first texel, metres
+    // the head from the window's first texel, metres; how many times the mound's lumps have changed; sand_show_cs: the layer
     float4 g_head;
     // the body from the head, with all it reaches: x and z at least, x and z at most
     float4 g_bounds;
@@ -43,9 +43,13 @@ static const float BODY_HEIGHT = 8.0;
 static const float RIDGE = 1.0;
 static const float RIDGE_TOP = 1.5;
 static const float RIDGE_REACH = 4.0;
-static const float BULGE = 1.2;
-static const float BULGE_REACH = 6.0;
-static const float BULGE_WIDTH = 1.2;
+// the mound before the head, and beside it as far back
+static const float MOUND = 2.5;
+static const float MOUND_LEAST = 0.9;
+static const float MOUND_REACH = 12.0;
+// its lumps: their lattice's spacing (they are some twice as wide), and after how many they repeat (as erg_sand.ts)
+static const float LUMP = 2.0;
+static const int LUMPS = 1024;
 // the sand stays this far under the back
 static const float UNDER_BACK = 0.5;
 // segments overlap by this much at each end
@@ -72,14 +76,42 @@ bool inside(int2 texel, float4 window)
     return all(at >= 0) && all(at < WINDOW);
 }
 
-float ridge(float e)
+// How much of its height the sand pushed aside has, e outside the body: before its front, and beside it.
+float spread(float e)
 {
-    const float out_ = (RIDGE_REACH - e) / (RIDGE_REACH - RIDGE_TOP);
-    return e < RIDGE_TOP ? smoothstep(0.0, RIDGE_TOP, e) : out_ * out_;
+    const float out_ = saturate((RIDGE_REACH - e) / (RIDGE_REACH - RIDGE_TOP));
+    return out_ * out_;
 }
 
-// The sand `v` with the body in it, at p from the head.
-float2 pressed(float2 v, float2 p)
+float ridge(float e)
+{
+    return e < RIDGE_TOP ? smoothstep(0.0, RIDGE_TOP, e) : spread(e);
+}
+
+float lumpAt(int3 at)
+{
+    at &= LUMPS - 1;
+    uint h = uint(at.x) * 73856093u ^ uint(at.y) * 19349663u ^ uint(at.z) * 83492791u;
+    h = (h ^ (h >> 15)) * 2246822519u;
+    h = (h ^ (h >> 13)) * 3266489917u;
+    return float((h ^ (h >> 16)) & 0xffff) / 65535.0;
+}
+
+// How high the boiling sand is there, metres: lumps in the world's places that rise and sink as the body moves on.
+float mound(float2 world)
+{
+    const float3 q = float3(world / LUMP, g_head.z);
+    const int3 a = int3(floor(q));
+    const float3 f = smoothstep(0.0, 1.0, q - floor(q));
+    float2 v;
+    for (int i = 0; i < 2; i++)
+        v[i] = lerp(lerp(lumpAt(a + int3(0, 0, i)), lumpAt(a + int3(1, 0, i)), f.x),
+            lerp(lumpAt(a + int3(0, 1, i)), lumpAt(a + int3(1, 1, i)), f.x), f.y);
+    return lerp(MOUND_LEAST, MOUND, smoothstep(0.2, 0.8, lerp(v.x, v.y, f.z)));
+}
+
+// The sand `v` with the body in it, at p from the head, `world` in the world.
+float2 pressed(float2 v, float2 p, float2 world)
 {
     if (any(p < g_bounds.xy) || any(p > g_bounds.zw))
         return v;
@@ -96,7 +128,7 @@ float2 pressed(float2 v, float2 p)
         const float a = dot(d, f.place.zw);
         const float s = dot(d, float2(-f.place.w, f.place.z));
         const float beyond = abs(a) - f.size.y;
-        if (abs(s) < f.size.x + RIDGE_REACH && (beyond < nearest || (i == 0 && a > 0.0 && beyond < BULGE_REACH && found < 0)))
+        if (abs(s) < f.size.x + RIDGE_REACH && (beyond < nearest || (i == 0 && a > 0.0 && beyond < MOUND_REACH && found < 0)))
         {
             nearest = i == 0 ? min(beyond, OVERLAP) : beyond;
             found = int(i);
@@ -119,13 +151,20 @@ float2 pressed(float2 v, float2 p)
         if (e < 0.0)
             v = float2(min(v.x, -clamp(BODY_HEIGHT - clear, 0.0, TRENCH) * (1.0 - u * u)), 1.0);
         else if (f.more.y > 0.0)
-            v = float2(max(v.x, min(RIDGE, most) * ridge(e)), 1.0);
+        {
+            // (the segments follow one another, all as long)
+            const float behind = float(found) * 2.0 * f.size.y - ahead;
+            const float boils = 1.0 - smoothstep(0.0, MOUND_REACH, behind);
+            float high = RIDGE * ridge(e);
+            if (boils > 0.0)
+                high = lerp(high, mound(world) * spread(e), boils);
+            v = float2(max(v.x, min(high, most)), 1.0);
+        }
     }
-    else if (abs(u) < BULGE_WIDTH)
+    else
     {
-        const float near = 1.0 - ahead / BULGE_REACH;
-        const float middle = u / BULGE_WIDTH;
-        v = float2(max(v.x, min(BULGE, most) * near * near * (1.0 - middle * middle)), 1.0);
+        const float near = 1.0 - ahead / MOUND_REACH;
+        v = float2(max(v.x, min(mound(world) * near * near * spread(abs(side) - f.size.x), most)), 1.0);
     }
     return v;
 }
@@ -155,7 +194,7 @@ void sand_press_cs(uint3 id : SV_DispatchThreadID)
         v.x = sign(v.x) * max(abs(v.x) * FADE - FADE_LEAST, 0.0);
         v.y = max(v.y - AGE, 0.0);
     }
-    g_sand[address(g_states.y, texel)] = pressed(v, float2(id.xy) * g_window.z - g_head.xy);
+    g_sand[address(g_states.y, texel)] = pressed(v, float2(id.xy) * g_window.z - g_head.xy, float2(texel) * g_window.z);
 }
 
 [numthreads(8, 8, 1)]
@@ -205,7 +244,7 @@ void sand_show_cs(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint
         float2 v = g_sand[address(g_states.x, texel)];
         if (g_old.z > 0.0 && inside(texel, g_old))
             v = lerp(g_sand[address(g_states.y, texel)], v, g_window.w);
-        v = pressed(v, float2(at) * g_window.z - g_head.xy);
+        v = pressed(v, float2(at) * g_window.z - g_head.xy, float2(texel) * g_window.z);
         g_heights[n] = v.x;
         g_fresh[n] = v.y;
     }
