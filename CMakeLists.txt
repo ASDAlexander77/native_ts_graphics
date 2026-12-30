@@ -1933,7 +1933,7 @@ endif()
 # without a window or graphics:
 if (NOT ANDROID)
     add_tslang_nri_example(erg_ride_test SOURCE examples/erg/erg_ride_test.ts)
-    foreach(case dunes surface cruise straight slalom wander auto circle stop uturn size clear tread spray rates hitch pause far script vignette rider)
+    foreach(case dunes surface cruise straight slalom wander auto circle stop uturn size clear shapes parts parts_steady tread spray rates hitch pause far script vignette rider)
         add_test(NAME erg_ride_test.${case} COMMAND erg_ride_test ${case})
         set_tests_properties(erg_ride_test.${case} PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 120)
     endforeach()
@@ -1945,6 +1945,7 @@ donut_compile_shaders(
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.cfg
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_output.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_sand.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_creature.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_spray.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_shadow.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_ground.hlsli
@@ -1964,6 +1965,8 @@ foreach(case press slide fade stand reenter far show)
 endforeach()
 add_tslang_example_test(erg)
 add_tslang_example_test(erg SUFFIX msaa1 ARGS -msaa 1)
+# (from the deck back along the body in a tight turn, what is under its plates in a loud colour: none of it is seen)
+add_tslang_example_test(erg SUFFIX body_gaps ARGS -script circle -frames 500 -rideSteps 6 -look 180 -12 -showHide)
 # (the sand as the ride left it: under the body and for 8 s behind it; for 50 s; and the way back beside the way out)
 add_tslang_example_test(erg SUFFIX sand_straight ARGS -script straight -frames 3600 -sandCheck straight)
 # (frames as long as the ride takes: six of its steps, two of the sand's)

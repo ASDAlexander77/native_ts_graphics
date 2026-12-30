@@ -2,6 +2,20 @@
 
 #include "erg_common.hlsli"
 
+// A draw's: the ground's ring; or the creature's shape, its first vertex and its first part, and whether to show the hide.
+struct DrawConstants
+{
+    float what;
+    float firstVertex;
+    float firstPart;
+    float loud;
+};
+#ifdef SPIRV
+[[vk::push_constant]] ConstantBuffer<DrawConstants> g_draw;
+#else
+ConstantBuffer<DrawConstants> g_draw : register(b0, space1);
+#endif
+
 StructuredBuffer<float> g_heights : register(t0);
 // a fine and a coarse window around the creature, wrapped: height, its slopes along x and z, freshness
 Texture2DArray<float4> g_moved : register(t2);

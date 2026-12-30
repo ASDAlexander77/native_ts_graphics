@@ -1,9 +1,9 @@
-// erg's creature, deck and tiller, all of boxes (stage 1: its real body comes later), as instances for the GPU.
+// erg's deck and its tiller, of boxes, as instances for the GPU.
 
-import { BODY_HEIGHT, BODY_LENGTH, DeckPose, Ride, SEGMENTS, SegmentPose, segmentWidth } from "./erg_ride";
+import { DeckPose, Ride } from "./erg_ride";
 
-/** The most boxes there are, and a box's floats: 3 rows of 4, its colour, and 1 for the deck's. */
-export const MAX_BOXES: int = 120;
+/** The most boxes there are, and a box's floats: 3 rows of 4, its colour, and 1 (the vignette leaves it alone). */
+export const MAX_BOXES: int = 40;
 export const BOX_FLOATS: int = 16;
 
 // The deck: its floor, and its rails' height.
@@ -18,8 +18,6 @@ const LEG_THICK = 0.16;
 const TILLER_AHEAD = 1.45;
 const TILLER_TURN = 0.7;
 
-const HIDE: number[] = [0.24, 0.15, 0.1];
-const HIDE_DARK: number[] = [0.15, 0.095, 0.07];
 const WOOD: number[] = [0.36, 0.23, 0.12];
 const WOOD_DARK: number[] = [0.27, 0.17, 0.09];
 /** The rails', which a test looks for: nothing else is this blue under the horizon. */
@@ -31,7 +29,6 @@ export class ErgBoxes {
     count: int = 0;
     readonly data: f32[] = [];
 
-    private readonly pose: SegmentPose = new SegmentPose();
     private readonly deck: DeckPose = new DeckPose();
     // the camera
     private x: number = 0.0;
@@ -50,39 +47,7 @@ export class ErgBoxes {
         this.x = x;
         this.y = y;
         this.z = z;
-        const pose = this.pose;
-        for (let i = 0; i < SEGMENTS; i++) {
-            ride.segment(i, pose);
-            // (every other one a little narrower and lower, to show the segments)
-            const width = segmentWidth(i) - (i % 2 == 0 ? 0.0 : 0.8);
-            const height = i % 2 == 0 ? BODY_HEIGHT : BODY_HEIGHT - 0.1;
-            const up = i % 2 == 0 ? 0.0 : -0.1;
-            this.box(pose.x, pose.y, pose.z, pose.heading, pose.pitch, pose.roll, 0.0, up - 0.5 * height, 0.0, width, height,
-                BODY_LENGTH / SEGMENTS + 0.2, i % 2 == 0 ? HIDE : HIDE_DARK, 0.0);
-        }
         this.fillDeck(ride);
-    }
-
-    /** The middle of all that the body fill() put in reaches, relative to its camera. */
-    bodyMiddle(): number[] {
-        const middle: number[] = [0.0, 0.0, 0.0];
-        for (let k = 0; k < 3; k++) {
-            let least = 1e9;
-            let most = -1e9;
-            for (let i = 0; i < SEGMENTS; i++) {
-                const at = this.data[i * BOX_FLOATS + 4 * k + 3];
-                least = Math.min(least, at);
-                most = Math.max(most, at);
-            }
-            middle[k] = 0.5 * (least + most);
-        }
-        return middle;
-    }
-
-    /** The middle of segment `i`. */
-    segmentMiddle(i: int): number[] {
-        const at = i * BOX_FLOATS;
-        return [this.data[at + 3], this.data[at + 7], this.data[at + 11]];
     }
 
     private fillDeck(ride: Ride) {

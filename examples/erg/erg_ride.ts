@@ -194,6 +194,11 @@ export class Ride {
         return this.clock.fraction(RIDE_STEP);
     }
 
+    /** The way ridden, along the path, as it is shown. */
+    get ridden(): number {
+        return this.shown() - SAMPLE * (SAMPLES - 1);
+    }
+
     /** The time ridden as it is shown: between the last two steps. */
     get shownTime(): number {
         return this.time - RIDE_STEP * (1.0 - this.clock.fraction(RIDE_STEP));
