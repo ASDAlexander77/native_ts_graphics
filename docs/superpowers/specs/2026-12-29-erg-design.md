@@ -101,7 +101,7 @@ All numbers below are starting values, kept together as named constants and mean
 
 - Two 1024 x 1024 windows centred on the creature's head store the height difference from the base dunes and how fresh
   the disturbance is. The fine one has 0.25 m a texel (256 x 256 m), for the sand near the body. The coarse one has 2 m a
-  texel (2048 x 2048 m), for the long trail: it reaches about 930 m behind the tail, 62 seconds at full speed. Drawing
+  texel (2048 x 2048 m), for the long trail: it reaches about 600 m behind the tail, 40 seconds at full speed. Drawing
   blends from one to the other. Both scroll by wrapping, so nothing is copied as they move.
 - A compute pass at a fixed 30 Hz: press each body segment's shape in (trench under it, bulge ahead, ridges at the
   sides), let slopes steeper than about 34 degrees slide, then let wind fade everything back over about 60 seconds.
@@ -112,7 +112,7 @@ All numbers below are starting values, kept together as named constants and mean
 
 ### The creature
 
-- About 90 m long and 14 m wide. The head follows a path set by the steering; some 24 body segments follow that same
+- 400 m long and 20 m wide (90 and 14 m until 2026-12-30: the user named the length). The head follows a path set by the steering; 64 body segments follow that same
   path behind it, each at its own arc length. This is all on the CPU, at a fixed 90 Hz step with the drawn pose
   interpolated.
 - About 8 m tall: on level sand 4 m is buried and the back is 4 m above it.
@@ -142,10 +142,10 @@ All numbers below are starting values, kept together as named constants and mean
   | forward acceleration | 1.5 m/s² |
   | vertical acceleration | 1.5 m/s² |
   | sideways acceleration | 1.5 m/s² |
-  | turning radius | at least 40 m, so that the creature can't meet its own tail |
+  | turning radius | at least 70 m, so that the creature can't meet its own tail (40 m while it was 90 m long) |
   | turning acceleration | 5 degrees a second² |
 
-  The turning rate follows from these: at most 11 degrees a second, at about 8 m/s; 5.7 at 15 m/s (a 150 m radius); 4.3
+  The turning rate follows from these: at most 8 degrees a second, at about 10 m/s; 5.7 at 15 m/s (a 150 m radius); 2.5
   at 3 m/s; none when stopped. Steering harder than the speed allows slows the creature down to tighten the turn.
 
 - The deck follows the head's path, so a turn reaches the rider about 1 second late at full speed and 4 seconds late at 3

@@ -35,7 +35,8 @@ cbuffer Constants : register(b0)
     float4 g_light[3];
     // the deck's own part of it, finer: its middle (x, y), and how many times larger (z)
     float4 g_deck;
-    float4 g_unused[1];
+    // ... and the front of the body's, in the same way
+    float4 g_near;
 };
 
 // how the camera's place in g_sand repeats: a whole number of every window's

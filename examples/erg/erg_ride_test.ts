@@ -4,14 +4,18 @@
 //   dunes, surface: the ground's shape, and the smooth surface the creature's back follows over it.
 //   cruise, straight, slalom, wander, auto, circle, stop: scripted rides from eight headings, the rider's comfort limits held.
 //   uturn: out and back beside it. size, tread: the body, and where it presses the sand.
+//   clear: the body never meets itself, and stays in the sand.
+//   shapes, parts, parts_steady: the creature's meshes, how its parts lie over each other, and that none jumps.
 //   rates: the same ride at 60, 90 and 144 frames a second. hitch: a frame of 3 seconds. pause: held, then on.
 //   vignette: how it follows the ride. rider: who steers. far: a ride 400 km out. script: a script that doesn't exist.
 
 import { Nri } from "../../core/nri";
 import { duneHeight } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
-import { BODY_LENGTH, DeckPose, KEPT, MAX_STEPS, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth } from "./erg_ride";
-import { ErgBoxes } from "./erg_boxes";
+import { DUST_FLOATS, ErgDust, MAX_DUST } from "./erg_dust";
+import { BODY_LENGTH, DeckPose, KEPT, MAX_STEPS, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth, widthAt } from "./erg_ride";
+import { ErgCreature, PART_FLOATS } from "./erg_creature";
+import { SHAPES, SHAPE_FLOATS, Shape, Shapes } from "./erg_shapes";
 import { ErgSpray, MAX_PUFFS, PUFF_FLOATS } from "./erg_spray";
 import { RIDE_STEPS, SAND_STEPS } from "./erg_sand";
 import { Footprint, footprints } from "./erg_tread";
@@ -127,7 +131,7 @@ function testSurface() {
 const SPEED_LIMIT = 15.0;
 const ACC_LIMIT = 1.5;
 const TURN_ACC_LIMIT = 5.0;
-const RADIUS_LIMIT = 40.0;
+const RADIUS_LIMIT = 70.0;
 const LEG_SHORTEST = 0.5;
 const LEG_LONGEST = 2.5;
 
@@ -456,15 +460,302 @@ function testSize() {
     for (let i = 0; i < SEGMENTS; i++) {
         widest = Math.max(widest, segmentWidth(i));
     }
-    check(Math.abs(widest - 14.0) < 1e-9, `the body is ${widest} m wide`);
-    check(Math.abs(segmentWidth(0) - 8.68) < 1e-9, `the head is ${segmentWidth(0)} m wide`);
-    const boxes = new ErgBoxes();
-    const ride = new Ride(0.0, 0.0, 0.0);
-    boxes.fill(ride, 0.0, 0.0, 0.0);
-    const d = boxes.data;
-    const width = Math.sqrt(d[0] * d[0] + d[4] * d[4] + d[8] * d[8]);
-    const height = Math.sqrt(d[1] * d[1] + d[5] * d[5] + d[9] * d[9]);
-    check(Math.abs(width - 8.68) < 1e-4 && Math.abs(height - 8.0) < 1e-4, `the head's box is ${width} x ${height} m`);
+    check(Math.abs(widest - 20.0) < 1e-9, `the body is ${widest} m wide`);
+    check(BODY_LENGTH == 400.0, `the body is ${BODY_LENGTH} m long`);
+    const backs: number[] = [0.0, 16.0, 340.0, 400.0];
+    const widths: number[] = [12.0, 20.0, 20.0, 3.0];
+    for (let i = 0; i < backs.length; i++) {
+        check(Math.abs(widthAt(backs[i]) - widths[i]) < 1e-9, `the body is ${widthAt(backs[i])} m wide ${backs[i]} m behind its front`);
+    }
+    // places along it: as far behind the front as asked for, along the slope
+    const near = new SegmentPose();
+    const far = new SegmentPose();
+    const slope = new Ride(500.0, 300.0, 1.5);
+    let off = 0.0;
+    for (let i = 0; i < 199; i++) {
+        slope.poseAt(2.0 * i, near);
+        slope.poseAt(2.0 * i + 2.0, far);
+        const dx = far.x - near.x;
+        const dy = far.y - near.y;
+        const dz = far.z - near.z;
+        off = Math.max(off, Math.abs(Math.sqrt(dx * dx + dy * dy + dz * dz) - 2.0));
+    }
+    slope.poseAt(0.0, near);
+    check(Math.abs(near.x - 500.0) < 1e-6 && Math.abs(near.z - 300.0) < 1e-6, "the front isn't where the ride is");
+    check(off < 0.03, `places 2 m apart along the body are ${off} m off`);
+}
+
+/** The body in the tightest turns and over every script's ground: it never meets itself, and its back and belly keep to the sand. */
+function testClear() {
+    const input = new RideInput();
+    const pose = new SegmentPose();
+    const feet: Footprint[] = [];
+    for (const name of ["circle", "slalom", "wander", "straight"]) {
+        const script = new RideScript(name);
+        let nearest = 1e9;
+        let lowest = 1e9;
+        let highest = 0.0;
+        let edge = 0.0;
+        for (let i = 0; i < 8; i++) {
+            const ride = new Ride(4000.0 * i, -7000.0 * i, 45.0 * i * RADIANS);
+            for (let step = 1; step <= 10800; step++) {
+                script.input(ride.time, input);
+                ride.advance(RIDE_STEP, input);
+                if (step % 90 != 0) {
+                    continue;
+                }
+                footprints(ride, -1, feet);
+                for (let a = 0; a < SEGMENTS; a++) {
+                    lowest = Math.min(lowest, feet[a].clear);
+                    highest = Math.max(highest, feet[a].clear);
+                    edge = Math.max(edge, Math.max(feet[a].clearLeft, feet[a].clearRight));
+                    for (let b = a + 10; b < SEGMENTS; b++) {
+                        const dx = feet[a].x - feet[b].x;
+                        const dz = feet[a].z - feet[b].z;
+                        nearest = Math.min(nearest, Math.sqrt(dx * dx + dz * dz));
+                    }
+                }
+            }
+        }
+        console.log(`${name}: parts of the body ${nearest} m apart, the back ${lowest} to ${highest} m over the ground, ${edge} at its edges`);
+        check(nearest >= 25.0, `${name}: the body comes ${nearest} m near itself`);
+        check(lowest >= 1.0 && highest <= 7.0 && edge <= 7.5, `${name}: the back is ${lowest} to ${highest} m over the ground, ${edge} at its edges`);
+    }
+}
+
+/** The creature's meshes: normals as their triangles face, outwards; and as large as they should be. */
+function testShapes() {
+    const shapes = new Shapes();
+    const v = shapes.vertices;
+    check(shapes.first.length == SHAPES && shapes.count.length == SHAPES, `${shapes.first.length} shapes`);
+    let next = 0;
+    for (let k = 0; k < SHAPES; k++) {
+        const first = shapes.first[k];
+        const count = shapes.count[k];
+        check(first == next && count > 0 && count % 3 == 0, `shape ${k}: ${count} vertices from ${first}, not from ${next}`);
+        next = first + count;
+        const middle: number[] = [0.0, 0.0, 0.0];
+        const least: number[] = [1e9, 1e9, 1e9];
+        const most: number[] = [-1e9, -1e9, -1e9];
+        let unit = 0.0;
+        let deep = true;
+        for (let i = first; i < next; i++) {
+            const at = i * SHAPE_FLOATS;
+            for (let c = 0; c < 3; c++) {
+                middle[c] += v[at + c] / count;
+                least[c] = Math.min(least[c], v[at + c]);
+                most[c] = Math.max(most[c], v[at + c]);
+            }
+            unit = Math.max(unit, Math.abs(Math.sqrt(v[at + 4] * v[at + 4] + v[at + 5] * v[at + 5] + v[at + 6] * v[at + 6]) - 1.0));
+            deep = deep && v[at + 3] >= 0.0 && v[at + 3] <= 1.0;
+        }
+        let aslant = 0;
+        let inwards = 0;
+        for (let i = first; i < next; i += 3) {
+            const a = i * SHAPE_FLOATS;
+            const b = a + SHAPE_FLOATS;
+            const c = b + SHAPE_FLOATS;
+            const ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2];
+            const wx = v[c] - v[a], wy = v[c + 1] - v[a + 1], wz = v[c + 2] - v[a + 2];
+            const fx = uy * wz - uz * wy, fy = uz * wx - ux * wz, fz = ux * wy - uy * wx;
+            const nx = v[a + 4] + v[b + 4] + v[c + 4], ny = v[a + 5] + v[b + 5] + v[c + 5], nz = v[a + 6] + v[b + 6] + v[c + 6];
+            const lengths = Math.sqrt(fx * fx + fy * fy + fz * fz) * Math.sqrt(nx * nx + ny * ny + nz * nz);
+            aslant += Math.abs(fx * nx + fy * ny + fz * nz) >= 0.7 * lengths ? 0 : 1;
+            inwards += nx * (v[a] - middle[0]) + ny * (v[a + 1] - middle[1]) + nz * (v[a + 2] - middle[2]) > -0.3 ? 0 : 1;
+        }
+        console.log(`shape ${k}: ${count} vertices, ${most[0] - least[0]} x ${most[1] - least[1]} x ${most[2] - least[2]} m, ${aslant} aslant, ${inwards} inwards`);
+        check(unit < 1e-3, `shape ${k}: a normal ${unit} too long or too short`);
+        check(deep, `shape ${k}: its seams aren't from 0 to 1`);
+        check(aslant * 100 <= count, `shape ${k}: ${aslant} triangles face elsewhere than their normals`);
+        check(inwards * 100 <= count, `shape ${k}: ${inwards} triangles face inwards`);
+        // (none so long that it stands off the path: 7.5 m, its outline broken by 0.3 at each end)
+        check(most[2] - least[2] <= 8.1 && most[0] - least[0] <= 21.0 && most[1] - least[1] <= 9.0, `shape ${k} is too large`);
+    }
+    check(next * SHAPE_FLOATS == v.length, "vertices of no shape");
+}
+
+// A place of part `part` (to the right, up, ahead) in the world, into `out`.
+function placeOf(creature: ErgCreature, part: int, x: number, y: number, z: number, out: number[]) {
+    const d = creature.data;
+    for (let r = 0; r < 3; r++) {
+        const at = part * PART_FLOATS + 4 * r;
+        out[r] = d[at] * x + d[at + 1] * y + d[at + 2] * z + d[at + 3];
+    }
+}
+
+// How far ahead of part `part`'s middle a place in the world is.
+function aheadOf(creature: ErgCreature, part: int, place: number[]): number {
+    const at = part * PART_FLOATS;
+    const d = creature.data;
+    return d[at + 2] * (place[0] - d[at + 3]) + d[at + 6] * (place[1] - d[at + 7]) + d[at + 10] * (place[2] - d[at + 11]);
+}
+
+// The parts of the shapes `from` to `to`, from the head to the tail.
+function partsOf(creature: ErgCreature, from: Shape, to: Shape): int[] {
+    const parts: int[] = [];
+    for (let k: int = from; k <= to; k++) {
+        for (let i = 0; i < creature.count[k]; i++) {
+            const part = creature.first[k] + i;
+            let at = parts.length;
+            parts.push(part);
+            while (at > 0 && creature.data[parts[at - 1] * PART_FLOATS + 12] > creature.data[part * PART_FLOATS + 12]) {
+                parts[at] = parts[at - 1];
+                at--;
+            }
+            parts[at] = part;
+        }
+    }
+    return parts;
+}
+
+// By how much each of `parts` lies over the front of the next at (x, y) across the body, at the least; both are `half` long to each end.
+function overlap(creature: ErgCreature, parts: int[], x: number, y: number, half: number): number {
+    let least = 1e9;
+    const place: number[] = [0.0, 0.0, 0.0];
+    for (let i = 1; i < parts.length; i++) {
+        placeOf(creature, parts[i], x, y, half, place);
+        least = Math.min(least, aheadOf(creature, parts[i - 1], place) + half);
+    }
+    return least;
+}
+
+/** The creature's parts in turns: each lies over the next, the deck's space is free, and its legs stand on the saddle. */
+function testParts() {
+    const creature = new ErgCreature();
+    const shapes = creature.shapes;
+    const input = new RideInput();
+    const deck = new DeckPose();
+    const place: number[] = [0.0, 0.0, 0.0];
+    const v = shapes.vertices;
+    for (const name of ["circle", "slalom", "straight"]) {
+        const script = new RideScript(name);
+        const ride = new Ride(300.0, -700.0, 0.7);
+        const plates: number[] = [1e9, 1e9, 1e9, 1e9];
+        let inside = 0;
+        let off = 0.0;
+        for (let step = 1; step <= 7200; step++) {
+            script.input(ride.time, input);
+            ride.advance(RIDE_STEP, input);
+            if (step % 60 != 0) {
+                continue;
+            }
+            ride.deck(deck);
+            creature.fill(ride, deck.x, deck.y, deck.z);
+            const backs = partsOf(creature, Shape.Plate, Shape.PlateC);
+            check(backs.length == 76, `${backs.length} plates on the back`);
+            plates[0] = Math.min(plates[0], overlap(creature, backs, 0.0, 0.0, 3.75));
+            for (let s = -1; s <= 1; s += 2) {
+                plates[1] = Math.min(plates[1], overlap(creature, backs, 5.2 * s, -0.8, 3.75));
+            }
+            for (const side of [Shape.SideRight, Shape.SideLeft]) {
+                const s = side == Shape.SideRight ? 1.0 : -1.0;
+                const sides: int[] = [];
+                for (const part of partsOf(creature, Shape.SideRight, Shape.SideLeftB)) {
+                    placeOf(creature, part, s, 0.0, 0.0, place);
+                    if (creature.data[part * PART_FLOATS + 14] == s) {
+                        sides.push(part);
+                    }
+                }
+                check(sides.length == 77, `${sides.length} plates on a side`);
+                plates[2] = Math.min(plates[2], overlap(creature, sides, 10.0 * s, -4.0, 3.75));
+            }
+            check(creature.count[Shape.Hide] == 77, `${creature.count[Shape.Hide]} rings of the hide`);
+            plates[3] = Math.min(plates[3], Math.min(overlap(creature, partsOf(creature, Shape.Hide, Shape.Hide), 10.0, -4.0, 3.0),
+                overlap(creature, partsOf(creature, Shape.Hide, Shape.Hide), -10.0, -4.0, 3.0)));
+            // the deck's space, and its legs' feet on the saddle
+            const sh = Math.sin(deck.heading), ch = Math.cos(deck.heading);
+            const nearest: number[] = [1e9, 1e9, 1e9, 1e9];
+            const height: number[] = [0.0, 0.0, 0.0, 0.0];
+            for (let k = 0; k < SHAPES; k++) {
+                for (let i = 0; i < creature.count[k]; i++) {
+                    const part = creature.first[k] + i;
+                    if (creature.data[part * PART_FLOATS + 12] > 30.0) {
+                        continue;
+                    }
+                    for (let n = 0; n < shapes.count[k]; n++) {
+                        const at = (shapes.first[k] + n) * SHAPE_FLOATS;
+                        placeOf(creature, part, v[at], v[at + 1], v[at + 2], place);
+                        const right = place[0] * ch + place[2] * sh;
+                        const ahead = place[0] * sh - place[2] * ch;
+                        inside += Math.abs(right) < 1.5 && Math.abs(ahead) < 2.0 && place[1] > -0.2 && place[1] < 3.0 ? 1 : 0;
+                        if (k == Shape.Saddle) {
+                            for (let leg = 0; leg < 4; leg++) {
+                                const dx = right - (leg % 2 == 0 ? -1.42 : 1.42);
+                                const dz = ahead - (leg < 2 ? 1.92 : -1.92);
+                                if (dx * dx + dz * dz < nearest[leg]) {
+                                    nearest[leg] = dx * dx + dz * dz;
+                                    height[leg] = place[1];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for (let leg = 0; leg < 4; leg++) {
+                off = Math.max(off, Math.abs(height[leg] + deck.legs[leg]));
+            }
+        }
+        console.log(`${name}: the plates lie ${plates[0]} m over the next in the middle, ${plates[1]} at their edges, ${plates[2]} at the sides, the hide ${plates[3]}; `
+            + `${inside} vertices in the deck's space, its feet ${off} m off the saddle`);
+        // (their outline is broken by 0.3 m at each end)
+        check(plates[0] >= 1.6 && plates[1] >= 0.8 && plates[2] >= 0.8 && plates[3] >= 0.1, `${name}: gaps between the plates`);
+        check(inside == 0, `${name}: ${inside} vertices in the deck's space`);
+        check(off < 0.1, `${name}: the deck's feet are ${off} m off the saddle`);
+    }
+}
+
+/** No part moves by more from one frame to the next than the ride did, and none at rest. */
+function testPartsSteady() {
+    const creature = new ErgCreature();
+    const input = new RideInput();
+    const deck = new DeckPose();
+    const place: number[] = [0.0, 0.0, 0.0];
+    for (const from of [0.0, 400000.0]) {
+        for (const name of ["slalom", "stop"]) {
+            const script = new RideScript(name);
+            const ride = new Ride(from, from, 2.0);
+            const last: number[] = [];
+            let most = 0.0;
+            let resting = 0.0;
+            let rested = 0;
+            // (a frame may be a step behind: at rest from the third on)
+            let still = 0;
+            let speed = 1.0;
+            for (let step = 0; step < 7200; step++) {
+                script.input(ride.time, input);
+                ride.advance(RIDE_STEP, input);
+                ride.deck(deck);
+                creature.fill(ride, from, 0.0, from);
+                for (let part = 0; part < creature.parts; part++) {
+                    // (a corner of it: how it turns counts too)
+                    placeOf(creature, part, 0.0, 0.0, 3.0, place);
+                    const at = 3 * part;
+                    if (last.length <= at) {
+                        for (let c = 0; c < 3; c++) {
+                            last.push(place[c]);
+                        }
+                    }
+                    const dx = place[0] - last[at], dy = place[1] - last[at + 1], dz = place[2] - last[at + 2];
+                    const moved = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    if (still > 2) {
+                        resting = Math.max(resting, moved);
+                    } else {
+                        most = Math.max(most, moved - 1.02 * (Math.max(deck.speed, speed) + 0.02) * RIDE_STEP);
+                    }
+                    for (let c = 0; c < 3; c++) {
+                        last[at + c] = place[c];
+                    }
+                }
+                rested += deck.speed == 0.0 ? 1 : 0;
+                speed = deck.speed;
+                still = speed == 0.0 ? still + 1 : 0;
+            }
+            console.log(`${name} from ${from}: a part moved ${most} m more than the ride, ${resting} at rest (${rested} frames)`);
+            // (paddles row: 3 m of one at up to 3 m/s)
+            check(most < 0.04, `${name} from ${from}: a part moved ${most} m more than the ride did`);
+            check(resting == 0.0 && (name != "stop" || rested > 300), `${name} from ${from}: a part moved ${resting} m at rest, ${rested} frames of it`);
+        }
+    }
 }
 
 // `wander` for 60 s at `rate` frames a second (hitch: with a frame of half a second after 20 s): the footprints of every
@@ -533,7 +824,7 @@ function testTread() {
     const feet: Footprint[] = [];
     footprints(ride, -1, feet);
     const f = feet[0];
-    check(Math.abs(f.z - 1.875) < 0.1 && f.halfWidth == 0.5 * segmentWidth(0) && f.halfLength == 1.875, "the head's footprint is elsewhere");
+    check(Math.abs(f.z - 3.125) < 0.1 && f.halfWidth == 0.5 * segmentWidth(0) && f.halfLength == 3.125, "the head's footprint is elsewhere");
     check(f.ridge == 1.0 && feet[SEGMENTS - 1].ridge == 0.0, "the ridges are the tail's, not the head's");
     check(Math.abs(f.clear - (4.0 + new RideSurface().height(f.x, f.z) - duneHeight(f.x, f.z))) < 1e-6, "its height over the ground is wrong");
 }
@@ -546,14 +837,14 @@ function testUturn() {
     const watch = new Watch();
     const ride = new Ride(-20000.0, 10000.0, 0.0);
     rideOn(ride, script, input, watch, 25.0);
-    rideOn(ride, script, input, watch, 30.0);
+    rideOn(ride, script, input, watch, 50.0);
     ride.deck(deck);
     const heading = Math.abs(deck.heading) / RADIANS;
     const beside = Math.abs(deck.x + 20000.0);
     watch.report("uturn");
     console.log(`  turned by ${heading} degrees, ${beside} m beside the way out`);
     check(Math.abs(heading - 180.0) <= 3.0, `turned by ${heading} degrees`);
-    check(beside >= 60.0 && beside <= 120.0, `${beside} m beside the way out`);
+    check(beside >= 120.0 && beside <= 180.0, `${beside} m beside the way out`);
 }
 
 // The spray of two minutes: never in the deck's space, and always the same.
@@ -627,6 +918,116 @@ function testSpray() {
     check(same, "two rides' sprays differ");
 }
 
+// How much of a puff is let through at the most where it still counts as seen.
+const HARDLY_SEEN = 0.01;
+
+// The dust of `seconds` of a ride, at `rate` frames a second: seen from the deck, never in its space, the furthest first.
+function dust(name: string, heading: number, rate: number, seconds: number, watched: boolean, out: ErgDust) {
+    const script = new RideScript(name);
+    const input = new RideInput();
+    const ride = new Ride(0.0, 0.0, heading);
+    const deck = new DeckPose();
+    const feet: Footprint[] = [];
+    let nearest = 1e9;
+    let most = 0;
+    let unsorted = 0;
+    let bornAtRest = 0;
+    let rested = 0;
+    let taken: int = 0;
+    const frames: int = seconds * rate + 0.5;
+    for (let frame = 1; frame <= frames; frame++) {
+        script.input(ride.time, input);
+        ride.advance(1.0 / rate, input);
+        ride.deck(deck);
+        const due: int = ride.stepCount - ride.stepCount % RIDE_STEPS;
+        while (taken < due) {
+            taken += RIDE_STEPS;
+            footprints(ride, taken, feet);
+            const before = out.born;
+            out.step(feet, ride.riddenAt(taken), taken * RIDE_STEP);
+            if (deck.speed < 0.001) {
+                rested++;
+                bornAtRest += out.born - before;
+            }
+        }
+        if (!watched || frame % 9 != 0) {
+            continue;
+        }
+        // (the eyes in the deck's middle, or over one of its corners)
+        const place = frame / 9 % 5;
+        const eyeAhead = place == 0 ? 0.0 : place < 3 ? 1.7 : -1.7;
+        const eyeRight = place == 0 ? 0.0 : place % 2 == 0 ? 1.2 : -1.2;
+        const sin = Math.sin(deck.heading);
+        const cos = Math.cos(deck.heading);
+        const eyeX = eyeAhead * sin + eyeRight * cos;
+        const eyeZ = -eyeAhead * cos + eyeRight * sin;
+        out.fill(deck.x + eyeX, deck.y + 1.6, deck.z + eyeZ, ride.time);
+        most = Math.max(most, out.count);
+        let last = 1e18;
+        for (let i = 0; i < out.count; i++) {
+            const at = i * DUST_FLOATS;
+            const x = out.data[at];
+            const y = out.data[at + 1];
+            const z = out.data[at + 2];
+            const away = x * x + y * y + z * z;
+            unsorted += away > last + 0.001 * last ? 1 : 0;
+            last = away;
+            if (out.data[at + 4] <= HARDLY_SEEN) {
+                continue;
+            }
+            const dx = x + eyeX;
+            const dz = z + eyeZ;
+            // (the deck's box, 4 x 3 m and 2.5 m high)
+            const ahead = Math.max(0.0, Math.abs(dx * sin - dz * cos) - 2.0);
+            const right = Math.max(0.0, Math.abs(dx * cos + dz * sin) - 1.5);
+            const up = Math.max(0.0, Math.abs(y + 1.6 - 1.25) - 1.25);
+            nearest = Math.min(nearest, Math.sqrt(ahead * ahead + right * right + up * up) - out.data[at + 3]);
+        }
+    }
+    if (watched) {
+        console.log(`${name} at ${heading}: ${most} puffs of dust at most, ${bornAtRest} born in ${rested} steps at rest, ${nearest} m from the deck's space`);
+        check(most > 300 && most <= MAX_DUST, `${name}: ${most} puffs of dust`);
+        check(bornAtRest == 0, `${name}: ${bornAtRest} puffs born at rest`);
+        check(name != "stop" || rested > 100, `${name}: it hardly rests`);
+        check(unsorted == 0, `${name}: ${unsorted} puffs are nearer than the one after them`);
+        check(nearest > 0.0 && nearest < 100.0, `${name}: dust that is seen is ${nearest} m from the deck's space`);
+    }
+}
+
+function testDust() {
+    for (const name of ["straight", "slalom", "wander", "circle", "stop", "uturn"]) {
+        dust(name, 0.0, 90.0, 120.0, true, new ErgDust());
+    }
+    // (the wind blows along x: from behind)
+    dust("stop", 0.5 * Math.PI, 90.0, 120.0, true, new ErgDust());
+    // the same at any rate of frames, 40 s into the ride
+    const rates: number[] = [90.0, 60.0, 144.0];
+    const a = new ErgDust();
+    const p: number[] = [0.0, 0.0, 0.0, 0.0];
+    const q: number[] = [0.0, 0.0, 0.0, 0.0];
+    dust("circle", 0.0, 90.0, 40.1, false, a);
+    for (const rate of rates) {
+        const b = new ErgDust();
+        dust("circle", 0.0, rate, 40.1, false, b);
+        let alive = 0;
+        let apart = 0;
+        let furthest = 0.0;
+        for (let i = 0; i < MAX_DUST; i++) {
+            const one = a.place(i, 40.0, p);
+            const other = b.place(i, 40.0, q);
+            alive += one ? 1 : 0;
+            // (the body's segments are along the slope as it is shown, some millimetres from where they were at the step)
+            const off = one && other ? Math.max(Math.abs(p[0] - q[0]), Math.max(Math.abs(p[1] - q[1]), Math.abs(p[2] - q[2]))) : 0.0;
+            furthest = Math.max(furthest, off);
+            if (one != other || off > 0.01 || one && p[3] != q[3]) {
+                apart++;
+            }
+        }
+        console.log(`At ${rate} frames a second: ${alive} puffs, ${apart} elsewhere, ${furthest} m at most`);
+        check(alive > 300 && apart == 0, `at ${rate} frames a second ${apart} of ${alive} puffs are elsewhere`);
+    }
+}
+
 function main(argc: int, argv: Ref<string>): int {
     const name = argc > 1 ? Nri.getArg(argc, argv, 1) : "";
     if (name == "dunes") {
@@ -649,8 +1050,18 @@ function main(argc: int, argv: Ref<string>): int {
         testTread();
     } else if (name == "spray") {
         testSpray();
+    } else if (name == "dust") {
+        testDust();
     } else if (name == "uturn") {
         testUturn();
+    } else if (name == "clear") {
+        testClear();
+    } else if (name == "shapes") {
+        testShapes();
+    } else if (name == "parts") {
+        testParts();
+    } else if (name == "parts_steady") {
+        testPartsSteady();
     } else if (name == "script") {
         testUnknownScript();
     } else if (name == "far") {

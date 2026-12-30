@@ -10,9 +10,9 @@ import { RideSurface } from "./erg_surface";
 
 export const RIDE_STEP = 1.0 / 90.0;
 /** The body: this many boxes, this long. */
-export const SEGMENTS: int = 24;
-export const BODY_LENGTH = 90.0;
-export const BODY_WIDTH = 14.0;
+export const SEGMENTS: int = 64;
+export const BODY_LENGTH = 400.0;
+export const BODY_WIDTH = 20.0;
 export const BODY_HEIGHT = 8.0;
 /** The deck's centre is this far behind the head's front, along the path. */
 export const DECK_BEHIND = 12.0;
@@ -27,7 +27,7 @@ const START_SPEED = 8.0;
 // How fast the stick changes the speed wanted, m/s^2.
 const PACE = 3.0;
 // The tightest turn is 40 m in radius (and a hair more: the path between samples isn't quite the head's).
-const MAX_CURVATURE = 1.0 / 40.1;
+const MAX_CURVATURE = 1.0 / 70.2;
 
 // What the ride keeps the deck's accelerations to. Less than the rider's limits (1.5 m/s^2, 5 degrees/s^2), which the
 // tests hold it to: changing speed adds to turning, and a slope to rising.
@@ -41,7 +41,7 @@ const CURVATURE_CHANGE = 0.0022;
 
 // The path is kept as samples this far apart, SAMPLES of them (128 m; a power of 2).
 const SAMPLE = 0.25;
-const SAMPLES: int = 512;
+const SAMPLES: int = 2048;
 
 // The steps segmentAt() knows: more than a frame takes (a power of 2).
 export const KEPT: int = 8;
@@ -112,9 +112,14 @@ function clamp(x: number, low: number, high: number): number {
     return x < low ? low : x > high ? high : x;
 }
 
-/** How wide the body is at segment `i`: narrower to the head and to the tail. */
+/** How wide the body is `back` metres behind its front: narrower to the head and to the tail. */
+export function widthAt(back: number): number {
+    return Math.min(BODY_WIDTH, Math.min(12.0 + 0.5 * back, 3.0 + 17.0 * (BODY_LENGTH - back) / 60.0));
+}
+
+/** ... at the middle of segment `i`. */
 export function segmentWidth(i: int): number {
-    return BODY_WIDTH * Math.min(1.0, Math.min(0.62 + 0.16 * i, 0.2 + 0.07 * (SEGMENTS - i)));
+    return widthAt((i + 0.5) * BODY_LENGTH / SEGMENTS);
 }
 
 @final
@@ -189,6 +194,16 @@ export class Ride {
         return this.clock.fraction(RIDE_STEP);
     }
 
+    /** The way ridden, along the path, as it is shown. */
+    get ridden(): number {
+        return this.shown() - SAMPLE * (SAMPLES - 1);
+    }
+
+    /** ... after the step `step`, one of the last KEPT. */
+    riddenAt(step: int): number {
+        return this.stepped[step & (KEPT - 1)] - SAMPLE * (SAMPLES - 1);
+    }
+
     /** The time ridden as it is shown: between the last two steps. */
     get shownTime(): number {
         return this.time - RIDE_STEP * (1.0 - this.clock.fraction(RIDE_STEP));
@@ -252,6 +267,20 @@ export class Ride {
     /** Segment `i` as it was after the step `step`, one of the last KEPT. */
     segmentAt(i: int, step: int, out: SegmentPose) {
         this.pose(this.stepped[step & (KEPT - 1)] - this.segmentBack[i], out);
+    }
+
+    /** The body `back` metres behind its front, along the slope, as shown now. */
+    poseAt(back: number, out: SegmentPose) {
+        const length = BODY_LENGTH / SEGMENTS;
+        const place = back / length - 0.5;
+        let level = 0.0;
+        if (place < 0.0) {
+            level = this.segmentBack[0] * back / (0.5 * length);
+        } else {
+            const i: int = Math.min(Math.floor(place), SEGMENTS - 2);
+            level = this.segmentBack[i] + (this.segmentBack[i + 1] - this.segmentBack[i]) * (place - i);
+        }
+        this.pose(this.shown() - level, out);
     }
 
     private pose(s: number, out: SegmentPose) {
@@ -468,7 +497,7 @@ export class Ride {
 }
 
 // How long `uturn` steers for half a turn.
-const UTURN_SECONDS = 20.0;
+const UTURN_SECONDS = 22.9;
 
 /** The stick moved by a script, for the tests and for measuring; throws on a name it doesn't know. */
 @final
@@ -500,8 +529,8 @@ export class RideScript {
         } else if (this.name == "stop") {
             out.pace = time >= 30.0 && time < 60.0 ? -1.0 : 1.0;
         } else if (this.name == "uturn") {
-            // (at 0.8, a half circle about 100 m across)
-            out.steer = time >= 25.0 && time < 25.0 + UTURN_SECONDS ? 0.8 : 0.0;
+            // (a half circle about 140 m across)
+            out.steer = time >= 25.0 && time < 25.0 + UTURN_SECONDS ? 1.0 : 0.0;
         } else if (this.name == "auto") {
             out.steer = 0.35 * Math.sin(2.0 * Math.PI * time / 40.0);
             out.pace = 0.0;

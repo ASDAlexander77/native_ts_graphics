@@ -1933,7 +1933,7 @@ endif()
 # without a window or graphics:
 if (NOT ANDROID)
     add_tslang_nri_example(erg_ride_test SOURCE examples/erg/erg_ride_test.ts)
-    foreach(case dunes surface cruise straight slalom wander auto circle stop uturn size tread spray rates hitch pause far script vignette rider)
+    foreach(case dunes surface cruise straight slalom wander auto circle stop uturn size clear shapes parts parts_steady tread spray dust rates hitch pause far script vignette rider)
         add_test(NAME erg_ride_test.${case} COMMAND erg_ride_test ${case})
         set_tests_properties(erg_ride_test.${case} PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 120)
     endforeach()
@@ -1945,7 +1945,9 @@ donut_compile_shaders(
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.cfg
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_output.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_sand.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_creature.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_spray.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_dust.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_shadow.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_ground.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_common.hlsli
@@ -1959,16 +1961,20 @@ endif()
 if (NOT ANDROID)
     add_tslang_nri_example(erg_sand_test SOURCE examples/erg/erg_sand_test.ts SHADERS erg_shaders)
 endif()
-foreach(case press slide fade stand reenter far show)
+foreach(case press slide fade stand reenter far mound mound_far show)
     add_tslang_example_test(erg_sand_test SUFFIX ${case} ARGS -case ${case})
 endforeach()
 add_tslang_example_test(erg)
 add_tslang_example_test(erg SUFFIX msaa1 ARGS -msaa 1)
-# (the sand as the ride left it: a trail of 40 s, and the way back beside the way out)
+# (from the deck back along the body in a tight turn, what is under its plates in a loud colour: none of it is seen)
+add_tslang_example_test(erg SUFFIX body_gaps ARGS -script circle -frames 500 -rideSteps 6 -look 180 -12 -showHide)
+# (over a dune, from beside the trail, the dust that takes itself to be under the sand in a loud colour: none of it is seen)
+add_tslang_example_test(erg SUFFIX dust_buried ARGS -script straight -frames 600 -rideSteps 6 -start 528 300 90 -from 60 4 -90 -look -90 -5 -noSpray -showBuried)
+# (the sand as the ride left it: under the body and for 8 s behind it; for 50 s; and the way back beside the way out)
 add_tslang_example_test(erg SUFFIX sand_straight ARGS -script straight -frames 3600 -sandCheck straight)
 # (frames as long as the ride takes: six of its steps, two of the sand's)
-add_tslang_example_test(erg SUFFIX sand_slow ARGS -script straight -frames 600 -rideSteps 6 -sandCheck straight)
-add_tslang_example_test(erg SUFFIX sand_uturn APIS vk ARGS -script uturn -frames 4950 -sandCheck uturn)
+add_tslang_example_test(erg SUFFIX sand_slow ARGS -script straight -frames 900 -rideSteps 6 -sandCheck straight)
+add_tslang_example_test(erg SUFFIX sand_uturn APIS vk ARGS -script uturn -frames 1200 -rideSteps 6 -sandCheck uturn)
 # (the dunes' shadows against a walk over the dunes: after a ride of 480 m, and far out; the same before and after the
 # camera moved on; the trail's own)
 add_tslang_example_test(erg SUFFIX light ARGS -script straight -start 0 0 90 -frames 600 -rideSteps 6 -lightCheck dunes)
@@ -1976,7 +1982,8 @@ add_tslang_example_test(erg SUFFIX light_far ARGS -script straight -start 400000
 add_tslang_example_test(erg SUFFIX light_still ARGS -script straight -start 0 0 90 -frames 400 -rideSteps 6 -lightCheck still)
 # (and from each frame to the next)
 add_tslang_example_test(erg SUFFIX light_steady ARGS -script straight -start 0 0 90 -frames 700 -rideSteps 6 -lightCheck steady)
-add_tslang_example_test(erg SUFFIX light_trench ARGS -script straight -start 0 0 90 -frames 400 -rideSteps 6 -lightCheck trench)
+# (behind the tail it is shallow: a low sun from its side)
+add_tslang_example_test(erg SUFFIX light_trench ARGS -script straight -start 0 0 90 -frames 700 -rideSteps 6 -sun 7 180 -lightCheck trench)
 add_tslang_example_test(erg SUFFIX far ARGS -start 400000 400000 0)
 # (from 120 m up, over all four rings of the ground)
 add_tslang_example_test(erg SUFFIX high ARGS -eye 0 120 0 -target 800 0 300 -fov 75)
@@ -2001,34 +2008,45 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID AND Python3_FOUND)
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_stream_check.py" $<TARGET_FILE:erg> --api ${api}
                 --frames 1500 -- -script straight -start 90 0 90
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        set_tests_properties(erg.stream.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        set_tests_properties(erg.stream.${api} PROPERTIES PROCESSORS 2 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
     endforeach()
+    # (PROCESSORS: how many programs a test runs at once)
     # A dune before the creature came and after, from a still camera over its trail.
     foreach (api dx12 vk)
         add_test(NAME erg.sand_look.${api}
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_sand_look.py" $<TARGET_FILE:erg> --api ${api}
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        set_tests_properties(erg.sand_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        set_tests_properties(erg.sand_look.${api} PROPERTIES PROCESSORS 4 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
         # (with the spray and without it)
         add_test(NAME erg.spray_look.${api}
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_spray_look.py" $<TARGET_FILE:erg> --api ${api}
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        set_tests_properties(erg.spray_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        set_tests_properties(erg.spray_look.${api} PROPERTIES PROCESSORS 4 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
         # (with the creature's shadow and without it)
         add_test(NAME erg.light_look.${api}
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_light_look.py" $<TARGET_FILE:erg> --api ${api}
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        set_tests_properties(erg.light_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        set_tests_properties(erg.light_look.${api} PROPERTIES PROCESSORS 3 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
         # (the shadows where the picture shows them)
         add_test(NAME erg.shadow_look.${api}
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_shadow_look.py" $<TARGET_FILE:erg> --api ${api}
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        set_tests_properties(erg.shadow_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        set_tests_properties(erg.shadow_look.${api} PROPERTIES PROCESSORS 4 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        # (the creature's stone, near and far)
+        add_test(NAME erg.creature_look.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_creature_look.py" $<TARGET_FILE:erg> --api ${api}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.creature_look.${api} PROPERTIES PROCESSORS 4 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        # (the dust: with it and without it)
+        add_test(NAME erg.dust_look.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_dust_look.py" $<TARGET_FILE:erg> --api ${api}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.dust_look.${api} PROPERTIES PROCESSORS 3 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
         # (two places under the same sky)
         add_test(NAME erg.horizon.${api}
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_horizon.py" $<TARGET_FILE:erg> --api ${api}
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        set_tests_properties(erg.horizon.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        set_tests_properties(erg.horizon.${api} PROPERTIES PROCESSORS 2 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
     endforeach()
     # (beside the creature, its deck near)
     set(erg_view --eye -14 9 6 --target 20 5 -8)

@@ -3,7 +3,7 @@
 
     python tools/erg_light_look.py <exe> --api dx12|vk
 
-Runs -test for some seconds of a straight ride along +x, the sun 25 degrees up abeam, with and without the creature's shadow
+Runs -test for some seconds of a straight ride along +x, the sun 12 degrees up abeam, with and without the creature's shadow
 (-noShadow), from the lee side; and with the sun low, over ground further from it than the shadow map reaches, which must stay as it is.
 In that view a dune's dark side must be dark, and the sky without bands.
 Run from the folder the example runs in.
@@ -17,14 +17,16 @@ import tempfile
 
 from vr_eye_compare import read_png
 
-SUN_UP = 25.0
+SUN_UP = 12.0
 # the camera over the ground (0.6 m high there), how far it is from the creature's middle, and how far down it looks
 HEIGHT = 40.0
 ASIDE = 110.0
 DOWN = math.atan(18.0 / ASIDE)
 # the back over the sand, and half of its width (erg_ride.ts)
 BACK_HEIGHT = 4.0
-HALF_WIDTH = 7.0
+HALF_WIDTH = 10.0
+# how far the plates stand off its outline
+PLATES = 0.5
 
 
 def main():
@@ -50,7 +52,9 @@ def main():
             print("Test FAILED: a run failed")
             return 1
         (width, height, shadowed), (_, _, plain), (_, _, far) = [read_png(image) for image in images]
-    expected = BACK_HEIGHT / math.tan(math.radians(SUN_UP))
+    # (over its round back: erg_shapes.ts's across())
+    slope = math.tan(math.radians(SUN_UP))
+    expected = max(HALF_WIDTH * (u / 100.0 - 1.0) + (BACK_HEIGHT * (1.0 - (u / 100.0) ** 2.4) + PLATES) / slope for u in range(100))
 
     def aside(y):
         """How far from the creature's middle the ground in a row is, on the column in the middle."""
@@ -61,7 +65,8 @@ def main():
     widths = []
     brighter = sum(sum(a[:3]) > sum(b[:3]) + 6 for p, q in zip(shadowed, plain) for a, b in zip(p, q))
     astray = 0
-    for x in range(width * 3 // 8, width * 5 // 8, 8):
+    # (behind the deck, whose shadow is longer)
+    for x in range(width * 9 // 20, width * 7 // 10, 8):
         dark = [y for y in range(height) if sum(shadowed[y][x][:3]) < 0.8 * sum(plain[y][x][:3])]
         # (the deck's on the back are the creature's own; nothing is in the dark between its shadow and the camera)
         beside = [y for y in dark if 5.0 < aside(y) < 1.5 * expected + 8.0]

@@ -191,20 +191,24 @@ export class SteadyShadows {
     }
 }
 
-/** What is wrong, or "": the trench along x at (x, z), `sand` high there, has a side in the dark and one in the sun. */
+/** What is wrong, or "": the trench along x at (x, z), `sand` high there (its coarse window's, as the shadows' second layer), has a side in the dark and one in the sun. */
 export function checkTrenchLight(light: ErgLight, x: number, z: number, sand: (x: number, z: number) => number): string {
-    if (!light.read(0)) {
+    if (!light.read(1)) {
         return "the shadows can't be read back";
     }
-    const spacing = SHADOW_SPACING[0];
+    const spacing = SHADOW_SPACING[1];
     let dark = 0;
     let lit = 0;
-    for (let k: int = Math.floor((z - 7.0) / spacing); k * spacing < z + 7.0; k++) {
-        const i: int = Math.floor(x / spacing);
-        const h = duneHeight(spacing * i, spacing * k) + sand(spacing * i, spacing * k);
-        dark += h < light.shadowAt(i, k, 0) ? 1 : 0;
-        lit += h > light.shadowAt(i, k, 1) ? 1 : 0;
+    let all = 0;
+    for (let along = 0; along < 10; along++) {
+        const i: int = Math.floor(x / spacing) - along;
+        for (let k: int = Math.floor((z - 10.0) / spacing); k * spacing < z + 10.0; k++) {
+            const h = duneHeight(spacing * i, spacing * k) + sand(spacing * i, spacing * k);
+            dark += h < light.shadowAt(i, k, 0) ? 1 : 0;
+            lit += h > light.shadowAt(i, k, 1) ? 1 : 0;
+            all++;
+        }
     }
     console.log(`Light: across the trench ${dark} texels in the dark, ${lit} in the sun`);
-    return dark >= 3 && lit >= 6 ? "" : `across the trench ${dark} texels are in the dark, ${lit} in the sun`;
+    return dark >= all / 10 && lit >= all / 3 ? "" : `across the trench ${dark} texels are in the dark, ${lit} in the sun, of ${all}`;
 }

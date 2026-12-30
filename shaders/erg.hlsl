@@ -8,16 +8,6 @@
 // of each but the first, which lies between the second's, are HEIGHTS x HEIGHTS, wrapped, in tiles of 64 x 64
 // (erg_ground.ts fills them as the camera moves). The sand the creature moved is added to them (erg_sand.ts).
 
-struct RingConstants
-{
-    float ring;
-};
-#ifdef SPIRV
-[[vk::push_constant]] ConstantBuffer<RingConstants> g_ring;
-#else
-ConstantBuffer<RingConstants> g_ring : register(b0, space1);
-#endif
-
 static const uint GRID = 320;
 // the ripples' pattern repeats after this, in metres
 static const float RIPPLES = 512.0;
@@ -54,7 +44,7 @@ float3 surfaceAt(uint ring, int2 p, float spacing, float2 xz)
 void ground_vs(uint vertexId : SV_VertexID VIEW_INPUT, out float4 clip : SV_Position, out float3 position : POSITION,
     out float3 normal : NORMAL, out nointerpolation uint view : EYE)
 {
-    const uint ring = uint(g_ring.ring);
+    const uint ring = uint(g_draw.what);
     const float spacing = 0.25 * float(1u << (2 * ring));
     const int2 grid = int2(vertexId % (GRID + 1), vertexId / (GRID + 1));
     const int2 p = int2(g_rings[ring].zw) + grid;
@@ -192,7 +182,14 @@ float4 creature_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
     return float4(dot(g_light[0], p), dot(g_light[1], p), dot(g_light[2], p), 1.0);
 }
 
-// Those around the deck, finer.
+// Those around the front of the body, finer.
+float4 near_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) : SV_Position
+{
+    const float4 at = creature_vs(vertexId, instanceId);
+    return float4((at.xy - g_near.xy) * g_near.z, at.zw);
+}
+
+// Those around the deck, finer still.
 float4 deck_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID) : SV_Position
 {
     const float4 at = creature_vs(vertexId, instanceId);
