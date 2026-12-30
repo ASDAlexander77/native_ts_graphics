@@ -3,8 +3,8 @@
 
 import { BODY_WIDTH } from "./erg_ride";
 
-export enum Shape { Plate, PlateB, PlateC, SideRight, SideLeft, SideRightB, SideLeftB, Saddle, Nose, Brow, Hide, Tail, PaddleRight, PaddleLeft, Eye }
-export const SHAPES: int = 15;
+export enum Shape { Plate, PlateB, PlateC, SideRight, SideLeft, SideRightB, SideLeftB, Saddle, Nose, Brow, Hide, Tail, PaddleRight, PaddleLeft, Eye, Teeth }
+export const SHAPES: int = 16;
 
 /** A vertex: its place, how deep in a seam it is (0 to 1), its normal, and how far along the outline across the
  * body it is, metres. */
@@ -68,12 +68,21 @@ function across(u: number, half: number, top: number, out: number[]) {
 
 // The shield `back` metres behind the front: half its width, and the height of its middle.
 function shieldHalf(back: number): number {
-    return 1.2 + 7.8 * Math.pow(Math.max(back, 0.0) / 9.6, 0.62);
+    return 7.0 + 2.6 * Math.pow(Math.min(Math.max(back, 0.0) / 9.6, 1.0), 0.8);
 }
 
 function shieldTop(back: number): number {
-    return -3.9 * Math.pow(Math.max(0.0, 1.0 - back / 8.8), 1.6);
+    return -0.1 - 0.4 * Math.pow(Math.max(0.0, 1.0 - back / 8.8), 1.6);
 }
+
+// The mouth, from the collar's rear over the lip and down the throat: metres ahead of the nose's middle, half its width and
+// height there, and how far down the throat it is.
+const MOUTH_AHEAD: number[] = [-3.6, -1.8, 0.0, 1.5, 2.6, 3.3, 3.6, 3.4, 2.7, 1.6, 0.2, -1.4, -3.0, -4.4];
+const MOUTH_WIDE: number[] = [8.7, 8.3, 7.8, 7.4, 7.1, 6.7, 6.2, 5.7, 5.3, 4.9, 4.4, 3.8, 3.0, 0.02];
+const MOUTH_HIGH: number[] = [4.4, 4.7, 5.0, 5.2, 5.2, 5.0, 4.6, 4.2, 3.9, 3.6, 3.2, 2.7, 2.1, 0.02];
+const MOUTH_DEEP: number[] = [0.4, 0.1, 0.0, 0.0, 0.0, 0.1, 0.25, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95, 1.0];
+// (its middle, a little under the sand)
+const MOUTH_UP = -4.7;
 
 /** How far a slab stands off the body's outline (up) at (a, b), 0 to 1 across and from its rear to its front. */
 type Raised = (a: number, b: number) => number;
@@ -111,9 +120,12 @@ export class Shapes {
                     return -flat * SAND_DOWN * Math.pow(0.6 * Math.abs(2.0 * a - 1.0), 2.4) + (1.0 - flat) * (0.6 * this.plate(a, b, 30) - 0.1);
                 });
             } else if (k == Shape.Nose) {
-                this.slab(-1.45, 1.45, NOSE_LENGTH, 36, 16, 0.5, 40, (b) => shieldHalf(NOSE_LENGTH * (1.0 - b)), (b) => shieldTop(NOSE_LENGTH * (1.0 - b)),
-                    // (its rear out of the way of the hollows in the brow over it)
-                    (a, b) => -1.0 * (1.0 - smooth(0.3, 0.6, b)) + 0.5 * Math.exp(-90.0 * (2.0 * a - 1.0) * (2.0 * a - 1.0)) + 0.22 * lumps(9.0 * a, 4.0 * b, 40) + 0.1 * lumps(21.0 * a, 9.0 * b, 41));
+                this.mouth();
+            } else if (k == Shape.Teeth) {
+                // (three rows, each behind and between the last one's)
+                this.teeth(7, 34, 2.1, 0.0);
+                this.teeth(9, 30, 1.7, 0.5);
+                this.teeth(10, 24, 1.3, 0.0);
             } else if (k == Shape.Brow) {
                 const half: Along = (b) => shieldHalf(BROW_BACK + BROW_LENGTH * (0.5 - b));
                 const top: Along = (b) => shieldTop(BROW_BACK + BROW_LENGTH * (0.5 - b));
@@ -121,7 +133,8 @@ export class Shapes {
                 // (the eye sits in its hollow)
                 across(EYE_ACROSS, half(EYE_ALONG), top(EYE_ALONG), this.p);
                 this.eye[0] = this.p[0];
-                this.eye[1] = this.p[1] - 0.12;
+                this.eye[0] += 0.3;
+                this.eye[1] = this.p[1] + 0.15;
                 this.eye[2] = BROW_LENGTH * (EYE_ALONG - 0.5);
             } else if (k == Shape.Hide) {
                 this.slab(-1.6, 1.6, HIDE_LENGTH, 28, 3, 0.0, 60, plain, level, (a, b) => -0.8);
@@ -151,6 +164,82 @@ export class Shapes {
         const hollow = 1.0 * along * Math.exp(-70.0 * (u - EYE_ACROSS) * (u - EYE_ACROSS));
         return 0.4 + 0.4 * Math.exp(-140.0 * u * u) + over - hollow + 0.18 * lumps(8.0 * a, 4.0 * b, 50) + 0.08 * lumps(23.0 * a, 9.0 * b, 51)
             + 0.15 * (1.0 - b);
+    }
+
+    // The collar, the lip and the throat, all in one: rings of places around the way ahead, their ends under the sand.
+    private mouth() {
+        const around: int = 96;
+        const rings: int = MOUTH_AHEAD.length - 1;
+        const place: number[] = [];
+        const deep: number[] = [];
+        const along: number[] = [];
+        for (let j = 0; j <= rings; j++) {
+            for (let i = 0; i <= around; i++) {
+                const a = 2.0 * Math.PI * (1.0 * i / around - 0.5);
+                // (the lip is lobed and worn, the throat ribbed)
+                const t = Math.exp(-0.25 * (j - 5.0) * (j - 5.0));
+                const lobe = Math.abs(Math.sin(5.5 * a));
+                const out = 1.0 + t * (0.05 * lobe - 0.03 + 0.03 * lumps(30.0 * i / around, 0.7 * j, 40)) + 0.012 * lumps(50.0 * i / around, 1.3 * j, 41);
+                place.push(out * MOUTH_WIDE[j] * Math.sin(a));
+                place.push(MOUTH_UP + out * MOUTH_HIGH[j] * Math.cos(a));
+                place.push(MOUTH_AHEAD[j] + t * 0.45 * (lobe - 0.6));
+                deep.push(MOUTH_DEEP[j]);
+                along.push(MOUTH_WIDE[j] * a);
+            }
+        }
+        this.grid(place, deep, along, around, rings, true);
+    }
+
+    // A row of teeth on the mouth's ring `ring`, about `length` long, bent towards the throat; `shift`: by how much of a tooth.
+    private teeth(ring: int, count: int, length: number, shift: number) {
+        const sides: int = 7;
+        const parts: int = 6;
+        for (let i = 0; i < count; i++) {
+            const a = 2.0 * Math.PI * ((i + shift + 0.25 * (hash(i, ring, 70) - 0.5)) / count - 0.5);
+            const x = MOUTH_WIDE[ring] * Math.sin(a), y = MOUTH_UP + MOUTH_HIGH[ring] * Math.cos(a);
+            if (y < -7.0) {
+                continue;
+            }
+            const own = length * (0.8 + 0.4 * hash(i, ring, 71));
+            // inwards, and along the ring
+            const ix = -Math.sin(a), iy = -Math.cos(a);
+            const lean = 0.25 * (hash(i, ring, 72) - 0.5);
+            let cx = x - 0.3 * ix, cy = y - 0.3 * iy, cz = MOUTH_AHEAD[ring];
+            const place: number[] = [];
+            const normal: number[] = [];
+            for (let j = 0; j <= parts; j++) {
+                const t = 1.0 * j / parts;
+                // from ahead to back into the throat
+                const bend = 0.75 - 1.5 * t;
+                const cb = Math.cos(bend), sb = Math.sin(bend);
+                const thick = own * 0.16 * Math.pow(1.0 - t, 0.7);
+                for (let s = 0; s <= sides; s++) {
+                    const e = 2.0 * Math.PI * (s % sides) / sides;
+                    // (across the tooth: along the ring, and at right angles to it and to the tooth)
+                    const u = Math.cos(e), v = Math.sin(e);
+                    const nx = -iy * u - ix * sb * v, ny = ix * u - iy * sb * v, nz = cb * v;
+                    place.push(cx + thick * nx);
+                    place.push(cy + thick * ny);
+                    place.push(cz + thick * nz);
+                    normal.push(nx);
+                    normal.push(ny);
+                    normal.push(nz);
+                }
+                const step = own / parts;
+                cx += step * (cb * ix - lean * iy);
+                cy += step * (cb * iy + lean * ix);
+                cz += step * sb;
+            }
+            for (let j = 0; j < parts; j++) {
+                for (let s = 0; s < sides; s++) {
+                    const p = j * (sides + 1) + s;
+                    const q = p + sides + 1;
+                    for (const w of [p, p + 1, q, p + 1, q + 1, q]) {
+                        this.vertex(place, normal, 3 * w, w >= q ? 1.0 * (j + 1) / parts : 1.0 * j / parts, 0.0);
+                    }
+                }
+            }
+        }
     }
 
     // A slab over the body's outline from u0 to u1 and `length` long, `raised` off it, with a rim `thick` high all around.

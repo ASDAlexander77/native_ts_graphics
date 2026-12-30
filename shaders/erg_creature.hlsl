@@ -23,6 +23,8 @@ StructuredBuffer<Part> g_parts : register(t9);
 // erg_shapes.ts's Shape
 static const uint HIDE = 10;
 static const uint EYE = 14;
+static const uint MOUTH = 8;
+static const uint TEETH = 15;
 // the eyes' places on the brow, metres across and along (erg_shapes.ts's EYE_ACROSS and EYE_ALONG)
 static const float2 EYE_AT = float2(6.6, 0.14);
 
@@ -168,6 +170,44 @@ Crack crackAt(float2 p, float2 moved)
     return crack;
 }
 
+struct Scale
+{
+    // from its own free edge, and from its neighbour's in the row, metres; from the free edge of the one that lies over it
+    float edge, beside, over;
+    // how its free edge leans, across for a metre along; and a number of its own
+    float lean;
+    float2 piece;
+};
+
+// Scales SCALE metres large in rows across the body, every other one moved by half a scale, those further ahead over those behind.
+static const float2 SCALE = float2(1.7, 1.25);
+Scale scaleAt(float2 p, float2 moved)
+{
+    p += frac(moved);
+    const int2 whole = int2(floor(moved));
+    int row = int(floor(p.y)) + 1;
+    Scale scale;
+    scale.over = 9.0;
+    float x, edge;
+    for (int k = 0; k < 2; k++)
+    {
+        const float across = p.x + 0.5 * float((row + whole.y) & 1);
+        x = frac(across) - 0.5;
+        const float2 random = float2(hashOf(int2(floor(across), row) + whole), hashOf(int2(floor(across), row) + whole + int2(577, 131)));
+        // (a blunt point to the rear, its own way worn)
+        edge = p.y - (float(row) - 0.5 + 0.18 * random.x + (0.9 - 0.25 * random.x) * abs(x) * (0.35 + 1.3 * abs(x)));
+        scale.piece = random;
+        if (edge >= 0.0)
+            break;
+        scale.over = min(scale.over, -edge * SCALE.y);
+        row--;
+    }
+    scale.edge = max(edge, 0.0) * SCALE.y;
+    scale.beside = (0.5 - abs(x)) * SCALE.x;
+    scale.lean = sign(x) * (0.3 + 2.3 * abs(x)) * SCALE.y / SCALE.x;
+    return scale;
+}
+
 // How much of a detail `size` metres large is left where a pixel is `wide`: gone before it is two pixels.
 float seenAt(float size, float wide)
 {
@@ -203,10 +243,24 @@ float4 body_ps(Shown shown) : SV_Target0
         return float4(hazed(light, shown.position) * vignette(shown.view, shown.position), 1.0);
     }
 
+    if (shape == TEETH)
+    {
+        // horn, dark at its root, clear at its tip; the light comes through it
+        const float tip = shown.local.z;
+        const float3 horn = lerp(float3(0.16, 0.075, 0.03), float3(0.7, 0.55, 0.34), smoothstep(0.05, 0.75, tip)) * (0.85 + 0.3 * shown.about.y);
+        const float3 mirrored = reflect(look, smooth);
+        const float shine = 0.04 + 0.96 * pow(saturate(1.0 + dot(look, smooth)), 5.0);
+        const float glint = pow(saturate(dot(mirrored, g_sun.xyz)), 60.0) * 1.2;
+        const float through = 0.25 * tip * pow(saturate(dot(look, g_sun.xyz)), 3.0);
+        const float3 light = sunlit(horn, smooth, sun) * lerp(0.45, 1.0, tip) + horn * SUN_LIGHT * (through * sun) + skyColour(mirrored) * (0.3 * shine) + SUN_LIGHT * (glint * sun);
+        return float4(hazed(light, shown.position) * vignette(shown.view, shown.position), 1.0);
+    }
+
     // metres on the part, moved by its seed so that no two are the same
     // (on an edge that faces along the body: metres up it, not along)
-    const float edge = smoothstep(0.6, 0.85, abs(dot(shown.ahead, smooth)));
-    const float2 q = float2(shown.local.x, lerp(shown.local.y, shown.local.w, edge));
+    // (over the lip and down the throat: on along the way)
+    const float edge = shape == MOUTH ? 0.0 : smoothstep(0.6, 0.85, abs(dot(shown.ahead, smooth)));
+    const float2 q = float2(shown.local.x, shape == MOUTH ? shown.local.y + 4.0 * shown.local.z : lerp(shown.local.y, shown.local.w, edge));
     const float2 moved = float2(311.0, 173.0) * floor(shown.about.y * 64.0);
     // (how wide the pixel is there: not from q, which is the same all over a plate's rear edge)
     const float wide = max(max(length(ddx(shown.position)), length(ddy(shown.position))), 1e-4);
@@ -225,7 +279,7 @@ float4 body_ps(Shown shown) : SV_Target0
     const float shattered = smoothstep(0.42, 0.62, 0.6 * large.piece.x + 0.5 * shown.local.z + 0.2 * broad.x);
 
     // the cracks are wide here, a hair there, or closed
-    const float opened = smoothstep(-0.55, 0.35, bumps(q / 2.3, moved / 2.3 + 71.0).x);
+    const float opened = 0.3 * smoothstep(-0.55, 0.35, bumps(q / 2.3, moved / 2.3 + 71.0).x);
 
     // the way the surface leans, as slopes across and along: each piece its own way, and down into the cracks (whose walls are
     // much narrower than the pieces)
@@ -237,6 +291,25 @@ float4 body_ps(Shown shown) : SV_Target0
     slope += seesLarge * 0.16 * (large.piece - 0.5) - opened * seenAt(0.44, wide) * 0.6 * large.towards * (1.0 - smoothstep(0.02, 0.22, awayLarge));
     slope += shattered * (seesSmall * 0.4 * (small.piece - 0.5) - seenAt(0.12, wide) * 0.5 * small.towards * (1.0 - smoothstep(0.01, 0.06, awaySmall)));
 
+    // the scales: each rises to its free edge, which lies over the next ones
+    const float throat = shape == MOUTH ? smoothstep(0.2, 0.5, shown.local.z) : 0.0;
+    const bool scaled = shape <= 9;
+    const Scale scale = scaleAt((q + float2(0.22, 0.12) * float2(broad.x, middling.x) + 0.035 * fine.x) / SCALE, moved / SCALE);
+    const float seesScale = scaled ? seenAt(1.25, wide) * (1.0 - throat) * (1.0 - 0.8 * edge) : 0.0;
+    const float seesEdge = seesScale * seenAt(0.16, wide);
+    const float rounded = 1.0 - smoothstep(0.0, 0.17, scale.edge);
+    slope += seesScale * (float2(0.3, 0.22) * (scale.piece - 0.5) - float2(0.0, 0.2));
+    // (worn unevenly)
+    const float worn = smoothstep(-0.5, 0.6, middling.x + 0.5 * fine.x);
+    slope += seesEdge * (0.25 + 0.5 * worn) * rounded * float2(-scale.lean, 1.0);
+    // (pits and growth lines)
+    slope += seesScale * (seesFine * 0.09 * fine.yz + seesMiddling * 0.05 * middling.yz + seenAt(0.045, wide) * 0.06 * grit.yz);
+    slope.y += seesScale * seenAt(0.11, wide) * 0.09 * smoothstep(-0.3, 0.7, broad.x + 0.4 * middling.x) * cos(2.0 * 3.14159265 * (scale.edge + 0.03 * middling.x) / 0.14);
+    // (in the shade of the one over it, and between two of a row)
+    const float tucked = seesScale * max(0.85 * exp(-scale.over / 0.13), 0.6 * darkOf(scale.beside, 0.035, wide) * (1.0 - smoothstep(0.5, 0.9, scale.edge)));
+    // the throat is ribbed
+    slope.y += throat * seenAt(0.5, wide) * 0.35 * cos(2.0 * 3.14159265 * (shown.local.y + 0.1 * middling.x) / 0.55);
+
     // sand on what looks up, in the seams and the cracks; more of it towards the tail, less on the shield
     const float deep = shown.local.z;
     const float older = saturate(shown.about.x / 300.0);
@@ -246,8 +319,8 @@ float4 body_ps(Shown shown) : SV_Target0
     if (shape == 9)
         under = 0.95 * exp(-1.1 * dot(shown.local.xy - float2(EYE_AT.x * sign(shown.local.x), EYE_AT.y), shown.local.xy - float2(EYE_AT.x * sign(shown.local.x), EYE_AT.y)));
     const float drift = 0.55 * smooth.y + 0.28 * broad.x * seesBroad + 0.08 * middling.x * seesMiddling + 0.35 * deep * smooth.y + 0.18 * older
-        - 0.9 * length(slope) - (shape == 8 || shape == 9 ? 0.15 : 0.0);
-    const float sand = 0.85 * smoothstep(0.42, 0.95, drift);
+        - 0.9 * length(slope) - (shape == 8 || shape == 9 ? 0.15 : 0.0) + 0.25 * tucked - 0.12 * rounded * seesEdge;
+    const float sand = 0.75 * smoothstep(0.5, 1.05, drift) * (1.0 - throat);
     slope *= 1.0 - 0.75 * sand;
 
     // (that edge faces along the body: no way to the right there, and no slopes)
@@ -257,15 +330,22 @@ float4 body_ps(Shown shown) : SV_Target0
     const float3 n = normalize(smooth - slope.x * right - slope.y * ahead);
 
     const float tint = 0.5 + 0.28 * broad.x * seesBroad + 0.22 * (large.piece.y - 0.5) * seesLarge + 0.45 * (shown.about.y - 0.5);
-    float3 stone = lerp(float3(0.17, 0.115, 0.075), float3(0.36, 0.265, 0.18), saturate(tint));
+    float3 stone = lerp(float3(0.13, 0.06, 0.032), float3(0.40, 0.19, 0.085), saturate(tint + 0.5 * seesScale * (scale.piece.y - 0.5)));
+    // (rubbed bright where it is highest)
+    stone = lerp(stone, float3(0.5, 0.29, 0.16), 0.4 * seesEdge * rounded * worn * worn);
+    stone = lerp(stone, float3(0.17, 0.045, 0.03) * (1.0 + 0.3 * middling.x), throat);
     stone *= 1.0 + 0.09 * middling.x * seesMiddling + 0.1 * fine.x * seesFine + 0.12 * grit.x * seenAt(0.045, wide) + shattered * seesSmall * 0.3 * (small.piece.y - 0.5);
     if (shape == HIDE || shape >= 12)
         stone *= shape == HIDE ? 0.3 : 0.6;
-    stone *= 1.0 - 0.75 * cracked;
+    stone *= (1.0 - 0.75 * cracked) * (1.0 - 0.8 * tucked);
+    under = max(under, throat * (0.35 + 0.6 * deep));
     stone *= 1.0 - 0.4 * smoothstep(0.5, 1.0, deep);
     const float3 colour = lerp(stone, SAND * 0.92, sand);
     // dust in the low light: a faint sheen at grazing angles
     const float sheen = 0.12 * pow(saturate(1.0 + dot(look, n)), 4.0);
-    const float3 light = sunlit(colour, n, sun) * (1.0 - 0.8 * under) + sheen * colour * (SKY_LIGHT + SUN_LIGHT * (0.5 * sun));
+    // a dull metal's shine, none where sand lies
+    const float gloss = (1.0 - sand) * (1.0 - tucked) * pow(saturate(dot(reflect(look, n), g_sun.xyz)), 14.0) * 0.16;
+    const float3 light = sunlit(colour, n, sun) * (1.0 - 0.8 * under) + sheen * colour * (SKY_LIGHT + SUN_LIGHT * (0.5 * sun))
+        + gloss * sun * SUN_LIGHT * lerp(1.0, stone * 2.5, 0.6);
     return float4(hazed(light, shown.position) * vignette(shown.view, shown.position), 1.0);
 }

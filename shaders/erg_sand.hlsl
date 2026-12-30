@@ -169,7 +169,9 @@ float2 pressed(float2 v, float2 p, float2 world)
     else
     {
         const float near = 1.0 - ahead / MOUND_REACH;
-        const float high = min(mound(world) * near * near * spread(abs(side) - f.size.x), most);
+        // (it goes down the mouth: a hollow before it)
+        const float swallowed = lerp(0.25, 1.0, smoothstep(0.45, 1.0, abs(side) / f.size.x));
+        const float high = min(mound(world) * near * near * swallowed * spread(abs(side) - f.size.x), most);
         // (fresh where it stands, not up to where it ends)
         v = float2(max(v.x, high), max(v.y, smoothstep(0.02, 0.3, high)));
     }

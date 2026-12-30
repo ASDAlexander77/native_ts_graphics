@@ -113,7 +113,7 @@ export class ErgCreature {
             side = -1.0;
         } else if (k == Shape.Saddle) {
             has = i == SADDLE;
-        } else if (k == Shape.Nose) {
+        } else if (k == Shape.Nose || k == Shape.Teeth) {
             has = i == NOSE;
         } else if (k == Shape.Brow) {
             has = i == BROW;
