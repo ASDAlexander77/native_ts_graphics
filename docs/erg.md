@@ -141,7 +141,7 @@ A late afternoon: the sun 11 degrees up in a warm sky, and what is far melts int
 
 - `erg_ride_test.*`: the limits, on every script, at different frame rates and far out.
 - `erg.*`: images on both APIs, with a check for gaps in the ground; each eye against a plain render from its place
-  (`tools/vr_eye_compare.py`); ground built on the way against ground built afresh (`tools/erg_stream_check.py`); the mirror; the ride as the headset shows it (`tools/erg_pose_check.py`); the trail, the spray and the dust from a still camera
+  (`tools/vr_eye_compare.py`); ground built on the way against ground built afresh, but for a few pixels by 1 of 255 (`tools/erg_stream_check.py`); the mirror; the ride as the headset shows it (`tools/erg_pose_check.py`); the trail, the spray and the dust from a still camera
   (`tools/erg_sand_look.py`, `tools/erg_spray_look.py`, `tools/erg_dust_look.py`); the creature's stone, near and from 200 m
   (`tools/erg_creature_look.py`); `erg.body_gaps`: a tight turn without a gap between its plates; the creature's shadow, the shade and the sky (`tools/erg_light_look.py`), the shadows in the picture (`tools/erg_shadow_look.py`), the horizon (`tools/erg_horizon.py`); `erg.light*`: the
   dunes' shadows against a walk over the dunes in 64-bit numbers; `erg.sand_*`: the sand a ride leaves.
