@@ -10,10 +10,10 @@
 RWTexture2DArray<float2> g_shadowed : register(u0);
 
 // The walk: its steps, each longer than the one before, and those that then look closer at the highest place found. It
-// goes as far as something this much higher than the place can throw a shadow.
-static const int WALK = 64;
-static const int CLOSER = 5;
-static const float HIGHEST = 15.0;
+// goes as far as something this high can throw a shadow on the place.
+static const int WALK = 160;
+static const int CLOSER = 6;
+static const float HIGHEST = 74.0;
 // (the last layer has the distant dunes)
 
 // The dunes' height between the points of a ring's heights.
@@ -52,35 +52,33 @@ void shadow_cs(uint3 id : SV_DispatchThreadID)
     const float up = atan(g_sun.y / level);
     const float middle = tan(up);
     const float first = 0.5 * spacing;
-    const float reach = HIGHEST * (id.z == 2 ? DISTANT_MOST : 1.0) / middle;
-    // the place whose shadow is the highest here
-    float best = -1e9;
-    float at = first;
-    float gap = 0.0;
+    const float reach = max(HIGHEST * (id.z == 2 ? DISTANT_MOST : 1.0) - groundAt(xz), 4.0) / middle;
+    // for the sun's upper and lower rim: the place whose shadow is the highest here. (each its own: where two crests' are as
+    // high, one near and one far, the softness of the nearer's would jump to the further's)
+    const float2 rims = tan(float2(up + SUN_HALF, up - SUN_HALF));
+    float2 best = -1e9;
+    float2 at = first;
+    float2 gap = 0.0;
     float before = first;
     for (int i = 0; i <= WALK; i++)
     {
-        const float t = first + reach * pow(float(i) / float(WALK), 1.4);
-        const float h = groundAt(xz + towards * t) - t * middle;
-        if (h > best)
-        {
-            best = h;
-            at = t;
-            gap = t - before;
-        }
+        const float t = first + reach * pow(float(i) / float(WALK), 1.2);
+        const float2 h = groundAt(xz + towards * t) - t * rims;
+        const bool2 higher = h > best;
+        best = select(higher, h, best);
+        at = select(higher, float2(t, t), at);
+        gap = select(higher, float2(t - before, t - before), gap);
         before = t;
     }
     for (int k = 0; k < CLOSER; k++)
     {
         gap *= 0.5;
-        const float2 t = max(at + float2(-gap, gap), first);
-        const float2 h = float2(groundAt(xz + towards * t.x) - t.x * middle, groundAt(xz + towards * t.y) - t.y * middle);
-        if (max(h.x, h.y) > best)
-        {
-            best = max(h.x, h.y);
-            at = h.x > h.y ? t.x : t.y;
-        }
+        const float2 near = max(at - gap, first);
+        const float2 far = at + gap;
+        const float2 h = float2(groundAt(xz + towards * near.x), groundAt(xz + towards * near.y)) - near * rims;
+        const float2 g = float2(groundAt(xz + towards * far.x), groundAt(xz + towards * far.y)) - far * rims;
+        at = select(max(h, g) > best, select(h > g, near, far), at);
+        best = max(best, max(h, g));
     }
-    const float high = best + at * middle;
-    g_shadowed[uint3(uint2(texel & (SHADOW_SIZE - 1)), id.z)] = high - at * tan(float2(up + SUN_HALF, up - SUN_HALF));
+    g_shadowed[uint3(uint2(texel & (SHADOW_SIZE - 1)), id.z)] = best;
 }

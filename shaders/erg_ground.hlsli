@@ -64,8 +64,8 @@ float heightAt(uint ring, int2 p)
 // line. (erg_light_check.ts has the same)
 static const float DISTANT_FROM = 700.0;
 static const float DISTANT_TO = 2000.0;
-static const float DISTANT_LEAST = 2.0;
-static const float DISTANT_MOST = 6.0;
+static const float DISTANT_LEAST = 1.0;
+static const float DISTANT_MOST = 1.4;
 // a group's size, metres: SAND_REPEATS is a whole number of them
 static const float GROUP = 1024.0;
 
@@ -111,7 +111,7 @@ float2 shadowIn(float2 xz, int layer)
 
 // How much of the sun the creature leaves of a place (from the camera): its nearest boxes to the sun are in the map.
 Texture2D<float> g_creature : register(t5);
-// (the same boxes around the deck: its rails are little more than a texel of the other wide, and would flicker as it turns)
+// (the same boxes around the deck: its legs are less than a texel of the other wide, and would flicker as it turns)
 Texture2D<float> g_deckMap : register(t6);
 // (and around the front of the body, 400 m long)
 Texture2D<float> g_nearMap : register(t7);

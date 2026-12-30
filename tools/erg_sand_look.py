@@ -21,14 +21,14 @@ def main():
         print(__doc__)
         return 2
     exe, api = sys.argv[1], sys.argv[3]
-    # (frames, eye, target; the ground is 2.18 m high at x = 100)
+    # (frames, eye, target; the sand is level, 0 high)
     high = ["-eye", "100", "24", "40", "-target", "100", "14", "0"]
-    low = ["-eye", "100", "2.4", "14", "-target", "100", "2.4", "0"]
+    low = ["-eye", "100", "0.22", "14", "-target", "100", "0.22", "0"]
     views = [("1", high), ("700", high), ("1", low), ("700", low)]
     with tempfile.TemporaryDirectory() as folder:
         images = [os.path.join(folder, f"{i}.png").replace("\\", "/") for i in range(len(views))]
         runs = [subprocess.Popen([exe, f"-{api}", "-test", "-frames", frames, "-testOutput", image, "-script", "straight",
-                                  "-start", "0", "0", "90", "-rideSteps", "6"] + view,
+                                  "-start", "0", "0", "90", "-dunes", "0", "-rideSteps", "6"] + view,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 for image, (frames, view) in zip(images, views)]
         outputs = [run.communicate()[0] for run in runs]

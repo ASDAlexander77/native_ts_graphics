@@ -83,8 +83,10 @@ float4 dust_ps(float4 clip : SV_Position, float3 position : POSITION, float3 at 
     // it lets the sun through, most of all straight on
     const float towards = saturate(dot(normalize(position), g_sun.xyz) * 0.5 + 0.5);
     // (a puff is as deep as it is wide: a shadow's edge in it isn't sharp)
-    const float3 deeper = 0.35 * about.z * normalize(position);
-    const float seen = 0.5 * (sunSeen(position - deeper, float3(0.0, 0.0, 0.0)) + sunSeen(position + deeper, float3(0.0, 0.0, 0.0)));
+    const float3 deeper = 0.4 * about.z * normalize(position);
+    float seen = 0.0;
+    for (int i = -2; i <= 2; i++)
+        seen += 0.2 * sunSeen(position + float(i) * deeper, float3(0.0, 0.0, 0.0));
     const float3 light = DUST * (SUN_LIGHT * seen * (0.16 + 0.5 * pow(towards, 6.0)) + 0.5 * (SKY_LIGHT + GROUND_LIGHT));
     return float4(hazed(light, position) * vignette(view, position) * alpha, alpha);
 }

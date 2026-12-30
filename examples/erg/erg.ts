@@ -21,6 +21,7 @@ import { BOX_FLOATS, ErgBoxes, MAX_BOXES } from "./erg_boxes";
 import { DRAW_FLOATS, ErgCreature, MAX_PARTS, PART_FLOATS } from "./erg_creature";
 import { SHAPE_FLOATS } from "./erg_shapes";
 import { GroundTiles, RINGS, RING_REACH } from "./erg_ground";
+import { setDuneSize } from "./erg_dunes";
 import { ErgLight, sunTowards } from "./erg_light";
 import { checkLight, checkTrenchLight, SteadyShadows, StillShadows } from "./erg_light_check";
 import { ErgSand, RIDE_STEPS } from "./erg_sand";
@@ -127,6 +128,8 @@ namespace Erg {
         // -noSpray, -noDust: without them, for a test to compare
         spray = true;
         dust = true;
+        // -dunes <0 to 1>: how high the dunes are, 0 for level sand
+        dunes = 1.0;
         // -showBuried: only the dust that takes itself to be under the sand, in the colour of a gap: none may be seen
         showBuried = false;
         // a run nobody watches: its frames are a step each, whatever time they take
@@ -173,6 +176,7 @@ namespace Erg {
             sample.addExampleOption("-refill");
             sample.addExampleOption("-noSpray");
             sample.addExampleOption("-noDust");
+            sample.addExampleOptionWithValues("-dunes", 1);
             sample.addExampleOption("-showBuried");
             sample.addExampleOption("-noShadow");
             sample.addExampleOptionWithValues("-rideSteps", 1);
@@ -288,6 +292,9 @@ namespace Erg {
                 } else if (arg == "-vignetteHold" && i + 1 < argc) {
                     this.vignetteHold = Math.min(1.0, Math.max(0.0, parseFloat(Nri.getArg(argc, argv, i + 1))));
                     i++;
+                } else if (arg == "-dunes" && i + 1 < argc) {
+                    this.dunes = Math.min(1.0, Math.max(0.0, parseFloat(Nri.getArg(argc, argv, i + 1))));
+                    i++;
                 } else if (arg == "-start" && i + 3 < argc) {
                     this.startX = parseFloat(Nri.getArg(argc, argv, i + 1));
                     this.startZ = parseFloat(Nri.getArg(argc, argv, i + 2));
@@ -314,7 +321,7 @@ namespace Erg {
     }
 
     // -test: one eye's image, the columns from x0 of a frame `stride` wide: sky at the top, sand under the horizon, no gap
-    // in the ground (magenta) and, seen from the deck, its rail. What is wrong, or "".
+    // in the ground (magenta) and, seen from the deck, nothing blue (a rail) before the view. What is wrong, or "".
     function checkImage(pixels: int[], stride: int, x0: int, width: int, height: int, ofDeck: boolean, showBody: boolean): string {
         if (pixels.length == 0) {
             return "no image was read back";
@@ -333,9 +340,9 @@ namespace Erg {
             if (!showBody && (low & 255) <= ((low >> 16) & 255) + 8) {
                 return `no sand at ${x}, ${lowRow}: ${low & 0xFFFFFF}`;
             }
-            // (haze alone is as the sky low over it)
+            // (haze alone is as the sky low over it; but a dune may stand there)
             const sky = pixels[<int>(height * 0.47) * stride + x];
-            hazy += Math.abs(((low >> 8) & 255) - ((sky >> 8) & 255)) < 8 ? 1 : 0;
+            hazy += ((sky >> 16) & 255) >= 0.65 * (sky & 255) && Math.abs(((low >> 8) & 255) - ((sky >> 8) & 255)) < 8 ? 1 : 0;
         }
         if (ofDeck && hazy == 2) {
             return "no sand but haze on both sides";
@@ -360,13 +367,13 @@ namespace Erg {
         if (gaps > 0 && !showBody) {
             return `${gaps} pixels show gaps in the ground`;
         }
-        if (ofDeck && rail < width * height / 1000) {
-            return `the deck's rail covers ${rail} pixels only`;
+        if (ofDeck && rail > 0) {
+            return `a rail covers ${rail} pixels of the view`;
         }
         return "";
     }
 
-    // -test -vignetteHold 1, a wide view (-fov 120): beyond 50 degrees the sky and the sand are black, and the deck's rail
+    // -test -vignetteHold 1, a wide view (-fov 120): beyond 50 degrees the sky and the sand are black, and the deck's floor
     // is as it was. What is wrong, or "".
     function checkVignette(pixels: int[], stride: int, x0: int, width: int, height: int, fov: number): string {
         for (const side of [0.03, 0.97]) {
@@ -381,18 +388,18 @@ namespace Erg {
         }
         const tanY = Math.tan(0.5 * radians(fov));
         const edge = Math.tan(radians(52.0));
-        let rail = 0;
+        let floor = 0;
         for (let y = 0; y < height; y++) {
             for (let x = 0; x < width; x++) {
                 const p = pixels[y * stride + x0 + x];
                 const across = tanY * (2.0 * x - width) / height;
                 const up = tanY * (2.0 * y - height) / height;
-                if (across * across + up * up > edge * edge && ((p >> 16) & 255) > (p & 255) + 60) {
-                    rail++;
+                if (across * across + up * up > edge * edge && (p & 255) > 40) {
+                    floor++;
                 }
             }
         }
-        return rail > width * height / 1000 ? "" : `the vignette covers the deck: ${rail} pixels of its rail are left outside 52 degrees`;
+        return floor > width * height / 50 ? "" : `the vignette covers the deck: ${floor} pixels of its floor are left outside 52 degrees`;
     }
 
     // What a queued frame binds: its constants and boxes, and the ground's heights.
@@ -528,6 +535,7 @@ namespace Erg {
             this.lookTurn = -radians(args.lookTurn);
             this.lookTip = radians(args.lookTip);
             this.vignette = new Vignette(args.vignette);
+            setDuneSize(args.dunes);
             this.ride = new Ride(args.startX, args.startZ, radians(args.startHeading));
             if (args.script != "") {
                 this.script = new RideScript(args.script);
@@ -1288,7 +1296,7 @@ namespace Erg {
             // (the 360 frames before the last: at 0.8 m a frame, all of a dune and the next one's crest)
             if (device && this.args.lightCheck == "steady" && this.frame > this.args.frames - 361) {
                 device.waitIdle();
-                this.steady.add(this.light, this.lightX, this.lightZ, this.args.startZ);
+                this.steady.add(this.light, this.sun, this.lightX, this.lightZ, this.args.startZ);
             }
             if (trail && device && trail.has()) {
                 device.waitIdle();

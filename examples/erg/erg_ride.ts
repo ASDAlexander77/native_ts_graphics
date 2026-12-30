@@ -32,7 +32,11 @@ const MAX_CURVATURE = 1.0 / 70.2;
 // What the ride keeps the deck's accelerations to. Less than the rider's limits (1.5 m/s^2, 5 degrees/s^2), which the
 // tests hold it to: changing speed adds to turning, and a slope to rising.
 const FORWARD_ACC = 1.2;
-const VERTICAL_ACC = 1.2;
+const VERTICAL_ACC = 1.15;
+// ... and with what changing speed on a slope adds to it: less is left to brake or to speed up with there.
+const RISING_ACC = 1.25;
+// How quickly the deck begins and ends to change its speed, m/s^3: on a slope the rider feels it as a jolt.
+const JERK = 6.0;
 const SIDE_ACC = 1.35;
 const TURN_ACC = 0.055;
 // How fast the head's curvature may change along the path, whatever its speed: a turn begun near standstill is still
@@ -49,18 +53,17 @@ export const KEPT: int = 8;
 // The path ahead of the deck is looked at in points this far apart, from one behind the deck to 120 m ahead.
 const LOOK = 2.0;
 const LOOKS: int = 60;
+// Braking begins this many points early.
+const EARLY: int = 3;
 
 // The back over the surface, and the deck's floor over the back.
 const BACK_HEIGHT = 4.0;
-const FLOOR_ABOVE_BACK = 1.5;
+const FLOOR_ABOVE_BACK = 2.0;
 // The legs' places on the deck: ahead or behind its centre, and to a side.
-const LEG_AHEAD = 2.0;
-const LEG_ASIDE = 1.5;
+const LEG_AHEAD = 1.92;
+const LEG_ASIDE = 1.42;
 // The body leans with the ground no further than this.
 const MAX_ROLL = 10.0 * Math.PI / 180.0;
-
-// How fast the tiller follows the stick, full travels a second.
-const TILLER_RATE = 4.0;
 
 /** The player's stick: steer to the right, pace for faster; -1 to 1 each. */
 @final
@@ -82,8 +85,6 @@ export class DeckPose {
     upAcc: number = 0.0;
     // radians/s^2
     turnAcc: number = 0.0;
-    // the tiller's turn, as the stick's steer
-    tiller: number = 0.0;
     // the legs' lengths: ahead left, ahead right, behind left, behind right
     readonly legs: number[] = [0.0, 0.0, 0.0, 0.0];
 }
@@ -122,6 +123,13 @@ export function segmentWidth(i: int): number {
     return widthAt((i + 0.5) * BODY_LENGTH / SEGMENTS);
 }
 
+// How quickly the speed may grow where the path's bend gives the acceleration `rising` upwards and the path climbs by
+// `climb` a metre; how quickly it may fall, with -rising.
+function changeAllowed(rising: number, climb: number): number {
+    const left = climb > 0.0 ? RISING_ACC - rising : RISING_ACC + rising;
+    return clamp(left / Math.max(Math.abs(climb), 1e-6), 0.0, FORWARD_ACC);
+}
+
 @final
 export class Ride {
     /** The time ridden, a whole number of steps. */
@@ -141,7 +149,6 @@ export class Ride {
     private curvature: number = 0.0;
     private speed: number = 0.0;
     private acceleration: number = 0.0;
-    private tiller: number = 0.0;
     // the path behind it: a sample every SAMPLE metres of s, sample n at n % SAMPLES; lastSample is the newest
     private readonly pathX: number[] = [];
     private readonly pathZ: number[] = [];
@@ -237,7 +244,6 @@ export class Ride {
         out.heading = point.heading;
         const back = this.back(point);
         out.y = back + FLOOR_ABOVE_BACK;
-        out.tiller = this.tiller;
         const v = this.speed;
         const a = this.acceleration;
         const curvature = point.curvature;
@@ -300,7 +306,6 @@ export class Ride {
         this.surface.prepare(this.x, this.z);
         this.before = this.s;
         const steer = clamp(input.steer, -1.0, 1.0);
-        this.tiller += clamp(steer - this.tiller, -TILLER_RATE * RIDE_STEP, TILLER_RATE * RIDE_STEP);
 
         // the speed wanted
         this.targetSpeed = clamp(this.targetSpeed + PACE * RIDE_STEP * clamp(input.pace, -1.0, 1.0), 0.0, MAX_SPEED);
@@ -314,7 +319,17 @@ export class Ride {
 
         // the speed allowed there, and the change towards it
         const allowed = this.allowedSpeed(asked, curvature);
-        const next = v + clamp(allowed - v, -FORWARD_ACC * RIDE_STEP, FORWARD_ACC * RIDE_STEP);
+        const rising = v * v * this.bendAt(1);
+        const climb = this.climbAt(1);
+        const missing = allowed - v;
+        // (as much as can still end as gently when the speed is reached)
+        const gentle = Math.min(Math.sqrt(2.0 * JERK * Math.abs(missing)), Math.abs(missing) / RIDE_STEP);
+        let faster = clamp(missing < 0.0 ? -gentle : gentle, this.acceleration - JERK * RIDE_STEP, this.acceleration + JERK * RIDE_STEP);
+        faster = clamp(faster, -changeAllowed(-rising, climb), changeAllowed(rising, climb));
+        if (missing >= 0.0) {
+            faster = Math.min(faster, missing / RIDE_STEP);
+        }
+        const next = clamp(v + faster * RIDE_STEP, 0.0, MAX_SPEED);
         this.acceleration = (next - v) / RIDE_STEP;
         this.speed = next;
         this.move(0.5 * (v + next) * RIDE_STEP, curvature);
@@ -389,16 +404,30 @@ export class Ride {
         }
         for (let way = -1; way <= 1; way++) {
             this.lookAhead(known, way, curvature);
-            for (let j = 1; j <= LOOKS + 1; j++) {
-                const bend = Math.abs(this.heights[j + 1] - 2.0 * this.heights[j] + this.heights[j - 1]) / (LOOK * LOOK);
-                // what braking gains on the way there
-                const gained = 2.0 * FORWARD_ACC * LOOK * (j - 1);
-                if ((allowed * allowed - gained) * bend > VERTICAL_ACC) {
-                    allowed = Math.sqrt(VERTICAL_ACC / bend + gained);
+            // from the furthest point back: how fast (squared) the deck may be at each, to be slow enough at the next
+            let square = MAX_SPEED * MAX_SPEED;
+            for (let j = LOOKS + 1; j >= 1; j--) {
+                const bend = this.bendAt(j);
+                square += 2.0 * LOOK * changeAllowed(-square * bend, this.climbAt(j));
+                if (square * Math.abs(bend) > VERTICAL_ACC) {
+                    square = VERTICAL_ACC / Math.abs(bend);
+                }
+                // (a little ahead of the deck too: braking begins gently)
+                if (j <= EARLY) {
+                    allowed = Math.min(allowed, Math.sqrt(square));
                 }
             }
         }
         return allowed;
+    }
+
+    // The bend and the climb of the path at the point `j` of those looked at.
+    private bendAt(j: int): number {
+        return (this.heights[j + 1] - 2.0 * this.heights[j] + this.heights[j - 1]) / (LOOK * LOOK);
+    }
+
+    private climbAt(j: int): number {
+        return 0.5 * (this.heights[j + 1] - this.heights[j - 1]) / LOOK;
     }
 
     // The back's heights along the path from the head (the point `known`) on, the head's curvature changing to
@@ -497,7 +526,7 @@ export class Ride {
 }
 
 // How long `uturn` steers for half a turn.
-const UTURN_SECONDS = 22.9;
+const UTURN_SECONDS = 23.6;
 
 /** The stick moved by a script, for the tests and for measuring; throws on a name it doesn't know. */
 @final
