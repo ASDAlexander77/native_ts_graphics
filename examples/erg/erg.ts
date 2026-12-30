@@ -21,6 +21,7 @@ import { BOX_FLOATS, ErgBoxes, MAX_BOXES } from "./erg_boxes";
 import { DRAW_FLOATS, ErgCreature, MAX_PARTS, PART_FLOATS } from "./erg_creature";
 import { SHAPE_FLOATS } from "./erg_shapes";
 import { GroundTiles, RINGS, RING_REACH } from "./erg_ground";
+import { setDuneSize } from "./erg_dunes";
 import { ErgLight, sunTowards } from "./erg_light";
 import { checkLight, checkTrenchLight, SteadyShadows, StillShadows } from "./erg_light_check";
 import { ErgSand, RIDE_STEPS } from "./erg_sand";
@@ -127,6 +128,8 @@ namespace Erg {
         // -noSpray, -noDust: without them, for a test to compare
         spray = true;
         dust = true;
+        // -dunes <0 to 1>: how high the dunes are, 0 for level sand
+        dunes = 1.0;
         // -showBuried: only the dust that takes itself to be under the sand, in the colour of a gap: none may be seen
         showBuried = false;
         // a run nobody watches: its frames are a step each, whatever time they take
@@ -173,6 +176,7 @@ namespace Erg {
             sample.addExampleOption("-refill");
             sample.addExampleOption("-noSpray");
             sample.addExampleOption("-noDust");
+            sample.addExampleOptionWithValues("-dunes", 1);
             sample.addExampleOption("-showBuried");
             sample.addExampleOption("-noShadow");
             sample.addExampleOptionWithValues("-rideSteps", 1);
@@ -288,6 +292,9 @@ namespace Erg {
                 } else if (arg == "-vignetteHold" && i + 1 < argc) {
                     this.vignetteHold = Math.min(1.0, Math.max(0.0, parseFloat(Nri.getArg(argc, argv, i + 1))));
                     i++;
+                } else if (arg == "-dunes" && i + 1 < argc) {
+                    this.dunes = Math.min(1.0, Math.max(0.0, parseFloat(Nri.getArg(argc, argv, i + 1))));
+                    i++;
                 } else if (arg == "-start" && i + 3 < argc) {
                     this.startX = parseFloat(Nri.getArg(argc, argv, i + 1));
                     this.startZ = parseFloat(Nri.getArg(argc, argv, i + 2));
@@ -333,9 +340,9 @@ namespace Erg {
             if (!showBody && (low & 255) <= ((low >> 16) & 255) + 8) {
                 return `no sand at ${x}, ${lowRow}: ${low & 0xFFFFFF}`;
             }
-            // (haze alone is as the sky low over it)
+            // (haze alone is as the sky low over it; but a dune may stand there)
             const sky = pixels[<int>(height * 0.47) * stride + x];
-            hazy += Math.abs(((low >> 8) & 255) - ((sky >> 8) & 255)) < 8 ? 1 : 0;
+            hazy += ((sky >> 16) & 255) >= 0.65 * (sky & 255) && Math.abs(((low >> 8) & 255) - ((sky >> 8) & 255)) < 8 ? 1 : 0;
         }
         if (ofDeck && hazy == 2) {
             return "no sand but haze on both sides";
@@ -528,6 +535,7 @@ namespace Erg {
             this.lookTurn = -radians(args.lookTurn);
             this.lookTip = radians(args.lookTip);
             this.vignette = new Vignette(args.vignette);
+            setDuneSize(args.dunes);
             this.ride = new Ride(args.startX, args.startZ, radians(args.startHeading));
             if (args.script != "") {
                 this.script = new RideScript(args.script);
@@ -1288,7 +1296,7 @@ namespace Erg {
             // (the 360 frames before the last: at 0.8 m a frame, all of a dune and the next one's crest)
             if (device && this.args.lightCheck == "steady" && this.frame > this.args.frames - 361) {
                 device.waitIdle();
-                this.steady.add(this.light, this.lightX, this.lightZ, this.args.startZ);
+                this.steady.add(this.light, this.sun, this.lightX, this.lightZ, this.args.startZ);
             }
             if (trail && device && trail.has()) {
                 device.waitIdle();

@@ -18,12 +18,12 @@ import tempfile
 from erg_creature_look import LINEAR, part
 from vr_eye_compare import read_png
 
-RIDE = ["-script", "straight", "-frames", "600", "-rideSteps", "6", "-start", "0", "0", "90", "-noSpray"]
+RIDE = ["-script", "straight", "-frames", "600", "-rideSteps", "6", "-start", "0", "0", "90", "-dunes", "0", "-noSpray"]
 # the head's front by then, along x
-FRONT = 472.0
-HIGH = (360.0, 80.0, 180.0)
+FRONT = 506.0
+HIGH = (394.0, 80.0, 180.0)
 # (without the creature's shadow, whose edge is seen on the dust)
-LOW = ["-eye", "360", "16", "70", "-target", "345", "13", "0", "-noShadow"]
+LOW = ["-eye", "394", "16", "70", "-target", "379", "13", "0", "-noShadow"]
 VIEWS = (RIDE + ["-eye"] + [str(v) for v in HIGH] + ["-target", str(HIGH[0]), "0", "0", "-sun", "12", "0", "-noShadow"],
          RIDE + LOW + ["-sun", "12", "0"], RIDE + LOW + ["-sun", "12", "90"])
 # the dust's middle height over the ground, about
@@ -35,7 +35,7 @@ def changed(a, b):
 
 
 def widths(dusty, plain):
-    """How far from the trail's middle the dust is seen, a place behind the head after another."""
+    """Half of the way from the dust's one edge to its other, a place behind the head after another."""
     width, height, _ = dusty
     down = math.atan2(HIGH[1], HIGH[2])
     half = math.tan(math.radians(30.0))
@@ -54,10 +54,18 @@ def widths(dusty, plain):
             d = changed(dusty[2][y][x], plain[2][y][x])
             if d > 2:
                 # (a pixel stands for t^2 / fall of the ground)
-                s = sums.setdefault(int((FRONT - at) // 40.0), [0.0, 0.0])
-                s[0] += d * t * t
-                s[1] += d * t * t * z * z
-    return {k: math.sqrt(s[1] / s[0]) for k, s in sums.items() if s[0] > 0.0}
+                sums.setdefault(int((FRONT - at) // 40.0), []).append((z, d * t * t))
+    # (between its edges, not from the trail: a puff higher or lower than LEVEL seems nearer or further, on both sides alike)
+    wide = {}
+    for k, seen in sums.items():
+        seen.sort()
+        most, so_far, edges = sum(s for _, s in seen), 0.0, []
+        for z, s in seen:
+            so_far += s
+            if len(edges) < 1 and so_far >= 0.02 * most or len(edges) == 1 and so_far >= 0.98 * most:
+                edges.append(z)
+        wide[k] = (edges[-1] - edges[0]) / 2.0
+    return wide
 
 
 def main():
@@ -85,7 +93,7 @@ def main():
             return 1
         shown = [read_png(image) for image in images]
     wide = widths(shown[0], shown[1])
-    print("From the trail's middle: " + ", ".join(f"{40 * k} m behind {w:.1f} m" for k, w in sorted(wide.items())))
+    print("Half of the dust's width: " + ", ".join(f"{40 * k} m behind {w:.1f} m" for k, w in sorted(wide.items())))
     # (the nearest is as far from the middle as the body is wide)
     widens = all(k in wide for k in range(5)) and wide[0] < wide[1] < wide[2] and wide[4] >= 1.3 * wide[0]
     # what the dust adds to the light, and its steps from a pixel to the next where there is none without it

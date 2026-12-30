@@ -28,7 +28,7 @@ def main():
         for image, (_, frames, extra) in zip(images, kinds):
             x = 175 if frames != "1" else -10
             runs.append(subprocess.Popen([exe, f"-{api}", "-test", "-frames", frames, "-testOutput", image, "-script", "straight",
-                                          "-start", "0", "0", "90", "-eye", str(x), "12", "36", "-target", str(x), "10", "0"] + extra,
+                                          "-start", "0", "0", "90", "-dunes", "0", "-eye", str(x), "12", "36", "-target", str(x), "10", "0"] + extra,
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
         outputs = [run.communicate()[0] for run in runs]
         if any(run.returncode == 77 for run in runs):

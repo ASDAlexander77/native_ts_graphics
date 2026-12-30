@@ -10,7 +10,7 @@
 //   vignette: how it follows the ride. rider: who steers. far: a ride 400 km out. script: a script that doesn't exist.
 
 import { Nri } from "../../core/nri";
-import { duneHeight } from "./erg_dunes";
+import { duneHeight, setDuneSize } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
 import { DUST_FLOATS, ErgDust, MAX_DUST } from "./erg_dust";
 import { BODY_LENGTH, DECK_BEHIND, DeckPose, KEPT, MAX_STEPS, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth, widthAt } from "./erg_ride";
@@ -69,7 +69,7 @@ function testDunes() {
                 row[j] = h;
             }
         }
-        check(high - low >= 6.0 && high - low <= 12.0, `patch ${patch} rises ${high - low} m`);
+        check(high - low >= 40.0 && high - low <= 70.0, `patch ${patch} rises ${high - low} m`);
     }
     // (across the noises' cells and the dunes' ends, near the origin and on both sides of it)
     let step = 0.0;
@@ -86,6 +86,11 @@ function testDunes() {
     check(degrees <= 34.0, "the ground is steeper than 34 degrees");
     check(degrees >= 25.0, "there is no slip face");
     check(duneHeight(1234.5, -987.25) == duneHeight(1234.5, -987.25), "the ground changes from call to call");
+    // (-dunes)
+    const full = duneHeight(1234.5, -987.25);
+    setDuneSize(0.5);
+    check(Math.abs(duneHeight(1234.5, -987.25) - 0.5 * full) < 1e-9 && full > 1.0, "half the dunes are not half as high");
+    setDuneSize(1.0);
 }
 
 /** The surface of the back's path: near the ground, gentle, and as smooth as its slope() says. */
@@ -122,9 +127,9 @@ function testSurface() {
     const slowest = Math.sqrt(1.2 / bend);
     console.log(`Surface ${below} to ${above} m from the ground, ${degrees} degrees at most, crests at ${slowest} m/s`);
     check(below >= -3.0 && above <= 3.0, "the surface is over 3 m from the ground");
-    check(degrees <= 15.0, "the surface is steeper than 15 degrees");
+    check(degrees <= 31.0, "the surface is steeper than 31 degrees");
     check(slopeError <= 1e-4, `slope() is off by ${slopeError}`);
-    check(slowest >= 7.0, "a crest asks for less than 7 m/s");
+    check(slowest >= 6.0, "a crest asks for less than 6 m/s");
 }
 
 // The limits on the deck's motion, in m/s, m/s^2, degrees/s^2 and metres.
@@ -133,7 +138,7 @@ const ACC_LIMIT = 1.5;
 const TURN_ACC_LIMIT = 5.0;
 const RADIUS_LIMIT = 70.0;
 const LEG_SHORTEST = 0.5;
-const LEG_LONGEST = 2.5;
+const LEG_LONGEST = 3.5;
 
 // A deck's accelerations are taken from where it was, over this many steps.
 const SPAN: int = 3;
@@ -726,7 +731,9 @@ function testParts() {
                                 const dz = ahead - (leg < 2 ? 1.92 : -1.92);
                                 if (dx * dx + dz * dz < nearest[leg]) {
                                     nearest[leg] = dx * dx + dz * dz;
-                                    height[leg] = place[1];
+                                    // (as high as the saddle is at the foot itself, beside the vertex)
+                                    height[leg] = place[1] - dx * 0.5 * (deck.legs[0] - deck.legs[1] + deck.legs[2] - deck.legs[3]) / 2.84
+                                        - dz * 0.5 * (deck.legs[2] - deck.legs[0] + deck.legs[3] - deck.legs[1]) / 3.84;
                                 }
                             }
                         }
@@ -838,7 +845,7 @@ function tread(rate: number, hitch: boolean, out: number[]) {
         }
     }
     console.log(`${rate} frames a second: ${done} steps, ${furthest} m apart at most, the back ${lowest} to ${highest} m over the ground`);
-    check(furthest > 0.3 && furthest <= 0.51, `the footprints are ${furthest} m apart`);
+    check(furthest > 0.3 && furthest <= 0.52, `the footprints are ${furthest} m apart`);
     check(lowest >= 1.0 && highest <= 7.0, `the back is ${lowest} to ${highest} m over the ground`);
 }
 

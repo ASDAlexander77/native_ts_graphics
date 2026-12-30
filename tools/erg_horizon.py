@@ -3,7 +3,7 @@
 
     python tools/erg_horizon.py <exe> --api dx12|vk
 
-Runs -test for a frame from two places 12 m over the ground, looking the same way: the sky is the same in both images, so the
+Runs -test for a frame from two places 60 m up, looking the same way: the sky is the same in both images, so the
 skyline of a column is its first row that differs. Run from the folder the example runs in.
 """
 
@@ -22,8 +22,8 @@ def main():
     exe, api = sys.argv[1], sys.argv[3]
     with tempfile.TemporaryDirectory() as folder:
         images = [os.path.join(folder, f"{i}.png").replace("\\", "/") for i in range(2)]
-        runs = [subprocess.Popen([exe, f"-{api}", "-test", "-frames", "1", "-testOutput", image, "-noSpray", "-eye", str(x), "14", "-300",
-                                  "-target", str(x + 100), "14", "-370"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        runs = [subprocess.Popen([exe, f"-{api}", "-test", "-frames", "1", "-testOutput", image, "-noSpray", "-eye", str(x), "60", "-300",
+                                  "-target", str(x + 100), "60", "-370"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 for image, x in zip(images, (0, 97))]
         outputs = [run.communicate()[0] for run in runs]
         if any(run.returncode == 77 for run in runs):

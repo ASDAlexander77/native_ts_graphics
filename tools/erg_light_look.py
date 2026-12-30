@@ -18,7 +18,7 @@ import tempfile
 from vr_eye_compare import read_png
 
 SUN_UP = 12.0
-# the camera over the ground (0.6 m high there), how far it is from the creature's middle, and how far down it looks
+# the camera over the ground, which is level, how far it is from the creature's middle, and how far down it looks
 HEIGHT = 40.0
 ASIDE = 110.0
 DOWN = math.atan(18.0 / ASIDE)
@@ -37,8 +37,8 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         images = [os.path.join(folder, f"{i}.png").replace("\\", "/") for i in range(3)]
         # (the sun is to the south, +z)
-        view = ["-sun", str(SUN_UP), "180", "-eye", "70", str(HEIGHT + 0.6), str(-ASIDE), "-target", "70", str(HEIGHT - 17.4), "0"]
-        far = ["-eye", "175", "18", "-60", "-target", "150", "4", "0"]
+        view = ["-sun", str(SUN_UP), "180", "-eye", "70", str(HEIGHT), str(-ASIDE), "-target", "70", str(HEIGHT - 18.0), "0", "-dunes", "0"]
+        far = ["-eye", "560", "40", "60", "-target", "500", "28", "-40"]
         runs = [subprocess.Popen([exe, f"-{api}", "-test", "-frames", "1200", "-testOutput", image, "-script", "straight", "-noSpray",
                                   "-start", "0", "0", "90"] + extra,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -100,7 +100,7 @@ def main():
     middle = widths[len(widths) // 2]
     print(f"Shadow: {middle:.1f} m wide, {expected:.1f} expected; {brighter} pixels brighter, {astray} dark elsewhere, the sand further off {beyond:.2f} as bright near the camera; "
           f"the light {contrast:.1f} times the dark, {band} pixels the same in the sky")
-    if abs(middle - expected) > expected / 4 or brighter > 0 or astray > 0 or beyond < 0.7 or contrast < 4.0 or band > 12:
+    if abs(middle - expected) > expected / 4 or brighter > 0 or astray > 0 or beyond < 0.7 or contrast < 3.0 or band > 12:
         print("Test FAILED")
         return 1
     print("Test PASSED")

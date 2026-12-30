@@ -1,16 +1,22 @@
-// erg's ground: long dunes across the x axis, their slip faces towards +x, over a slow swell. A function of the
-// place alone, the same everywhere and always, so nothing of it is stored or loaded.
+// erg's ground: two sets of dunes that cross, over a slow swell. Where they meet, the higher one is the ground, so crests
+// run into each other with hollows between them. A function of the place alone, the same everywhere and always, so nothing
+// of it is stored or loaded.
 
-// From crest to crest, along x.
-const WAVELENGTH = 280.0;
-// The slip face's slope: what loose sand lies at, 30 degrees.
-const SLIP_SLOPE = 0.58;
-// The foot in front of the slip face, flattening out to the next dune.
-const APRON = 90.0;
-// The crests' height and how much it differs, one from another and along each.
-const CREST = 9.0;
-const CREST_VARIES = 2.5;
-const SWELL = 1.5;
+// The slip faces' slope; where a crest winds they are up to 33 degrees steep.
+const SLIP_SLOPE = 0.43;
+// The second set's direction from the first's: the cosine and the sine of 1 radian.
+const CROSS_X = 0.540302306;
+const CROSS_Z = 0.841470985;
+// Where the sets are this close in height, the one goes over into the other.
+const MEET = 14.0;
+const SWELL = 3.0;
+
+let size = 1.0;
+
+/** How high the ground is drawn and ridden: 1 as it is, 0 level. Before anything asks for its height. */
+export function setDuneSize(wanted: number) {
+    size = wanted;
+}
 
 // A cell's value in 0..1 for the noise `channel`.
 function cellValue(x: int, z: int, channel: int): number {
@@ -35,25 +41,33 @@ function noise(x: number, z: number, channel: int): number {
     return 2.0 * (near * (1.0 - b) + far * b) - 1.0;
 }
 
-/** The ground's height at (x, z), in metres. */
-export function duneHeight(x: number, z: number): number {
-    // the crests wander along z
-    const p = x + 30.0 * noise(x / 500.0, z / 260.0, 1);
-    const dune = Math.floor(p / WAVELENGTH);
-    const t = p - WAVELENGTH * dune;
-    const crest = CREST + CREST_VARIES * noise(0.73 * dune + 0.5, z / 420.0, 2);
-    // the slip face takes half of the crest's height, the foot the rest
-    const face = 0.5 * crest / SLIP_SLOPE;
-    const rise = WAVELENGTH - face - APRON;
-    let y = 0.0;
+// The height of one set of dunes, their slip faces towards +u: `wave` from crest to crest, `crest` high give or take
+// `varies`, the crests winding by `winds`, each as a noise with cells of `along` metres along them.
+function ridges(u: number, v: number, wave: number, crest: number, varies: number, winds: number, along: number, channel: int): number {
+    const p = u + winds * noise(u / (2.0 * wave), v / along, channel);
+    const dune = Math.floor(p / wave);
+    const t = p - wave * dune;
+    const high = crest + varies * noise(0.73 * dune + 0.5, 1.1 * v / along, channel + 1);
+    // the slip face goes nearly to the ground, a short foot takes the rest
+    const slip = 0.92 * high;
+    const face = slip / SLIP_SLOPE;
+    const foot = 0.13 * wave;
+    const rise = wave - face - foot;
     if (t < rise) {
         const w = t / rise;
-        y = crest * (0.5 * w * w * (3.0 - 2.0 * w) + 0.5 * w * w);
-    } else if (t < rise + face) {
-        y = crest - SLIP_SLOPE * (t - rise);
-    } else {
-        const w = 1.0 - (t - rise - face) / APRON;
-        y = 0.5 * crest * w * w;
+        return high * w * w * (0.8 * (3.0 - 2.0 * w) + 0.2);
     }
-    return y + SWELL * noise(x / 900.0, z / 900.0, 3);
+    if (t < rise + face) {
+        return high - SLIP_SLOPE * (t - rise);
+    }
+    const w = 1.0 - (t - rise - face) / foot;
+    return (high - slip) * w * w;
+}
+
+/** The ground's height at (x, z), in metres. */
+export function duneHeight(x: number, z: number): number {
+    const a = ridges(x, z, 460.0, 48.0, 20.0, 110.0, 330.0, 1);
+    const b = ridges(x * CROSS_X + z * CROSS_Z, z * CROSS_X - x * CROSS_Z, 380.0, 36.0, 18.0, 85.0, 300.0, 4);
+    const near = Math.max(0.0, 1.0 - Math.abs(a - b) / MEET);
+    return size * (Math.max(a, b) + 0.25 * MEET * near * near + SWELL * noise(x / 1500.0, z / 1500.0, 3));
 }

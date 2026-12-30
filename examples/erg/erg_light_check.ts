@@ -6,9 +6,18 @@ import { ErgLight, SHADOW_LAYERS, SHADOW_SIZE, SHADOW_SPACING } from "./erg_ligh
 const PLACES: int = 500;
 // How far from the camera each layer is looked at, and how far off a place of it may be, metres: on average, and one in 20.
 const REACH: number[] = [105.0, 440.0, 1800.0];
-// (the last has dunes up to 60 m high, drawn, as walked over, from points 16 m apart)
-const MEAN_OFF: number[] = [0.03, 0.12, 1.5];
-const MOST_OFF: number[] = [0.15, 0.4, 7.0];
+// (a crest further than 156 m from the camera is drawn, as walked over, from points 4 m apart, from 624 m on 16 m)
+const MEAN_OFF: number[] = [0.08, 0.12, 1.5];
+const MOST_OFF: number[] = [0.4, 0.6, 7.0];
+
+// How far a dune throws its shadow, metres.
+const SHADOW_REACH = 385.0;
+
+// Whether the way from z towards the sun, whose part along z is `south`, passes the sand moved along z = trailZ.
+function pastTrail(z: number, south: number, trailZ: number, wide: number): boolean {
+    const end = z + SHADOW_REACH * south;
+    return Math.min(z, end) - wide < trailZ && trailZ < Math.max(z, end) + wide;
+}
 
 function groupValue(i: int, k: int): number {
     let h: int = Math.imul(i & 3, 0x1B873593) ^ Math.imul(k & 3, 0x19D699A5) ^ 0x27220A95;
@@ -34,13 +43,15 @@ function drawnHeight(x: number, z: number, atX: number, atZ: number): number {
     const near = groupValue(i, k) * (1.0 - u) + groupValue(i + 1, k) * u;
     const far = groupValue(i, k + 1) * (1.0 - u) + groupValue(i + 1, k + 1) * u;
     const t = Math.min(1.0, (away - 700.0) / 1300.0);
-    return height * (1.0 + (1.0 + 4.0 * (near * (1.0 - v) + far * v)) * t * t * (3.0 - 2.0 * t));
+    return height * (1.0 + (0.4 * (near * (1.0 - v) + far * v)) * t * t * (3.0 - 2.0 * t));
 }
 
 /** What is wrong, or "": the shadows of the sun `sun` around the camera at (x, z), but those near the trail along z = trailZ. */
 export function checkLight(light: ErgLight, sun: number[], x: number, z: number, trailZ: number): string {
     const level = Math.sqrt(sun[0] * sun[0] + sun[2] * sun[2]);
-    const slope = sun[1] / level;
+    // (the sun's upper and lower rim: erg_ground.hlsli's SUN_HALF)
+    const upper = Math.tan(Math.atan2(sun[1], level) + 0.0131);
+    const lower = Math.tan(Math.atan2(sun[1], level) - 0.0131);
     for (let layer = 0; layer < SHADOW_LAYERS; layer++) {
         if (!light.read(layer)) {
             return "the shadows can't be read back";
@@ -57,15 +68,17 @@ export function checkLight(light: ErgLight, sun: number[], x: number, z: number,
             const px = spacing * i;
             const pz = spacing * k;
             // (sand was moved here, or between here and the sun)
-            if (Math.abs(pz - trailZ) < 60.0) {
+            if (pastTrail(pz, sun[2] / level, trailZ, 60.0)) {
                 continue;
             }
             let highest = -1e9;
-            for (let t = 0.5 * spacing; t < (layer == 2 ? 470.0 : 90.0); t += 0.25) {
-                highest = Math.max(highest, drawnHeight(px + t * sun[0] / level, pz + t * sun[2] / level, x, z) - t * slope);
+            let highestLower = -1e9;
+            for (let t = 0.5 * spacing; t < (layer == 2 ? 540.0 : SHADOW_REACH); t += 0.25) {
+                const h = drawnHeight(px + t * sun[0] / level, pz + t * sun[2] / level, x, z);
+                highest = Math.max(highest, h - t * upper);
+                highestLower = Math.max(highestLower, h - t * lower);
             }
-            const shown = 0.5 * (light.shadowAt(i, k, 0) + light.shadowAt(i, k, 1));
-            offs.push(Math.abs(shown - highest));
+            offs.push(Math.max(Math.abs(light.shadowAt(i, k, 0) - highest), Math.abs(light.shadowAt(i, k, 1) - highestLower)));
             dark += drawnHeight(px, pz, x, z) < highest ? 1 : 0;
         }
         offs.sort((a, b) => a - b);
@@ -145,7 +158,8 @@ export class SteadyShadows {
     private readonly most: number[] = [0.0, 0.0];
 
     /** The shadows of the frame before, its camera at (x, z); but those near the trail along z = trailZ. */
-    add(light: ErgLight, x: number, z: number, trailZ: number) {
+    add(light: ErgLight, sun: number[], x: number, z: number, trailZ: number) {
+        const south = sun[2] / Math.sqrt(sun[0] * sun[0] + sun[2] * sun[2]);
         let at: int = 0;
         for (let layer = 0; layer < 2; layer++) {
             if (!light.read(layer)) {
@@ -167,7 +181,7 @@ export class SteadyShadows {
                         const px = spacing * i;
                         const pz = spacing * k;
                         const away = Math.max(Math.max(Math.abs(px - x), Math.abs(px - this.x)), Math.max(Math.abs(pz - z), Math.abs(pz - this.z)));
-                        if (away < STEADY_REACH[layer] && Math.abs(pz - trailZ) > 40.0) {
+                        if (away < STEADY_REACH[layer] && !pastTrail(pz, south, trailZ, 40.0)) {
                             this.most[layer] = Math.max(this.most[layer], Math.abs(height - this.shown[at]));
                         }
                         this.shown[at] = height;

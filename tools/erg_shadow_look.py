@@ -22,8 +22,8 @@ UP, HEADING = math.radians(11.0), math.radians(233.0)
 SUN = (math.cos(UP) * math.sin(HEADING), math.sin(UP), -math.cos(UP) * math.cos(HEADING))
 # (its place, what it looks at) and the distances (the larger of along x and along z) looked at there: the first layer of the
 # shadows is read to 120 m, the second to 490, the third beyond
-VIEWS = (((1290.0, 45.0, 1000.0), (1290.0, -85.0, 700.0), ((35.0, 100.0),)),
-         ((1400.0, 125.0, 1000.0), (1400.0, 40.0, 700.0), ((130.0, 400.0), (500.0, 680.0))))
+VIEWS = (((1290.0, 72.0, 1000.0), (1290.0, -58.0, 700.0), ((35.0, 100.0),)),
+         ((1400.0, 131.0, 1000.0), (1400.0, 46.0, 700.0), ((130.0, 400.0), (500.0, 680.0))))
 FRAMES = range(1800, 1840, 7)
 
 
@@ -45,23 +45,30 @@ def noise(x, z, channel):
     return 2.0 * (near * (1.0 - b) + far * b) - 1.0
 
 
-def dune(x, z):
-    """The ground's height (erg_dunes.ts)."""
-    p = x + 30.0 * noise(x / 500.0, z / 260.0, 1)
-    number = math.floor(p / 280.0)
-    t = p - 280.0 * number
-    crest = 9.0 + 2.5 * noise(0.73 * number + 0.5, z / 420.0, 2)
-    face = 0.5 * crest / 0.58
-    rise = 280.0 - face - 90.0
+def ridges(u, v, wave, crest, varies, winds, along, channel):
+    """One set of dunes (erg_dunes.ts)."""
+    p = u + winds * noise(u / (2.0 * wave), v / along, channel)
+    number = math.floor(p / wave)
+    t = p - wave * number
+    high = crest + varies * noise(0.73 * number + 0.5, 1.1 * v / along, channel + 1)
+    slip = 0.92 * high
+    face, foot = slip / 0.43, 0.13 * wave
+    rise = wave - face - foot
     if t < rise:
         w = t / rise
-        y = crest * (0.5 * w * w * (3.0 - 2.0 * w) + 0.5 * w * w)
-    elif t < rise + face:
-        y = crest - 0.58 * (t - rise)
-    else:
-        w = 1.0 - (t - rise - face) / 90.0
-        y = 0.5 * crest * w * w
-    return y + 1.5 * noise(x / 900.0, z / 900.0, 3)
+        return high * w * w * (0.8 * (3.0 - 2.0 * w) + 0.2)
+    if t < rise + face:
+        return high - 0.43 * (t - rise)
+    w = 1.0 - (t - rise - face) / foot
+    return (high - slip) * w * w
+
+
+def dune(x, z):
+    """The ground's height (erg_dunes.ts)."""
+    a = ridges(x, z, 460.0, 48.0, 20.0, 110.0, 330.0, 1)
+    b = ridges(x * 0.540302306 + z * 0.841470985, z * 0.540302306 - x * 0.841470985, 380.0, 36.0, 18.0, 85.0, 300.0, 4)
+    near = max(0.0, 1.0 - abs(a - b) / 14.0)
+    return max(a, b) + 0.25 * 14.0 * near * near + 3.0 * noise(x / 1500.0, z / 1500.0, 3)
 
 
 def linear(value):
@@ -112,7 +119,7 @@ def check_dunes(image, eye, target, bands):
                 distance = math.hypot(*offset)
                 if not 0.1 < facing < 0.3 or clearance((x, y, z), [-o / distance for o in offset], distance) < 0.5:
                     continue
-                free = clearance((x, y, z), SUN, 100.0)
+                free = clearance((x, y, z), SUN, 390.0)
                 if -0.5 < free < 0.5:
                     # (near a shadow's edge; or a gentle slope close by, which only grazes the way)
                     continue

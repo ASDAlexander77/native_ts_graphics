@@ -64,8 +64,8 @@ float heightAt(uint ring, int2 p)
 // line. (erg_light_check.ts has the same)
 static const float DISTANT_FROM = 700.0;
 static const float DISTANT_TO = 2000.0;
-static const float DISTANT_LEAST = 2.0;
-static const float DISTANT_MOST = 6.0;
+static const float DISTANT_LEAST = 1.0;
+static const float DISTANT_MOST = 1.4;
 // a group's size, metres: SAND_REPEATS is a whole number of them
 static const float GROUP = 1024.0;
 

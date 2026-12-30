@@ -129,7 +129,7 @@ export class SandTrail {
                 return `the trench is ${h} m after ${age} s`;
             }
             // (the dunes under it and the texels' places make it uneven)
-            if (h > before + 0.2) {
+            if (h > before + 0.35) {
                 return `the trench is ${h} m after ${age} s, and was ${before} just before`;
             }
             // the wind: it falls by a third in 8 s
