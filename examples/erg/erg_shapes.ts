@@ -6,7 +6,8 @@ import { BODY_WIDTH } from "./erg_ride";
 export enum Shape { Plate, PlateB, PlateC, SideRight, SideLeft, SideRightB, SideLeftB, Saddle, Nose, Brow, Hide, Tail, PaddleRight, PaddleLeft, Eye }
 export const SHAPES: int = 15;
 
-/** A vertex: its place, how deep in a seam it is (0 to 1), its normal, and 0. */
+/** A vertex: its place, how deep in a seam it is (0 to 1), its normal, and how far along the outline across the
+ * body it is, metres. */
 export const SHAPE_FLOATS: int = 8;
 
 /** The plates' length, and how far one's middle is behind the last one's. */
@@ -107,11 +108,12 @@ export class Shapes {
                 this.slab(-0.6, 0.6, PLATE_LENGTH, 24, 16, 0.6, 30, plain, level, (a, b) => {
                     // (flat where the deck stands)
                     const flat = 1.0 - smooth(0.42, 0.75, Math.max(Math.abs(2.0 * a - 1.0) * 1.4, Math.abs(2.0 * b - 1.0) * 0.75));
-                    return -flat * SAND_DOWN * Math.pow(0.6 * Math.abs(2.0 * a - 1.0), 2.4) + (1.0 - flat) * (0.7 * this.plate(a, b, 30) - 0.1);
+                    return -flat * SAND_DOWN * Math.pow(0.6 * Math.abs(2.0 * a - 1.0), 2.4) + (1.0 - flat) * (0.6 * this.plate(a, b, 30) - 0.1);
                 });
             } else if (k == Shape.Nose) {
                 this.slab(-1.45, 1.45, NOSE_LENGTH, 36, 16, 0.5, 40, (b) => shieldHalf(NOSE_LENGTH * (1.0 - b)), (b) => shieldTop(NOSE_LENGTH * (1.0 - b)),
-                    (a, b) => 0.5 * Math.exp(-90.0 * (2.0 * a - 1.0) * (2.0 * a - 1.0)) + 0.22 * lumps(9.0 * a, 4.0 * b, 40) + 0.1 * lumps(21.0 * a, 9.0 * b, 41));
+                    // (its rear out of the way of the hollows in the brow over it)
+                    (a, b) => -1.0 * (1.0 - smooth(0.3, 0.6, b)) + 0.5 * Math.exp(-90.0 * (2.0 * a - 1.0) * (2.0 * a - 1.0)) + 0.22 * lumps(9.0 * a, 4.0 * b, 40) + 0.1 * lumps(21.0 * a, 9.0 * b, 41));
             } else if (k == Shape.Brow) {
                 const half: Along = (b) => shieldHalf(BROW_BACK + BROW_LENGTH * (0.5 - b));
                 const top: Along = (b) => shieldTop(BROW_BACK + BROW_LENGTH * (0.5 - b));
@@ -119,7 +121,7 @@ export class Shapes {
                 // (the eye sits in its hollow)
                 across(EYE_ACROSS, half(EYE_ALONG), top(EYE_ALONG), this.p);
                 this.eye[0] = this.p[0];
-                this.eye[1] = this.p[1] + 0.1;
+                this.eye[1] = this.p[1] - 0.12;
                 this.eye[2] = BROW_LENGTH * (EYE_ALONG - 0.5);
             } else if (k == Shape.Hide) {
                 this.slab(-1.6, 1.6, HIDE_LENGTH, 28, 3, 0.0, 60, plain, level, (a, b) => -0.8);
@@ -137,16 +139,16 @@ export class Shapes {
     // A worn plate: tucked under the one before at its front, raised at its rear, its edges rounded off.
     private plate(a: number, b: number, seed: int): number {
         const side = Math.abs(2.0 * a - 1.0);
-        const rounded = 0.35 * Math.pow(side, 6.0) + 0.12 * Math.pow(1.0 - b, 12.0);
-        return 0.3 - 0.75 * b + 0.16 * lumps(4.0 * a, 3.0 * b, seed) + 0.07 * lumps(11.0 * a, 8.0 * b, seed + 7) - rounded;
+        const rounded = 0.35 * Math.pow(side, 6.0) + 0.15 * Math.pow(1.0 - b, 10.0);
+        return 0.65 - 1.45 * b + 0.2 * lumps(4.0 * a, 3.0 * b, seed) + 0.09 * lumps(11.0 * a, 8.0 * b, seed + 7) - rounded;
     }
 
     // The shield's second piece: a ridge along its middle, and at each side a brow over a hollow.
     private brow(a: number, b: number): number {
         const u = 1.45 * Math.abs(2.0 * a - 1.0);
         const along = Math.exp(-16.0 * (b - EYE_ALONG) * (b - EYE_ALONG));
-        const over = 0.7 * Math.exp(-6.0 * (b - EYE_ALONG) * (b - EYE_ALONG)) * Math.exp(-90.0 * (u - 0.48) * (u - 0.48));
-        const hollow = 0.8 * along * Math.exp(-70.0 * (u - EYE_ACROSS) * (u - EYE_ACROSS));
+        const over = 0.95 * Math.exp(-6.0 * (b - EYE_ALONG) * (b - EYE_ALONG)) * Math.exp(-90.0 * (u - 0.48) * (u - 0.48));
+        const hollow = 1.0 * along * Math.exp(-70.0 * (u - EYE_ACROSS) * (u - EYE_ACROSS));
         return 0.4 + 0.4 * Math.exp(-140.0 * u * u) + over - hollow + 0.18 * lumps(8.0 * a, 4.0 * b, 50) + 0.08 * lumps(23.0 * a, 9.0 * b, 51)
             + 0.15 * (1.0 - b);
     }
@@ -156,6 +158,7 @@ export class Shapes {
         const place: number[] = [];
         const under: number[] = [];
         const deep: number[] = [];
+        const along: number[] = [];
         const p = this.p;
         const q = this.q;
         for (let j = 0; j <= nb; j++) {
@@ -184,10 +187,11 @@ export class Shapes {
                 under.push(p[1] + (h - thick) * ny);
                 under.push(z);
                 const inside = Math.min(Math.min(a, 1.0 - a) * Math.abs(u1 - u0) * HALF, Math.min(b, 1.0 - b) * length);
+                along.push(u * HALF);
                 deep.push(thick > 0.0 ? 1.0 - smooth(0.0, 0.7, inside) : 1.0);
             }
         }
-        this.grid(place, deep, nu, nb, u1 > u0);
+        this.grid(place, deep, along, nu, nb, u1 > u0);
         if (thick > 0.0) {
             for (let i = 0; i < nu; i++) {
                 this.rim(place, under, i, i + 1, u1 > u0);
@@ -201,7 +205,7 @@ export class Shapes {
     }
 
     // The top of a slab: (nu + 1) x (nb + 1) places, smooth.
-    private grid(place: number[], deep: number[], nu: int, nb: int, ahead: boolean) {
+    private grid(place: number[], deep: number[], along: number[], nu: int, nb: int, ahead: boolean) {
         const n: number[] = [];
         for (let i = 0; i < place.length; i++) {
             n.push(0.0);
@@ -229,7 +233,7 @@ export class Shapes {
                 const a = j * (nu + 1) + i;
                 const c = a + nu + 1;
                 for (const v of [a, a + 1, c, a + 1, c + 1, c]) {
-                    this.vertex(place, n, 3 * v, deep[v]);
+                    this.vertex(place, n, 3 * v, deep[v], along[v]);
                 }
             }
         }
@@ -259,11 +263,11 @@ export class Shapes {
             n.push(z * d);
         }
         for (const v of [0, 1, 2, 1, 3, 2]) {
-            this.vertex(p, n, 3 * v, v < 2 ? 0.8 : 1.0);
+            this.vertex(p, n, 3 * v, v < 2 ? 0.8 : 1.0, p[3 * v]);
         }
     }
 
-    private vertex(p: number[], n: number[], at: int, deep: number) {
+    private vertex(p: number[], n: number[], at: int, deep: number, along: number) {
         const v = this.vertices;
         v.push(<f32>p[at]);
         v.push(<f32>p[at + 1]);
@@ -272,7 +276,7 @@ export class Shapes {
         v.push(<f32>n[at]);
         v.push(<f32>n[at + 1]);
         v.push(<f32>n[at + 2]);
-        v.push(0.0);
+        v.push(<f32>along);
     }
 
     // An ellipsoid.
@@ -299,12 +303,12 @@ export class Shapes {
                 const c = a + around + 1;
                 if (j > 0) {
                     for (const v of [a, a + 1, c + 1]) {
-                        this.vertex(p, n, 3 * v, 0.0);
+                        this.vertex(p, n, 3 * v, 0.0, p[3 * v]);
                     }
                 }
                 if (j < up - 1) {
                     for (const v of [a, c + 1, c]) {
-                        this.vertex(p, n, 3 * v, 0.0);
+                        this.vertex(p, n, 3 * v, 0.0, p[3 * v]);
                     }
                 }
             }
@@ -338,11 +342,11 @@ export class Shapes {
                 const a = j * (around + 1) + i;
                 const c = a + around + 1;
                 for (const v of [a, a + 1, c]) {
-                    this.vertex(p, n, 3 * v, 0.3);
+                    this.vertex(p, n, 3 * v, 0.3, p[3 * v]);
                 }
                 if (j < along - 1) {
                     for (const v of [a + 1, c + 1, c]) {
-                        this.vertex(p, n, 3 * v, 0.3);
+                        this.vertex(p, n, 3 * v, 0.3, p[3 * v]);
                     }
                 }
             }

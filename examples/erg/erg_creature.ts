@@ -12,7 +12,7 @@ import { PLATE_LENGTH, PLATE_PITCH, SHAPES, Shape, Shapes } from "./erg_shapes";
  */
 export const PART_FLOATS: int = 16;
 export const MAX_PARTS: int = 480;
-/** A draw's constants: the shape, its first vertex and its first part, and 1 to show the hide (erg_ground.hlsli's g_draw). */
+/** A draw's constants: the shape, its first vertex and its first part, and 1 to show the hide, 2 all of it (erg_ground.hlsli's g_draw). */
 export const DRAW_FLOATS: int = 4;
 
 // The rings: the shield's two pieces, the saddle, then a ring every PLATE_PITCH metres, and the end of the tail.
@@ -206,9 +206,9 @@ export class ErgCreature {
             right = side * (0.5 * BODY_WIDTH - 0.6);
             up = -3.7;
         } else if (k == Shape.Eye) {
-            wide = 0.5;
-            high = 0.5;
-            long = 0.5;
+            wide = 0.4;
+            high = 0.4;
+            long = 0.4;
             right = side * this.shapes.eye[0];
             up = this.shapes.eye[1];
             ahead = this.shapes.eye[2];
@@ -259,13 +259,13 @@ export class ErgCreature {
         return [this.place[at], this.place[at + 1], this.place[at + 2]];
     }
 
-    /** A draw for each shape, `constants` (DRAW_FLOATS) for each; `loud`: the hide in magenta. */
-    draw(commandBuffer: NriCommandBuffer, constants: f32[], loud: boolean) {
+    /** A draw for each shape, `constants` (DRAW_FLOATS) for each; `loud`: the hide (1) or everything (2) in magenta. */
+    draw(commandBuffer: NriCommandBuffer, constants: f32[], loud: number) {
         for (let k = 0; k < SHAPES; k++) {
             constants[0] = k;
             constants[1] = this.shapes.first[k];
             constants[2] = this.first[k];
-            constants[3] = loud ? 1.0 : 0.0;
+            constants[3] = <f32>loud;
             commandBuffer.setRootConstants(0, Ref(constants[0]), 4 * DRAW_FLOATS);
             commandBuffer.draw(this.shapes.count[k], this.count[k], 0, 0);
         }

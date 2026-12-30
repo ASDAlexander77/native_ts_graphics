@@ -226,7 +226,7 @@ export class ErgLight {
                 commandBuffer.setDescriptorSet(0, this.mapSets[slot]);
                 commandBuffer.draw(36, count, 0, 0);
                 commandBuffer.setPipeline(this.partPipelines[i]);
-                creature.draw(commandBuffer, this.draw, false);
+                creature.draw(commandBuffer, this.draw, 0.0);
             }
             commandBuffer.endRendering();
             commandBuffer.textureBarrier(this.maps[i], NriTextureState.DepthAttachment, NriTextureState.ShaderResource);

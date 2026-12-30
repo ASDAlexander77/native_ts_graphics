@@ -6,6 +6,7 @@ struct Vertex
 {
     // w: how deep in a seam it is, 0 to 1
     float4 place;
+    // w: how far along the outline across the body, metres
     float4 normal;
 };
 StructuredBuffer<Vertex> g_vertices : register(t8);
@@ -22,6 +23,8 @@ StructuredBuffer<Part> g_parts : register(t9);
 // erg_shapes.ts's Shape
 static const uint HIDE = 10;
 static const uint EYE = 14;
+// the eyes' places on the brow, metres across and along (erg_shapes.ts's EYE_ACROSS and EYE_ALONG)
+static const float2 EYE_AT = float2(6.6, 0.14);
 
 float3 placed(uint vertexId, uint instanceId, out Vertex vertex, out Part part)
 {
@@ -60,8 +63,10 @@ struct Shown
     float4 clip : SV_Position;
     float3 position : POSITION;
     float3 normal : NORMAL;
-    // its place on the part, metres, and how deep in a seam
+    // across and along the part, metres, and how deep in a seam; its height
     float4 local : LOCAL;
+    // ahead along the body
+    nointerpolation float3 ahead : AHEAD;
     // behind the front, seed, side; w: the shape
     nointerpolation float4 about : ABOUT;
     nointerpolation uint view : EYE;
@@ -77,14 +82,98 @@ Shown body_vs(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID VIEW_
     const float3 size = sqrt(part.rows[0].xyz * part.rows[0].xyz + part.rows[1].xyz * part.rows[1].xyz + part.rows[2].xyz * part.rows[2].xyz);
     const float3 n = vertex.normal.xyz / (size * size);
     shown.normal = normalize(float3(dot(part.rows[0].xyz, n), dot(part.rows[1].xyz, n), dot(part.rows[2].xyz, n)));
-    shown.local = float4(vertex.place.xyz * size, vertex.place.w);
+    // (a paddle's axes are its own)
+    shown.local = float4(vertex.normal.w * size.x, vertex.place.z * size.z, vertex.place.w, vertex.place.y * size.y);
+    shown.ahead = float3(part.rows[0].z, part.rows[1].z, part.rows[2].z) / size.z;
     shown.about = float4(part.about.xyz, g_draw.what);
-    // (the loud hide's)
-    if (g_draw.loud > 0.5 && uint(g_draw.what) == HIDE)
+    if (g_draw.loud > 1.5 || g_draw.loud > 0.5 && uint(g_draw.what) == HIDE)
         shown.about.w = -1.0;
     shown.clip = toClip(VIEW, shown.position);
     shown.view = VIEW;
     return shown;
+}
+
+// --- Its stone -------------------------------------------------------------------------------------------------------
+
+float hashOf(int2 p)
+{
+    uint h = uint(p.x) * 0x1B873593u ^ uint(p.y) * 0x19D699A5u;
+    h = (h ^ (h >> 15)) * 0x2F0B4C47u;
+    return float((h ^ (h >> 16)) & 0xFFFF) / 65535.0;
+}
+
+// Smooth noise, -1 to 1 (x), and how it changes along p (yz).
+float3 bumps(float2 p)
+{
+    const int2 i = int2(floor(p));
+    const float2 f = p - floor(p);
+    const float2 w = f * f * (3.0 - 2.0 * f);
+    const float2 d = 6.0 * f * (1.0 - f);
+    const float a = hashOf(i), b = hashOf(i + int2(1, 0)), c = hashOf(i + int2(0, 1)), e = hashOf(i + 1);
+    return float3(2.0 * lerp(lerp(a, b, w.x), lerp(c, e, w.x), w.y) - 1.0,
+        2.0 * d.x * lerp(b - a, e - c, w.y), 2.0 * d.y * lerp(c - a, e - b, w.x));
+}
+
+// The same on a lattice turned by some 37 degrees, for the finer ones not to line up.
+float3 turnedBumps(float2 p)
+{
+    const float3 b = bumps(float2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y));
+    return float3(b.x, 0.8 * b.y + 0.6 * b.z, -0.6 * b.y + 0.8 * b.z);
+}
+
+struct Crack
+{
+    // from the nearest crack, in cells; the way to it; and a number for the piece of stone
+    float away;
+    float2 towards;
+    float2 piece;
+};
+
+// The cracks between pieces of stone, one to a cell.
+Crack crackAt(float2 p)
+{
+    const int2 i = int2(floor(p));
+    const float2 f = p - floor(p);
+    float first = 9.0, second = 9.0;
+    float2 a = 0.0, b = 0.0;
+    Crack crack;
+    crack.piece = 0.0;
+    for (int k = 0; k < 9; k++)
+    {
+        const int2 o = int2(k % 3, k / 3) - 1;
+        const float2 random = float2(hashOf(i + o), hashOf(i + o + int2(911, -357)));
+        const float2 to = float2(o) + 0.1 + 0.8 * random - f;
+        const float d = dot(to, to);
+        if (d < first)
+        {
+            second = first;
+            b = a;
+            first = d;
+            a = to;
+            crack.piece = random;
+        }
+        else if (d < second)
+        {
+            second = d;
+            b = to;
+        }
+    }
+    crack.towards = normalize(b - a);
+    crack.away = dot(0.5 * (a + b), crack.towards);
+    return crack;
+}
+
+// How much of a detail `size` metres large is left where a pixel is `wide`: gone before it is two pixels.
+float seenAt(float size, float wide)
+{
+    return saturate(2.0 - 4.0 * wide / size);
+}
+
+// A crack `width` metres wide, `away` metres off: how dark the pixel is by it, no thinner than the pixel but paler.
+float darkOf(float away, float width, float wide)
+{
+    const float shown = max(width, wide);
+    return (width / shown) * (1.0 - smoothstep(0.3 * shown, shown, away));
 }
 
 float4 body_ps(Shown shown) : SV_Target0
@@ -92,7 +181,85 @@ float4 body_ps(Shown shown) : SV_Target0
     if (shown.about.w < 0.0)
         return float4(1000.0, 0.0, 1000.0, 1.0);
     const uint shape = uint(shown.about.w + 0.5);
-    const float3 n = normalize(shown.normal);
-    const float3 colour = shape == HIDE ? float3(0.05, 0.035, 0.03) : shape == EYE ? float3(0.02, 0.015, 0.01) : float3(0.24, 0.17, 0.12);
-    return float4(hazed(sunlit(colour, n, sunSeen(shown.position, n)), shown.position) * vignette(shown.view, shown.position), 1.0);
+    const float3 smooth = normalize(shown.normal);
+    const float3 look = normalize(shown.position - g_eyes[shown.view].offset.xyz);
+    const float sun = sunSeen(shown.position, smooth);
+    if (shape == EYE)
+    {
+        // a dark ball, amber around a slit, wet
+        const float3 mirrored = reflect(look, smooth);
+        const float shine = 0.03 + 0.97 * pow(saturate(1.0 + dot(look, smooth)), 5.0);
+        const float2 at = float2(shown.local.y, shown.local.w) / 0.4;
+        const float iris = 1.0 - smoothstep(0.5, 0.75, length(at));
+        const float slit = smoothstep(0.08, 0.13, abs(at.x) + 0.12 * abs(at.y));
+        const float3 colour = lerp(float3(0.012, 0.01, 0.008), float3(0.2, 0.085, 0.015) * (0.3 + 0.7 * length(at) / 0.6), iris * slit);
+        const float glint = pow(saturate(dot(mirrored, g_sun.xyz)), 300.0) * 6.0;
+        const float3 light = sunlit(colour, smooth, sun) + skyColour(mirrored) * (0.35 * shine) + SUN_LIGHT * (glint * sun);
+        return float4(hazed(light, shown.position) * vignette(shown.view, shown.position), 1.0);
+    }
+
+    // metres on the part, moved by its seed so that no two are the same
+    // (on an edge that faces along the body: metres up it, not along)
+    const float edge = smoothstep(0.6, 0.85, abs(dot(shown.ahead, smooth)));
+    const float2 q = float2(shown.local.x, lerp(shown.local.y, shown.local.w, edge)) + float2(311.0, 173.0) * floor(shown.about.y * 64.0);
+    // (how wide the pixel is there: not from q, which is the same all over a plate's rear edge)
+    const float wide = max(max(length(ddx(shown.position)), length(ddy(shown.position))), 1e-4);
+    const float3 broad = bumps(q / 3.1);
+    const float3 middling = turnedBumps(q / 0.7 + 37.0);
+    const float3 fine = turnedBumps(q / 0.13 + 11.0);
+    const float3 grit = bumps(q / 0.045 + 5.0);
+    // (the cracks wander)
+    const float2 bent = q + 0.35 * float2(broad.x, middling.x);
+    const Crack large = crackAt(bent / float2(4.6, 3.4));
+    const Crack small = crackAt(bent / 0.62 + 53.0);
+    const float seesBroad = seenAt(3.1, wide), seesMiddling = seenAt(0.7, wide), seesFine = seenAt(0.13, wide);
+    const float seesLarge = seenAt(3.4, wide), seesSmall = seenAt(0.62, wide);
+    const float awayLarge = max(large.away * 3.4, 0.0), awaySmall = max(small.away * 0.62, 0.0);
+    // (the small ones only on some of the pieces)
+    const float shattered = smoothstep(0.42, 0.62, 0.6 * large.piece.x + 0.5 * shown.local.z + 0.2 * broad.x);
+
+    // the cracks are wide here, a hair there, or closed
+    const float opened = smoothstep(-0.55, 0.35, bumps(q / 2.3 + 71.0).x);
+
+    // the way the surface leans, as slopes across and along: each piece its own way, and down into the cracks (whose walls are
+    // much narrower than the pieces)
+    float2 slope = seesBroad * 0.07 * broad.yz + seesMiddling * 0.04 * middling.yz + seesFine * 0.035 * fine.yz
+        + seenAt(0.045, wide) * 0.05 * grit.yz;
+    // ridges it grew in, along its rear edge
+    const float ridge = 2.0 * 3.14159265 * (shown.local.y + 0.3 * broad.x + 0.06 * middling.x) / 0.42;
+    slope.y += (shape < 8 ? 1.0 : 0.0) * seenAt(0.42, wide) * 0.075 * smoothstep(0.2, -2.6, shown.local.y) * cos(ridge);
+    slope += seesLarge * 0.16 * (large.piece - 0.5) - opened * seenAt(0.44, wide) * 0.6 * large.towards * (1.0 - smoothstep(0.02, 0.22, awayLarge));
+    slope += shattered * (seesSmall * 0.4 * (small.piece - 0.5) - seenAt(0.12, wide) * 0.5 * small.towards * (1.0 - smoothstep(0.01, 0.06, awaySmall)));
+
+    // sand on what looks up, in the seams and the cracks; more of it towards the tail, less on the shield
+    const float deep = shown.local.z;
+    const float older = saturate(shown.about.x / 300.0);
+    const float cracked = max(opened * seesLarge * darkOf(awayLarge, 0.02 + 0.07 * opened, wide), shattered * seesSmall * (0.4 + 0.6 * opened) * darkOf(awaySmall, 0.012 + 0.02 * opened, wide));
+    // under the rear edge of the plate ahead, which lies over this one's front 2.5 m; and in the eyes' hollows
+    float under = shape < 7 ? smoothstep(-0.6, 1.3, shown.local.y) : 0.0;
+    if (shape == 9)
+        under = 0.95 * exp(-1.1 * dot(shown.local.xy - float2(EYE_AT.x * sign(shown.local.x), EYE_AT.y), shown.local.xy - float2(EYE_AT.x * sign(shown.local.x), EYE_AT.y)));
+    const float drift = 0.55 * smooth.y + 0.28 * broad.x * seesBroad + 0.08 * middling.x * seesMiddling + 0.35 * deep * smooth.y + 0.18 * older
+        - 0.9 * length(slope) - (shape == 8 || shape == 9 ? 0.15 : 0.0);
+    const float sand = 0.85 * smoothstep(0.42, 0.95, drift);
+    slope *= 1.0 - 0.75 * sand;
+
+    // (that edge faces along the body: no way to the right there, and no slopes)
+    float3 right = cross(shown.ahead, smooth);
+    right /= max(length(right), 0.25);
+    const float3 ahead = cross(smooth, right);
+    const float3 n = normalize(smooth - slope.x * right - slope.y * ahead);
+
+    const float tint = 0.5 + 0.28 * broad.x * seesBroad + 0.22 * (large.piece.y - 0.5) * seesLarge + 0.45 * (shown.about.y - 0.5);
+    float3 stone = lerp(float3(0.17, 0.115, 0.075), float3(0.36, 0.265, 0.18), saturate(tint));
+    stone *= 1.0 + 0.09 * middling.x * seesMiddling + 0.1 * fine.x * seesFine + 0.12 * grit.x * seenAt(0.045, wide) + shattered * seesSmall * 0.3 * (small.piece.y - 0.5);
+    if (shape == HIDE || shape >= 12)
+        stone *= shape == HIDE ? 0.3 : 0.6;
+    stone *= 1.0 - 0.75 * cracked;
+    stone *= 1.0 - 0.4 * smoothstep(0.5, 1.0, deep);
+    const float3 colour = lerp(stone, SAND * 0.92, sand);
+    // dust in the low light: a faint sheen at grazing angles
+    const float sheen = 0.12 * pow(saturate(1.0 + dot(look, n)), 4.0);
+    const float3 light = sunlit(colour, n, sun) * (1.0 - 0.8 * under) + sheen * colour * (SKY_LIGHT + SUN_LIGHT * (0.5 * sun));
+    return float4(hazed(light, shown.position) * vignette(shown.view, shown.position), 1.0);
 }

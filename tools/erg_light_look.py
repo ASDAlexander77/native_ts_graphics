@@ -25,6 +25,8 @@ DOWN = math.atan(18.0 / ASIDE)
 # the back over the sand, and half of its width (erg_ride.ts)
 BACK_HEIGHT = 4.0
 HALF_WIDTH = 10.0
+# how far the plates stand off its outline
+PLATES = 0.5
 
 
 def main():
@@ -52,7 +54,7 @@ def main():
         (width, height, shadowed), (_, _, plain), (_, _, far) = [read_png(image) for image in images]
     # (over its round back: erg_shapes.ts's across())
     slope = math.tan(math.radians(SUN_UP))
-    expected = max(HALF_WIDTH * (u / 100.0 - 1.0) + BACK_HEIGHT * (1.0 - (u / 100.0) ** 2.4) / slope for u in range(100))
+    expected = max(HALF_WIDTH * (u / 100.0 - 1.0) + (BACK_HEIGHT * (1.0 - (u / 100.0) ** 2.4) + PLATES) / slope for u in range(100))
 
     def aside(y):
         """How far from the creature's middle the ground in a row is, on the column in the middle."""

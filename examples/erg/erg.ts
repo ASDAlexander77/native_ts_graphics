@@ -144,6 +144,8 @@ namespace Erg {
         from: number[] = [0.0, 0.0, 0.0];
         // -showHide: what is under the plates in magenta, which a -test must not see
         showHide = false;
+        // -showBody: all of the creature in magenta, for a test to know its pixels
+        showBody = false;
         vr = false;
         mirror = true;
         scale = 1.0;
@@ -178,6 +180,7 @@ namespace Erg {
             sample.addExampleOptionWithValues("-look", 2);
             sample.addExampleOptionWithValues("-from", 3);
             sample.addExampleOption("-showHide");
+            sample.addExampleOption("-showBody");
             sample.addExampleOption("-vr");
             sample.addExampleOption("-nomirror");
             sample.addExampleOptionWithValues("-scale", 1);
@@ -206,6 +209,8 @@ namespace Erg {
                     this.noShadow = true;
                 } else if (arg == "-noSpray") {
                     this.spray = false;
+                } else if (arg == "-showBody") {
+                    this.showBody = true;
                 } else if (arg == "-showHide") {
                     this.showHide = true;
                 } else if (arg == "-look" && i + 2 < argc) {
@@ -298,7 +303,7 @@ namespace Erg {
 
     // -test: one eye's image, the columns from x0 of a frame `stride` wide: sky at the top, sand under the horizon, no gap
     // in the ground (magenta) and, seen from the deck, its rail. What is wrong, or "".
-    function checkImage(pixels: int[], stride: int, x0: int, width: int, height: int, ofDeck: boolean): string {
+    function checkImage(pixels: int[], stride: int, x0: int, width: int, height: int, ofDeck: boolean, showBody: boolean): string {
         if (pixels.length == 0) {
             return "no image was read back";
         }
@@ -313,7 +318,7 @@ namespace Erg {
             }
             const lowRow: int = height * 0.58;
             const low = pixels[lowRow * stride + x];
-            if ((low & 255) <= ((low >> 16) & 255) + 8) {
+            if (!showBody && (low & 255) <= ((low >> 16) & 255) + 8) {
                 return `no sand at ${x}, ${lowRow}: ${low & 0xFFFFFF}`;
             }
             // (haze alone is as the sky low over it)
@@ -340,7 +345,7 @@ namespace Erg {
                 }
             }
         }
-        if (gaps > 0) {
+        if (gaps > 0 && !showBody) {
             return `${gaps} pixels show gaps in the ground`;
         }
         if (ofDeck && rail < width * height / 1000) {
@@ -598,7 +603,7 @@ namespace Erg {
                 const x0 = k * this.sceneWidth;
                 const failure = this.args.vignetteHold == 1.0
                     ? checkVignette(pixels, this.outputWidth(), x0, this.sceneWidth, this.sceneHeight, this.args.fov)
-                    : checkImage(pixels, this.outputWidth(), x0, this.sceneWidth, this.sceneHeight, !this.args.fixedCamera && !this.args.hasFrom);
+                    : checkImage(pixels, this.outputWidth(), x0, this.sceneWidth, this.sceneHeight, !this.args.fixedCamera && !this.args.hasFrom, this.args.showBody);
                 if (failure != "") {
                     return this.eyes > 1 ? `eye ${k}: ${failure}` : failure;
                 }
@@ -1480,7 +1485,7 @@ namespace Erg {
             commandBuffer.setPipeline(boxPipeline);
             commandBuffer.draw(36, this.boxes.count, 0, 0);
             commandBuffer.setPipeline(bodyPipeline);
-            this.creature.draw(commandBuffer, this.draw, this.args.showHide);
+            this.creature.draw(commandBuffer, this.draw, this.args.showBody ? 2.0 : this.args.showHide ? 1.0 : 0.0);
             commandBuffer.setPipeline(groundPipeline);
             commandBuffer.setIndexBuffer(indexBuffer, 0, NriIndexType.UInt32);
             for (let r = 0; r < DRAWN_RINGS; r++) {
