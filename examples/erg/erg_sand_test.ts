@@ -381,6 +381,28 @@ namespace ErgSandTest {
                 check(pass == 1 ? most <= 0.02 : most > 0.3, `the sand moved by ${most} m`);
             }
         }
+        // where the mound ends the sand is as it was, ripples and all
+        const rim = Math.max(sand.freshAt(9.5, -9.0), sand.freshAt(0.0, -11.5));
+        console.log(`Freshness ${sand.freshAt(0.0, -2.0)} in the mound, ${rim} at its rim`);
+        check(sand.freshAt(0.0, -2.0) == 1.0 && rim < 0.2, `the sand is ${rim} fresh at the mound's rim`);
+        // beside a head that widens, as the ride's: no steps from segment to segment
+        const head = body(2000.0, 0.0, 12, 4.0);
+        for (let i = 0; i < head.length; i++) {
+            head[i].halfWidth = Math.min(10.0, 6.0 + 0.25 * 3.75 * (i + 0.5));
+        }
+        bench.steps(1, 2000.0, 0.0, head, true, 0.0);
+        bench.read(0);
+        let step = 0.0;
+        for (let k = 8; k <= 160; k++) {
+            const z = 0.25 * k;
+            const edge = Math.min(10.0, 6.0 + 0.25 * z);
+            for (let i = 0; i < 20; i++) {
+                const x = 2000.0 + 0.25 * Math.floor(4.0 * edge + 3.0) + 0.25 * i;
+                step = Math.max(step, Math.abs(sand.heightAt(x, z + 0.25) - sand.heightAt(x, z)));
+            }
+        }
+        console.log(`Beside a widening head: ${step} m from a texel to the next along it`);
+        check(step <= 0.3, `the ridge has a step of ${step} m`);
         // a back 1.5 m over the sand
         rideTo(bench, 1000.0, 0.0, 1.5, 0);
         const under = highestBefore(sand, 1000.0, 0.0);

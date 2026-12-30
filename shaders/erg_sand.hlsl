@@ -139,15 +139,20 @@ float2 pressed(float2 v, float2 p, float2 world)
     if (found < 0)
         return v;
     const Footprint f = g_feet[found];
+    // its half width there, half way to its neighbour's at its ends: the body widens evenly
+    const int neighbour = along > 0.0 ? found - 1 : found + 1;
+    float halfWidth = f.size.x;
+    if (neighbour >= 0 && neighbour < int(count))
+        halfWidth = lerp(halfWidth, g_feet[neighbour].size.x, 0.5 * min(abs(along) / f.size.y, 1.0));
     // the back over the ground, a parabola through its three heights
-    const float u = side / f.size.x;
+    const float u = side / halfWidth;
     const float at = clamp(u, -1.0, 1.0);
     const float clear = f.size.w + 0.5 * at * (f.more.x - f.size.z) + at * at * (0.5 * (f.size.z + f.more.x) - f.size.w);
     const float most = max(clear - UNDER_BACK, 0.0);
     const float ahead = along - f.size.y;
     if (ahead < OVERLAP)
     {
-        const float e = abs(side) - f.size.x;
+        const float e = abs(side) - halfWidth;
         if (e < 0.0)
             v = float2(min(v.x, -clamp(BODY_HEIGHT - clear, 0.0, TRENCH) * (1.0 - u * u)), 1.0);
         else if (f.more.y > 0.0)
@@ -158,13 +163,15 @@ float2 pressed(float2 v, float2 p, float2 world)
             float high = RIDGE * ridge(e);
             if (boils > 0.0)
                 high = lerp(high, mound(world) * spread(e), boils);
-            v = float2(max(v.x, min(high, most)), 1.0);
+            v = float2(max(v.x, min(high, most)), max(v.y, smoothstep(0.02, 0.3, high)));
         }
     }
     else
     {
         const float near = 1.0 - ahead / MOUND_REACH;
-        v = float2(max(v.x, min(mound(world) * near * near * spread(abs(side) - f.size.x), most)), 1.0);
+        const float high = min(mound(world) * near * near * spread(abs(side) - f.size.x), most);
+        // (fresh where it stands, not up to where it ends)
+        v = float2(max(v.x, high), max(v.y, smoothstep(0.02, 0.3, high)));
     }
     return v;
 }
