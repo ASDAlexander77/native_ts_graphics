@@ -25,6 +25,7 @@ import { ErgLight, sunTowards } from "./erg_light";
 import { checkLight, checkTrenchLight, SteadyShadows, StillShadows } from "./erg_light_check";
 import { ErgSand, RIDE_STEPS } from "./erg_sand";
 import { SandTrail } from "./erg_sand_check";
+import { DUST_FLOATS, DUST_VERTICES, ErgDust, MAX_DUST } from "./erg_dust";
 import { ErgSpray, MAX_PUFFS, PUFF_FLOATS } from "./erg_spray";
 import { Footprint, footprints } from "./erg_tread";
 import { DeckPose, EYE_ABOVE_DECK, RIDE_STEP, Ride, RideInput, RideScript } from "./erg_ride";
@@ -59,6 +60,8 @@ namespace Erg {
     const FINEST = 0.25;
     // The ground's grid: its cells to a side, and how it repeats (erg.hlsl's GRID, HEIGHTS, RIPPLES and SAND_REPEATS).
     const GRID: int = 2 * RING_REACH;
+    // a frame's puffs: the spray's, then the dust's, as large
+    const SPRAY_BYTES: int = (MAX_PUFFS * PUFF_FLOATS + MAX_DUST * DUST_FLOATS) * 4;
     const HEIGHTS: int = 512;
     const RIPPLES = 512.0;
     const SAND_REPEATS = 4096.0;
@@ -121,8 +124,9 @@ namespace Erg {
         rideSteps: int = 1;
         // -noShadow: the creature throws none
         noShadow: boolean = false;
-        // -noSpray: without it, for a test to compare
+        // -noSpray, -noDust: without them, for a test to compare
         spray = true;
+        dust = true;
         // a run nobody watches: its frames are a step each, whatever time they take
         stepped = false;
         script = "";
@@ -166,6 +170,7 @@ namespace Erg {
             sample.addExampleOptionWithValues("-frames", 1);
             sample.addExampleOption("-refill");
             sample.addExampleOption("-noSpray");
+            sample.addExampleOption("-noDust");
             sample.addExampleOption("-noShadow");
             sample.addExampleOptionWithValues("-rideSteps", 1);
             sample.addExampleOptionWithValues("-sandCheck", 1);
@@ -207,6 +212,8 @@ namespace Erg {
                     i++;
                 } else if (arg == "-noShadow") {
                     this.noShadow = true;
+                } else if (arg == "-noDust") {
+                    this.dust = false;
                 } else if (arg == "-noSpray") {
                     this.spray = false;
                 } else if (arg == "-showBody") {
@@ -468,6 +475,9 @@ namespace Erg {
         private sprayBuffer: NriBuffer | null = null;
         private readonly sprayViews: NriDescriptor[] = [];
         private readonly spray: ErgSpray = new ErgSpray();
+        // (its puffs are in the spray's buffer, after them)
+        private dustPipeline: NriPipeline | null = null;
+        private readonly dust: ErgDust = new ErgDust();
         private outputPipeline: NriPipeline | null = null;
 
         // the scene, `samples` samples a pixel and a layer an eye, and its size
@@ -772,6 +782,7 @@ namespace Erg {
             this.bodyPipeline = this.createScenePipeline(device, sceneLayout, folder, "body", NriCompareOp.GreaterEqual, 1);
             this.skyPipeline = this.createScenePipeline(device, sceneLayout, folder, "sky", NriCompareOp.GreaterEqual, 0);
             this.sprayPipeline = this.createScenePipeline(device, sceneLayout, folder, "spray", NriCompareOp.GreaterEqual, 0);
+            this.dustPipeline = this.createScenePipeline(device, sceneLayout, folder, "dust", NriCompareOp.GreaterEqual, 0);
 
             const desc = NriPipelineDesc.create();
             const entry = this.outputEntry();
@@ -780,7 +791,7 @@ namespace Erg {
             desc.setColor(this.viewFormat, NriColorWrite.RGBA);
             this.outputPipeline = loaded ? device.createPipelineFromDesc(outputLayout, desc) : null;
             desc.destroy();
-            return this.groundPipeline != null && this.boxPipeline != null && this.bodyPipeline != null && this.skyPipeline != null && this.sprayPipeline != null && this.outputPipeline != null;
+            return this.groundPipeline != null && this.boxPipeline != null && this.bodyPipeline != null && this.skyPipeline != null && this.sprayPipeline != null && this.dustPipeline != null && this.outputPipeline != null;
         }
 
         // One of the scene's pipelines: the shaders `${name}_vs` and `${name}_ps`.
@@ -788,15 +799,15 @@ namespace Erg {
             : NriPipeline | null {
             const desc = NriPipelineDesc.create();
             const multiview = this.eyes > 1;
-            // (the spray's shaders are a file of their own, and the creature's)
-            const file = name == "spray" ? `shaders/erg/${folder}/erg_spray_` : name == "body" ? `shaders/erg/${folder}/erg_creature_` : `shaders/erg/${folder}/erg_`;
+            // (the spray's shaders are a file of their own, the dust's and the creature's)
+            const file = name == "spray" ? `shaders/erg/${folder}/erg_spray_` : name == "dust" ? `shaders/erg/${folder}/erg_dust_` : name == "body" ? `shaders/erg/${folder}/erg_creature_` : `shaders/erg/${folder}/erg_`;
             let loaded = addSceneShader(desc, NriShaderStage.Vertex, file, `${name}_vs`, "", multiview, "ERG_MULTIVIEW");
             loaded = addSceneShader(desc, NriShaderStage.Pixel, file, `${name}_ps`, "", multiview, "ERG_MULTIVIEW") && loaded;
             desc.setColor(HDR_FORMAT, NriColorWrite.RGBA);
             desc.setDepth(DEPTH_FORMAT, compare, write, 0);
             desc.setDepthClip(1);
             desc.setSampleCount(this.samples);
-            if (name == "spray") {
+            if (name == "spray" || name == "dust") {
                 desc.setBlend(NriBlendFactor.One, NriBlendFactor.OneMinusSrcAlpha, NriBlendOp.Add, NriBlendFactor.One, NriBlendFactor.OneMinusSrcAlpha,
                     NriBlendOp.Add);
             }
@@ -823,7 +834,7 @@ namespace Erg {
             this.shapeBuffer = shapeBuffer;
             const shapeView = shapeBuffer ? shapeBuffer.createStructuredView(0) : null;
             this.shapeView = shapeView;
-            const sprayBytes = MAX_PUFFS * PUFF_FLOATS * 4;
+            const sprayBytes = SPRAY_BYTES;
             const sprayBuffer = device.createHostBufferWithStride(q * sprayBytes, NriBufferUsage.StructuredBuffer, PUFF_FLOATS * 4);
             this.sprayBuffer = sprayBuffer;
             const moved = this.sand.view();
@@ -1294,6 +1305,7 @@ namespace Erg {
                 // (the first step's is before the ride)
                 if (this.sandStep > 0) {
                     this.spray.step(this.feet, this.deck.speed, this.sandStep * RIDE_STEP);
+                    this.dust.step(this.feet, ride.riddenAt(this.sandStep), this.sandStep * RIDE_STEP);
                 }
                 if (trail) {
                     trail.add(this.feet[0]);
@@ -1440,9 +1452,10 @@ namespace Erg {
             const partBuffer = this.partBuffer;
             const skyPipeline = this.skyPipeline;
             const sprayPipeline = this.sprayPipeline;
+            const dustPipeline = this.dustPipeline;
             const sprayBuffer = this.sprayBuffer;
             if (!constantBuffer || !boxBuffer || !indexBuffer || !pool || !layout || !scene || !sceneAttachment || !depthAttachment
-                || !groundPipeline || !boxPipeline || !bodyPipeline || !partBuffer || !skyPipeline || !sprayPipeline || !sprayBuffer) {
+                || !groundPipeline || !boxPipeline || !bodyPipeline || !partBuffer || !skyPipeline || !sprayPipeline || !dustPipeline || !sprayBuffer) {
                 return;
             }
             boxBuffer.write(slot * MAX_BOXES * BOX_FLOATS * 4, Ref(this.boxes.data[0]), this.boxes.count * BOX_FLOATS * 4);
@@ -1450,9 +1463,14 @@ namespace Erg {
             this.ground.record(commandBuffer, slot);
             this.profiler.mark(commandBuffer, PROFILE_GROUND);
             this.moveSand(commandBuffer, slot);
-            this.spray.fill(this.cameraX, this.cameraY, this.cameraZ, (this.ride.stepCount + this.ride.shownFraction) * RIDE_STEP);
+            const puffTime = (this.ride.stepCount + this.ride.shownFraction) * RIDE_STEP;
+            this.spray.fill(this.cameraX, this.cameraY, this.cameraZ, puffTime);
             if (this.spray.count > 0) {
-                sprayBuffer.write(slot * MAX_PUFFS * PUFF_FLOATS * 4, Ref(this.spray.data[0]), this.spray.count * PUFF_FLOATS * 4);
+                sprayBuffer.write(slot * SPRAY_BYTES, Ref(this.spray.data[0]), this.spray.count * PUFF_FLOATS * 4);
+            }
+            this.dust.fill(this.cameraX, this.cameraY, this.cameraZ, puffTime);
+            if (this.dust.count > 0) {
+                sprayBuffer.write(slot * SPRAY_BYTES + MAX_PUFFS * PUFF_FLOATS * 4, Ref(this.dust.data[0]), this.dust.count * DUST_FLOATS * 4);
             }
             constantBuffer.write(slot * CONSTANTS_SIZE, Ref(this.constants[0]), CONSTANTS_SIZE);
             this.profiler.mark(commandBuffer, PROFILE_SAND);
@@ -1495,6 +1513,12 @@ namespace Erg {
             }
             commandBuffer.setPipeline(skyPipeline);
             commandBuffer.draw(3, 1, 0, 0);
+            if (this.args.dust && this.dust.count > 0) {
+                commandBuffer.setPipeline(dustPipeline);
+                this.draw[0] = MAX_PUFFS;
+                commandBuffer.setRootConstants(0, Ref(this.draw[0]), 4 * DRAW_FLOATS);
+                commandBuffer.draw(DUST_VERTICES, this.dust.count, 0, 0);
+            }
             if (this.args.spray && this.spray.count > 0) {
                 commandBuffer.setPipeline(sprayPipeline);
                 commandBuffer.draw(6, this.spray.count, 0, 0);
@@ -1605,7 +1629,7 @@ namespace Erg {
                 if (pool) {
                     pool.destroy();
                 }
-                for (const pipeline of [this.groundPipeline, this.boxPipeline, this.bodyPipeline, this.skyPipeline, this.sprayPipeline, this.outputPipeline]) {
+                for (const pipeline of [this.groundPipeline, this.boxPipeline, this.bodyPipeline, this.skyPipeline, this.sprayPipeline, this.dustPipeline, this.outputPipeline]) {
                     if (pipeline) {
                         pipeline.destroy();
                     }

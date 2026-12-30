@@ -1933,7 +1933,7 @@ endif()
 # without a window or graphics:
 if (NOT ANDROID)
     add_tslang_nri_example(erg_ride_test SOURCE examples/erg/erg_ride_test.ts)
-    foreach(case dunes surface cruise straight slalom wander auto circle stop uturn size clear shapes parts parts_steady tread spray rates hitch pause far script vignette rider)
+    foreach(case dunes surface cruise straight slalom wander auto circle stop uturn size clear shapes parts parts_steady tread spray dust rates hitch pause far script vignette rider)
         add_test(NAME erg_ride_test.${case} COMMAND erg_ride_test ${case})
         set_tests_properties(erg_ride_test.${case} PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 120)
     endforeach()
@@ -1947,6 +1947,7 @@ donut_compile_shaders(
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_sand.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_creature.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_spray.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_dust.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_shadow.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_ground.hlsli
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_common.hlsli
@@ -2034,6 +2035,11 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID AND Python3_FOUND)
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_creature_look.py" $<TARGET_FILE:erg> --api ${api}
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(erg.creature_look.${api} PROPERTIES PROCESSORS 4 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        # (the dust: with it and without it)
+        add_test(NAME erg.dust_look.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_dust_look.py" $<TARGET_FILE:erg> --api ${api}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.dust_look.${api} PROPERTIES PROCESSORS 3 SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
         # (two places under the same sky)
         add_test(NAME erg.horizon.${api}
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_horizon.py" $<TARGET_FILE:erg> --api ${api}

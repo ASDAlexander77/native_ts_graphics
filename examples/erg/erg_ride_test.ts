@@ -12,6 +12,7 @@
 import { Nri } from "../../core/nri";
 import { duneHeight } from "./erg_dunes";
 import { RideSurface } from "./erg_surface";
+import { DUST_FLOATS, ErgDust, MAX_DUST } from "./erg_dust";
 import { BODY_LENGTH, DeckPose, KEPT, MAX_STEPS, RIDE_STEP, Ride, RideInput, RideScript, SEGMENTS, SegmentPose, segmentWidth, widthAt } from "./erg_ride";
 import { ErgCreature, PART_FLOATS } from "./erg_creature";
 import { SHAPES, SHAPE_FLOATS, Shape, Shapes } from "./erg_shapes";
@@ -915,6 +916,116 @@ function testSpray() {
     check(same, "two rides' sprays differ");
 }
 
+// How much of a puff is let through at the most where it still counts as seen.
+const HARDLY_SEEN = 0.01;
+
+// The dust of `seconds` of a ride, at `rate` frames a second: seen from the deck, never in its space, the furthest first.
+function dust(name: string, heading: number, rate: number, seconds: number, watched: boolean, out: ErgDust) {
+    const script = new RideScript(name);
+    const input = new RideInput();
+    const ride = new Ride(0.0, 0.0, heading);
+    const deck = new DeckPose();
+    const feet: Footprint[] = [];
+    let nearest = 1e9;
+    let most = 0;
+    let unsorted = 0;
+    let bornAtRest = 0;
+    let rested = 0;
+    let taken: int = 0;
+    const frames: int = seconds * rate + 0.5;
+    for (let frame = 1; frame <= frames; frame++) {
+        script.input(ride.time, input);
+        ride.advance(1.0 / rate, input);
+        ride.deck(deck);
+        const due: int = ride.stepCount - ride.stepCount % RIDE_STEPS;
+        while (taken < due) {
+            taken += RIDE_STEPS;
+            footprints(ride, taken, feet);
+            const before = out.born;
+            out.step(feet, ride.riddenAt(taken), taken * RIDE_STEP);
+            if (deck.speed < 0.001) {
+                rested++;
+                bornAtRest += out.born - before;
+            }
+        }
+        if (!watched || frame % 9 != 0) {
+            continue;
+        }
+        // (the eyes in the deck's middle, or over one of its corners)
+        const place = frame / 9 % 5;
+        const eyeAhead = place == 0 ? 0.0 : place < 3 ? 1.7 : -1.7;
+        const eyeRight = place == 0 ? 0.0 : place % 2 == 0 ? 1.2 : -1.2;
+        const sin = Math.sin(deck.heading);
+        const cos = Math.cos(deck.heading);
+        const eyeX = eyeAhead * sin + eyeRight * cos;
+        const eyeZ = -eyeAhead * cos + eyeRight * sin;
+        out.fill(deck.x + eyeX, deck.y + 1.6, deck.z + eyeZ, ride.time);
+        most = Math.max(most, out.count);
+        let last = 1e18;
+        for (let i = 0; i < out.count; i++) {
+            const at = i * DUST_FLOATS;
+            const x = out.data[at];
+            const y = out.data[at + 1];
+            const z = out.data[at + 2];
+            const away = x * x + y * y + z * z;
+            unsorted += away > last + 0.001 * last ? 1 : 0;
+            last = away;
+            if (out.data[at + 4] <= HARDLY_SEEN) {
+                continue;
+            }
+            const dx = x + eyeX;
+            const dz = z + eyeZ;
+            // (the deck's box, 4 x 3 m and 2.5 m high)
+            const ahead = Math.max(0.0, Math.abs(dx * sin - dz * cos) - 2.0);
+            const right = Math.max(0.0, Math.abs(dx * cos + dz * sin) - 1.5);
+            const up = Math.max(0.0, Math.abs(y + 1.6 - 1.25) - 1.25);
+            nearest = Math.min(nearest, Math.sqrt(ahead * ahead + right * right + up * up) - out.data[at + 3]);
+        }
+    }
+    if (watched) {
+        console.log(`${name} at ${heading}: ${most} puffs of dust at most, ${bornAtRest} born in ${rested} steps at rest, ${nearest} m from the deck's space`);
+        check(most > 300 && most <= MAX_DUST, `${name}: ${most} puffs of dust`);
+        check(bornAtRest == 0, `${name}: ${bornAtRest} puffs born at rest`);
+        check(name != "stop" || rested > 100, `${name}: it hardly rests`);
+        check(unsorted == 0, `${name}: ${unsorted} puffs are nearer than the one after them`);
+        check(nearest > 0.0 && nearest < 100.0, `${name}: dust that is seen is ${nearest} m from the deck's space`);
+    }
+}
+
+function testDust() {
+    for (const name of ["straight", "slalom", "wander", "circle", "stop", "uturn"]) {
+        dust(name, 0.0, 90.0, 120.0, true, new ErgDust());
+    }
+    // (the wind blows along x: from behind)
+    dust("stop", 0.5 * Math.PI, 90.0, 120.0, true, new ErgDust());
+    // the same at any rate of frames, 40 s into the ride
+    const rates: number[] = [90.0, 60.0, 144.0];
+    const a = new ErgDust();
+    const p: number[] = [0.0, 0.0, 0.0, 0.0];
+    const q: number[] = [0.0, 0.0, 0.0, 0.0];
+    dust("circle", 0.0, 90.0, 40.1, false, a);
+    for (const rate of rates) {
+        const b = new ErgDust();
+        dust("circle", 0.0, rate, 40.1, false, b);
+        let alive = 0;
+        let apart = 0;
+        let furthest = 0.0;
+        for (let i = 0; i < MAX_DUST; i++) {
+            const one = a.place(i, 40.0, p);
+            const other = b.place(i, 40.0, q);
+            alive += one ? 1 : 0;
+            // (the body's segments are along the slope as it is shown, some millimetres from where they were at the step)
+            const off = one && other ? Math.max(Math.abs(p[0] - q[0]), Math.max(Math.abs(p[1] - q[1]), Math.abs(p[2] - q[2]))) : 0.0;
+            furthest = Math.max(furthest, off);
+            if (one != other || off > 0.01 || one && p[3] != q[3]) {
+                apart++;
+            }
+        }
+        console.log(`At ${rate} frames a second: ${alive} puffs, ${apart} elsewhere, ${furthest} m at most`);
+        check(alive > 300 && apart == 0, `at ${rate} frames a second ${apart} of ${alive} puffs are elsewhere`);
+    }
+}
+
 function main(argc: int, argv: Ref<string>): int {
     const name = argc > 1 ? Nri.getArg(argc, argv, 1) : "";
     if (name == "dunes") {
@@ -937,6 +1048,8 @@ function main(argc: int, argv: Ref<string>): int {
         testTread();
     } else if (name == "spray") {
         testSpray();
+    } else if (name == "dust") {
+        testDust();
     } else if (name == "uturn") {
         testUturn();
     } else if (name == "clear") {

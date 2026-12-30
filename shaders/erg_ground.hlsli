@@ -2,7 +2,7 @@
 
 #include "erg_common.hlsli"
 
-// A draw's: the ground's ring; or the creature's shape, its first vertex and its first part, and 1 to show the hide, 2 all of it.
+// A draw's: the ground's ring; the first puff of dust; or the creature's shape, its first vertex and its first part, and 1 to show the hide, 2 all of it.
 struct DrawConstants
 {
     float what;
