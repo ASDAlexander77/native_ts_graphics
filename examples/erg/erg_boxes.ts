@@ -1,6 +1,6 @@
 // erg's creature, deck and tiller, all of boxes (stage 1: its real body comes later), as instances for the GPU.
 
-import { DeckPose, Ride, SEGMENTS, SegmentPose, BODY_LENGTH } from "./erg_ride";
+import { BODY_HEIGHT, BODY_LENGTH, DeckPose, Ride, SEGMENTS, SegmentPose, segmentWidth } from "./erg_ride";
 
 /** The most boxes there are, and a box's floats: 3 rows of 4, its colour, and 1 for the deck's. */
 export const MAX_BOXES: int = 80;
@@ -53,9 +53,9 @@ export class ErgBoxes {
         const pose = this.pose;
         for (let i = 0; i < SEGMENTS; i++) {
             ride.segment(i, pose);
-            // narrower to the head and to the tail; every other one a little too, to show the segments
-            const width = 7.0 * Math.min(1.0, Math.min(0.62 + 0.16 * i, 0.2 + 0.07 * (SEGMENTS - i))) - (i % 2 == 0 ? 0.0 : 0.4);
-            const height = i % 2 == 0 ? 6.0 : 5.9;
+            // (every other one a little narrower and lower, to show the segments)
+            const width = segmentWidth(i) - (i % 2 == 0 ? 0.0 : 0.8);
+            const height = i % 2 == 0 ? BODY_HEIGHT : BODY_HEIGHT - 0.1;
             const up = i % 2 == 0 ? 0.0 : -0.1;
             this.box(pose.x, pose.y, pose.z, pose.heading, pose.pitch, pose.roll, 0.0, up - 0.5 * height, 0.0, width, height,
                 BODY_LENGTH / SEGMENTS + 0.2, i % 2 == 0 ? HIDE : HIDE_DARK, 0.0);

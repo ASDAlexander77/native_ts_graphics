@@ -1,9 +1,8 @@
 # erg: a ride over the dunes
 
 `erg` is an original example: you stand on a level deck on the back of a giant burrower and steer it over endless
-dunes, in a window or in a PC headset. It is **in progress**. What is here is stage 1, the ride itself, with a creature
-made of plain boxes: it answers whether the ride is comfortable in a headset before anything else is built on it
-([the design](superpowers/specs/2026-12-29-erg-design.md)).
+dunes, in a window or in a PC headset. It is **in progress**. What is here are the ride itself and the sand that gives way
+to it; the creature is still made of plain boxes ([the design](superpowers/specs/2026-12-29-erg-design.md)).
 
 It renders with NRI: Direct3D 12 and Vulkan in a window, Vulkan with a headset.
 
@@ -47,12 +46,12 @@ full speed. It speeds up again once the turn has straightened.
 | `-nomirror` | with `-vr`, nothing in the window |
 | `-vignette <0..1>` | how much the sides of the view darken while speeding up, slowing down or turning (1 in the headset, 0 in a window) |
 | `-msaa <1, 2, 4 or 8>` | samples a pixel (4) |
-| `-script <name>` | ridden by a script: `cruise`, `straight`, `slalom`, `wander`, `circle`, `stop` or `auto` |
+| `-script <name>` | ridden by a script: `cruise`, `straight`, `slalom`, `wander`, `circle`, `stop`, `uturn` or `auto` |
 | `-start <x> <z> <heading>` | where the ride begins: metres, and degrees to the right of -z |
 | `-eye <x> <y> <z>`, `-target <x> <y> <z>`, `-fov <degrees>` | a still camera, and its view's height |
 | `-vrSim`, `-ipd <m>`, `-vrSimFov <8 angles>` | both eyes side by side in a window, without a headset |
 | `-profile` | the GPU's time a pass, logged |
-| `-poseDump`, `-vignetteHold <0..1>`, `-frames <n>`, `-refill` | for the tests |
+| `-poseDump`, `-vignetteHold <0..1>`, `-frames <n>`, `-refill`, `-noSpray`, `-rideSteps <n>`, `-sandCheck <straight, uturn or held>` | for the tests |
 
 ## The ride
 
@@ -69,9 +68,27 @@ full speed. It speeds up again once the turn has straightened.
 
 ## The ground
 
-Three rings of 320 x 320 cells, 1, 4 and 16 m wide, move with the camera (`erg_ground.ts`, `shaders/erg.hlsl`). Their
-heights come in tiles of 64 x 64, built on the CPU ahead of the camera in about 2 ms a frame at most, and blend into
+Four rings of 320 x 320 cells, 0.25, 1, 4 and 16 m wide, move with the camera (`erg_ground.ts`, `shaders/erg.hlsl`). The
+finest lies between the heights of the second. Their heights come in tiles of 64 x 64, built on the CPU ahead of the camera in about 2 ms a frame at most, and blend into
 the next ring's near the edge. Everything is drawn relative to the camera, so a ride 400 km out looks the same.
+
+## The sand
+
+The body presses a trench up to 2.5 m deep into the sand, with ridges up to 1 m high at its sides and a bulge before its
+head; what stands too steep slides down, and the wind levels it all within about a minute.
+
+- **Two windows** of 1024 x 1024 texels around the head, of 0.25 m (256 m wide) and 2 m (2 km wide), hold how far the sand
+  is from the dune's height, and how fresh it is (`erg_sand.ts`, `shaders/erg_sand.hlsl`). They wrap around as the
+  creature moves; sand that comes back into the fine one is taken from the coarse one. Beyond them nothing has moved.
+- **30 steps a second**, whatever the frame rate, on the GPU: the body pressed in, then one pass of sliding. The body's
+  footprint, a segment each, comes from the ride (`erg_tread.ts`). Sand slides by the slope of what was moved, not of the
+  dune under it. While the ride is held, so is the sand.
+- **Each frame** shows it between the last two steps, with the body where it is drawn, as a texture of heights, slopes
+  and freshness. The ground's vertices take the heights, its pixels the slopes.
+- **Spray** (`erg_spray.ts`, `shaders/erg_spray.hlsl`): puffs thrown up beside the first third of the body, more the faster it goes,
+  none at rest. They never enter the deck's space, and fade within 3 m of the eyes.
+
+Near the head, where the segments widen, the ridge still shows small steps: they follow the boxes, and go with them.
 
 ## Tests
 
@@ -79,12 +96,14 @@ the next ring's near the edge. Everything is drawn relative to the camera, so a 
 
 - `erg_ride_test.*`: the limits, on every script, at different frame rates and far out.
 - `erg.*`: images on both APIs, with a check for gaps in the ground; each eye against a plain render from its place
-  (`tools/vr_eye_compare.py`); ground built on the way against ground built afresh (`tools/erg_stream_check.py`); the mirror; the ride as the headset shows it (`tools/erg_pose_check.py`).
+  (`tools/vr_eye_compare.py`); ground built on the way against ground built afresh (`tools/erg_stream_check.py`); the mirror; the ride as the headset shows it (`tools/erg_pose_check.py`); the trail and the spray from a still camera
+  (`tools/erg_sand_look.py`, `tools/erg_spray_look.py`); `erg.sand_*`: the sand a ride leaves.
+- `erg_sand_test.*`: the sand alone, on both APIs: pressed, slid, faded, come to rest, met again, far out, and as shown.
 
 ## Speed
 
 GPU time a frame for both eyes, `-vr -profile -script circle` on the stub runtime, GeForce RTX 5080, 2698 x 2698 an eye
-(`-scale 5.27`, `max_size=4096`), 4 samples: **0.65 ms** (scene 0.47, output 0.18). The budget at 90 Hz is 9 ms.
+(`-scale 5.27`, `max_size=4096`), 4 samples: **1.0 ms** (scene 0.62, output 0.28, sand 0.10; the spray is 0.03 of it). The budget at 90 Hz is 9 ms.
 
 ## The headset ride
 
@@ -97,3 +116,6 @@ answer:
 4. Is the view's height right, and does the deck feel steady underfoot?
 5. Are 15 m/s and the wide turns too slow, right, or too fast?
 6. Does the frame rate hold? Look at SteamVR's performance graph.
+7. Does the sand look solid at the body's sides, and does the trail behind look right when you turn around?
+8. Does the spray disturb you?
+9. Is the creature's back, 14 m wide, in the way of the view?

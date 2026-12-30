@@ -1933,7 +1933,7 @@ endif()
 # without a window or graphics:
 if (NOT ANDROID)
     add_tslang_nri_example(erg_ride_test SOURCE examples/erg/erg_ride_test.ts)
-    foreach(case dunes surface cruise straight slalom wander auto circle stop rates hitch pause far script vignette rider)
+    foreach(case dunes surface cruise straight slalom wander auto circle stop uturn size tread spray rates hitch pause far script vignette rider)
         add_test(NAME erg_ride_test.${case} COMMAND erg_ride_test ${case})
         set_tests_properties(erg_ride_test.${case} PROPERTIES PASS_REGULAR_EXPRESSION "Test PASSED" TIMEOUT 120)
     endforeach()
@@ -1944,6 +1944,8 @@ donut_compile_shaders(
     PROJECT_NAME "erg"
     CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.cfg
     SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg.hlsl ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_output.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_sand.hlsl
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_spray.hlsl
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/erg_common.hlsli
     DXIL ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/dxil
     SPIRV_DXC ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/erg/spirv
@@ -1951,10 +1953,22 @@ donut_compile_shaders(
 if (NOT ANDROID)
     add_tslang_nri_example(erg SOURCE examples/erg/erg.ts SHADERS erg_shaders OPENXR core/text_format.ts)
 endif()
+# (its sand alone)
+if (NOT ANDROID)
+    add_tslang_nri_example(erg_sand_test SOURCE examples/erg/erg_sand_test.ts SHADERS erg_shaders)
+endif()
+foreach(case press slide fade stand reenter far show)
+    add_tslang_example_test(erg_sand_test SUFFIX ${case} ARGS -case ${case})
+endforeach()
 add_tslang_example_test(erg)
 add_tslang_example_test(erg SUFFIX msaa1 ARGS -msaa 1)
+# (the sand as the ride left it: a trail of 40 s, and the way back beside the way out)
+add_tslang_example_test(erg SUFFIX sand_straight ARGS -script straight -frames 3600 -sandCheck straight)
+# (frames as long as the ride takes: six of its steps, two of the sand's)
+add_tslang_example_test(erg SUFFIX sand_slow ARGS -script straight -frames 600 -rideSteps 6 -sandCheck straight)
+add_tslang_example_test(erg SUFFIX sand_uturn APIS vk ARGS -script uturn -frames 4950 -sandCheck uturn)
 add_tslang_example_test(erg SUFFIX far ARGS -start 400000 400000 0)
-# (from 120 m up, over all three rings of the ground)
+# (from 120 m up, over all four rings of the ground)
 add_tslang_example_test(erg SUFFIX high ARGS -eye 0 120 0 -target 800 0 300 -fov 75)
 add_tslang_example_test(erg SUFFIX high_back ARGS -eye 0 120 0 -target -800 0 -300 -fov 75)
 # (-vrSim: both eyes in one pass)
@@ -1979,6 +1993,18 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID AND Python3_FOUND)
             WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
         set_tests_properties(erg.stream.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
     endforeach()
+    # A dune before the creature came and after, from a still camera over its trail.
+    foreach (api dx12 vk)
+        add_test(NAME erg.sand_look.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_sand_look.py" $<TARGET_FILE:erg> --api ${api}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.sand_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+        # (with the spray and without it)
+        add_test(NAME erg.spray_look.${api}
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/erg_spray_look.py" $<TARGET_FILE:erg> --api ${api}
+            WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+        set_tests_properties(erg.spray_look.${api} PROPERTIES SKIP_RETURN_CODE 77 LABELS ${api} TIMEOUT 300)
+    endforeach()
     # (beside the creature, its deck near)
     set(erg_view --eye -14 9 6 --target 20 5 -8)
     add_erg_eye_test(vrsim_ipd0 --ipd 0 --tolerance 0 --max-bad 0 ${erg_view})
@@ -1999,6 +2025,8 @@ if (NTG_EXAMPLE_TESTS AND NOT ANDROID)
             FAIL_REGULAR_EXPRESSION "DebugAllocator;OpenXR stub: misuse;Test FAILED;Validation Error")
     endfunction()
     add_erg_vr_test(vr_stub "ready_ms=1500" "Test PASSED" -test)
+    # (nothing of the sand moves or fades while the ride is held)
+    add_erg_vr_test(sand_held "ready_ms=200;unfocus_frame=400;refocus_frame=700" "Test PASSED" -test -frames 900 -script circle -sandCheck held)
     add_erg_vr_test(vr_msaa1 "ready_ms=500" "the mirror matches.*Test PASSED" -test -msaa 1 -windowSize 512 512)
     add_erg_vr_test(vr_mirror "ready_ms=500" "the mirror matches.*Test PASSED" -test -windowSize 512 512)
     add_erg_vr_test(vr_nomirror "ready_ms=500" "Mirror: 0 frames presented.*Test PASSED" -test -nomirror)
